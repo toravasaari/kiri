@@ -793,7 +793,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 self.session.close(view);
                 return Err(why);
             }
-            // A view that waits for its document is for a later step: PDF-5.5.
+            // No `open` answers `Pending`: only a reread waits for its answer
+            // (`pager/reread.rs`). A view is closed as a failed open is, were
+            // one to.
             Reloaded::Pending => {
                 self.session.close(view);
                 return Err("cannot be opened here".to_owned());
