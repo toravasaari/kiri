@@ -643,14 +643,17 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             return;
         }
         let mut pixels = HashSet::new();
+        // Each key is removed after the loop, in one walk of the order: the
+        // loop's other calls read and change only the key they are given.
+        let mut forgotten = HashSet::new();
         for key in gone {
             match key {
                 // A page at a width nothing plans, or a heading at a cell size
                 // nothing plans, is forgotten: a plan that comes back to it
                 // reads it as one never read.
                 Gone::Pixels(key) if unplanned.contains(&key) => {
-                    images.remove(&key);
-                    pixels.insert(key);
+                    pixels.insert(key.clone());
+                    forgotten.insert(key);
                 }
                 Gone::Pixels(key) => {
                     images.evict(&key);
@@ -659,6 +662,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
+        images.remove_all(&forgotten);
         let removed: Vec<ImageKey> = pixels.iter().cloned().collect();
         loading::restand_pages(images, &removed);
         // What is left of the copies, those let go of gone. Defensive: a copy

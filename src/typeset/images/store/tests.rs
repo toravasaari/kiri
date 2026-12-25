@@ -286,6 +286,47 @@ fn removing_an_image_forgets_that_it_was_evicted() {
 }
 
 #[test]
+fn removing_many_images_at_once_leaves_what_removing_each_in_turn_leaves() {
+    let names = ["a.png", "b.png", "c.png", "d.png", "e.png"];
+    let build = || {
+        let mut images = Images::new();
+        for name in names {
+            images.insert(ImageKey::from(name), raster(4, 4));
+        }
+        images.evict(&ImageKey::from("b.png"));
+        images.evict(&ImageKey::from("d.png"));
+        images.late.insert(ImageKey::from("c.png"));
+        images.print(&ImageKey::from("a.png"));
+        images.print(&ImageKey::from("d.png"));
+        images
+    };
+    let gone = ["b.png", "d.png", "x.png"].map(ImageKey::from);
+    let (mut each, mut all) = (build(), build());
+    for key in &gone {
+        each.remove(key);
+    }
+    all.remove_all(&gone.into_iter().collect());
+    let state = |images: &Images| {
+        let order: Vec<ImageKey> = images.iter().map(|(key, _)| key.clone()).collect();
+        let flags = names.map(|name| {
+            let key = ImageKey::from(name);
+            (
+                images.is_evicted(&key),
+                images.print(&key),
+                images.late.contains(&key),
+            )
+        });
+        (order, flags, images.len())
+    };
+    assert_eq!(state(&each), state(&all));
+    // The kept images stay in the document's order.
+    assert_eq!(
+        state(&each).0,
+        ["a.png", "c.png", "e.png"].map(ImageKey::from)
+    );
+}
+
+#[test]
 fn a_note_is_kept_once_for_each_image_and_size_and_goes_with_a_new_image() {
     let mut images = Images::new();
     let key = ImageKey::from("a.gif");

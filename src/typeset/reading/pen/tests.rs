@@ -28,13 +28,12 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::pages;
-use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::page::Shape as Drawn;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::testing::reading;
 use crate::typeset::reading::text::Brush;
 use crate::typeset::style::ImageRow;
 use parley::PositionedLayoutItem;
-use std::rc::Rc;
 
 /// The theme the highlighting of these tests is in.
 const THEME: &str = "base16-ocean.dark";
@@ -75,13 +74,7 @@ fn caps() -> Capabilities {
 
 fn inputs(wide: Wide) -> Inputs {
     Inputs {
-        reading: Some(Reading {
-            fonts: Rc::new(Fonts::fixture()),
-            wide,
-            snap: false,
-            pictures: Default::default(),
-            glyphs: Default::default(),
-        }),
+        reading: Some(reading(wide)),
         ..Inputs::new(caps())
     }
 }

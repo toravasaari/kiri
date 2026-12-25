@@ -8,8 +8,8 @@ use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::inputs::{FrontMatterStyle, Inputs};
 use crate::typeset::model::{Block, Document};
 use crate::typeset::parse::parse;
-use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::{Shape, Wide};
+use crate::typeset::reading::testing::reading;
 use crate::typeset::reading::text::Paragraph;
 use crate::typeset::text::DocumentText;
 
@@ -22,13 +22,7 @@ fn inputs(width: u16, wide: Wide, front_matter: FrontMatterStyle) -> Inputs {
         ..Capabilities::kitty(width)
     };
     Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
-            wide,
-            snap: false,
-        }),
+        reading: Some(reading(wide)),
         front_matter,
         caps,
         ..Inputs::new(Capabilities::kitty(width))

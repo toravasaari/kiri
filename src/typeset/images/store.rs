@@ -205,8 +205,23 @@ impl Images {
     /// Takes the outcome for `key` out, as for an image shown on its own;
     /// `None` when it was never loaded.
     pub fn remove(&mut self, key: &ImageKey) -> Option<Result<Source, ImageError>> {
-        self.evicted.remove(key);
+        let outcome = self.forget_key(key);
         self.order.retain(|loaded| loaded != key);
+        outcome
+    }
+
+    /// [`Images::remove`] for each of `keys`, with the document's order
+    /// walked once for all of them instead of once for each.
+    pub fn remove_all(&mut self, keys: &HashSet<ImageKey>) {
+        for key in keys {
+            self.forget_key(key);
+        }
+        self.order.retain(|loaded| !keys.contains(loaded));
+    }
+
+    /// Lets go of what [`Images::remove`] lets go of, except the order.
+    fn forget_key(&mut self, key: &ImageKey) -> Option<Result<Source, ImageError>> {
+        self.evicted.remove(key);
         self.late.remove(key);
         self.forget_derived(key);
         self.by_key.remove(key)
@@ -445,15 +460,13 @@ impl Images {
     /// marks, extents, alt texts and shown keys, and what was set aside of it.
     pub fn forget(&mut self, document: usize) {
         let there = |key: &ImageKey| key.document() == document;
-        let keys: Vec<ImageKey> = self
+        let keys = self
             .order
             .iter()
             .filter(|key| there(key))
             .cloned()
             .collect();
-        for key in keys {
-            self.remove(&key);
-        }
+        self.remove_all(&keys);
         self.replaced.retain(|key, _| !there(key));
         self.loading.retain(|key, _| !there(key));
         self.late.retain(|key| !there(key));
