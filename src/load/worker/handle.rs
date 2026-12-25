@@ -449,6 +449,11 @@ impl Handle {
     pub(crate) fn order(&self) -> Order {
         self.lane.order.clone()
     }
+
+    /// Whether a reload is asked and the handle's thread has not yet taken it.
+    pub(crate) fn reload_asked(&self) -> bool {
+        self.shared.renew.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for Handle {

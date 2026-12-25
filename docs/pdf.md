@@ -123,6 +123,9 @@ These concern only text whose font the PDF does not carry:
 - When no fitting font is found, kiri goes through the page a second time to see
   what is missing, within the same time limit. A very heavy page may therefore
   fail although it could have been drawn.
+- A code font the PDF does not carry, other than Courier, such as Consolas or
+  Menlo, is drawn with Helvetica stretched to the widths of the file: the
+  columns stay straight, but `i` and `l` look thick and `m` narrow.
 
 None of this has been tried on macOS.
 

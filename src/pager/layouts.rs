@@ -637,7 +637,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let held = (&*images, &copies, self.tools.source.prepared);
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
         let top = notes.last().copied().flatten();
-        let unplanned = eviction::unplanned_pages(images, planned, top);
+        let unplanned = eviction::unplanned_pictures(images, planned, top);
         let gone = eviction::evictions(held, budget, (&notes, &unplanned));
         if gone.is_empty() {
             return;
@@ -645,8 +645,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let mut pixels = HashSet::new();
         for key in gone {
             match key {
-                // A page at a width nothing plans is forgotten: a plan that
-                // comes back to it reads it as one never read.
+                // A page at a width nothing plans, or a heading at a cell size
+                // nothing plans, is forgotten: a plan that comes back to it
+                // reads it as one never read.
                 Gone::Pixels(key) if unplanned.contains(&key) => {
                     images.remove(&key);
                     pixels.insert(key);
@@ -717,8 +718,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             loading::drop_unplanned_stand_ins(&mut inputs.images, planned);
         }
         let keys = source.planned.iter().map(|job| &job.key);
-        for key in loading::starting(keys, &inputs.images) {
-            let stand = loading::old_before(&key, &inputs.images);
+        let starting = loading::starting(keys, &inputs.images);
+        for (key, stand) in loading::old_stand_ins(starting, &inputs.images) {
             // A page of the same document has a picture to stand in for the
             // new width: the new widths wait for the reader to rest.
             if room_changed && stand.is_some() {

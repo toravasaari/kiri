@@ -5,12 +5,31 @@
 use super::pdf_ahead::{ROWS, drive_window, number as page_number_of};
 use super::pdf_place::{PORTRAIT, SHORT, TINY, number, pages_of, run};
 use super::pdf_zoom::{TEN, text};
+use super::reading::reading_on;
 use super::*;
 use crate::images::Source;
+use crate::load::testing::Expecting;
 
 /// A document of `count` pages of `points`, their width and height.
 fn pages_sized(count: usize, points: (f32, f32)) -> Document {
     pages_of(&vec![points; count])
+}
+
+/// Makes page 2 of the document fail when it comes, and every other page load.
+fn fail_page_two(terminal: &mut Fake, asked: &Expecting) {
+    let asked = asked.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (key, arrival) in asked.0.borrow_mut().drain(..) {
+            if arrival.stopped() {
+                continue;
+            }
+            if page_number_of(&key) == 2 {
+                arrival.come(Err(ImageError::PageLimit("failed".into())));
+            } else {
+                arrival.come(Ok(Source::Raster(image::RgbaImage::new(8, 8).into())));
+            }
+        }
+    }));
 }
 
 #[test]
@@ -78,26 +97,46 @@ fn space_onto_a_failed_page_gives_its_number() {
         window,
         &[b"x", b" ", b" ", b"q"],
         None,
-        |terminal, asked| {
-            let asked = asked.clone();
-            terminal.hook = Some(Box::new(move |_| {
-                for (key, arrival) in asked.0.borrow_mut().drain(..) {
-                    if arrival.stopped() {
-                        continue;
-                    }
-                    if page_number_of(&key) == 2 {
-                        arrival.come(Err(ImageError::PageLimit("failed".into())));
-                    } else {
-                        arrival.come(Ok(Source::Raster(image::RgbaImage::new(8, 8).into())));
-                    }
-                }
-            }));
-        },
+        fail_page_two,
         || {},
     );
     let mut numbers: Vec<String> = seen.iter().filter_map(number).collect();
     numbers.dedup();
     assert!(numbers.contains(&"2/3".to_owned()), "{numbers:?}");
+}
+
+#[test]
+fn a_failed_page_at_the_edge_of_a_growing_layout_gives_its_number() {
+    // In reading mode the layout grows as the view goes on, and the first
+    // one ends a page past 256 lines below the window of 23 rows. Page 1 is
+    // 277 rows, so page 2, which is drawn ahead and fails, is its last line.
+    let document = pages_of(&[(600.0, 4139.0), PORTRAIT, PORTRAIT, PORTRAIT]);
+    let caps = Capabilities {
+        height: Some(ROWS),
+        ..Capabilities::kitty_with_cells(80)
+    };
+    let (seen, _) = drive_window(
+        &document,
+        (reading_on(caps), (80, ROWS)),
+        &[b"x", b"G", b"q"],
+        None,
+        fail_page_two,
+        || {},
+    );
+    // `G` shows the end of what is laid out, before the rest of the layout:
+    // the last rows of page 1 and the failed page, which is all in view.
+    let last = seen.last().expect("a frame");
+    let rows: Vec<String> = last.rows[..usize::from(ROWS) - 1]
+        .iter()
+        .map(|row| row.text())
+        .collect();
+    let bottom = rows.iter().rfind(|row| !row.is_empty());
+    assert_eq!(
+        bottom.map(String::as_str),
+        Some("✗ page 2: failed"),
+        "no page is laid out below page 2: {rows:?}"
+    );
+    assert_eq!(number(last).as_deref(), Some("2/4"));
 }
 
 #[test]

@@ -5,8 +5,9 @@
 //! then the top's other pictures, nearest the view first, while their bytes
 //! fit the budget ([`protected`]). A protected picture is never let go of,
 //! and is read again when it was. When the store holds more than the budget,
-//! the others go ([`evictions`]): first the pictures of PDF pages at widths
-//! that nothing plans ([`unplanned_pages`]), then those of the views that are
+//! the others go ([`evictions`]): first the pictures that nothing plans
+//! ([`unplanned_pictures`]: pages at widths no plan names, and headings at
+//! font sizes no plan names), then those of the views that are
 //! covered, the deepest first, then the top's own, each view's shown longest ago
 //! first, by the rule the terminal's ledger keeps to as well
 //! (`src/base/budget.rs`). The pager asks the loads for what it wants with
@@ -405,31 +406,36 @@ pub fn drawn_ahead(
     wanted
 }
 
-/// The pictures of PDF pages that nothing plans, those of the widths a page
-/// had before: they are in no view's note, so [`evictions`] has to be told of
-/// them, and lets them go before any other picture. A page is one that
-/// `planned`, the keys of the plan, names a page of the document of. The one
-/// that stands in for a page in view is left out: for each page in the view of
-/// `top` that has not come, the loaded picture of it nearest in width, which
-/// [`loading::old_before`] shows meanwhile.
-pub fn unplanned_pages<'k>(
+/// The loaded pictures of PDF pages and of headings that nothing plans, in the
+/// documents the plan names: the pages at the widths a page had before, and
+/// the headings at the cells of a font size before. They are in no view's
+/// note, so [`evictions`] has to be told of them, and lets them go before any
+/// other picture. The one that stands in for a page in view is left out: for
+/// each page in the view of `top` that has not come, the loaded picture of it
+/// nearest in width, which [`loading::old_before`] shows meanwhile. A heading
+/// has no stand-in.
+pub fn unplanned_pictures<'k>(
     images: &Images,
     planned: impl IntoIterator<Item = &'k ImageKey>,
     top: Option<&Note>,
-) -> Vec<ImageKey> {
+) -> HashSet<ImageKey> {
     let planned: HashSet<&ImageKey> = planned.into_iter().collect();
-    let documents: HashSet<usize> = (planned.iter())
-        .filter(|key| matches!(key, ImageKey::Page { .. }))
-        .map(|key| key.document())
-        .collect();
+    let documents: HashSet<usize> = planned.iter().map(|key| key.document()).collect();
     let loaded: Vec<&ImageKey> = (images.iter())
-        .filter(|(key, image)| matches!(key, ImageKey::Page { .. }) && image.is_ok())
+        .filter(|(key, image)| {
+            matches!(key, ImageKey::Page { .. } | ImageKey::Heading { .. }) && image.is_ok()
+        })
         .map(|(key, _)| key)
         .collect();
-    let stands_in: HashSet<&ImageKey> = (top.into_iter())
+    let missing: Vec<&ImageKey> = (top.into_iter())
         .flat_map(Note::in_view)
-        .filter(|key| images.get(key).is_none())
-        .filter_map(|key| Some(loading::nearest_width(key, images)?.0))
+        .filter(|key| matches!(key, ImageKey::Page { .. }) && images.get(key).is_none())
+        .collect();
+    // This runs every round, so the pictures are indexed only when a page in
+    // view has not come.
+    let pictures = (!missing.is_empty()).then(|| loading::PagePictures::new(images));
+    let stands_in: HashSet<&ImageKey> = (pictures.iter())
+        .flat_map(|pictures| (missing.iter()).filter_map(|key| Some(pictures.nearest(key)?.0)))
         .collect();
     (loaded.into_iter())
         .filter(|key| documents.contains(&key.document()))
@@ -445,7 +451,7 @@ pub fn unplanned_pages<'k>(
 /// last, `None` for a view that has not had a round on top. The copies that
 /// go first are the spare ones of the scale before, those of no view's note
 /// and, when reading mode is off, all of them: nothing draws them. Then
-/// the `unplanned` pictures ([`unplanned_pages`]), shown longest ago first.
+/// the `unplanned` pictures ([`unplanned_pictures`]), shown longest ago first.
 /// Then what is not [`protected`] goes, one list for the decoded pictures and
 /// their spare copies: the pictures of the covered views first, the deepest
 /// view's first, then the top's own, unless it has no note yet; each view's
@@ -457,7 +463,7 @@ pub fn unplanned_pages<'k>(
 pub fn evictions(
     (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
-    (deck, unplanned): (&[Option<&Note>], &[ImageKey]),
+    (deck, unplanned): (&[Option<&Note>], &HashSet<ImageKey>),
 ) -> Vec<Gone> {
     let mut total = total(images, copies, prepared);
     let Some((top, below)) = deck.split_last() else {
@@ -486,7 +492,11 @@ pub fn evictions(
             || noted.is_some_and(|noted| !noted.contains(spare.image()))
     };
     order.take((spares.all.iter().filter(early)).map(|spare| spare.candidate(0)));
-    order.take((unplanned.iter().enumerate()).map(|(at, key)| {
+    // In the store's order, so that a tie does not depend on the set's.
+    let unplanned_in_order = (images.iter())
+        .map(|(key, _)| key)
+        .filter(|key| unplanned.contains(key));
+    order.take((unplanned_in_order.enumerate()).map(|(at, key)| {
         candidate(
             Gone::Pixels(key.clone()),
             images.bytes_of(key),
@@ -652,7 +662,7 @@ pub fn lets_go<'k>(
         cut: false,
     };
     let top = top();
-    let unplanned = unplanned_pages(images, planned, Some(&top));
+    let unplanned = unplanned_pictures(images, planned, Some(&top));
     let deck = [Some(&under), Some(&top)];
     !evictions((images, copies, prepared), budget, (&deck, &unplanned)).is_empty()
 }

@@ -25,6 +25,9 @@ thread_local! {
     /// How many times this thread gathered the blocks of a reloaded document
     /// to find the one a key is of.
     static SEARCHES: crate::testing::Counter = const { crate::testing::Counter::new() };
+    /// How many calls of [`page_of`] this thread made, by which a test tells
+    /// how often keys were read for their page.
+    static PAGES_READ: crate::testing::Counter = const { crate::testing::Counter::new() };
 }
 
 /// The key of the image `block` shows, when it may show one: the image of
@@ -194,44 +197,82 @@ pub fn starting<'k>(
         .collect()
 }
 
+/// The document and the number of the page `key` is a picture of; `None`
+/// for a key that is no page's.
+fn page_of(key: &ImageKey) -> Option<(usize, usize)> {
+    #[cfg(test)]
+    PAGES_READ.with(crate::testing::Counter::bump);
+    match key {
+        ImageKey::Page {
+            document, number, ..
+        } => Some((*document, *number)),
+        _ => None,
+    }
+}
+
+/// The pictures of one page that loaded, each with its width and its key.
+type Widths<'a> = Vec<(u32, &'a ImageKey, &'a Source)>;
+
+/// The pictures of pages that loaded, by document and page, so that a call
+/// that looks up many pages walks the store only once. It borrows the store,
+/// so it lives no longer than one call.
+pub struct PagePictures<'a> {
+    /// Each page's pictures with their widths, in the order they were first
+    /// inserted.
+    by_page: HashMap<(usize, usize), Widths<'a>>,
+}
+
+impl<'a> PagePictures<'a> {
+    /// The index of the page pictures `images` holds now.
+    pub fn new(images: &'a Images) -> Self {
+        let mut by_page: HashMap<_, Widths> = HashMap::new();
+        for (key, image) in images.iter() {
+            if let (ImageKey::Page { width, .. }, Some(page), Ok(image)) =
+                (key, page_of(key), image)
+            {
+                by_page.entry(page).or_default().push((*width, key, image));
+            }
+        }
+        Self { by_page }
+    }
+
+    /// The picture of the page `key` is of that is nearest its width, with
+    /// its own key, the one inserted first of two equally near; `None` when
+    /// `key` is no page's, or no width of it is loaded.
+    pub(crate) fn nearest(&self, key: &ImageKey) -> Option<(&'a ImageKey, &'a Source)> {
+        let ImageKey::Page { width, .. } = key else {
+            return None;
+        };
+        let pictures = self.by_page.get(&page_of(key)?)?;
+        let (_, other, image) =
+            (pictures.iter()).min_by_key(|(other, ..)| other.abs_diff(*width))?;
+        Some((other, image))
+    }
+}
+
 /// What stands in for the page `key` of a PDF that starts loading at a new
 /// width: the picture of the same page at another width, the nearest one.
-/// `None` for any other key, or when `images` holds no picture of
-/// the page.
-pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
-    let (_, image) = nearest_width(key, images)?;
+/// `None` for any other key, or when `pictures` holds none of the page.
+pub fn old_before(key: &ImageKey, pictures: &PagePictures) -> Option<Placeholder> {
+    let (_, image) = pictures.nearest(key)?;
     Some(Placeholder::Old(image.clone()))
 }
 
-/// The picture loaded of the page `key` is of that is nearest its width, with
-/// its own key; `None` when `key` is no page's, or no width of it is loaded.
-pub(crate) fn nearest_width<'a>(
-    key: &ImageKey,
-    images: &'a Images,
-) -> Option<(&'a ImageKey, &'a Source)> {
-    let ImageKey::Page {
-        document,
-        number,
-        width,
-    } = key
-    else {
-        return None;
-    };
-    let same = images
-        .iter()
-        .filter_map(|(other, image)| match (other, image) {
-            (
-                ImageKey::Page {
-                    document: d,
-                    number: n,
-                    width: w,
-                },
-                Ok(image),
-            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), other, image)),
-            _ => None,
-        });
-    let (_, other, image) = same.min_by_key(|&(distance, ..)| distance)?;
-    Some((other, image))
+/// Each of `keys` with what [`old_before`] gives it, all found in one index
+/// of `images`. The index is built once, and not at all when `keys` is empty.
+/// The index borrows the store, so every stand-in is found before the caller
+/// puts any in.
+pub fn old_stand_ins(keys: Vec<ImageKey>, images: &Images) -> Vec<(ImageKey, Option<Placeholder>)> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let pictures = PagePictures::new(images);
+    (keys.into_iter())
+        .map(|key| {
+            let stand = old_before(&key, &pictures);
+            (key, stand)
+        })
+        .collect()
 }
 
 /// Stands in anew for each page that `gone` names a picture of and that an
@@ -240,24 +281,17 @@ pub(crate) fn nearest_width<'a>(
 /// picture it was made of, so one that outlived it would hold them outside
 /// the store, which is all that the budget counts.
 pub fn restand_pages(images: &mut Images, gone: &[ImageKey]) {
-    let page = |key: &ImageKey| match key {
-        ImageKey::Page {
-            document, number, ..
-        } => Some((*document, *number)),
-        _ => None,
-    };
-    let pages: HashSet<_> = gone.iter().filter_map(page).collect();
+    let pages: HashSet<_> = gone.iter().filter_map(page_of).collect();
     if pages.is_empty() {
         return;
     }
     let stale: Vec<ImageKey> = (images.stand_ins())
-        .filter(|key| page(key).is_some_and(|page| pages.contains(&page)))
+        .filter(|key| page_of(key).is_some_and(|page| pages.contains(&page)))
         .filter(|key| matches!(images.placeholder(key), Some(Placeholder::Old(_))))
         .cloned()
         .collect();
-    for key in stale {
-        let stand = old_before(&key, images).unwrap_or(Placeholder::Unsized);
-        images.wait(key, stand);
+    for (key, stand) in old_stand_ins(stale, images) {
+        images.wait(key, stand.unwrap_or(Placeholder::Unsized));
     }
 }
 
@@ -272,24 +306,13 @@ pub fn drop_old_widths<'k>(
     if came.is_empty() {
         return;
     }
-    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
-    let same_page = |key: &ImageKey, other: &ImageKey| match (key, other) {
-        (
-            ImageKey::Page {
-                document, number, ..
-            },
-            ImageKey::Page {
-                document: d,
-                number: n,
-                ..
-            },
-        ) => (document, number) == (d, n),
-        _ => false,
-    };
+    let mut kept: HashSet<&ImageKey> = planned.into_iter().collect();
+    kept.extend(came);
+    let pages: HashSet<_> = came.iter().filter_map(page_of).collect();
     let old: Vec<ImageKey> = (images.iter())
         .map(|(key, _)| key)
-        .filter(|key| !planned.contains(key) && !came.contains(key))
-        .filter(|key| came.iter().any(|new| same_page(new, key)))
+        .filter(|key| !kept.contains(key))
+        .filter(|key| page_of(key).is_some_and(|page| pages.contains(&page)))
         .cloned()
         .collect();
     for key in &old {
@@ -468,6 +491,7 @@ impl Reloaded<'_> {
 mod tests {
     use super::*;
     use crate::typeset::compare::compare;
+    use crate::typeset::images::store::LOOKED;
     use crate::typeset::parse::parse;
 
     fn square(size: u32) -> Source {
@@ -788,11 +812,183 @@ mod tests {
         images.insert(page(1, 640), Ok(square(4)));
         images.insert(page(1, 1280), Ok(square(8)));
         images.insert(page(2, 704), Ok(square(2)));
-        let stand = old_before(&page(1, 704), &images);
+        let stand = old_before(&page(1, 704), &PagePictures::new(&images));
         assert!(matches!(stand, Some(Placeholder::Old(old)) if old.size() == (4, 4)));
         // Another page, a page not held, and no page at all have none.
-        assert!(old_before(&page(3, 704), &images).is_none());
-        assert!(old_before(&ImageKey::from("a.png"), &images).is_none());
+        assert!(old_before(&page(3, 704), &PagePictures::new(&images)).is_none());
+        assert!(old_before(&ImageKey::from("a.png"), &PagePictures::new(&images)).is_none());
+    }
+
+    #[test]
+    fn at_an_equal_distance_in_width_the_picture_inserted_first_stands_in() {
+        for (first, second) in [(600, 800), (800, 600)] {
+            let mut images = Images::new();
+            images.insert(page(0, 1, first), Ok(square(first / 100)));
+            images.insert(page(0, 1, second), Ok(square(second / 100)));
+            let stand = old_before(&page(0, 1, 700), &PagePictures::new(&images));
+            let size = (first / 100, first / 100);
+            assert!(
+                matches!(&stand, Some(Placeholder::Old(old)) if old.size() == size),
+                "{first} first: {stand:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_picture_that_failed_stands_in_for_no_page() {
+        let failed = || Err(crate::typeset::images::ImageError::PageLimit(String::new()));
+        let mut images = Images::new();
+        images.insert(page(0, 1, 700), failed());
+        assert!(old_before(&page(0, 1, 710), &PagePictures::new(&images)).is_none());
+        images.insert(page(0, 1, 900), Ok(square(9)));
+        let stand = old_before(&page(0, 1, 710), &PagePictures::new(&images));
+        assert!(
+            matches!(&stand, Some(Placeholder::Old(old)) if old.size() == (9, 9)),
+            "{stand:?}"
+        );
+    }
+
+    #[test]
+    fn a_page_that_came_lets_go_of_its_other_widths_and_of_no_other_picture() {
+        let mut images = Images::new();
+        let (came, planned) = (page(0, 1, 700), page(0, 1, 600));
+        let (old, failed) = (page(0, 1, 800), page(0, 1, 900));
+        let (other_page, other_document) = (page(0, 2, 800), page(1, 1, 800));
+        for key in [&came, &planned, &old, &other_page, &other_document] {
+            images.insert(key.clone(), Ok(square(4)));
+        }
+        images.insert(
+            failed.clone(),
+            Err(crate::typeset::images::ImageError::PageLimit(String::new())),
+        );
+        images.insert("a.png", Ok(square(4)));
+        drop_old_widths(&mut images, std::slice::from_ref(&came), [&planned]);
+        assert!(images.get(&old).is_none(), "an old width");
+        assert!(images.get(&failed).is_none(), "an old width that failed");
+        for key in [came, planned, other_page, other_document, "a.png".into()] {
+            assert!(images.get(&key).is_some(), "{key:?}");
+        }
+    }
+
+    /// `count` pages, each with a picture at 800 pixels.
+    fn pages_at_800(count: usize) -> Images {
+        let mut images = Images::new();
+        for number in 1..=count {
+            images.insert(page(0, number, 800), Ok(square(1)));
+        }
+        images
+    }
+
+    /// A window that is dragged stands in anew for many pages at once, so a
+    /// walk of the store for each would take a time that grows with the
+    /// pages times the pictures.
+    #[test]
+    fn standing_in_anew_looks_at_each_picture_a_few_times_not_once_a_page() {
+        const PAGES: usize = 200;
+        let mut images = pages_at_800(PAGES);
+        let keys: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        for key in &keys {
+            images.wait(key.clone(), Placeholder::Old(square(4)));
+        }
+        LOOKED.with(crate::testing::Counter::reset);
+        restand_pages(&mut images, &keys);
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
+        for key in &keys {
+            let stand = images.placeholder(key);
+            assert!(
+                matches!(stand, Some(Placeholder::Old(old)) if old.size() == (1, 1)),
+                "{key:?}: {stand:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sparing_the_stand_ins_in_view_looks_at_each_picture_a_few_times() {
+        use crate::session::eviction::{Note, unplanned_pictures};
+        const PAGES: usize = 200;
+        let images = pages_at_800(PAGES);
+        let planned: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        let top = Note {
+            placed: planned.iter().map(|key| (key.clone(), true)).collect(),
+            ..Note::default()
+        };
+        LOOKED.with(crate::testing::Counter::reset);
+        let unplanned = unplanned_pictures(&images, &planned, Some(&top));
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
+        assert!(unplanned.is_empty(), "{unplanned:?}");
+    }
+
+    #[test]
+    fn standing_in_anew_for_nothing_looks_at_no_picture() {
+        let mut images = pages_at_800(3);
+        LOOKED.with(crate::testing::Counter::reset);
+        restand_pages(&mut images, &[page(0, 1, 700)]);
+        assert_eq!(LOOKED.with(crate::testing::Counter::get), 0);
+    }
+
+    #[test]
+    fn a_stand_in_is_made_anew_of_what_is_left_after_the_old_widths_went() {
+        let mut images = Images::new();
+        let (came, old, waiting) = (page(0, 1, 400), page(0, 1, 790), page(0, 1, 800));
+        images.insert(old.clone(), Ok(square(7)));
+        images.insert(came.clone(), Ok(square(4)));
+        images.wait(waiting.clone(), Placeholder::Old(square(7)));
+        drop_old_widths(&mut images, std::slice::from_ref(&came), [&waiting]);
+        assert!(images.get(&old).is_none());
+        let stand = images.placeholder(&waiting);
+        assert!(
+            matches!(stand, Some(Placeholder::Old(old)) if old.size() == (4, 4)),
+            "{stand:?}"
+        );
+    }
+
+    #[test]
+    fn the_stand_ins_of_pages_that_start_look_at_each_picture_a_few_times() {
+        const PAGES: usize = 200;
+        let images = pages_at_800(PAGES);
+        let keys: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        LOOKED.with(crate::testing::Counter::reset);
+        let stands = old_stand_ins(keys, &images);
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
+        assert_eq!(stands.len(), PAGES);
+        assert!(stands.iter().all(|(_, stand)| stand.is_some()));
+    }
+
+    /// Dropping the old widths of many pages that came, half of them standing
+    /// in anew for a third width, so that `restand_pages` runs inside the
+    /// count. `Images::remove` still walks the order once for each key it
+    /// removes, and that walk is not counted: the test bounds the walks of
+    /// `Images::iter` and the page reads only.
+    #[test]
+    fn dropping_old_widths_of_many_pages_iterates_the_store_a_few_times() {
+        const PAGES: usize = 200;
+        let mut images = pages_at_800(PAGES);
+        let came: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        for key in &came {
+            images.insert(key.clone(), Ok(square(2)));
+        }
+        let anew: Vec<ImageKey> = (1..=PAGES / 2).map(|number| page(0, number, 650)).collect();
+        for key in &anew {
+            images.wait(key.clone(), Placeholder::Old(square(4)));
+        }
+        LOOKED.with(crate::testing::Counter::reset);
+        PAGES_READ.with(crate::testing::Counter::reset);
+        drop_old_widths(&mut images, &came, &came);
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        let read = PAGES_READ.with(crate::testing::Counter::get);
+        assert!(looked <= 4 * PAGES, "{looked} pictures looked at");
+        assert!(read <= 8 * PAGES, "the page of a key read {read} times");
+        assert_eq!(images.len(), PAGES);
+        for key in &anew {
+            let stand = images.placeholder(key);
+            assert!(
+                matches!(stand, Some(Placeholder::Old(old)) if old.size() == (2, 2)),
+                "{key:?}: {stand:?}"
+            );
+        }
     }
 
     #[test]

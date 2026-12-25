@@ -45,7 +45,7 @@ Options:
           What the file is, such as markdown, csv or png
           
           The formats are markdown, csv, tsv, text (the file as it is, without rendering it), image,
-          mermaid (a diagram shown on its own), math (a formula shown on its own), or an image
+          pdf, mermaid (a diagram shown on its own), math (a formula shown on its own), or an image
           format such as svg, png or jpg. By default its extension and content decide.
 
       --width <WIDTH>

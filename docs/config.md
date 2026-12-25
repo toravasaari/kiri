@@ -344,8 +344,10 @@ these that is given decides:
 What it counts and what it does not:
 
 - It counts decoded pictures: image files, those given as arguments among
-  several too, and `data:` URLs read for the pager. Diagrams, headings and
-  pictures in the middle of a line of text are small and stay.
+  several too, and `data:` URLs read for the pager. Diagrams and pictures in
+  the middle of a line of text are small and stay. Headings drawn as pictures
+  stay too, except those at an old font size, which go first, as the pages of
+  a PDF at an old width do.
 - It counts the pictures made ready to be sent to the terminal that are
   waiting to be sent, up to 32 MB of them together, and never more than an
   eighth of the budget. They are let go of when sent, the farthest from the

@@ -7,6 +7,10 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Changed
+
+- `pdf` is in the list of formats of `--format`.
+
 ## [0.5.0] - 2026-12-25
 
 For kiri's PDF support, great effort has been put forth so that the files
