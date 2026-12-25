@@ -55,12 +55,13 @@ class SweepTests(unittest.TestCase):
         self.write(unit / "fingerprint" / "dep-info", size, days)
         return unit
 
-    def run_sweep(self, limit=HUGE, dry_run=False):
+    def run_sweep(self, limit=HUGE, dry_run=False, verbose=True):
         return sweep.sweep(
             self.target,
             now=self.now,
             limit_bytes=limit,
             dry_run=dry_run,
+            verbose=verbose,
             out=self.lines.append,
         )
 
@@ -184,6 +185,15 @@ class SweepTests(unittest.TestCase):
         self.assertTrue(self.lines[0].startswith("sweep: would remove"), self.lines)
         self.assertIn("target/ would be", self.lines[-1])
         self.assertEqual(len(self.lines), 2)
+
+    def test_a_run_shows_only_the_total_unless_verbose(self):
+        profile = self.profile("debug")
+        self.unit(profile, "one", MB, 10)
+        self.unit(profile, "two", MB, 9)
+        self.run_sweep(verbose=False)
+        self.assertEqual(len(self.lines), 1, self.lines)
+        self.assertIn("removed", self.lines[0])
+        self.assertIn("2 entries", self.lines[0])
 
     def test_hard_link_counted_once(self):
         p = self.profile("debug")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deletes old build entries from target/. `make sweep` runs it.
 
-    python3 scripts/sweep.py [--dry-run] [--target DIR]
+    python3 scripts/sweep.py [--dry-run] [--verbose] [--target DIR]
 
 cargo does not remove what it no longer uses, and cargo-sweep does not see
 the layout of recent cargo versions, where each compiled unit sits in
@@ -22,7 +22,9 @@ whose lock another cargo holds is skipped. No symlink is followed, and a path
 that does not resolve to a plain path under target/ stops the run before
 anything is deleted.
 
-The last line shows how much was removed and how much is left. Its tests:
+The last line shows how much was removed and how much is left. The entries
+themselves are listed only with --dry-run or --verbose, as `make check` ends
+with a sweep that may remove thousands. Its tests:
 python3 scripts/test_sweep.py
 """
 
@@ -169,11 +171,13 @@ def sweep(
     max_age_days=MAX_AGE_DAYS,
     limit_bytes=LIMIT_BYTES,
     dry_run=False,
+    verbose=False,
     out=print,
 ):
     """Removes the due entries of target and returns (bytes removed, bytes
     left). In a dry run nothing is removed, and the two numbers are the
-    estimate of what a run would do."""
+    estimate of what a run would do. The entries are listed in a dry run
+    and when verbose."""
     root = Path(os.path.realpath(target))
     if not is_real_dir(root):
         out(f"sweep: {root} is not a directory, nothing to sweep")
@@ -214,16 +218,23 @@ def sweep(
             else:
                 verb = "removed"
                 shutil.rmtree(entry.path)
-            out(
-                f"sweep: {verb} {shown(entry.path)}, {fmt(entry.size)}, "
-                f"last used {age:.1f} days ago"
-            )
+            if dry_run or verbose:
+                out(
+                    f"sweep: {verb} {shown(entry.path)}, {fmt(entry.size)}, "
+                    f"last used {age:.1f} days ago"
+                )
 
         if dry_run:
-            out(f"sweep: would remove {fmt(freed)}, {root.name}/ would be {fmt(left)}")
+            out(
+                f"sweep: would remove {fmt(freed)} in {len(victims)} entries, "
+                f"{root.name}/ would be {fmt(left)}"
+            )
             return freed, left
         after = unique_bytes(list(files_under(root)))
-        out(f"sweep: removed {fmt(total - after)}, {root.name}/ is {fmt(after)}")
+        out(
+            f"sweep: removed {fmt(total - after)} in {len(victims)} entries, "
+            f"{root.name}/ is {fmt(after)}"
+        )
         return total - after, after
     finally:
         release(held)
@@ -237,6 +248,9 @@ def main(argv=None):
         help="list what would be removed and delete nothing",
     )
     parser.add_argument(
+        "--verbose", action="store_true", help="list what is removed"
+    )
+    parser.add_argument(
         "--target",
         type=Path,
         default=Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target"),
@@ -244,7 +258,12 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     try:
-        sweep(args.target, now=time.time(), dry_run=args.dry_run)
+        sweep(
+            args.target,
+            now=time.time(),
+            dry_run=args.dry_run,
+            verbose=args.verbose,
+        )
     except (SweepError, OSError) as error:
         print(f"sweep: {error}", file=sys.stderr)
         return 1
