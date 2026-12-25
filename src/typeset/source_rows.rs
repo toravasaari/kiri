@@ -299,6 +299,19 @@ impl SourceRows {
         row * self.stride
     }
 
+    /// The row, the header's 0, whose stretch of the source has the byte
+    /// `byte`, the blank lines before a row included; past the end of the
+    /// rows, the last.
+    pub(crate) fn row_at(&self, byte: usize) -> usize {
+        let after = self.starts.partition_point(|&start| start <= byte);
+        after.saturating_sub(1).min(self.len().saturating_sub(1))
+    }
+
+    /// The source that the rows are, up to the end of the last.
+    pub(crate) fn source_text(&self) -> &str {
+        self.bytes()
+    }
+
     /// The bytes of the source that the rows are, up to the end of the last.
     fn bytes(&self) -> &str {
         &self.source[..self.starts[self.starts.len() - 1]]

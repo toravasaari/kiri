@@ -139,23 +139,6 @@ fn an_enter_on_an_emptied_number_moves_nothing() {
 }
 
 #[test]
-fn a_number_in_a_document_that_is_no_pdf_says_there_are_no_pages_and_stays() {
-    let mut terminal = Fake::new(40, 6, &[b":2\r"]);
-    show(&numbers(30), &mut terminal);
-    let screens = terminal.screens();
-    let last = screens.last().unwrap();
-    assert!(
-        screen_text(last).contains("no pages to go to"),
-        "{screens:#?}"
-    );
-    assert_eq!(
-        screen_above(last, 6),
-        screen_above(&screens[0], 6),
-        "{screens:#?}"
-    );
-}
-
-#[test]
 fn a_colon_and_a_digit_open_the_number_with_several_files_too() {
     let mut terminal = Fake::new(40, 6, &[b":1"]);
     show_files(&two_files(), &mut terminal);

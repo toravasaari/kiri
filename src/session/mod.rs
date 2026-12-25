@@ -26,6 +26,7 @@ pub(crate) mod far_pages;
 pub mod files;
 pub(crate) mod follow;
 pub mod frame;
+pub(crate) mod go_to;
 pub(crate) mod history;
 pub(crate) mod layers;
 pub(crate) mod links;

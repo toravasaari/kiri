@@ -1252,6 +1252,14 @@ impl Map {
         self.starts.get(piece).copied()
     }
 
+    /// The first line of the block at `path` of file `file`, when it has one
+    /// of its own, as a block without texts does.
+    pub(crate) fn block_line(&self, file: usize, path: &[usize]) -> Option<usize> {
+        (self.starts.iter())
+            .find(|(block, _)| (block.file(), block.path()) == (file, path))
+            .map(|(_, &line)| line)
+    }
+
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is
     /// shown on the lines of the picture: the linked image and the formula
     /// shown as an image are shown where the reader sees them, though the

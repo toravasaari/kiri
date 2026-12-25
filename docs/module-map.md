@@ -46,7 +46,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`progress.rs`](../src/typeset/progress.rs) | A layout made in steps: what it keeps between two steps, and the steps that lay out the next pieces from where it stopped. Tests: `tests.rs`. |
 | [`rendition.rs`](../src/typeset/rendition.rs) | The renditions of an embed: the ways it can be shown, in the order it prefers them, which of them a terminal shows, and the choice between them. |
 | [`size.rs`](../src/typeset/size.rs) | Text sizes: the values the theme and the renderers share, as kitty's text sizing protocol takes them. Tests: `props.rs`, `tests.rs`. |
-| [`source_lines.rs`](../src/typeset/source_lines.rs) | The lines of a source: where each ends and how many there are, counted one way for every reader of a source. |
+| [`source_lines.rs`](../src/typeset/source_lines.rs) | The lines of a source: where each ends, how many there are and where one is in its document, counted one way for every reader of a source. |
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |
 | [`stretch.rs`](../src/typeset/stretch.rs) | Where a large block is cut: its lines in stretches, each a range of whole lines that the layout lays out on its own. |
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |
@@ -326,6 +326,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`files.rs`](../src/session/files.rs) | The files the pager shows as one stream: where each starts, which one a line is in, where `:n` and `:p` go, and the lines of each file's header. |
 | [`follow.rs`](../src/session/follow.rs) | What Enter on a link does, worked out from the link and the paths of the files shown: no file system is asked. |
 | [`frame.rs`](../src/session/frame.rs) | What the screen shows of one layout of the document: its lines, the view of them, the status line and the panels, as a frame to draw. |
+| [`go_to.rs`](../src/session/go_to.rs) | Going to a number typed after a colon: page 12 of a PDF, or line 12 of a file. |
 | [`history.rs`](../src/session/history.rs) | The places to go back to, as in a browser: where the reader was when they followed a link, so that Backspace brings them back. |
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |

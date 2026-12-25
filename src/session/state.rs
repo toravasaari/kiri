@@ -814,29 +814,17 @@ impl State {
         (file, id): (usize, Option<&str>),
         layout: &mut Layout,
     ) -> Result<(), Missing> {
-        let several = layout.status.files.several();
-        match id {
-            None => {
-                let line = if several {
-                    layout.status.files.start(file)
-                } else {
-                    0
-                };
-                layout.view.go_to(line);
-            }
-            Some(id) => self.reach(file, id, layout)?,
-        }
-        // As in a browser, Tab goes on from the target, not from the link
-        // that was followed: the first stop on the screen is the next.
-        let doc = doc!(self);
-        doc.links.selected = None;
-        if several {
-            doc.went = Some(Went {
-                file,
-                top: layout.view.top(),
-            });
-        }
-        Ok(())
+        let Some(id) = id else {
+            let line = if layout.status.files.several() {
+                layout.status.files.start(file)
+            } else {
+                0
+            };
+            layout.view.go_to(line);
+            self.arrived(file, layout);
+            return Ok(());
+        };
+        self.reach(file, id, layout)
     }
 
     /// Brings the view to the place named `id` in file `file`, on its top
@@ -845,27 +833,55 @@ impl State {
         let doc = doc!(self);
         let edition = doc.edition.as_ref().ok_or(Missing::Named)?;
         let named = edition.targets.named(file, id).ok_or(Missing::Named)?;
-        let bands = (&mut doc.bands, edition);
-        let seen = Seen {
-            map: layout.map,
-            lines: layout.lines,
-        };
-        match reveal(&named.range, Show::Top, seen, layout.view, bands) {
-            Ok(scrolled) => {
-                doc.bands_moved |= scrolled;
-                Ok(())
+        let range = named.range.clone();
+        // No other kind of `Hidden` reaches this today: a named range is
+        // a heading or an HTML block, whole, a heading inside an HTML
+        // block, or an empty place in a text, and the lines show
+        // those also when a heading is drawn as an image
+        // (`a_heading_drawn_as_an_image_is_a_target_too`) or an
+        // `<a id>` is in the alt text of a picture. The branch keeps
+        // the view and the history as they are if one does.
+        (self.move_to_range(file, &range, layout)).map_err(|_| Missing::Shown)
+    }
+
+    /// Brings the view to `range` of file `file`, on its top line, and says
+    /// why it cannot when it cannot. A layout that is not whole goes on to the
+    /// place, and the view with it.
+    pub(super) fn move_to_range(
+        &mut self,
+        file: usize,
+        range: &Range<Pos>,
+        layout: &mut Layout,
+    ) -> Result<(), Hidden> {
+        let doc = doc!(self);
+        if let Some(edition) = &doc.edition {
+            let bands = (&mut doc.bands, edition);
+            let seen = Seen {
+                map: layout.map,
+                lines: layout.lines,
+            };
+            match reveal(range, Show::Top, seen, layout.view, bands) {
+                Ok(scrolled) => doc.bands_moved |= scrolled,
+                Err(Hidden::NotLaidOut) => {}
+                Err(why) => return Err(why),
             }
-            // A layout that is not whole goes on to the place, and the view
-            // with it.
-            Err(Hidden::NotLaidOut) => Ok(()),
-            // No other kind of `Hidden` reaches this today: a named range is
-            // a heading or an HTML block, whole, a heading inside an HTML
-            // block, or an empty place in a text, and the lines show
-            // those also when a heading is drawn as an image
-            // (`a_heading_drawn_as_an_image_is_a_target_too`) or an
-            // `<a id>` is in the alt text of a picture. The branch keeps
-            // the view and the history as they are if one does.
-            Err(_) => Err(Missing::Shown),
+        }
+        self.arrived(file, layout);
+        Ok(())
+    }
+
+    /// What a jump to a place in file `file` leaves behind it: no selected
+    /// link, and the file the reader went to.
+    pub(super) fn arrived(&mut self, file: usize, layout: &Layout) {
+        // As in a browser, Tab goes on from the target, not from the link
+        // that was followed: the first stop on the screen is the next.
+        let doc = doc!(self);
+        doc.links.selected = None;
+        if layout.status.files.several() {
+            doc.went = Some(Went {
+                file,
+                top: layout.view.top(),
+            });
         }
     }
 
@@ -917,7 +933,7 @@ impl State {
 
     /// Where the reader is in file `from` of the view on top, as a place to
     /// come back to.
-    fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
+    pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
         Some(Back {

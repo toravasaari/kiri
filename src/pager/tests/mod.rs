@@ -42,6 +42,7 @@ mod files;
 mod first_showing;
 mod following;
 mod forward;
+mod go_to_line;
 mod going_on;
 mod growing;
 mod harness;

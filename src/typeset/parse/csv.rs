@@ -56,7 +56,7 @@ pub fn parse(source: &str, separator: Separator) -> Result<Document, TooWide> {
 
 /// The table in `source`, which a capped view shows with at most
 /// `max_cells` cells, and a note of the rows it leaves out after it.
-fn parse_at_most(
+pub(crate) fn parse_at_most(
     source: &str,
     separator: Separator,
     max_cells: usize,

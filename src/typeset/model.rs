@@ -149,6 +149,12 @@ impl SourceMap {
         self.places.insert(path, place);
     }
 
+    /// Every block that has a place, with its path, in the order of the
+    /// paths.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&Vec<usize>, &Place)> {
+        self.places.iter()
+    }
+
     /// Where the block at `path` was written, if it is known.
     pub fn get(&self, path: &[usize]) -> Option<&Place> {
         self.places.get(path)
