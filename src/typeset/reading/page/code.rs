@@ -108,9 +108,6 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
-/// A space, which draws nothing.
-const BLANK: &str = " ";
-
 impl Flow<'_> {
     /// How a code block at `x`, at least `width` pixels wide, is set.
     fn code_set(&self, x: f32, width: f32) -> CodeSet {
@@ -192,8 +189,9 @@ impl Flow<'_> {
         let size = look.size;
         let set = self.code_set(x, width);
         let padding = set.padding;
-        let runs = self.code_runs(language, code, 0, None).0;
-        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        let (runs, _, last_break) = self.code_runs(language, code, 0, None);
+        let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        paragraph.last_break = last_break;
         let (_, natural) = paragraph.content_widths();
         let (banded, block_width) = set.frame(natural, width);
         let draw = move |flow: &mut Self| {
@@ -258,12 +256,13 @@ impl Flow<'_> {
         let stretch = &code[start..end];
         let open = self.open.take();
         let from = open.as_ref().and_then(|open| open.highlight.as_ref());
-        let (runs, after) = self.code_runs(language, stretch, start, from);
+        let (runs, after, last_break) = self.code_runs(language, stretch, start, from);
         let natural = match &open {
             Some(open) => open.natural,
             None => self.natural_width(code, &set.style),
         };
-        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        paragraph.last_break = last_break;
         let (banded, block_width) = set.frame(natural, width);
         let padding = set.padding;
         self.open = (!last).then(|| Open::after(open.as_ref(), stretch, after, natural));
@@ -333,7 +332,7 @@ impl Flow<'_> {
         code: &str,
         offset: usize,
         from: Option<&highlight::Saved>,
-    ) -> (Vec<Run>, Option<highlight::Saved>) {
+    ) -> (Vec<Run>, Option<highlight::Saved>, Option<Origin>) {
         let mut runs = Vec::new();
         let rows = code_rows(code, self.cursor.get().text(), offset);
         let (coloured, after) = self.highlight.lines_from(language, code, from);
@@ -361,15 +360,9 @@ impl Flow<'_> {
             }
         }
         // No line break follows the last line in the runs, so an empty one
-        // has a place only in a space of its own.
-        if let Some(from) = rows.last().and_then(|row| row.empty_line_break()) {
-            let from = Origins::from_origins([Origin {
-                shown: 0..BLANK.len() as u32,
-                ..from
-            }]);
-            push_with(&mut runs, BLANK, &Run::default(), from);
-        }
-        (runs, after)
+        // has no byte of the text: its break is told apart from the runs.
+        let last_break = rows.last().and_then(|row| row.empty_line_break());
+        (runs, after, last_break)
     }
 
     /// The language label of a code block `block_width` pixels wide whose
