@@ -42,6 +42,8 @@ pub fn piece_on_row(top: f32, height: f32, row: u16, cell_height: f32, fallback:
     // first at or after it, to be sure of the float arithmetic of `within`.
     let first = ((top / cell_height) - 0.5).ceil().max(0.0) as u16;
     let holds_middle = (first.saturating_sub(1)..=first.saturating_add(1)).any(within);
-    let own = ((top + height / 2.0) / cell_height).floor() as u16;
-    !holds_middle && row == own
+    // Compared as floats: a piece above the picture has a negative row,
+    // which a cast to u16 would turn into row 0.
+    let own = ((top + height / 2.0) / cell_height).floor();
+    !holds_middle && f32::from(row) == own
 }

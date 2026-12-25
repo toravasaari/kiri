@@ -43,3 +43,11 @@ fn a_piece_over_no_row_middle_is_on_the_row_of_its_middle_only_when_asked() {
     assert!(piece_on_row(12.0, 15.0, 0, 20.0, true));
     assert!(!piece_on_row(12.0, 15.0, 1, 20.0, true));
 }
+
+#[test]
+fn a_piece_wholly_above_the_picture_is_on_no_row_even_with_the_fallback() {
+    // Rows 20 pixels high: the piece from -30 to -25 is above row 0, and its
+    // middle, -27.5, is above it too.
+    assert!(!piece_on_row(-30.0, 5.0, 0, 20.0, true));
+}
+
