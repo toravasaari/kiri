@@ -296,8 +296,7 @@ mod tests {
         proptest::collection::vec(pieces, 1..24).prop_map(|pieces| pieces.concat())
     }
 
-    /// Whether `document` is a CSV whose header gives no labels, or no rows
-    /// to give them to.
+    /// Whether `document` is a CSV whose header gives no labels.
     fn unlabelled(document: &Document) -> bool {
         let Some(Block::Table(table)) = document.blocks.first() else {
             return false;
@@ -309,7 +308,7 @@ mod tests {
         rows.texts(0..1, |_, _, text| {
             empty &= source_lines::draws_nothing(text)
         });
-        empty || rows.len() == 1
+        empty
     }
 
     /// The first line of `document` that is not gone to, in `width` columns.
