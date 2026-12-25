@@ -91,7 +91,7 @@ fn link(
     if kind.as_ref() != b"Link" || flags & NOT_SHOWN != 0 {
         return None;
     }
-    let pieces = pieces(annotation, sheet)?;
+    let pieces = pieces(pdf, annotation, sheet)?;
     let target = match action(annotation)? {
         Action::GoTo(destination) => LinkTarget::Page(destinations.page(pdf, &destination)?),
         Action::Address(bytes) => LinkTarget::Address(address(bytes.as_bytes())?),
@@ -151,23 +151,27 @@ impl Sheet {
 /// The pieces of the link `annotation` that are on the page: its
 /// `QuadPoints` when they are whole and lie in its rectangle, and otherwise
 /// the rectangle. `None` when it has no rectangle or nothing is on the page.
-fn pieces(annotation: &Dict<'_>, sheet: &Sheet) -> Option<Vec<Piece>> {
+fn pieces(pdf: &Document, annotation: &Dict<'_>, sheet: &Sheet) -> Option<Vec<Piece>> {
     let rect = annotation.get::<PdfRect>("Rect")?;
     let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
     if !rect.is_finite() {
         return None;
     }
-    let quads = quads(annotation, rect).unwrap_or_else(|| vec![rect]);
+    let quads = quads(pdf, annotation, rect).unwrap_or_else(|| vec![rect]);
     let pieces: Vec<Piece> = quads.iter().filter_map(|&quad| sheet.piece(quad)).collect();
     (!pieces.is_empty()).then_some(pieces)
 }
 
 /// The rectangles round the `QuadPoints` of `annotation`, the first
-/// [`MOST_PIECES`] of them; `None` when it has none, or some are not whole
-/// or lie outside `rect`.
-fn quads(annotation: &Dict<'_>, rect: Rect) -> Option<Vec<Rect>> {
+/// [`MOST_PIECES`] of them; `None` when it has none, or some are not whole,
+/// have a point that is no number or lie outside `rect`.
+fn quads(pdf: &Document, annotation: &Dict<'_>, rect: Rect) -> Option<Vec<Rect>> {
     let points = annotation.get::<Array<'_>>("QuadPoints")?;
-    let points: Vec<f32> = points.iter::<f32>().take(8 * MOST_PIECES).collect();
+    // `iter::<f32>` would end at an item that is no number, as if the points
+    // ended there.
+    let number = |point| Some(resolved(pdf, point)?.into_number()?.as_f32());
+    let points = points.raw_iter().take(8 * MOST_PIECES).map(number);
+    let points: Vec<f32> = points.collect::<Option<_>>()?;
     let room = rect.inset(SLACK);
     let quads = points.chunks(8).map(|quad| {
         let finite = quad.len() == 8 && quad.iter().all(|at| at.is_finite());

@@ -109,6 +109,13 @@ fn the_quads_of_a_link_are_its_pieces_when_they_lie_in_its_rectangle() {
     assert_eq!(link(&format!("{upper} 10 20 40 20")), whole);
     let huge = "9".repeat(60);
     assert_eq!(link(&format!("{upper} {huge} 20 40 20 40 30 10 30")), whole);
+    // Something that is no number after a whole quad, and inside one.
+    assert_eq!(link(&format!("{upper} /no {lower}")), whole);
+    assert_eq!(
+        link(&format!("{upper} 10 20 (no) 40 20 40 30 10 30")),
+        whole
+    );
+    assert_eq!(link(&format!("{upper} {lower} 99 0 R")), whole);
     assert_eq!(link(""), whole);
 }
 
