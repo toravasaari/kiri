@@ -223,7 +223,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     if let Some(terminal) = terminal {
         let protocol = match terminal {
             Some(terminal) => format!("{}, from {}", caps.graphics.name(), code(terminal)),
-            None => format!("{}, the terminal tells no version", caps.graphics.name()),
+            None => format!("{}, the terminal reports no version", caps.graphics.name()),
         };
         row(out, &["Graphics protocol", &protocol])?;
     }
@@ -318,7 +318,7 @@ fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt
     let why = facts::block_why(blocks.terminal.as_deref());
     let why = match &blocks.terminal {
         Some(terminal) => format!("{}: {why}", code(terminal)),
-        None => format!("the terminal told no name: {why}"),
+        None => format!("the terminal reported no name: {why}"),
     };
     row(out, &["Block characters, why", &why])?;
     let told_fg_bg = matches!(caps.foreground, Some(Color::Rgb(..)))
@@ -328,10 +328,10 @@ fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt
         Depth::True => "24-bit",
         Depth::C256 => "256 colours, the nearest of the 256",
         Depth::C16 if own => "16 colours, the terminal's own",
-        Depth::C16 => "16 colours, Tango's, as the terminal did not tell its own",
+        Depth::C16 => "16 colours, Tango's, as the terminal did not report its own",
         Depth::Gray => "grey, the 256 palette's greys",
         Depth::Mono if told_fg_bg => "black and white, the terminal's own colours",
-        Depth::Mono => "black and white, assumed colours, as the terminal did not tell its own",
+        Depth::Mono => "black and white, assumed colours, as the terminal did not report its own",
     };
     row(out, &["Block colours", colours])
 }
@@ -342,7 +342,9 @@ fn carrier_text(carrier: &Carrier) -> String {
     match (&carrier.name, carrier.wraps_graphics) {
         (None, false) => "none".into(),
         (Some(name), true) => format!("{}: graphics wrapped in its passthrough", code(name)),
-        (None, true) => "tmux, which tells no version: graphics wrapped in its passthrough".into(),
+        (None, true) => {
+            "tmux, which reports no version: graphics wrapped in its passthrough".into()
+        }
         _ => "a carrier that passes no graphics".into(),
     }
 }
@@ -357,7 +359,7 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), true) if caps.carrier.wraps_graphics => {
             "yes, sixel, drawn through tmux, in the pager: every image row is drawn as a slice \
              one cell high, at the pane's place; \
-             tmux hooks tell kiri when the pane moves"
+             tmux hooks notify kiri when the pane moves"
         }
         (Graphics::Sixel(_), true) if also_kitty => {
             "yes, sixel: every image row is drawn as a slice one cell high; the terminal also \
@@ -888,7 +890,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("| Block colours | 16 colours, Tango's, as the terminal did not tell"),
+            text.contains("| Block colours | 16 colours, Tango's, as the terminal did not report"),
             "{text}"
         );
         let told = Capabilities {
@@ -906,7 +908,7 @@ mod tests {
             ),
             (
                 Depth::Mono,
-                "| Block colours | black and white, assumed colours, as the terminal did not tell its own |",
+                "| Block colours | black and white, assumed colours, as the terminal did not report its own |",
             ),
         ] {
             let caps = Capabilities {
@@ -1052,7 +1054,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("hooks tell kiri when the pane moves"),
+            text.contains("hooks notify kiri when the pane moves"),
             "{text}"
         );
         assert!(

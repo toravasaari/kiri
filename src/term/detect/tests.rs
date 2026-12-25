@@ -2355,7 +2355,7 @@ fn doctor_says_blocks_were_chosen_and_why_the_set_is_what_it_is() {
     );
     assert!(
         report.contains(
-            "| Block characters, why | the terminal told no name: Half blocks and quadrants"
+            "| Block characters, why | the terminal reported no name: Half blocks and quadrants"
         ),
         "{report}"
     );

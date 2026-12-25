@@ -1029,7 +1029,7 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
         }
     }));
     assert!(
-        unknown.contains("| Graphics protocol | kitty, the terminal tells no version |"),
+        unknown.contains("| Graphics protocol | kitty, the terminal reports no version |"),
         "{unknown}"
     );
 }
@@ -1100,7 +1100,7 @@ fn the_report_tells_sixel_behind_tmux_with_no_place_shows_alt_text() {
 fn the_report_tells_a_sixel_terminal_that_tells_no_version() {
     let report = report_with_graphics(Graphics::Sixel(SixelGraphics::unknown(None)));
     assert!(
-        report.contains("| Graphics protocol | sixel, the terminal tells no version |"),
+        report.contains("| Graphics protocol | sixel, the terminal reports no version |"),
         "{report}"
     );
 }
@@ -1341,7 +1341,7 @@ fn the_report_names_the_carrier_and_what_it_wraps() {
     let unnamed = report_with_carrier(Carrier::tmux());
     assert!(
         unnamed.contains(
-            "| Carrier | tmux, which tells no version: graphics wrapped in its passthrough |"
+            "| Carrier | tmux, which reports no version: graphics wrapped in its passthrough |"
         ),
         "{unnamed}"
     );
