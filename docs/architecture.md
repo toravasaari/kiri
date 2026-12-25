@@ -47,86 +47,84 @@ design decision. It is what lets a browser view, pixel rendering or other
 terminals arrive later as new backends instead of rewrites.
 
 A file given on the command line need not be Markdown: `src/typeset/input.rs`
-tells an image from a document by its extension and first bytes, and an
-image skips the parser and is drawn on its own, as large as fits the
+distinguishes an image from a document by its extension and first bytes, and
+an image skips the parser and is drawn on its own, as large as fits the
 window. Only a Markdown extension makes a file Markdown; any other text is
-shown as it is, as `--format text` shows it (below). A CSV or TSV file, told
-by its extension or by `--format csv` or `--format tsv`, goes through a parser
-of its own, `src/typeset/parse/csv.rs`, into a document of one table, so the
-backends draw it as any other table. That table keeps the file's text and
-where each row starts in it, and makes the cells of rows only when they are
-asked for; the document's text reads a cell from the same text by its
-number, so a search in a large file makes no cells. The table holds every
-row. The pager's cell layout lays a table of more rows than a stretch out a
-stretch of rows at a time (`src/typeset/layout/rows.rs`), with the widths of
-its columns chosen at its first stretch from what they ask for over all its
-rows: a CSV's as its parse found them in its one pass (`ColumnTexts`), a
-Markdown table's when it has at most 20 000 cells, and otherwise its first
-stretch's until `:w`. It only measures the stretches far
-from the view; print mode and reading mode lay a table out whole, and show a
-large one capped, its first 100 000 cells and a note of the rows left out
-(`Table::capped`).
-A Mermaid file becomes a document of one Mermaid code block, whose
-diagram is drawn as in any document and then shown on its own as an
-image file is, or the document is shown when it is not drawn.
-Text that is not Markdown, which is any other text file and what
-`--format text` names, skips the parser too: the file becomes a document of
-one code block, in the language its name or extension names when the
-highlighter has a grammar for it (`Makefile`, `.gitignore`, `config.yaml`),
-so it is highlighted, wrapped and paged as any code block is, and without
-highlighting otherwise (`notes.txt`, `LICENSE`). The block is marked as a
-whole file, so that it is drawn bare, without the background band, padding
-and language label that set a code block off in a Markdown document.
-Plain output, without styling, gets the file as it is instead, from
-`src/frontend/print.rs`. A file whose name tells no language is looked at
-by `sniff` in `src/typeset/input.rs`, which knows the formats whose first
-characters Markdown cannot reasonably have (JSON, JSON Lines, a unified
-diff, a shebang, XML and HTML), for highlighting only.
+shown as it is, as `--format text` shows it (below). A CSV or TSV file,
+recognised by its extension or by `--format csv` or `--format tsv`, goes
+through a parser of its own, `src/typeset/parse/csv.rs`, into a document of
+one table, so the backends draw it as any other table. That table keeps the
+file's text and where each row starts in it, and makes the cells of rows only
+when they are asked for; the document's text reads a cell from the same text
+by its number, so a search in a large file makes no cells. The table holds
+every row. The pager's cell layout lays a table of more rows than a stretch
+out a stretch of rows at a time (`src/typeset/layout/rows.rs`), with the
+widths of its columns chosen at its first stretch from what they ask for over
+all its rows: a CSV's as its parse found them in its one pass (`ColumnTexts`),
+a Markdown table's when it has at most 20 000 cells, and otherwise its first
+stretch's until `:w`. It only measures the stretches far from the view; print
+mode and reading mode lay a table out whole, and show a large one capped, its
+first 100 000 cells and a note of the rows left out (`Table::capped`). A
+Mermaid file becomes a document of one Mermaid code block, whose diagram is
+drawn as in any document and then shown on its own as an image file is, or the
+document is shown when it is not drawn. Text that is not Markdown, which is
+any other text file and what `--format text` names, skips the parser too: the
+file becomes a document of one code block, in the language its name or
+extension names when the highlighter has a grammar for it (`Makefile`,
+`.gitignore`, `config.yaml`), so it is highlighted, wrapped and paged as any
+code block is, and without highlighting otherwise (`notes.txt`, `LICENSE`).
+The block is marked as a whole file, so that it is drawn bare, without the
+background band, padding and language label that set a code block off in a
+Markdown document. Plain output, without styling, gets the file as it is
+instead, from `src/frontend/print.rs`. A file whose name does not show its
+language is looked at by `sniff` in `src/typeset/input.rs`, which knows the
+formats whose first characters Markdown cannot reasonably have (JSON, JSON
+Lines, a unified diff, a shebang, XML and HTML), for highlighting only.
 
 The document can also come from standard input, which errors call
 `<stdin>`, or from a directory, which stands for its README. Both are
 resolved in `src/frontend/open.rs`, before `src/typeset/input.rs` looks at
 the bytes, so an image piped in is shown on its own as well. Neither has a
-name to tell what it is, so they stay Markdown unless `--format` says
-otherwise: a README without an extension always, and standard input unless
-`sniff` finds one of the formats above in it. A pipe given by its path,
-as `kiri <(git diff)` gives one, is not a regular file and is read as
-standard input is.
+name that shows what it is, so they stay Markdown unless `--format` sets
+another format: a README without an extension always, and standard input
+unless `sniff` finds one of the formats above in it. A pipe given by its path,
+as `kiri <(git diff)` gives one, is not a regular file and is read as standard
+input is.
 
 Several files on the command line are shown one after another, each under
 a header that names it. Each is read as it would be on its own, and a file
-that cannot be read or shown is told about while the others are still
-shown. In the document model they are `File`s, each a name and a document;
-an image file, or a diagram file that is drawn, is a document of one
+that cannot be read or shown is reported while the others are still shown. In
+the document model they are `File`s, each a name and a document; an image
+file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
-name. A PDF on its own is a document of one `Block::PdfPage` a page, which
-the worker draws ([PDF pages](pdf.md)); it is not among several files. The
-layout gives each file its header, and marks each line with the
-block it comes from; the header has a block of its own. The documents'
-images load together, each document's relative to its own directory, under
-keys that carry the document's number among the files. With paging
-`auto`, the files go to the pager when their rows together are longer than
-the window, whatever they are, as one document does; images and diagrams
-are no exception. The pager then shows them as one stream, headers and all,
-so a search finds a term in any of them. Whether it opens is decided from
-the image files' sizes, which are read from their headers without decoding
-a pixel (an SVG is parsed instead) and laid out as the pixels would be.
-Reading a size still reads the whole file, up to the size limit, before its
-header is parsed, though one file at a time (`read_size_as` in
-`src/typeset/images/decode.rs`). A file whose body is broken is counted at
-its header's size, and the pager shows it as an error once kiri reads it, near
-the view or sooner when the budget has room, and its load fails; the frontend tells why once the pager has quit, with
-a failure status. An image file among several is a job of the pager's loads,
+name. A PDF on its own is a document of one `Block::PdfPage` a page, which the
+worker draws ([PDF pages](pdf.md)); it is not among several files. The layout
+gives each file its header, and marks each line with the block it comes from;
+the header has a block of its own. The documents' images load together, each
+document's relative to its own directory, under keys that carry the document's
+number among the files. With paging `auto`, the files go to the pager when
+their rows together are longer than the window, whatever they are, as one
+document does; images and diagrams are no exception. The pager then shows them
+as one stream, headers and all, so a search finds a term in any of them.
+Whether it opens is decided from the image files' sizes, which are read from
+their headers without decoding a pixel (an SVG is parsed instead) and laid out
+as the pixels would be. Reading a size still reads the whole file, up to the
+size limit, before its header is parsed, though one file at a time
+(`read_size_as` in `src/typeset/images/decode.rs`). A file whose body is
+broken is counted at its header's size, and the pager shows it as an error
+once kiri reads it, near the view or sooner when the budget has room, and its
+load fails; the frontend reports the reason once the pager has quit, with a
+failure status. An image file among several is a job of the pager's loads,
 read near the view and let go of by the budget like a picture of a document
 (`Fetch::Path` in `src/load/jobs.rs`, `Wanted::File` in
 `src/typeset/images/plan.rs`). When the files are printed, including when no
 screen can open, an image file is read only as it is shown, so that no more
-than one is held, about 150 MB for 24 photos of 4845 by 2980 pixels.
-An image file or a diagram file given alone is one file among one: the
-pager shows it as a document on its own, without a header, and has nothing
-to reload. A document given alone goes the same way, with a few differences
-from several files: the pager reads it again when it changes, if it is a
-regular file, and the warnings about it are told without its name.
+than one is held, about 150 MB for 24 photos of 4845 by 2980 pixels. An image
+file or a diagram file given alone is one file among one: the pager shows it
+as a document on its own, without a header, and has nothing to reload. A
+document given alone goes the same way, with a few differences from several
+files: the pager reads it again when it changes, if it is a regular file, and
+the warnings about it are shown without its name.
 
 There is one terminal backend, not one per terminal. It lays the model out
 as styled lines of a fixed width, then writes those as bytes. What it may
@@ -134,23 +132,23 @@ use comes from the capabilities it is given: plain text for pipes, colours
 and attributes for any modern terminal, and kitty's protocols on top where
 they work.
 
-Each styled line also says which block of the document it comes from. The
-layout keeps a table of the blocks, and a line holds only a small number
-that points into it. The table says which file a block is in and where in
-its document it is, as a path: its number among the top-level blocks, then
-one number into a `<details>`, quote or alert (the number of the block
-inside it), or two numbers into a list (the item, then the block in the
-item). So the second block inside the first `<details>` has the place 0, 1,
-and the first block of the second item of a list that is the third block
-of the document has 2, 1, 0. A list item is not a block and has no place
-of its own. The model says this once: `Block::contents` names the blocks
-that hold other blocks, `Block::children` gives each block inside one with
-its steps, and `Document::blocks` lists every block with its place. New code
-that walks the blocks of a document uses them, not a match of its own. Two
-places still have one: the image plan (`src/typeset/images/plan.rs`) and the
-layout's marks. The summary of a `<details>` block belongs to that block. A
-file's header has a block of its own with no place in the document. The
-blank lines between blocks, and between two files, belong to none. A number means
+Each styled line also records which block of the document it comes from. The
+layout keeps a table of the blocks, and a line holds only a small number that
+points into it. The table records which file a block is in and where in its
+document it is, as a path: its number among the top-level blocks, then one
+number into a `<details>`, quote or alert (the number of the block inside it),
+or two numbers into a list (the item, then the block in the item). So the
+second block inside the first `<details>` has the place 0, 1, and the first
+block of the second item of a list that is the third block of the document has
+2, 1, 0. A list item is not a block and has no place of its own. This is
+defined in one place in the model: `Block::contents` names the blocks that
+hold other blocks, `Block::children` gives each block inside one with its
+steps, and `Document::blocks` lists every block with its place. New code that
+walks the blocks of a document uses them, not a match of its own. Two places
+still have one: the image plan (`src/typeset/images/plan.rs`) and the layout's
+marks. The summary of a `<details>` block belongs to that block. A file's
+header has a block of its own with no place in the document. The blank lines
+between blocks, and between two files, belong to none. A number means
 something only for the layout it came from, so a caller that keeps a place
 across a new layout, as the pager does when the window is resized, compares
 the blocks themselves.
@@ -169,48 +167,48 @@ or the larger piece of source it was read from, such as one HTML block that
 holds several blocks. A note that kiri adds, an error and the header of a
 file have none. The layout's table of blocks does not copy it; a caller that
 needs it asks the document, by file and path. The map takes no part when
-two documents are compared for equality or hashed, because it says where a
+two documents are compared for equality or hashed, because it records where a
 block was written and not what the document is, so a block that only moves
-down the file stays the same block. `src/typeset/compare.rs` compares an
-old document with a new one by the hash of each block (`Document::hashes`,
-made once for each version): it finds the blocks that stayed as they were,
-then pairs the blocks of the same kind that stand in the gaps between them
-as changed, and calls the rest removed or added. A block with the hash it had
-has stayed with everything inside it, and the comparison does not look
-inside it. When a block that changed holds other blocks, such as a quote or
-a list, the blocks inside are compared the same way. The result is told by
-place, so that a caller can ask what became of a block of the new document
-or which blocks are gone; a block inside one that stayed is told from it.
-The layout's table has to use the same places for the blocks inside quotes,
-alerts and lists too once it marks them.
+down the file stays the same block. `src/typeset/compare.rs` compares an old
+document with a new one by the hash of each block (`Document::hashes`, made
+once for each version): it finds the blocks that stayed as they were, then
+pairs the blocks of the same kind that stand in the gaps between them as
+changed, and calls the rest removed or added. A block with the hash it had has
+stayed with everything inside it, and the comparison does not look inside it.
+When a block that changed holds other blocks, such as a quote or a list, the
+blocks inside are compared the same way. The result is given by place, so that
+a caller can ask what became of a block of the new document or which blocks
+are gone; for a block inside one that stayed, the answer comes from the outer
+block. The layout's table has to use the same places for the blocks inside
+quotes, alerts and lists too once it marks them.
 
 A place in the shown documents is a `Pos` (`src/typeset/position.rs`): the
 file, the block's path and where in the block, such as byte 12 of its second
 text. It is never a line number or the address of a page, which belong to one
 layout. A stretch of a document is a `Range<Pos>`, and the order of places is
 the order of the document, with the end of a quote or a list after everything
-inside it. What a document says as text is asked of the model, not of a
-layout: `src/typeset/text.rs` gives the texts of each block and their
-numbers (a layout asks it which text it is laying out, and counts none
-itself), a term found in them and the text between two places, and
-`src/typeset/targets.rs` the links and embeds as ranges, with where each link
-goes as its address says (`Goes`), and the named places a link can go to: each
-heading, with its id made as GitHub makes it (`src/typeset/anchors.rs`), and
-each `<h1>` to `<h6>` inside a block of HTML (by its `id`, else as a
-Markdown heading), and each `<a id>` and `<a name>` of HTML. The contents, the
-headings as a flat list of level, text and id (and, when several files are
-shown, each file above its headings), are made from those named places in
-`src/typeset/contents.rs`, which also says which entry a line of a layout is
-in. The contents bar at the window's left (`src/session/sidebar.rs`) draws
-that list as a second area of lines, one row for each heading. With the
-focus in the bar (`t`), the arrow keys, `j` `k` `h` `l`, `g` `G` and Enter move
-the selection, fold and open entries and jump to the heading, as a link to it
-does, so Backspace comes back. A click in the document and a search give the focus
-back to the document, as a view opened over the window does.
-`Document::hashes()` gives the hash of every block and list item by path,
-for finding out what changed between two versions. The search looks in
-this text, and `Laid` (`src/typeset/laid.rs`, from `src/typeset/locate.rs`) says
-where a range of it is shown, or why it is not.
+inside it. The text of a document comes from the model, not from a layout:
+`src/typeset/text.rs` gives the texts of each block and their numbers (a
+layout asks it which text it is laying out, and counts none itself), a term
+found in them and the text between two places, and `src/typeset/targets.rs`
+the links and embeds as ranges, with where each link goes by its address
+(`Goes`), and the named places a link can go to: each heading, with its id
+made as GitHub makes it (`src/typeset/anchors.rs`), and each `<h1>` to `<h6>`
+inside a block of HTML (by its `id`, else as a Markdown heading), and each `<a
+id>` and `<a name>` of HTML. The contents, the headings as a flat list of
+level, text and id (and, when several files are shown, each file above its
+headings), are made from those named places in `src/typeset/contents.rs`,
+which also finds which entry a line of a layout is in. The contents bar at the
+window's left (`src/session/sidebar.rs`) draws that list as a second area of
+lines, one row for each heading. With the focus in the bar (`t`), the arrow
+keys, `j` `k` `h` `l`, `g` `G` and Enter move the selection, fold and open
+entries and jump to the heading, as a link to it does, so Backspace comes
+back. A click in the document and a search give the focus back to the
+document, as a view opened over the window does. `Document::hashes()` gives
+the hash of every block and list item by path, for finding out what changed
+between two versions. The search looks in this text, and `Laid`
+(`src/typeset/laid.rs`, from `src/typeset/locate.rs`) finds where a range of
+it is shown, or why it is not.
 
 The pager shows the same styled lines on the terminal's alternate screen.
 `src/session/view.rs` chooses the lines that fit in the window, a scaled
@@ -242,19 +240,17 @@ warning line;
 `src/session/files.rs` finds where each of several files starts from the
 places the lines show, which it asks the layout's map, so the status line
 names the file at the top of the view and `:n` and `:p` move from one
-file's start to another's, and tells where each file's header is, which the
+file's start to another's, and finds where each file's header is, which the
 layout recorded with a one-row form of it (the sticky row the frame puts over
 the top row once the name is scrolled past, when the `sticky_header` setting
-is on; `src/session/view.rs` says how
-many top rows that covers, so that jumps land below it); the names
-and the count are those of the sources in the session
-(`src/session/sources.rs`), which `src/frontend/pager.rs` makes from the
-files given and the pager's loop owns, and a reload brings the source's
-version forward; `src/session/status.rs` makes the status line as styled
-spans (a line of its own, a badge and the keys of the bar, while the contents
-bar has the focus), and
-`src/session/warnings.rs` the line of text above the status line that tells
-the first warning; the session makes each frame a scene
+is on; `src/session/view.rs` gives how many top rows that covers, so that
+jumps land below it); the names and the count are those of the sources in the
+session (`src/session/sources.rs`), which `src/frontend/pager.rs` makes from
+the files given and the pager's loop owns, and a reload brings the source's
+version forward; `src/session/status.rs` makes the status line as styled spans
+(a line of its own, a badge and the keys of the bar, while the contents bar
+has the focus), and `src/session/warnings.rs` the line of text above the
+status line that shows the first warning; the session makes each frame a scene
 (`src/session/frame.rs`) and the terminal layer's presenter
 (`src/present/presenter.rs`) writes it; `src/pager/mod.rs` lays the document
 out again when the window changes size or when `r` reloads it. For that the
@@ -262,60 +258,59 @@ pager is given `SourceFiles`, as it is given a `Terminal` for keys: the loop
 builds the job of reading the source again from the session
 (`Session::reread`: the file's path and how to read it, `Reread`), and
 `SourceFiles` runs it, which gives the document and the images again. The
-pager keeps its place as a place of the document: it compares the old
-document with the new one, and `Align` (`src/typeset/align.rs`) takes the
-place at the top of the view to the new version, so a block added above the
-view does not move it. A block that changed keeps the same text and offset as
-far as the new block has them, and when the block at the top is gone, the view
-goes to the next block that is still there. The current match of a search
-moves the same way, and so do the scroll and the selection of the bands of
-reading mode, each told by the block it shows. A new layout of the same
-document, after a resize, `M` or an image that came, puts the view where its
-place was too: in text mode the top line is the one that shows the first
-character of the line that was on top; in reading mode it is the same
-paragraph and as many lines into it. A view at the end of the document goes to the new end, so a document
+pager keeps its place as a place of the document: it compares the old document
+with the new one, and `Align` (`src/typeset/align.rs`) takes the place at the
+top of the view to the new version, so a block added above the view does not
+move it. A block that changed keeps the same text and offset as far as the new
+block has them, and when the block at the top is gone, the view goes to the
+next block that is still there. The current match of a search moves the same
+way, and so do the scroll and the selection of the bands of reading mode, each
+identified by the block it shows. A new layout of the same document, after a
+resize, `M` or an image that came, puts the view where its place was too: in
+text mode the top line is the one that shows the first character of the line
+that was on top; in reading mode it is the same paragraph and as many lines
+into it. A view at the end of the document goes to the new end, so a document
 that grew shows what was added. Following on auto then moves the view to a
 change: `src/session/changes.rs` finds the runs of blocks that changed or were
 added, as ranges of the new version, and the place of a removal with neither
 beside it, as an empty range. A change is of the innermost block: a paragraph
-that changed in a list is the change, not the whole list. It chooses one as the
-follow jump setting says, and the lines of that change get a lighter
-background for a moment (`Paint::Tint`, painted for both layouts in
-`src/typeset/layers.rs`), fading out through
-`src/session/fade.rs`. The tint is of the range, so a resize, `M` or `W` does
-not take it off, and a change in a part of the layout that is not laid out yet
-keeps its tint until it has lines. While the pager follows the document, the
-session says what is watched (`Session::watches`: the file, every 100 ms, a
-poll's time, since how it looked when it was read), and the loop's `Watcher`
-looks at it through `SourceFiles` once a poll's time is over since the last
-look, not on every turn: a key that comes before the poll's time is over, or
-a step of a fade, does not look at the file again. It reads the document
-again once a change still looks the same a poll's time after it was first
-seen, so that a file caught half written is not shown. The local image files
-of a followed document are watched the same way: the pager's loop lists them
-beside the session's watches (`src/pager/watching.rs`, from the stamps the
-reload keeps), and a changed or removed one starts the same reload, which loads
-that image again. The configuration file is watched whether or not anything is
-followed, once a second (`Watched::Settings`, from the path and look that the
-frontend gives the session when the file was a regular file or not there at
-the start). A change that a second look finds the same, a file that was not there
-and now is, or one that was there and is gone (an editor that saves by
-removing it and writing it anew is waited for, as a half-written file is),
-asks the loop to resolve the settings again with the
-resolver that the frontend keeps (`Effect::CheckSettings`); the frontend
-compares them key by key with the settings in effect, which are those the run
-started with, and `src/session/settings_change.rs` handles what differs by the
-class of each change: for now every class is told in the warning line, naming
-the keys and saying that they take effect when kiri is started again. The
-theme's files are watched the same way (`Watched::Theme`), listed by the
-pager's loop as the images are: the path the latest resolving gave the theme
-(`Resolved::theme_path`) and `theme.toml` of the configuration directory,
-each only when it is a regular file or not there. The resolver's answer
-carries the new list, so the watch follows the `theme` key; the theme loaded
-is compared with the one in effect, which is how a change in the file shows
-as the key `theme`. The terminal itself,
-the alternate screen, raw mode and reading keys from the controlling
-terminal, is opened in `src/term/screen.rs`.
+that changed in a list is the change, not the whole list. It chooses one by
+the follow jump setting, and the lines of that change get a lighter background
+for a moment (`Paint::Tint`, painted for both layouts in
+`src/typeset/layers.rs`), fading out through `src/session/fade.rs`. The tint
+is of the range, so a resize, `M` or `W` does not take it off, and a change in
+a part of the layout that is not laid out yet keeps its tint until it has
+lines. While the pager follows the document, the session lists what is watched
+(`Session::watches`: the file, every 100 ms, a poll's time, since how it
+looked when it was read), and the loop's `Watcher` looks at it through
+`SourceFiles` once a poll's time is over since the last look, not on every
+turn: a key that comes before the poll's time is over, or a step of a fade,
+does not look at the file again. It reads the document again once a change
+still looks the same a poll's time after it was first seen, so that a file
+caught half written is not shown. The local image files of a followed document
+are watched the same way: the pager's loop lists them beside the session's
+watches (`src/pager/watching.rs`, from the stamps the reload keeps), and a
+changed or removed one starts the same reload, which loads that image again.
+The configuration file is watched whether or not anything is followed, once a
+second (`Watched::Settings`, from the path and look that the frontend gives
+the session when the file was a regular file or not there at the start). A
+change that a second look finds the same, a file that was not there and now
+is, or one that was there and is gone (an editor that saves by removing it and
+writing it anew is waited for, as a half-written file is), asks the loop to
+resolve the settings again with the resolver that the frontend keeps
+(`Effect::CheckSettings`); the frontend compares them key by key with the
+settings in effect, which are those the run started with, and
+`src/session/settings_change.rs` handles what differs by the class of each
+change: for now every class is shown in the warning line, which names the keys
+and adds that they take effect when kiri is started again. The theme's files
+are watched the same way (`Watched::Theme`), listed by the pager's loop as the
+images are: the path the latest resolving gave the theme
+(`Resolved::theme_path`) and `theme.toml` of the configuration directory, each
+only when it is a regular file or not there. The resolver's answer carries the
+new list, so the watch follows the `theme` key; the theme loaded is compared
+with the one in effect, which is how a change in the file shows as the key
+`theme`. The terminal itself, the alternate screen, raw mode and reading keys
+from the controlling terminal, is opened in `src/term/screen.rs`.
 
 A reload shows the new text at once. `SourceFiles` looks at the file, which is
 before it reads it, so that a change made meanwhile counts, then reads and
@@ -356,46 +351,43 @@ once, by `Capabilities::places_bands` (kitty's graphics, not through tmux), in
 the function `loading` in `src/typeset/layout/mod.rs`, which the text layout
 and reading mode both call: on a terminal that places none, the lines hold no
 band, and so the writer, the presenter and the test model `Seen` have nothing
-to draw or to ask. The status line says `[rendering: 1/3]` in place of the name
-meanwhile. The images in view load first, then the nearest: the line that
+to draw or to ask. The status line shows `[rendering: 1/3]` in place of the
+name meanwhile. The images in view load first, then the nearest: the line that
 carries a band knows its image and the lines that show it (a `Loading`, which
 holds the band's drawing apart: the drawing is there only where the terminal
 places bands, but the image and the lines are always there), and
 `src/session/loading.rs` orders the images by how far those lines are from the
-view, a line below before a line above, and the images no line shows, such as a
-heading's or a picture in the text, after them in the order of the document.
-The loop gives `Loads` the wanted images
-in that order after each layout, and tells it the order again at each poll,
-as the view may have moved; `Loads` hands the waiting jobs out in it. Say
-the reader is at the end when a reload adds three diagrams: the last one
-starts first. An image that comes is laid out as after a resize, but the
-top line stays the same line, so the view does not move (the pager keeps
-the image aside, as the layout uses the images, and puts it in as the
-next layout starts), and the tint of auto-follow's change stays on its
-blocks; auto-follow jumped already when the text came. A load stops when
-its image is no longer wanted: a newer reload drops it, `M` turns off the
-reading mode that wanted it, or the cells changed and the heading images
-of the old ones are not wanted any more. A diagram that failed is drawn
+view, a line below before a line above, and the images no line shows, such as
+a heading's or a picture in the text, after them in the order of the document.
+The loop gives `Loads` the wanted images in that order after each layout, and
+gives it the order again at each poll, as the view may have moved; `Loads`
+hands the waiting jobs out in it. Say the reader is at the end when a reload
+adds three diagrams: the last one starts first. An image that comes is laid
+out as after a resize, but the top line stays the same line, so the view does
+not move (the pager keeps the image aside, as the layout uses the images, and
+puts it in as the next layout starts), and the tint of auto-follow's change
+stays on its blocks; auto-follow jumped already when the text came. A load
+stops when its image is no longer wanted: a newer reload drops it, `M` turns
+off the reading mode that wanted it, or the cells changed and the heading
+images of the old ones are not wanted any more. A diagram that failed is drawn
 again only when the document is read again, not at each layout. `q`, or a
 signal, stops the programs that draw. `close_programs` in
 `src/frontend/loads.rs` waits for them to end once the pager has left its
 screen, with `kiri: closing background programs…` on standard error while that
 takes more than a second, but not for merman, which cannot stop. `Images`
 notes which outcomes came in the background; once the pager has left its
-screen, `src/frontend/pager.rs` writes the warnings of those that failed and are
-still shown, as it does before the pager opens for images loaded first.
+screen, `src/frontend/pager.rs` writes the warnings of those that failed and
+are still shown, as it does before the pager opens for images loaded first.
 
 With `initial_load = "background"`, the initial load goes the same way when
-the pager surely opens. With paging on `auto`, `src/frontend/loads.rs` tells
-that by laying the documents out, as far as the window is high, with a box
+the pager surely opens. With paging on `auto`, `src/frontend/loads.rs` finds
+that out by laying the documents out, as far as the window is high, with a box
 of three rows, `Placeholder::Rows`, for each image not loaded yet; a document
-that fits
-loads its images first, as with `wait`. Otherwise it opens the screen and
-then starts every image of the documents loading in the pager's `Loads`,
-each shown as a new image of a reload is; the image and diagram files
-among several files load before, as they have nothing else to show.
-Should the screen not open, the images load before the documents are
-printed.
+that fits loads its images first, as with `wait`. Otherwise it opens the
+screen and then starts every image of the documents loading in the pager's
+`Loads`, each shown as a new image of a reload is; the image and diagram files
+among several files load before, as they have nothing else to show. Should the
+screen not open, the images load before the documents are printed.
 
 The pager keeps one image encoder, `src/present/encoder.rs`, for as long
 as it runs, and the encoder keeps a ledger, `src/present/ledger.rs`, of
@@ -418,18 +410,18 @@ that was deleted is sent again under the same id when a row asks for it.
 The budget is soft: a frame's own sends come after its deletes, so the
 terminal can hold more than the budget until the next frame, and a screen
 that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
-of images for a screen and drop images past that without telling, which is
-why the budget is there: kitty drops every image without a placement at
-once, and then the oldest placed ones; Ghostty drops the oldest, those
-without a placement first, until the rest fit. Print mode has no budget, and sixel
+of images for a screen and drop images past that without reporting it, which
+is why the budget is there: kitty drops every image without a placement at
+once, and then the oldest placed ones; Ghostty drops the oldest, those without
+a placement first, until the rest fit. Print mode has no budget, and sixel
 images are not counted. On the placed way the budget is the same setting, but
 never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`) where the
-table of facts says the terminal stops storing images, as it does of zellij,
-which stops storing new images without a word past about 251 MB. zellij also
-lets go of every image it stores when the pane is resized or split, so after a
-resize the encoder forgets what it sent, and the page drawn whole sends the
-images again; a terminal the table does not name is taken as kitty is, with
-no limit and its images kept.
+table of facts records that the terminal stops storing images, as it does for
+zellij, which stops storing new images without an error past about 251 MB.
+zellij also lets go of every image it stores when the pane is resized or
+split, so after a resize the encoder forgets what it sent, and the page drawn
+whole sends the images again; a terminal the table does not name is taken as
+kitty is, with no limit and its images kept.
 
 kiri has a budget of its own for the pictures it holds decoded, 256 MB, apart
 from the terminal's. At the end of each round a view is on top, it notes the
@@ -460,11 +452,11 @@ a pager frame writes only the rows that changed since the last one, such as
 the status line after a key or the picture of one animation. A line taller
 than one row is written whole, and the rows it covered before are erased
 along with the rows it covers now. A frame is drawn whole, with the screen
-cleared first, when the presenter cannot tell what the screen shows: the
-first frame, a new window size, a new page background or cell size, a
-redraw the reader asked for with Ctrl-L, a frame with a loading band placed
-in it and the one after it, and the next frame after the terminal has lost
-its images, as tmux makes it do when it shows the pane again.
+cleared first, when the presenter cannot know what the screen shows: the first
+frame, a new window size, a new page background or cell size, a redraw the
+reader asked for with Ctrl-L, a frame with a loading band placed in it and the
+one after it, and the next frame after the terminal has lost its images, as
+tmux makes it do when it shows the pane again.
 
 A scene may hold several lists of lines side by side, each in an `Area`, a
 rectangle of the window. Each is written from its area's column, a row is
@@ -479,35 +471,38 @@ area: it is written after the lines of that row whenever a row of any area
 there is written, and a bar on a row no area has is written in every frame
 (and is not erased when it goes). A scene with more than one area, or with
 one that is not the whole window, is not written as a scroll. One area over
-the whole window is written as before. Which areas the window has is told by
-one map in `src/session/areas.rs`, a function of the window's size, the
-bar's width and whether the last row is the status line's, which the session's state decides, that drawing and the mouse
-both ask: the document over the whole window, or, when the contents bar
-shows, the bar's columns (30, or a third of a narrower window, or what the
-reader dragged it to) at the left and the document in the rest; the status line's row, when the window has one, is an area of its own across the bar's columns too. The reader
-can drag the bar's width, between 16 columns and half the window, with 40
-columns left for the document. The document is laid out as wide as its area
-(the window less the bar, and no wider than `--width`), so opening or closing
-the bar is a new layout, as a window's resize is, and the place is kept with an
-`Anchor`. A click, the wheel and the sideways wheel go to the area under the
-pointer: over the contents bar the wheel scrolls its list, on the status line's row a click is the status line's, and anywhere else
-it is the document's, which gets the column in its own area; the help's frame
-is answered first, by `panel_pointer`.
+the whole window is written as before. Which areas the window has is defined
+by one map in `src/session/areas.rs`, a function of the window's size, the
+bar's width and whether the last row is the status line's, which the session's
+state decides, that drawing and the mouse both ask: the document over the
+whole window, or, when the contents bar shows, the bar's columns (30, or a
+third of a narrower window, or what the reader dragged it to) at the left and
+the document in the rest; the status line's row, when the window has one, is
+an area of its own across the bar's columns too. The reader can drag the bar's
+width, between 16 columns and half the window, with 40 columns left for the
+document. The document is laid out as wide as its area (the window less the
+bar, and no wider than `--width`), so opening or closing the bar is a new
+layout, as a window's resize is, and the place is kept with an `Anchor`. A
+click, the wheel and the sideways wheel go to the area under the pointer: over
+the contents bar the wheel scrolls its list, on the status line's row a click
+is the status line's, and anywhere else it is the document's, which gets the
+column in its own area; the help's frame is answered first, by
+`panel_pointer`.
 
 On the terminals that were measured to scroll right (Ghostty, foot and
-xterm, found by name in the table of facts `src/typeset/facts.rs` and told by
-`Capabilities::scroll`), a frame that is the last one shifted, as one scroll
-of the pager makes it, is written as a scroll of the whole screen (`CSI n S`
-up, `CSI n T` down, no scroll region) and then the rows that are new, the
+xterm, found by name in the table of facts `src/typeset/facts.rs` and passed
+on in `Capabilities::scroll`), a frame that is the last one shifted, as one
+scroll of the pager makes it, is written as a scroll of the whole screen (`CSI
+n S` up, `CSI n T` down, no scroll region) and then the rows that are new, the
 status line and whatever else differs. The page's background is set for the
 scroll, so that the rows that come in are blank in it and not in the
-terminal's own. It does not scroll while a shade
-shows or when the frame is drawn whole, nor on xterm's sixel: xterm keeps only
-16 sixel graphics when it draws its window again, and kiri is not told when it
-does. foot keeps every sixel image in its grid, so it scrolls with sixel too.
-kitty is left out while it shows a row of a page's picture in the status row
-after a scroll (see `ScrollsRight` in `src/typeset/facts.rs`). Any other
-terminal is written every row that moved, as before.
+terminal's own. It does not scroll while a shade shows or when the frame is
+drawn whole, nor on xterm's sixel: xterm keeps only 16 sixel graphics when it
+draws its window again, and kiri is not notified when it does. foot keeps
+every sixel image in its grid, so it scrolls with sixel too. kitty is left out
+while it shows a row of a page's picture in the status row after a scroll (see
+`ScrollsRight` in `src/typeset/facts.rs`). Any other terminal is written every
+row that moved, as before.
 
 The row writer (`Writer::row` in `src/present/output.rs`) gives a row's two
 kinds of output apart. The sends are what the terminal keeps from frame to
@@ -529,8 +524,8 @@ it through tmux's passthrough, where the carrier's
 `passes_synchronized_output` is `Some(false)`. The close is the plain end,
 then `ESC [ r`, which makes tmux 3.6 send the cells it collected, then the
 wrapped end; without it a Ghostty behind tmux 3.6 shows the picture half
-redrawn. The rows' bytes it keeps to tell what changed are the cells, so a
-row that sent its image compares the same as before.
+redrawn. The rows' bytes it keeps to find what changed are the cells, so a row
+that sent its image compares the same as before.
 
 On a terminal that draws sixel the presenter works on the same rows, but an
 image row is a row of its own: its bytes are blank cells and the sixel of the
@@ -542,25 +537,25 @@ erased and written again, each row before the next, since no row has scaled
 text. Sixel's adapter (`src/present/sixel/adapter.rs`), which the encoder
 owns, keeps the sixels it encoded by image, row, columns and the colour
 under the image, in a cache of 64 MB, and the pictures they are cut from in
-one of 128 MB; the encoder's ledger of placements to ids tells whether an
-image's pixels are the ones scaled (`src/present/encoder/inline.rs`).
-A picture that plays in a part of a page (reading mode) is an inset over the
+one of 128 MB; the encoder's ledger of placements to ids shows whether an
+image's pixels are the ones scaled (`src/present/encoder/inline.rs`). A
+picture that plays in a part of a page (reading mode) is an inset over the
 part in the held model; here a row it lies on is three sixels side by side,
 the part's cells left of the picture, the frame's slice and the part's cells
 right of it, so that only the frame's slice is encoded anew for each frame.
 Which of these ways a terminal has is a fact of its adapter
-(`src/present/adapter.rs`, `Facts`): the pixels over blank cells, the row
-by row writing, the scroll before a printed row and the redraw on focus
-below are sixel's facts, and the writer, the presenter and the pager ask
-the adapter, not whether the terminal is sixel.
-Nothing is sent, so nothing is deleted or sent again when the terminal may
-have lost something. xterm keeps only 16 of the sixels it drew, and when it
-draws its window anew, as after it was minimised, only those come back; the
-pager draws the whole screen again when the focus comes back, as it does for
-Ctrl-L and a new window size. The hyperlinks of a page are on the blank cells
-under its sixels. A loading band is not drawn on sixel (`places_bands` is false
-there): each frame of a band would be a new sixel that takes one of those 16
-places, and the status line tells the progress.
+(`src/present/adapter.rs`, `Facts`): the pixels over blank cells, the row by
+row writing, the scroll before a printed row and the redraw on focus below are
+sixel's facts, and the writer, the presenter and the pager ask the adapter,
+not whether the terminal is sixel. Nothing is sent, so nothing is deleted or
+sent again when the terminal may have lost something. xterm keeps only 16 of
+the sixels it drew, and when it draws its window anew, as after it was
+minimised, only those come back; the pager draws the whole screen again when
+the focus comes back, as it does for Ctrl-L and a new window size. The
+hyperlinks of a page are on the blank cells under its sixels. A loading band
+is not drawn on sixel (`places_bands` is false there): each frame of a band
+would be a new sixel that takes one of those 16 places, and the status line
+shows the progress.
 
 Printed output has the same rows, written one after another. A sixel drawn on
 the last row of the screen scrolls it, and the saved cursor of its row then
@@ -649,35 +644,34 @@ parley places on the baseline and moves to the next line whole. (The
 text layout draws it as a span that is the cells of an image,
 `src/typeset/layout/embed.rs`.) So is a formula in the middle of text,
 `Inline::Formula`, drawn by the formula renderer as a diagram in text
-style at the text's size, which also tells how far below its baseline it
-reaches, so that the box sits on the line's baseline; until it has come
-it is shown as its source, as the other layouts show it. An alert is a
-tint, a bar, a title after the kind's icon, which is drawn from an
-embedded Octicon outline (`src/typeset/reading/octicons.rs`), and the
-blocks inside it in the room left.
-Front matter is a table of its keys and values in the column, with a table in a
-cell for a value that has keys, or a code block when the front matter shows as
-code. A `<details>` block is its summary after a triangle and its blocks, each
-with a place of its own for the pager; raw HTML that is not read is its source,
-and a note of kiri's own is muted text. What is left as text between the pages,
-a file's header, a file's error message and an image file shown on its own,
-starts at the area's left edge and is as wide as the text's column: only code
-blocks and tables reach into the area. A code block or table wider than the
-area wraps to fit it, or, with `--wide scroll` in the pager, or after `W`
-there, becomes a band on whole rows of its own, which keeps its lines and words
-whole and scrolls sideways under a thin scroll bar, faded on each edge with
-more beyond it; a code band's language stays in its top right corner. Its rows
-show an image of their own, cut into slices of at most 30 rows as pages are,
-keyed by its slice, its offset and whether it is selected. The pager keeps
-those by the band's block, which the layout's map gives, in
-`src/session/bands.rs`: the topmost band on the screen is selected until a
-click, or a search that finds something in another, selects it, ← and → or `H`
-and `L` scroll it, and so does a sideways wheel, or the wheel with Shift, over
-a band, and the pager then shows the same lines with the band's rows keyed
-anew, without laying the document out again. Where the terminal draws no
-images, kiri warns and shows the text as usual. In the pager, `M` turns reading
-mode on and off and lays the document out again, keeping the block at the top
-as a resize does.
+style at the text's size, which also gives how far below its baseline it
+reaches, so that the box sits on the line's baseline; until it has come it is
+shown as its source, as the other layouts show it. An alert is a tint, a bar,
+a title after the kind's icon, which is drawn from an embedded Octicon outline
+(`src/typeset/reading/octicons.rs`), and the blocks inside it in the room
+left. Front matter is a table of its keys and values in the column, with a
+table in a cell for a value that has keys, or a code block when the front
+matter shows as code. A `<details>` block is its summary after a triangle and
+its blocks, each with a place of its own for the pager; raw HTML that is not
+read is its source, and a note of kiri's own is muted text. What is left as
+text between the pages, a file's header, a file's error message and an image
+file shown on its own, starts at the area's left edge and is as wide as the
+text's column: only code blocks and tables reach into the area. A code block
+or table wider than the area wraps to fit it, or, with `--wide scroll` in the
+pager, or after `W` there, becomes a band on whole rows of its own, which
+keeps its lines and words whole and scrolls sideways under a thin scroll bar,
+faded on each edge with more beyond it; a code band's language stays in its
+top right corner. Its rows show an image of their own, cut into slices of at
+most 30 rows as pages are, keyed by its slice, its offset and whether it is
+selected. The pager keeps those by the band's block, which the layout's map
+gives, in `src/session/bands.rs`: the topmost band on the screen is selected
+until a click, or a search that finds something in another, selects it, ← and
+→ or `H` and `L` scroll it, and so does a sideways wheel, or the wheel with
+Shift, over a band, and the pager then shows the same lines with the band's
+rows keyed anew, without laying the document out again. Where the terminal
+draws no images, kiri warns and shows the text as usual. In the pager, `M`
+turns reading mode on and off and lays the document out again, keeping the
+block at the top as a resize does.
 
 A page is drawn opaque when the theme gives it a background whose colour
 is known. Then all of its text is blended by kiri over the same ground,
@@ -692,60 +686,59 @@ lasts as long as the pager runs.
 Links in a page work from the positions the layout knows: it records, in
 pixels and a piece for each line, where each link is, in the page's or a
 band's own coordinates. A search term is found in the document's text, and
-the page says on which rows each match is shown, and where across a band, so
-a match is on the row of its line of text, and a match in a band scrolls the
-band to it and selects it. The marks are drawn into the page's image, a box in
-the theme's match colours with the text drawn over it, and so is a box
-round the selected link: what is drawn over a part is an overlay, named by
-a hash of the marks and the link in that part alone, in the key of the
-rows it is on, and kept by the encoder under its page and that hash, so
-that the terminal keeps the part with it and the part without and moving
-the current match draws only the parts it leaves and enters. A link is an
-OSC 8 hyperlink round the placeholders it covers (written by `src/present/cells.rs`),
-which kitty opens as it does a link in text; in a band the cells move with
-the scrolling.
-`src/session/links.rs` makes the stops of Tab and Shift+Tab: the links of the
-document, listed as ranges of its text (`src/typeset/targets.rs`), and the
-animated pictures that are in no link, in the order of the document, and the
-status line says where a link goes. Two rules are kept there, as they are how a
-terminal shows links: a link without an address is no stop, and links of one
-address that touch are one stop. A stop is shown where the layout says it is
-(`Map::drawn`), which is the same for a link that wraps, so there is no `Rc` to
-tell it by, and a stop no line shows, such as a link in a heading drawn as an
-image, is not there to select. A link in a part the layout has not laid out
-yet is a stop without a line, in its place in the order, until it is laid out
-(an animation there is not, as it takes its key from its lines). The selected
-stop is a range kept with its
+the page records on which rows each match is shown, and where across a band,
+so a match is on the row of its line of text, and a match in a band scrolls
+the band to it and selects it. The marks are drawn into the page's image, a
+box in the theme's match colours with the text drawn over it, and so is a box
+round the selected link: what is drawn over a part is an overlay, named by a
+hash of the marks and the link in that part alone, in the key of the rows it
+is on, and kept by the encoder under its page and that hash, so that the
+terminal keeps the part with it and the part without and moving the current
+match draws only the parts it leaves and enters. A link is an OSC 8 hyperlink
+round the placeholders it covers (written by `src/present/cells.rs`), which
+kitty opens as it does a link in text; in a band the cells move with the
+scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
+links of the document, listed as ranges of its text
+(`src/typeset/targets.rs`), and the animated pictures that are in no link, in
+the order of the document, and the status line shows where a link goes. Two
+rules are kept there, as they are how a terminal shows links: a link without
+an address is no stop, and links of one address that touch are one stop. A
+stop is shown where the layout places it (`Map::drawn`), which is the same for
+a link that wraps, so there is no `Rc` to identify it by, and a stop no line
+shows, such as a link in a heading drawn as an image, is not there to select.
+A link in a part the layout has not laid out yet is a stop without a line, in
+its place in the order, until it is laid out (an animation there is not, as it
+takes its key from its lines). The selected stop is a range kept with its
 version, so it stays the same after a reload, a resize or `M`; it is drawn in
-reverse video in text and with a frame in a page by the layout, as a highlight.
-Tab also reaches a stop in a band scrolled out of view, and scrolls the band to
-it as a search match does (`Reveal`, `src/session/reveal.rs`). Enter on a link
-that goes to a place in a file shown, a heading or a marked place in the same
-file or a file given too, jumps there with the place on the top line
-(`src/session/follow.rs` works out where from the link and the paths of the
-files, and asks no file system), and Backspace goes back to the place the jump
-left. Enter on a link to a Markdown file that is not shown opens it over the
-view, a new view with its own state, at the anchor of the link; Backspace goes
-back to the view below, to the place the link was followed from, and a link
-to a file that cannot be read tells why on the status line and opens nothing.
-While more than one view is open the status line tells their names as a path
-(bare file names, the base's by the file the link was followed in), and a click
-on a name below the last goes back to that view, to the place Backspace
-pressed again and again would come to; the status line gives the cells of each
-name, and the `…` of a cut path stands for the topmost view it hides.
-Those places are in the history (`src/session/history.rs`), each the
-view's own `Anchor` and the view it is of, moved over a reload by `Align`. Enter
-on any other link copies its URL with OSC 52 (`src/present/clipboard.rs`),
-wrapped in tmux's passthrough where the images are.
-`Reading` also holds a cache of the pictures scaled for the layout, by
-image, its pixels and size, so that a layout scales only what is new. It
-holds what the pages laid out use; a page let go as the layout goes on
-frees what no other page uses, and the end of the layout lets go of the
-rest. It holds, too, a cache of the glyphs
-drawn (`src/typeset/reading/glyph_cache.rs`): the coverage of each
-monochrome glyph by font, glyph, size, slant, variation and place rounded
-to a sixteenth of a pixel, which every part drawn lays on its canvas in the
-colour of the text; it is bounded by bytes and starts over when full.
+reverse video in text and with a frame in a page by the layout, as a
+highlight. Tab also reaches a stop in a band scrolled out of view, and scrolls
+the band to it as a search match does (`Reveal`, `src/session/reveal.rs`).
+Enter on a link that goes to a place in a file shown, a heading or a marked
+place in the same file or a file given too, jumps there with the place on the
+top line (`src/session/follow.rs` works out where from the link and the paths
+of the files, and asks no file system), and Backspace goes back to the place
+the jump left. Enter on a link to a Markdown file that is not shown opens it
+over the view, a new view with its own state, at the anchor of the link;
+Backspace goes back to the view below, to the place the link was followed
+from, and a link to a file that cannot be read shows the reason on the status
+line and opens nothing. While more than one view is open the status line shows
+their names as a path (bare file names, the base's by the file the link was
+followed in), and a click on a name below the last goes back to that view, to
+the place Backspace pressed again and again would come to; the status line
+gives the cells of each name, and the `…` of a cut path stands for the topmost
+view it hides. Those places are in the history (`src/session/history.rs`),
+each the view's own `Anchor` and the view it is of, moved over a reload by
+`Align`. Enter on any other link copies its URL with OSC 52
+(`src/present/clipboard.rs`), wrapped in tmux's passthrough where the images
+are. `Reading` also holds a cache of the pictures scaled for the layout, by
+image, its pixels and size, so that a layout scales only what is new. It holds
+what the pages laid out use; a page let go as the layout goes on frees what no
+other page uses, and the end of the layout lets go of the rest. It holds, too,
+a cache of the glyphs drawn (`src/typeset/reading/glyph_cache.rs`): the
+coverage of each monochrome glyph by font, glyph, size, slant, variation and
+place rounded to a sixteenth of a pixel, which every part drawn lays on its
+canvas in the colour of the text; it is bounded by bytes and starts over when
+full.
 
 ## Diagrams
 
@@ -791,7 +784,7 @@ and in the colours that `typeset::inputs::heading_look` takes from the one look
 terminal, as the text layout's inline code takes them, so
 `src/typeset/images/` knows nothing of themes. Other inline styles are drawn
 as the heading's text. Each word starts on a whole cell, and `Source::Text`
-tells the columns each word covers, so layout wraps a heading too long for the
+gives the columns each word covers, so layout wraps a heading too long for the
 window as the sized one wraps: each line writes the placeholders of the
 image's columns its words cover, which kitty's placeholders allow from any
 column, and the image stays one whatever the width. A heading whose image did
@@ -843,12 +836,12 @@ panel colour.
   as `mmdc`'s PNG, at that many pixels to the CSS pixel, and gets a
   Mermaid configuration that leaves labels in HTML, as a browser draws
   them; another is taken to write SVG, with labels as SVG text, which
-  resvg draws. A PNG with more pixels than kiri loads, as its header
-  tells before it is decoded, is drawn once more at the largest whole
-  scale that fits. `src/diagrams/find.rs` finds a default command, `mmdc` for
-  Mermaid, when nothing is configured, the configuration file does not
-  turn the search off and the build has no renderer of its own for the
-  language; `--doctor` reports the same choice.
+  resvg draws. A PNG with more pixels than kiri loads, as its header shows
+  before it is decoded, is drawn once more at the largest whole scale that
+  fits. `src/diagrams/find.rs` finds a default command, `mmdc` for Mermaid,
+  when nothing is configured, the configuration file does not turn the search
+  off and the build has no renderer of its own for the language; `--doctor`
+  reports the same choice.
 - **Together:** `Renderers`, in `src/load/renderers.rs`, draws each
   language with its external command when it has one and with the
   built-in renderer otherwise. An external command that fails does not
@@ -873,18 +866,18 @@ print and the pager's first load wait for, go through the same queue:
 `src/frontend/loads.rs` gives the jobs to `Loads::want`, waits in one loop
 that also serves the wait below, and puts the images in the order of the
 document, not the order they came in, so that the warnings come in the
-document's order. The loop tells `src/term/progress.rs`, which shows on the
-terminal how far loading has got when it takes long, and another caller
-may tell it elsewhere; the line counts the diagrams for the load first, and
-every load for the wait. Where the pager surely opens and standard error
-is a terminal, the wait loads in the background instead, while
-`src/term/keys.rs` reads keys with the terminal in a mode that keeps
-Ctrl-C a signal; Space or Enter hands the loads still under way to the
-pager, and the mode, with any key typed meanwhile, is gone before the
-pager or the shell takes the terminal. That wait only measures a picture
-the pager may let go of (`load_in_background`), which the pager decodes
-when the view comes near it; should the document be printed after all, the
-pictures only measured are decoded then (`decode_noted`).
+document's order. The loop reports to `src/term/progress.rs`, which shows on
+the terminal how far loading has got when it takes long, and another caller
+may show it elsewhere; the line counts the diagrams for the load first, and
+every load for the wait. Where the pager surely opens and standard error is a
+terminal, the wait loads in the background instead, while `src/term/keys.rs`
+reads keys with the terminal in a mode that keeps Ctrl-C a signal; Space or
+Enter hands the loads still under way to the pager, and the mode, with any key
+typed meanwhile, is gone before the pager or the shell takes the terminal.
+That wait only measures a picture the pager may let go of
+(`load_in_background`), which the pager decodes when the view comes near it;
+should the document be printed after all, the pictures only measured are
+decoded then (`decode_noted`).
 
 The programs run in process groups of their own, which Ctrl-C from the
 terminal does not reach, nor a signal sent to kiri alone. So one value,
@@ -926,20 +919,19 @@ the terminal draws each picture at the placeholder cells. kiri assumes
 placeholders when the graphics protocol works and the terminal is kitty 0.28
 or later or Ghostty 1.0 or later, or when both protocols work, since text
 sizing came to kitty long after placeholders. A query for the placeholders
-tells only when a terminal rejects them, as zellij does; kitty and Ghostty
-answer `OK`, and a terminal without the graphics protocol says nothing. The
+shows only when a terminal rejects them, as zellij does; kitty and Ghostty
+answer `OK`, and a terminal without the graphics protocol does not answer. The
 probe asks it outside tmux, and the answer decides only the placed way: a
 terminal that answers the graphics query and rejects the placeholders gets
 images placed row by row, where no carrier wraps graphics. Any other terminal
-that answers the graphics query gets alt text.
-Without the answers, 24-bit colour can still come from `COLORTERM`, or from a
-DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
-from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
-underline styles come only from the probe. `NO_COLOR` turns colours off in every
-mode. These variables come in as part of `config::Environment`, read once
-at start-up with kiri's own, so the rules are tested without the process
-environment. kiri asks nothing when it runs in the background of its
-terminal, where raw mode would get it stopped.
+that answers the graphics query gets alt text. Without the answers, 24-bit
+colour can still come from `COLORTERM`, or from a DECRQSS answer that keeps a
+colour set in 24 bits, and hyperlinks from `TERM_PROGRAM` or `VTE_VERSION`,
+but inside tmux from tmux, below; underline styles come only from the probe.
+`NO_COLOR` turns colours off in every mode. These variables come in as part of
+`config::Environment`, read once at start-up with kiri's own, so the rules are
+tested without the process environment. kiri asks nothing when it runs in the
+background of its terminal, where raw mode would get it stopped.
 
 **The profile** is what the setup plane makes. `profile` in
 `src/present/profile.rs` is the only place that puts together what the terminal
@@ -965,12 +957,11 @@ run. It is a pair of halves:
   (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
-table is the one place that says which terminal and which carrier a fact
+rules in the table `src/typeset/facts.rs`, and `profile` reads them there. The
+table is the one place that defines which terminal and which carrier a fact
 holds for; `playback()` in `src/present/profile.rs` reads it and decides the
-rest.
-A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
-3.8. Each row says why it holds and whether it was measured.
+rest. A fact about tmux alone is matched by tmux's name, and `tmux 3.8a`
+counts as 3.8. Each row records why it holds and whether it was measured.
 
 `playback()` decides who plays an animated image. Where no image is drawn it
 is `None`. A sixel terminal gets each frame from kiri (`Playback::Redraw`)
@@ -980,10 +971,10 @@ row by row (zellij, which answers no animation command): then kiri draws each
 frame (`Playback::Redraw`). A terminal that shows only the first frame, which
 the table names as Ghostty, gets each frame from kiri
 (`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
-cells is also bracketed through tmux's passthrough, unless the table says
-the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
-holds for tmux from 3.7 on; the presenter above says how). tmux 3.8 was
-measured and 3.7 was not, as the row's `why` says.
+cells is also bracketed through tmux's passthrough, unless the table shows
+that the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
+holds for tmux from 3.7 on; the part on the presenter above tells how). tmux
+3.8 was measured and 3.7 was not, as the row's `why` records.
 
 The field is `None` wherever no image is drawn, and `profile` sets it so.
 
@@ -998,29 +989,29 @@ wrapped.
 
 **The contract** is in `src/present/adapter.rs`, and each adapter implements
 it. Every adapter writes a row of an image (or of one frame of an animation),
-releases what it caches, and says how it knows a frame is drawn. A held
-adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
-checks it, places it and plays its animation, and the terminal keeps the image under
+releases what it caches, and defines how it knows a frame is drawn. A held
+adapter, kitty's, is also a `Held` part: it sends an image, deletes it, checks
+it, places it and plays its animation, and the terminal keeps the image under
 an id that the cells point at. An inline adapter, sixel's, holds nothing and
 writes each row with its pixels. The placed way is held too: a row is written
 as blank cells, and each image in it is kept back as a piece (`Kept`), which
-says what places it and what takes it away. The presenter places the pieces
-inside the update, right after their row (sixel's tiles behind tmux after
-it), each under a number from its cell, and deletes a row's placements
-before the row is written again. A sixel's piece is its tile's
-bytes, with nothing to take it away (`away` is empty, as text written over a
-sixel removes it). A placed piece has no bytes: it shows a crop of a held
-image, which the presenter places through `Held::place_crop` and takes away
-through `Held::unplace`. Sending an image again or deleting it takes all its
-placements away, so the adapter tells which images that happened to
+holds what places it and what takes it away. The presenter places the pieces
+inside the update, right after their row (sixel's tiles behind tmux after it),
+each under a number from its cell, and deletes a row's placements before the
+row is written again. A sixel's piece is its tile's bytes, with nothing to
+take it away (`away` is empty, as text written over a sixel removes it). A
+placed piece has no bytes: it shows a crop of a held image, which the
+presenter places through `Held::place_crop` and takes away through
+`Held::unplace`. Sending an image again or deleting it takes all its
+placements away, so the adapter reports which images that happened to
 (`Held::take_unplaced`), and the presenter writes again every row that shows
-one of them, not only the row that sent it. The writer asks once whether
-the adapter holds images and reaches the held part only then. The contract also names two
-kinds of traffic: a still image must arrive, and a frame of a stream may be
-dropped for a newer one (`Traffic`). On sixel the writer asks for the cursor's
-position after a frame of an animation, and until the terminal answers, or
-for a second at most, the next frame waits: the frames that fall due
-meanwhile are dropped, and the newest is drawn when the answer comes.
+one of them, not only the row that sent it. The writer asks once whether the
+adapter holds images and reaches the held part only then. The contract also
+names two kinds of traffic: a still image must arrive, and a frame of a stream
+may be dropped for a newer one (`Traffic`). On sixel the writer asks for the
+cursor's position after a frame of an animation, and until the terminal
+answers, or for a second at most, the next frame waits: the frames that fall
+due meanwhile are dropped, and the newest is drawn when the answer comes.
 
 An inline adapter may also have a **preparing part**: what it makes of an
 animation's rows can be made ahead, off the loop. The adapter hands out a
@@ -1051,23 +1042,22 @@ run again. The encoder never
 changes the profile. This is a rule of review, not a test: a new change to
 the profile while kiri runs goes through the loop too.
 
-The device attributes answer, `CSI c`, says whether the terminal draws sixel:
-attribute 4 in it. The probe reads the first answer, the one from the
-terminal kiri writes to. Inside tmux the first two count, tmux's own answer
-and the wrapped one of the terminal outside, and sixel is named only when both
-list 4, since tmux answers for itself whatever terminal shows its panes. Where
-the wrapped query is skipped, no second answer comes and sixel is not named.
-The protocol is then chosen in this order: kitty with placeholders where the
+The device attributes answer, `CSI c`, shows whether the terminal draws sixel:
+attribute 4 in it. The probe reads the first answer, the one from the terminal
+kiri writes to. Inside tmux the first two count, tmux's own answer and the
+wrapped one of the terminal outside, and sixel is named only when both list 4,
+since tmux answers for itself whatever terminal shows its panes. Where the
+wrapped query is skipped, no second answer comes and sixel is not named. The
+protocol is then chosen in this order: kitty with placeholders where the
 terminal has them, sixel where it lists 4, kitty placed where the graphics
 query works, the placeholder query is rejected and no carrier wraps graphics,
 and alt text for any other terminal that answers the graphics query. Sixel is
-drawn wherever it is chosen, on any
-terminal whose attributes list 4, and with `--mode sixel` where they do not.
-Behind tmux it is drawn where tmux told where kiri's pane is, each tile put
-at its cell through the passthrough (below); without the place, as in a
-popup, its images stay alt text (`Capabilities::draws_sixel`).
-`--doctor` lists the protocols found, the adapter that sends the images and
-the carrier.
+drawn wherever it is chosen, on any terminal whose attributes list 4, and with
+`--mode sixel` where they do not. Behind tmux it is drawn where tmux reported
+where kiri's pane is, each tile put at its cell through the passthrough
+(below); without the place, as in a popup, its images stay alt text
+(`Capabilities::draws_sixel`). `--doctor` lists the protocols found, the
+adapter that sends the images and the carrier.
 
 The placed way is kitty's graphics with each row of an image laid over blank
 cells, for a terminal that answers the graphics query and draws no placeholders.
@@ -1111,13 +1101,13 @@ pane starts on the client's screen (`Carrier::place`; none in a popup,
 which has no `TMUX_PANE`), and turns
 `allow-passthrough` on when it is `off`, as `kitten icat` does. Links
 are then drawn exactly when tmux passes them, whatever the terminal
-answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux say
-nothing about tmux. The capabilities then carry a `Carrier` for tmux, which says its
-graphics are wrapped, and the writer the output goes through
-(`term::wrapped`, and the pager's screen) wraps each graphics sequence on
-its way out, and consecutive ones that come in one write, as a frame of
-the pager's does, share a passthrough, so the renderers write the same
-bytes inside tmux as outside it.
+answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux show
+nothing about tmux. The capabilities then carry a `Carrier` for tmux, which
+records that its graphics are wrapped, and the writer the output goes through
+(`term::wrapped`, and the pager's screen) wraps each graphics sequence on its
+way out, and consecutive ones that come in one write, as a frame of the
+pager's does, share a passthrough, so the renderers write the same bytes
+inside tmux as outside it.
 
 Sixel is the exception: tmux writes a passthrough wherever it left the
 terminal's cursor, and keeps the plain cells until the end of its read, so a
@@ -1125,31 +1115,31 @@ sixel among the cells would land in the wrong place or be erased by them.
 Behind tmux the sixel adapter writes a row's blank cells and keeps its tiles
 back (`Adapter::take_kept`; a kept piece may also carry the bytes that take
 it away, which a sixel does not need, as text written over it removes it, or
-instead of bytes say what it shows, a `Crop` of a held image that the
-presenter places itself, under a number from its cell);
-the presenter ends the frame's update, resets the scroll region, which makes
-tmux 3.6 send the cells it holds, and sends the tiles of every window row
-the frame wrote, each in a passthrough of its own with a move to its cell:
-the pane's place, the row and the column added up
-(`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
-redraws each row an update touched, whole (3.7 is not measured), so a row's
-tiles go again whenever any of it is written; the bars on those rows are written
-again after them. Where the pane moves without an event (a swap with a
-pane of its size, `rotate-window`), or tmux erases the pictures without
-moving it (the end of copy mode), tmux hooks set by `term::tmux::Hooks` run
-`kill -USR1`, the screen's handler sets a flag, and the pager treats it as
-Ctrl+L: the pictures are lost, the place is asked once and the page is drawn
-whole there. The hooks go when the screen drops; a hook signals only a
-process that `ps` names as it names kiri's own. A pane that tmux says is
-hidden behind a zoomed pane (`PaneView::hidden`) gets no frame, so no
-picture lands on the pane in front, and the next signal draws the page
-whole. The terminal does not scroll the screen there. Print mode has no
+instead of bytes hold what it shows, a `Crop` of a held image that the
+presenter places itself, under a number from its cell); the presenter ends the
+frame's update, resets the scroll region, which makes tmux 3.6 send the cells
+it holds, and sends the tiles of every window row the frame wrote, each in a
+passthrough of its own with a move to its cell: the pane's place, the row and
+the column added up (`present/presenter/placed.rs`,
+`present::tmux::place_sixel`). tmux 3.8 redraws each row an update touched,
+whole (3.7 is not measured), so a row's tiles go again whenever any of it is
+written; the bars on those rows are written again after them. Where the pane
+moves without an event (a swap with a pane of its size, `rotate-window`), or
+tmux erases the pictures without moving it (the end of copy mode), tmux hooks
+set by `term::tmux::Hooks` run `kill -USR1`, the screen's handler sets a flag,
+and the pager treats it as Ctrl+L: the pictures are lost, the place is asked
+once and the page is drawn whole there. The hooks go when the screen drops; a
+hook signals only a process that `ps` names as it names kiri's own. A pane
+that tmux reports as hidden behind a zoomed pane (`PaneView::hidden`) gets no
+frame, so no picture lands on the pane in front, and the next signal draws the
+page whole. The terminal does not scroll the screen there. Print mode has no
 frame to place tiles in, so a run that surely prints draws no sixel behind
 tmux and shows alt text (`plan::for_printing`). The route reads the same
 predicate (`Capabilities::sixel_through_carrier`) to page:
 `plan::for_placed_sixel` turns `auto` into `always` for every route but
 standard input, once the capabilities exist, so the pager opens for every
-document there; `never` and `-P` still print. `--mode sixel` finds tmux as `auto` and `kitty` do.
+document there; `never` and `-P` still print. `--mode sixel` finds tmux as
+`auto` and `kitty` do.
 
 tmux drops output for a client that cannot keep up, and the images in it
 with it. Through tmux the encoder therefore notes the images it sends in its
@@ -1161,10 +1151,10 @@ checks after each frame that sent images, and the terminal's answers
 come among the keys. tmux also drops what goes to a pane it does not show,
 so the ledger keeps which of the images checked kitty has not answered
 for: those cut when the pane went, and those sent while it was gone.
-When focus reporting says the pane is back, those are sent again as they
-are next shown, and the frame is drawn whole; when kitty answered for
-all, nothing is written (`src/pager/away.rs`). The state engine decides only when to ask,
-and names no image.
+When focus reporting shows that the pane is back, those are sent again as they
+are next shown, and the frame is drawn whole; when kitty answered for all,
+nothing is written (`src/pager/away.rs`). The state engine decides only when
+to ask, and names no image.
 
 Terminals also drop images on their own when they hold too many, with or
 without tmux, so the pager asks again when the reader stops: 300 ms after
@@ -1197,7 +1187,7 @@ writes as it is into a pipe.
 | Text sizing | OSC 66 (kitty 0.40+) | `src/present/kitty/text.rs` | Headings in a larger font; without it, headings as images |
 | Graphics | APC `_G` | `src/present/kitty/graphics.rs` | Images and diagrams, later formulas |
 | Unicode placeholders | U+10EEEE with graphics | `src/present/kitty/graphics.rs` | Images that scroll with text, work in pagers and tmux |
-| Protocol queries | OSC 66 tests, APC `_G` queries (the graphics query, and one with `U=1` for placeholders) | `src/present/kitty/query.rs` | Telling whether kitty's protocols work, and whether the terminal rejects placeholders |
+| Protocol queries | OSC 66 tests, APC `_G` queries (the graphics query, and one with `U=1` for placeholders) | `src/present/kitty/query.rs` | Finding out whether kitty's protocols work, and whether the terminal rejects placeholders |
 | Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` (in zellij `\n\n ESC M ESC M`) |
 | Block characters | SGR colours with Unicode block characters; no escape sequence of their own beyond them | `src/present/blocks/` | Pictures on terminals that draw no image protocol: each cell of a picture is a character of a set and two colours, found by `src/present/blocks/encode.rs`; the set depends on the terminal (`Fact`s in `src/typeset/facts.rs`) and links go through `src/present/cells.rs`. See [block-images.md](block-images.md) |
 | Hyperlinks | OSC 8 | `src/present/cells.rs` | Clickable links, also over the cells of an image |
@@ -1207,7 +1197,7 @@ writes as it is into a pipe.
 | Cursor movement, erase | CSI C, CSI K, CSI H, CSI 2J, CSI X | `src/present/output.rs` | Backgrounds beside scaled headings and across the width; the pager's rows; erasing what a panel or the warning line covers below the top row of a large heading; a pager frame drawn whole |
 | Line erase | CR, CSI 2K; CSI B, ESC 7, ESC 8 | `src/term/progress.rs`, `src/present/kitty/query.rs`, `src/present/output.rs` | Wiping the progress line; erasing the rows the text sizing tests drew; the rows a pager frame rewrites |
 | Alternate screen, cursor | CSI ?1049h/l, CSI ?25l/h | `src/term/screen.rs` | The pager's screen of its own |
-| Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Telling the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
+| Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Notifying the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it; in reading mode, a click selecting a band and the sideways wheel scrolling it |
 | Synchronized output | CSI ?2026h/l; CSI r (behind tmux, the reset that makes tmux 3.6 send the cells it collected, before a wrapped end of the update or the placed sixel tiles; in zellij it also ends the region set for a picture row near the bottom); CSI 1;2 r (in zellij, a region of the first two rows, set above a picture row near the bottom, so that the two-row move after it does not scroll) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
 | Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
@@ -1240,10 +1230,10 @@ sequences of `src/present/kitty/graphics.rs`; sixel's adapter,
 over blank cells with `src/present/sixel/row.rs`. The contract names how an
 adapter knows a frame is drawn (`FrameSignal`: kitty's answer, and for
 sixel the answer to a query for the cursor's position, which the writer asks
-after a frame of an animation) and tells a still image from a frame of a
-stream (`Traffic`), so that the frames that fall behind are dropped.
-Underline styles began in kitty but are now common; kiri uses them only
-when the probe finds kitty's protocols or `--mode kitty` asks for them.
+after a frame of an animation) and distinguishes a still image from a frame of
+a stream (`Traffic`), so that the frames that fall behind are dropped.
+Underline styles began in kitty but are now common; kiri uses them only when
+the probe finds kitty's protocols or `--mode kitty` asks for them.
 
 ## Modules
 
@@ -1359,9 +1349,9 @@ the same holds.
 | where something is shown on the screen, or what is at a cell of it, or how tall a layout is | `locate`, `hit` and the other queries of `Laid` in `src/typeset/laid.rs`, answered by the `Map` of `src/typeset/locate.rs`; a line, a column or a pixel never leaves the engines |
 | link that can be followed | its kind in `Goes` in `src/typeset/targets.rs`, and what following it does in `src/session/follow.rs` |
 | the headings of a document as a list, or the heading a line is under | `src/typeset/contents.rs`, made from `targets.named`, never by parsing again; the level and text come from the block at the place, and for a heading in a block of HTML from `Named::inner`, which `targets()` reads |
-| something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, asked of the model and not of a layout |
+| something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, made from the model and not from a layout |
 | terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/`; what concerns how images are shown is a fact or an operation of the contract in `src/present/adapter.rs`, not a branch on the terminal's name |
-| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The five parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not say what it is for |
+| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The five parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not describe what it is for |
 | piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; the folder is made, with `budget.rs`, the rule that picks what a budget of bytes lets go of |
 
 ### What `main.rs` is
