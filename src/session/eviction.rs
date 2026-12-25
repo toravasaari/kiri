@@ -426,10 +426,15 @@ pub fn unplanned_pages<'k>(
         .filter(|(key, image)| matches!(key, ImageKey::Page { .. }) && image.is_ok())
         .map(|(key, _)| key)
         .collect();
-    let stands_in: HashSet<&ImageKey> = (top.into_iter())
+    let missing: Vec<&ImageKey> = (top.into_iter())
         .flat_map(Note::in_view)
-        .filter(|key| images.get(key).is_none())
-        .filter_map(|key| Some(loading::nearest_width(key, images)?.0))
+        .filter(|key| matches!(key, ImageKey::Page { .. }) && images.get(key).is_none())
+        .collect();
+    // This runs every round, so the pictures are indexed only when a page in
+    // view has not come.
+    let pictures = (!missing.is_empty()).then(|| loading::PagePictures::new(images));
+    let stands_in: HashSet<&ImageKey> = (pictures.iter())
+        .flat_map(|pictures| (missing.iter()).filter_map(|key| Some(pictures.nearest(key)?.0)))
         .collect();
     (loaded.into_iter())
         .filter(|key| documents.contains(&key.document()))
