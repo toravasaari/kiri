@@ -468,7 +468,7 @@ pub(super) fn load_parts_of(
         &mut *pause,
         &mut loads,
         |key, image| {
-            came.insert(key, Loaded::into_pixels(image));
+            came.insert(key, image);
         },
         Line::Diagrams(diagrams.collect()),
         || guard.signal(),
@@ -483,8 +483,13 @@ pub(super) fn load_parts_of(
     // came.
     let mut images = Images::new();
     for job in jobs {
-        if let Some(image) = came.remove(&job.key) {
-            images.insert(job.key, image);
+        match came.remove(&job.key) {
+            // A page of a PDF has its links, which go in with its picture.
+            Some(page @ Ok(Loaded::Page { .. })) => {
+                Loaded::record(&mut images, job.key, page, false);
+            }
+            Some(image) => images.insert(job.key, Loaded::into_pixels(image)),
+            None => {}
         }
     }
     Ok(images)

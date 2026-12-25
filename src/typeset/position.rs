@@ -7,10 +7,12 @@
 //! may cross the borders of blocks and of files.
 //!
 //! `Pos` and `Within` are the place. `Pos` has a file, a block path and a
-//! `Within`, which is the block itself, a byte of one of its texts, or its end.
+//! `Within`, which is the block itself, a byte of one of its texts, one side of
+//! a link of its page, or its end.
 //! The places are ordered by the order of the documents.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 /// A place in the shown documents, in the order of the documents: first the
 /// file, then the block, then the place in the block.
@@ -32,6 +34,10 @@ pub enum Within {
     Block,
     /// The byte `offset` of the text number `text` of the block.
     Text { text: usize, offset: usize },
+    /// Before the link numbered `number` of the page that the block is, or
+    /// `after` it: a page of a PDF has no text, and each of its links is a
+    /// stretch of its own, which no other touches.
+    Link { number: usize, after: bool },
     /// The end of the block: after its own texts and after every block
     /// inside it. So `Pos::block(..)..Pos::end(..)` is the whole block, a
     /// quote, a list or a `<details>` with what it holds, and the range
@@ -65,6 +71,16 @@ impl Pos {
         }
     }
 
+    /// The link numbered `number` of the page at `path`.
+    pub fn link_range(file: usize, path: &[usize], number: usize) -> Range<Self> {
+        let at = |after| Self {
+            file,
+            path: path.to_vec(),
+            within: Within::Link { number, after },
+        };
+        at(false)..at(true)
+    }
+
     /// The end of the block at `path`, after everything inside it.
     pub fn end(file: usize, path: &[usize]) -> Self {
         Self {
@@ -77,12 +93,13 @@ impl Pos {
 
 impl Within {
     /// The order among places of one block: the block, its texts in
-    /// order, the end.
+    /// order, its links in order, the end.
     fn rank(&self) -> (u8, usize, usize) {
         match *self {
             Self::Block => (0, 0, 0),
             Self::Text { text, offset } => (1, text, offset),
-            Self::End => (2, 0, 0),
+            Self::Link { number, after } => (2, number, usize::from(after)),
+            Self::End => (3, 0, 0),
         }
     }
 }

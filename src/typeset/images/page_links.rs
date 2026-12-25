@@ -47,6 +47,18 @@ pub enum LinkTarget {
     Address(String),
 }
 
+impl LinkTarget {
+    /// The address a terminal is given for it, as a hyperlink's: a page of
+    /// the document is `#page=7`, as a link in Markdown to a place in its own
+    /// file is written.
+    pub fn url(&self) -> String {
+        match self {
+            LinkTarget::Page(page) => format!("#page={page}"),
+            LinkTarget::Address(address) => address.clone(),
+        }
+    }
+}
+
 /// The frame a PDF asks for around a link.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkFrame {

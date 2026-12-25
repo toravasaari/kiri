@@ -10,6 +10,7 @@ use crate::typeset::block::BlockId;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::images::size::{Fit, Placement};
 use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
@@ -474,6 +475,22 @@ pub struct Band {
     pub low: bool,
 }
 
+/// A link of a PDF's page on a row of the page: the line of that row carries
+/// it, or the blank line that stands in for the rows of a far page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineLink {
+    /// Which of the page's links it is, from 0 in the order of the file.
+    pub number: usize,
+    /// The row of the page it is on.
+    pub row: u16,
+    /// The columns of the page's picture that it claims on that row.
+    pub columns: Range<u16>,
+    /// Whether its text is over the middles of those columns: otherwise they
+    /// are its only for the middle of its text.
+    pub over: bool,
+    pub target: LinkTarget,
+}
+
 /// One output line. Text of a size other than the normal one is drawn with
 /// kitty's text sizing protocol, and the line occupies as many terminal rows
 /// as the largest scale of its spans.
@@ -520,10 +537,22 @@ pub struct Line {
     /// that are not laid out, as a far page of a PDF does: blank, never
     /// drawn, and at most as tall as the window. Zero for any other line.
     pub stand_in: u8,
+    /// What the line shows besides its spans and its image, which few lines
+    /// do.
+    pub aside: Option<Box<Aside>>,
+}
+
+/// What a line shows besides its spans and its image. No line has both: the
+/// two share one field, so that a line stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Aside {
     /// For a line of code that is empty, the line break that follows it, so
     /// that a range of that break is shown on the line. It shows no bytes of
     /// the spans.
-    pub line_break: Option<Box<Origin>>,
+    LineBreak(Origin),
+    /// The links of a PDF's page on the rows that the line shows or stands
+    /// for, in the order of the rows.
+    PageLinks(Vec<LineLink>),
 }
 
 /// A stretch of a large block whose lines are only measured: what of the
@@ -618,6 +647,14 @@ impl Measured {
 }
 
 impl Line {
+    /// The links of a PDF's page that the line carries.
+    pub fn page_links(&self) -> &[LineLink] {
+        match self.aside.as_deref() {
+            Some(Aside::PageLinks(links)) => links,
+            _ => &[],
+        }
+    }
+
     pub fn new(spans: Vec<Span>) -> Self {
         Self {
             lead: Vec::new(),
@@ -632,7 +669,7 @@ impl Line {
             band: None,
             measured: None,
             stand_in: 0,
-            line_break: None,
+            aside: None,
         }
     }
 

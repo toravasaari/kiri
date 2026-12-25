@@ -582,7 +582,7 @@ impl Content<'_> {
         let offset = match pos.within {
             Within::Text { offset, .. } => offset,
             Within::End => usize::MAX,
-            Within::Block => 0,
+            Within::Block | Within::Link { .. } => 0,
         };
         let inside = documents
             .get(pos.file)?

@@ -7,14 +7,30 @@
 //! the picture, is shown meanwhile. A page narrower than the window stands in
 //! its middle. A page far from the view, where the pager says so, stands in
 //! as a few blank lines of its height.
+//!
+//! The links of a page that the images hold are on the lines of the rows they
+//! cover, and as hyperlinks on the cells of the rows of the picture.
+//!
+//! Tests: `tests.rs`.
+
+use std::ops::Range;
+use std::rc::Rc;
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
-use crate::typeset::images::size::{PageRoom, Placement, Shows, page_fit, page_rows};
+use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
+use crate::typeset::images::page_links::{PageLink, Piece};
+use crate::typeset::images::size::{PageRoom, Placement, Shows, Size, page_fit, page_rows};
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
+use crate::typeset::reading::engine::RowLink;
 use crate::typeset::rendition::{self, PictureState};
-use crate::typeset::style::{Line, Style};
+use crate::typeset::style::{Aside, Line, LineLink, Style};
+
+/// The most claims of the links of one page on its rows, a claim being one
+/// piece on one row: a page of large links on top of each other has no more of
+/// them on its lines.
+const MOST_ON_ROWS: usize = 20_000;
 
 /// Whether `page` failed to draw at the width it has in `room`, so that the
 /// lines of the reason stand in its place; `keys` is the number of its
@@ -60,16 +76,20 @@ impl Layout<'_> {
                 | PictureState::Rows(_)
                 | PictureState::Missing => Shows::Placeholder,
             };
+            let links = self.images.page_links(self.keys, page.number);
+            let claims = claims(links, page.points(), fit.size, room.cell);
             // A page far from the view is a few blank lines of the same
             // height, which no picture is drawn on.
             if let Some(near) = self
                 .near_pages
                 .filter(|near| !near.pages.contains(&page.number))
             {
-                return stand_ins(page_rows(page.points(), room), near.rows);
+                return stand_ins(page_rows(page.points(), room), near.rows, &claims);
             }
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
+            carry(&mut lines, 1, &claims);
+            hyperlink(&mut lines, page.number, links, fit.size.columns);
             // In the middle of the window, which is wider than the text's
             // column can be, and than the cells an image may cover.
             pad_picture(&mut lines, columns, usize::from(self.caps.width));
@@ -86,14 +106,109 @@ impl Layout<'_> {
     }
 }
 
-/// Lines that stand in the place of `rows` rows, each of at most `most`.
-fn stand_ins(rows: usize, most: u8) -> Vec<Line> {
-    let most = usize::from(most.max(1));
-    (0..rows.div_ceil(most))
+/// Where the links of a page of `points` are on the rows of its picture of
+/// `size`, in cells of `cell` pixels: each claim of a piece of a link on a row,
+/// in the order of the rows and then of the links. At most [`MOST_ON_ROWS`],
+/// those of the earlier links.
+fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) -> Vec<LineLink> {
+    let mut claims: Vec<LineLink> = (links.iter().enumerate())
+        .flat_map(|(number, link)| {
+            (link.pieces.iter())
+                .flat_map(move |piece| piece_claims(piece, points, size, cell))
+                .map(move |(row, columns, over)| LineLink {
+                    number,
+                    row,
+                    columns,
+                    over,
+                    target: link.target.clone(),
+                })
+        })
+        .take(MOST_ON_ROWS)
+        .collect();
+    claims.sort_by_key(|claim| claim.row);
+    claims
+}
+
+/// The rows that `piece` is on, each with the columns it claims there and
+/// whether it is over their middles.
+fn piece_claims(
+    piece: &Piece,
+    points: (f64, f64),
+    size: Size,
+    cell: (u16, u16),
+) -> impl Iterator<Item = (u16, Range<u16>, bool)> {
+    // In pixels of the picture, and no further than its edges.
+    let pixels = |at: f32, of: f64, to: u32| {
+        (f64::from(at) * f64::from(to) / of).clamp(0.0, f64::from(to)) as f32
+    };
+    let left = pixels(piece.left, points.0, size.width);
+    let right = pixels(piece.right, points.0, size.width);
+    let top = pixels(piece.top, points.1, size.height);
+    let bottom = pixels(piece.bottom, points.1, size.height);
+    let columns = columns_of_piece(left, right, f32::from(cell.0));
+    let columns = (columns.first().zip(columns.last()))
+        .filter(|_| bottom > top)
+        .map(|(&(first, over), &(last, _))| (first..last + 1, over));
+    let cell_height = f32::from(cell.1);
+    let rows = (top / cell_height) as u16..(bottom / cell_height).ceil() as u16;
+    columns.into_iter().flat_map(move |(columns, over)| {
+        (rows.clone())
+            .filter(move |&row| piece_on_row(top, bottom - top, row, cell_height, true))
+            .map(move |row| (row, columns.clone(), over))
+    })
+}
+
+/// Puts the `claims`, in the order of their rows, on the `lines` that have
+/// `rows` rows of the page each.
+fn carry(lines: &mut [Line], rows: u16, claims: &[LineLink]) {
+    for on_line in claims.chunk_by(|a, b| a.row / rows == b.row / rows) {
+        let line = on_line.first().map(|claim| usize::from(claim.row / rows));
+        if let Some(line) = line.and_then(|line| lines.get_mut(line)) {
+            line.aside = Some(Box::new(Aside::PageLinks(on_line.to_vec())));
+        }
+    }
+}
+
+/// Makes the cells of the rows of the picture of page `page`, of `columns`
+/// columns, the hyperlinks of the `links` that they carry.
+fn hyperlink(lines: &mut [Line], page: usize, links: &[PageLink], columns: u16) {
+    let mut urls: Vec<Option<Rc<str>>> = vec![None; links.len()];
+    for line in lines {
+        let (Some(Aside::PageLinks(claims)), Some(image)) =
+            (line.aside.as_deref(), &mut line.image)
+        else {
+            continue;
+        };
+        let claimed = (claims.iter()).map(|c| (c.columns.clone(), c.over, c.number));
+        image.links = (owned_runs(claimed, columns).into_iter())
+            .filter_map(|(columns, number)| {
+                let target = &links.get(number)?.target;
+                let url = urls[number].get_or_insert_with(|| target.url().into());
+                Some(RowLink {
+                    columns,
+                    url: Rc::clone(url),
+                    link: (page, number),
+                })
+            })
+            .collect();
+    }
+}
+
+/// Lines that stand in the place of `rows` rows, each of at most `most`, with
+/// the `claims` of the links on those rows.
+fn stand_ins(rows: usize, most: u8, claims: &[LineLink]) -> Vec<Line> {
+    let most = most.max(1);
+    let mut lines: Vec<Line> = (0..rows.div_ceil(usize::from(most)))
         .map(|at| {
             let mut line = Line::blank();
-            line.stand_in = u8::try_from((rows - at * most).min(most)).unwrap_or(u8::MAX);
+            let left = rows - at * usize::from(most);
+            line.stand_in = u8::try_from(left.min(usize::from(most))).unwrap_or(u8::MAX);
             line
         })
-        .collect()
+        .collect();
+    carry(&mut lines, u16::from(most), claims);
+    lines
 }
+
+#[cfg(test)]
+mod tests;

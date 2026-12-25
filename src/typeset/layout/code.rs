@@ -10,7 +10,7 @@ use crate::typeset::layout::highlight;
 use crate::typeset::layout::{Cells, Layout, stamp, with_margin};
 use crate::typeset::model::Block;
 use crate::typeset::stretch::Stretch;
-use crate::typeset::style::{Line, Measured, Origin, Origins, Span, Style, push};
+use crate::typeset::style::{Aside, Line, Measured, Origin, Origins, Span, Style, push};
 use crate::typeset::text::{self, Part};
 use crate::typeset::theme::LabelColor;
 use crate::typeset::wrap;
@@ -560,7 +560,7 @@ fn with_place(mut lines: Vec<Line>, row: &Row) -> Vec<Line> {
     if !lines.iter().any(carries)
         && let Some(first) = lines.first_mut()
     {
-        first.line_break = row.place().map(Box::new);
+        first.aside = row.place().map(|at| Box::new(Aside::LineBreak(at)));
     }
     lines
 }
