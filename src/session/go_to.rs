@@ -225,6 +225,41 @@ mod tests {
     }
 
     #[test]
+    fn a_row_of_empty_cells_of_a_stacked_table_is_gone_to_at_its_first_line() {
+        // In 12 columns each row is its values under their headers, after a
+        // rule, and a row of empty cells is its headers alone.
+        let source = "first_header,second_header\na,b\n,\n,\nc,d\n";
+        let document = csv::parse(source, Separator::Comma).expect("narrow");
+        let stream = content(
+            Content::Document(&document),
+            &Inputs::new(Capabilities::kitty(12)),
+        );
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let seen = Seen {
+            map: &map,
+            lines: &stream.lines,
+        };
+        let text = |line: usize| -> String {
+            (stream.lines[line].spans.iter())
+                .map(|span| span.text.as_str())
+                .collect()
+        };
+        let tops: Vec<usize> = (3..=4)
+            .map(
+                |line| match target(source_lines::find(&document, 0, line), seen) {
+                    Target::Range(range) => seen.shown(&range).expect("shown").1.start,
+                    other => panic!("{line}: {other:?}"),
+                },
+            )
+            .collect();
+        assert!(tops[0] < tops[1], "{tops:?}");
+        for top in tops {
+            assert!(text(top).starts_with("first"), "{:?}", text(top));
+            assert!(text(top - 1).starts_with('─'), "{:?}", text(top - 1));
+        }
+    }
+
+    #[test]
     fn every_line_of_every_fixture_is_gone_to_in_both_modes() {
         for path in crate::testing::documents() {
             let document = parse(&std::fs::read_to_string(&path).unwrap());
