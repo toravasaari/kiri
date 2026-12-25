@@ -730,7 +730,8 @@ the place Backspace pressed again and again would come to; the status line
 gives the cells of each name, and the `…` of a cut path stands for the topmost
 view it hides. Those places are in the history (`src/session/history.rs`),
 each the view's own `Anchor` and the view it is of, moved over a reload by
-`Align`. Enter on any other link copies its URL with OSC 52
+`Align`; in a PDF it is the reader's place in its pages instead, which
+survives a zoom. Enter on any other link copies its URL with OSC 52
 (`src/present/clipboard.rs`), wrapped in tmux's passthrough where the images
 are. `Reading` also holds a cache of the pictures scaled for the layout, by
 image, its pixels and size, so that a layout scales only what is new. It holds
