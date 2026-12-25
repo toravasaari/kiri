@@ -772,14 +772,8 @@ impl State {
         from: usize,
         layout: &mut Layout,
     ) {
-        let doc = doc!(self);
-        let Some(edition) = &doc.edition else {
+        let Some(back) = self.here(from, layout) else {
             return;
-        };
-        let back = Back {
-            view: doc.view,
-            file: from,
-            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
         };
         match self.move_to((file, id), layout) {
             // A jump ends the reader's own scroll of the bar, also when the

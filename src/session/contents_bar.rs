@@ -29,10 +29,7 @@ impl State {
     /// gives the focus back to the document. The heading is the current one
     /// until the view moves.
     pub(super) fn reach_entry(&mut self, at: usize, layout: &mut Layout) {
-        self.key_area = Role::Document;
-        // A preview moved the view: the jump starts from the place the focus
-        // came with, so that Backspace goes back to before the visit.
-        self.restore_place(layout);
+        self.leave_contents(layout);
         let doc = self.deck.document().unwrap_or(&self.base);
         let Some(entry) = doc
             .edition
@@ -50,6 +47,14 @@ impl State {
             let top = layout.view.top();
             doc!(self).bar.reach(at, top);
         }
+    }
+
+    /// Gives the focus back to the document for a jump from the contents
+    /// bar. A preview moved the view: the jump starts from the place the
+    /// focus came with, so that Backspace goes back to before the visit.
+    pub(super) fn leave_contents(&mut self, layout: &mut Layout) {
+        self.key_area = Role::Document;
+        self.restore_place(layout);
     }
 
     /// Moves the view to the heading of entry `at`, as the bar's selection

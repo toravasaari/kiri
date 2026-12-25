@@ -307,13 +307,8 @@ impl SourceRows {
         after.saturating_sub(1).min(self.len().saturating_sub(1))
     }
 
-    /// The source that the rows are, up to the end of the last.
-    pub(crate) fn source_text(&self) -> &str {
-        self.bytes()
-    }
-
     /// The bytes of the source that the rows are, up to the end of the last.
-    fn bytes(&self) -> &str {
+    pub(crate) fn bytes(&self) -> &str {
         &self.source[..self.starts[self.starts.len() - 1]]
     }
 

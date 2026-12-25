@@ -8,13 +8,13 @@ use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::areas::Role;
+use crate::session::edition::documents;
 use crate::session::frame::Layout;
 use crate::session::reveal::{Seen, Show, bring};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
 use crate::typeset::driver::Content;
 use crate::typeset::locate::Hidden;
-use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
 use crate::typeset::source_lines::{self, LineAt};
 
@@ -69,11 +69,9 @@ impl State {
         layout: &mut Layout,
         now: Instant,
     ) -> Vec<Effect> {
+        // Pages are shown of a drawn PDF only.
         let pdf = match layout.shown.content {
-            Content::Document(document) => match document.blocks.first() {
-                Some(Block::PdfPage(_)) if layout.shown.pages.is_some() => Some(document),
-                _ => None,
-            },
+            Content::Document(document) if layout.shown.pages.is_some() => Some(document),
             _ => None,
         };
         let Some(document) = pdf else {
@@ -98,7 +96,7 @@ impl State {
             .document()
             .file(&layout.status.files, layout.view.top())
             .unwrap_or(0);
-        let found = source_lines::find(document_of(layout.shown.content, file), file, number);
+        let found = source_lines::find(documents(layout.shown.content)[file], file, number);
         let not_shown = format!("line {number} is not shown");
         let wrong = match found {
             LineAt::Past(last) => Some(format!("no line {number}, the last is {last}")),
@@ -109,11 +107,7 @@ impl State {
             self.told = Some(Told::fading(wrong, now));
             return;
         }
-        let seen = Seen {
-            map: layout.map,
-            lines: layout.lines,
-        };
-        let target = target(found, seen);
+        let target = target(found, layout.seen());
         if target == Target::Hidden {
             self.told = Some(Told::fading(not_shown, now));
             return;
@@ -121,8 +115,7 @@ impl State {
         // From the contents bar, as Enter there: the focus goes to the
         // document, and the jump starts from the place the focus came with.
         if self.key_area == Role::Contents {
-            self.key_area = Role::Document;
-            self.restore_place(layout);
+            self.leave_contents(layout);
         }
         let from = self
             .document()
@@ -151,14 +144,6 @@ impl State {
     }
 }
 
-/// The document of file `file` of `content`.
-fn document_of(content: Content<'_>, file: usize) -> &Document {
-    match content {
-        Content::Document(document) => document,
-        Content::Files(files) => &files[file].document,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -169,6 +154,7 @@ mod tests {
     use crate::typeset::driver::content;
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
+    use crate::typeset::model::{Block, Document};
     use crate::typeset::parse::{csv, file, parse};
     use crate::typeset::reading::engine::Reading;
     use crate::typeset::source_rows::Separator;

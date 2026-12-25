@@ -39,20 +39,14 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
         .is_some_and(|place| place.extent == Extent::File);
     match document.blocks.first() {
         Some(Block::CodeBlock { code, .. }) if whole => {
-            let mut starts = std::iter::once(0).chain(line_ends(code)).skip(before);
-            let start = starts.next().unwrap_or(code.len());
-            let end = starts.next().unwrap_or(code.len());
+            let start = start_of_line(code, before);
+            let end = start_of_line(code, before + 1);
             let at = |offset| Pos::text(file, &[0], 0, offset);
             LineAt::Text(at(start)..at(end))
         }
         Some(Block::Table(table)) if whole && let Some(rows) = table.source() => {
-            let source = rows.source_text();
             // Past the end of the rows there are only blank lines: the last.
-            let byte = std::iter::once(0)
-                .chain(line_ends(source))
-                .nth(before)
-                .unwrap_or(source.len());
-            let row = rows.row_at(byte);
+            let row = rows.row_at(start_of_line(rows.bytes(), before));
             let start = |row| Pos::text(file, &[0], rows.first_text(row), 0);
             let mut empty = true;
             rows.texts(row..row + 1, |_, _, text| empty &= draws_nothing(text));
@@ -82,6 +76,13 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
             }
         }
     }
+}
+
+/// The byte where the line of `text` that has `before` lines before it
+/// starts: the end of `text` when it has no such line.
+fn start_of_line(text: &str, before: usize) -> usize {
+    let mut starts = std::iter::once(0).chain(line_ends(text));
+    starts.nth(before).unwrap_or(text.len())
 }
 
 /// Whether `text` draws nothing: it is empty, or only spaces, tabs, line
