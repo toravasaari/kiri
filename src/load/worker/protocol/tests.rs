@@ -1,6 +1,8 @@
 use super::*;
 use crate::typeset::fonts::Region;
-use crate::typeset::images::page_links::{LinkFrame, LinkTarget, Piece};
+use crate::typeset::images::page_links::{
+    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, Piece,
+};
 
 /// `answer` as the worker writes it.
 fn written(answer: &Answer) -> Vec<u8> {
@@ -177,7 +179,7 @@ fn an_open_claiming_more_pages_than_the_ceiling_is_refused_from_its_header() {
 
 #[test]
 fn an_answer_of_an_unknown_kind_is_skipped_by_its_length() {
-    let mut heard = b"LINKS 11 7 x\nhello\nworld".to_vec();
+    let mut heard = b"MARKS 11 7 x\nhello\nworld".to_vec();
     let page = written(&Answer::Page(RgbaImage::new(3, 1).into()));
     heard.extend_from_slice(&page);
     assert_eq!(read(&heard, PAGE), Ok((None, 24)));
@@ -503,15 +505,103 @@ fn the_links_of_a_page_are_written_before_its_note_and_its_pixels() {
 }
 
 #[test]
-fn the_pager_skips_the_links_of_a_page_and_reads_the_page_after_them() {
+fn the_links_of_a_page_go_round_with_it() {
     for missing in [&[][..], &[Region::Japan]] {
-        let bytes = written(&linked(missing));
-        // Whole with the last byte of its links, before the page has come.
-        let links = LINKS.len();
-        assert_eq!(complete(&bytes[..links - 1], PAGE), Ok(None));
-        assert_eq!(read(&bytes[..links], PAGE), Ok((None, links)));
-        let page = read(&bytes[links..], PAGE);
-        let length = bytes.len() - links;
-        assert_eq!(page, Ok((Some(without(missing)), length)));
+        let answer = linked(missing);
+        let bytes = written(&answer);
+        assert_eq!(read(&bytes, PAGE), Ok((Some(answer), bytes.len())));
+        // Whole only with its page.
+        for end in 0..bytes.len() {
+            assert_eq!(complete(&bytes[..end], PAGE), Ok(None), "{end}");
+        }
+    }
+}
+
+/// Whether a page whose links are `body`, said to be `count` of them, is
+/// refused.
+fn links_refused(count: usize, body: &[u8]) -> bool {
+    let mut heard = format!("LINKS {} {count}\n", body.len()).into_bytes();
+    heard.extend_from_slice(body);
+    heard.extend_from_slice(&written(&without(&[])));
+    match complete(&heard, PAGE) {
+        Err(_) => true,
+        Ok(whole) => parse_answer(&heard[..whole.expect("all in")], PAGE).is_err(),
+    }
+}
+
+#[test]
+fn links_that_are_as_the_worker_writes_them_are_taken() {
+    let line = "- 1 1 2 3 4 page 7\n";
+    assert!(!links_refused(1, line.as_bytes()));
+    let most = line.repeat(MOST_LINKS);
+    assert!(!links_refused(MOST_LINKS, most.as_bytes()));
+    let pieces = " 1 2 3 4".repeat(MOST_PIECES);
+    let line = format!("- {MOST_PIECES}{pieces} page {CEILING}\n");
+    assert!(!links_refused(1, line.as_bytes()));
+    let address = "a".repeat(LONGEST_ADDRESS);
+    let line = format!("- 1 1 2 3 4 address {address}\n");
+    assert!(!links_refused(1, line.as_bytes()));
+}
+
+#[test]
+fn links_that_are_not_ones_are_refused() {
+    let longest = "a".repeat(LONGEST_ADDRESS + 1);
+    let many = " 1 2 3 4".repeat(MOST_PIECES + 1);
+    let lines = [
+        "- 1 1 2 3 4 page 0\n".to_owned(),
+        format!("- 1 1 2 3 4 page {}\n", CEILING + 1),
+        "- 1 1 2 3 4 page 7 x\n".into(),
+        "- 1 1 2 3 4 file /etc/passwd\n".into(),
+        "- 1 1 2 3 4 address \n".into(),
+        format!("- 1 1 2 3 4 address {longest}\n"),
+        "- 1 1 2 3 4 address https://a.example/\x1b]8;;evil\n".into(),
+        "- 1 1 2 3 4 address https://a.example/\r\n".into(),
+        "- 1 1 2 3 4 address https://a.example/\u{9b}\n".into(),
+        "- 0 page 7\n".into(),
+        format!("- {}{many} page 7\n", MOST_PIECES + 1),
+        "- 2 1 2 3 4 page 7\n".into(),
+        "- 1 NaN 2 3 4 page 7\n".into(),
+        "- 1 1 2 inf 4 page 7\n".into(),
+        "- 1 -1 2 3 4 page 7\n".into(),
+        "- 1 3 2 3 4 page 7\n".into(),
+        "- 1 1 4 3 2 page 7\n".into(),
+        "0:000000 1 1 2 3 4 page 7\n".into(),
+        "NaN:000000 1 1 2 3 4 page 7\n".into(),
+        "1:00000 1 1 2 3 4 page 7\n".into(),
+        "1:00000g 1 1 2 3 4 page 7\n".into(),
+        "1:+1+1+1 1 1 2 3 4 page 7\n".into(),
+        "1 1 1 2 3 4 page 7\n".into(),
+        "- 1 1 2 3 4 page 7".into(),
+        "- 1 1 2 3 4 page 7\n- 1 1 2 3 4 page 7\n".into(),
+        "\n".into(),
+    ];
+    for line in lines {
+        assert!(links_refused(1, line.as_bytes()), "{line:?}");
+    }
+    assert!(links_refused(1, b"- 1 1 2 3 4 address \xff\n"));
+    assert!(links_refused(2, b"- 1 1 2 3 4 page 7\n"));
+}
+
+#[test]
+fn a_header_of_links_that_claims_too_much_is_refused_before_its_body() {
+    for header in [
+        "LINKS 10 0\n".to_owned(),
+        "LINKS 10\n".into(),
+        "LINKS 10 1 1\n".into(),
+        format!("LINKS 10 {}\n", MOST_LINKS + 1),
+        "LINKS 100000000 1\n".into(),
+    ] {
+        assert!(refused(header.as_bytes(), PAGE), "{header}");
+    }
+    assert!(refused(b"LINKS 10 1\n", Expect::Pages));
+}
+
+#[test]
+fn links_come_only_before_a_note_or_a_page() {
+    let links = b"LINKS 19 1\n- 1 1 2 3 4 page 7\n";
+    for after in [&b"ERROR 2\nno"[..], b"PAGES 0 0\n", links] {
+        let mut heard = links.to_vec();
+        heard.extend_from_slice(after);
+        assert!(refused(&heard, PAGE), "{}", String::from_utf8_lossy(after));
     }
 }
