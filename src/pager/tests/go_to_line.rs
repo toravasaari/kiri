@@ -12,6 +12,7 @@ use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::model::{Block, File};
 use crate::typeset::parse::{csv, file, parse};
 use crate::typeset::position::Pos;
+use crate::typeset::source_lines::{self, LineAt};
 use crate::typeset::source_rows::Separator;
 
 /// The last screen of `document` in a window of 40 × 6 with the reads `keys`.
@@ -183,15 +184,19 @@ fn a_line_of_markdown_goes_to_its_block_in_reading_mode() {
 
 #[test]
 fn a_text_file_and_a_csv_are_gone_to_in_reading_mode() {
-    let inputs = || Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(Capabilities::kitty_with_cells(80))
-    };
     for document in [text_of(200), comma(&table_of(200))] {
-        let before = last_with(&document, inputs(), &[b""]);
-        let after = last_with(&document, inputs(), &[b":150\r"]);
-        assert!(!screen_text(&after).contains("not shown"), "{after:#?}");
-        assert_ne!(screen_above(&after, 10), screen_above(&before, 10));
+        let LineAt::Text(range) = source_lines::find(&document, 0, 150) else {
+            panic!("a line of text");
+        };
+        let mut harness = Harness::new("", WINDOW)
+            .document(document)
+            .caps(Capabilities::kitty_with_cells(WINDOW.0))
+            .reading(reading());
+        harness.keys(b":150\r").idle();
+        assert!(!harness.seen().last().unwrap().text().contains("not shown"));
+        let top = harness.view().top();
+        let line = harness.laid().map().line_of(&range.start);
+        assert_eq!(Some(top), line);
     }
 }
 

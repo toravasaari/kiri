@@ -437,6 +437,11 @@ fn a_drawn_diagram_file_keeps_the_lines_of_its_source_to_go_to() {
         .kiri(&["flow.mmd"]);
     ok(&ran);
     let texts = ran.texts();
+    // `:2` goes to the diagram, which is all there is: nothing is refused.
+    assert!(
+        texts.iter().all(|text| !text.contains("not shown")),
+        "{texts:?}"
+    );
     assert!(
         texts.iter().all(|text| !text.contains("no lines to go to")),
         "{texts:?}"
