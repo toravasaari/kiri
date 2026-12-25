@@ -20,9 +20,8 @@ fn help() -> Card {
 
 fn prompt_with(term: &str) -> Deck {
     let mut deck = deck_of([Card::Prompt(Prompt::default())]);
-    for c in term.chars() {
-        assert_eq!(deck.press(Key::Char(c)), Routed::Taken);
-    }
+    let keys: Vec<Key> = term.chars().map(Key::Char).collect();
+    typed_on(&mut deck, &keys);
     deck
 }
 

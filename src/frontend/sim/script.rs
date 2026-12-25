@@ -272,18 +272,16 @@ impl Sim {
     /// order they start. A load the script says nothing of never comes,
     /// and a wait for it ends the test.
     pub(crate) fn loads(
-        mut self,
+        self,
         url: &str,
         after: Duration,
         image: Result<Source, ImageError>,
     ) -> Self {
-        self.loads.push((ImageKey::from(url), after, image));
-        self
+        self.loads_key(ImageKey::from(url), after, image)
     }
 
     /// [`Sim::loads`] for the image with the key `key`, as a diagram, which
     /// has no address, is loaded by.
-    #[cfg(feature = "mermaid")]
     pub(crate) fn loads_key(
         mut self,
         key: ImageKey,

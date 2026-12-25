@@ -169,6 +169,19 @@ pub(super) fn drive_inputs(
 /// their capabilities are of.
 pub(super) fn drive_window(
     document: &Document,
+    window: (Inputs, (u16, u16)),
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Vec<Seen>, Inputs) {
+    drive_files(document, None, window, keys, budget, setup, start)
+}
+
+/// [`drive_window`] with `files` that answer a reload.
+pub(super) fn drive_files(
+    document: &Document,
+    files: Option<&mut dyn SourceFiles>,
     (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
     keys: &[&[u8]],
     budget: Option<usize>,
@@ -180,6 +193,7 @@ pub(super) fn drive_window(
     setup(&mut terminal, &runner);
     let mut options = Options {
         planner: Some(planner()),
+        files,
         ..Options::new(SearchCase::Smart)
     };
     if let Some(budget) = budget {

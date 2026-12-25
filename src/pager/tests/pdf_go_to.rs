@@ -3,7 +3,7 @@
 //! so and leaves the view where it was.
 
 use super::files::{show_files, two_files};
-use super::pdf_ahead::{ROWS, caps, drive_window, pages, pages_sized, planner};
+use super::pdf_ahead::{ROWS, caps, drive_files, drive_window, pages, pages_sized};
 use super::pdf_far::no_stand_in;
 use super::pdf_place::{
     PORTRAIT, SHEET, SHORT, TINY, arriving, driven_on, number, pages_of, rested, run, top,
@@ -11,7 +11,6 @@ use super::pdf_place::{
 };
 use super::pdf_zoom::text;
 use super::*;
-use crate::images::Loads;
 use crate::load::testing::Expecting;
 use crate::load::watch::Reloaded;
 use crate::typeset::inputs::Inputs;
@@ -245,30 +244,16 @@ fn pictures() -> Inputs {
 /// The pages at the top of the window of a run of `typed` on `document`, as
 /// the pager's reload tests drive it: `then` answers the `r` among them.
 fn tops_reloaded(document: &Document, then: &mut Then, typed: &[&[u8]]) -> Vec<String> {
-    let runner = Expecting::default();
-    let mut terminal = Fake::new(120, ROWS, typed);
-    arriving(&mut terminal, &runner);
-    let mut inputs = text(120);
-    let options = Options {
-        planner: Some(planner()),
-        files: Some(then),
-        ..Options::new(SearchCase::Smart)
-    };
-    let mut loads = Loads::with(Box::new(runner));
-    let session = session_for(&options);
-    let mut driver = Driver::new(
-        Content::Document(document),
+    let (seen, _) = drive_files(
+        document,
+        Some(then),
+        (text(120), (120, ROWS)),
+        typed,
         None,
-        session,
-        &mut inputs,
-        options,
-        &mut loads,
-        &mut terminal,
+        arriving,
+        || {},
     );
-    while driver.round().unwrap() {}
-    drop(driver);
-    loads.halt();
-    let mut tops: Vec<String> = terminal.seen().iter().filter_map(top).collect();
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
     tops.dedup();
     tops
 }
