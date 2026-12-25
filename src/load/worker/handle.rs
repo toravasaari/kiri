@@ -538,7 +538,7 @@ impl Shared {
             let running = self.worker(state, For::Page)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
-                Ok((mut running, Answer::Page(Drawn { image, missing }))) => {
+                Ok((mut running, Answer::Page(Drawn { image, missing, .. }))) => {
                     lock(&self.missing).extend(missing);
                     running.drew = true;
                     running.drawn = running.drawn.saturating_add(image.as_raw().len());

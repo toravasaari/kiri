@@ -23,6 +23,21 @@
 //! one that does not skips it. `NOTE`, the regions whose text is left out of
 //! a page, comes before its `RGBA` in the same way.
 //!
+//! `LINKS`, the links of a page, comes before its `NOTE` and its `RGBA`,
+//! with a body and their number: `LINKS LENGTH COUNT`. The pager skips it so
+//! far. A link is a line, here one to page 7 in two pieces with a frame 1.5
+//! points wide, and one to an address with no frame:
+//!
+//! ```text
+//! 1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7
+//! - 1 40 2 60 14 address https://a.example/
+//! ```
+//!
+//! After the frame, its width and its colour, come the number of pieces and
+//! the left, top, right and bottom of each in points of the page as it is
+//! drawn. An address goes on to the end of the line, and has no control
+//! characters.
+//!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
 //! taller than it allows, or a length that is not the pixels' is refused.
@@ -37,6 +52,7 @@ use std::path::PathBuf;
 use image::RgbaImage;
 
 use crate::typeset::fonts::Region;
+use crate::typeset::images::page_links::{LinkTarget, PageLink};
 
 /// The number of this protocol, the worker's first argument: a worker that
 /// uses another number refuses to start. It changes when a request or an answer
@@ -76,6 +92,9 @@ const RGBA: &str = "RGBA";
 const ERROR: &str = "ERROR";
 const FILE: &str = "FILE";
 const NOTE: &str = "NOTE";
+
+/// The kind of the links of a page, which this kiri writes and skips.
+const LINKS: &str = "LINKS";
 
 /// What the pager asks the worker.
 #[derive(Debug, PartialEq)]
@@ -119,14 +138,18 @@ pub struct Drawn {
     /// The regions whose text is left out of it: it shows such text in a font
     /// the document does not carry, and no font of the system fits.
     pub missing: BTreeSet<Region>,
+    /// Its links, in the order of the file. The pager skips them: a page it
+    /// reads has none.
+    pub links: Vec<PageLink>,
 }
 
-/// A page with no text left out.
+/// A page with no text left out and no links.
 impl From<RgbaImage> for Drawn {
     fn from(image: RgbaImage) -> Self {
         Drawn {
             image,
             missing: BTreeSet::new(),
+            links: Vec::new(),
         }
     }
 }
@@ -304,7 +327,16 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
             writeln!(to, "{PAGES} {} {}", body.len(), sizes.len())?;
             to.write_all(body.as_bytes())?;
         }
-        Answer::Page(Drawn { image, missing }) => {
+        Answer::Page(Drawn {
+            image,
+            missing,
+            links,
+        }) => {
+            if !links.is_empty() {
+                let body: String = links.iter().map(link_line).collect();
+                writeln!(to, "{LINKS} {} {}", body.len(), links.len())?;
+                to.write_all(body.as_bytes())?;
+            }
             if !missing.is_empty() {
                 write!(to, "{NOTE} 0")?;
                 for region in missing {
@@ -323,6 +355,27 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
         }
     }
     to.flush()
+}
+
+/// The line of `link` in the body of a page's links, its newline included.
+fn link_line(link: &PageLink) -> String {
+    let mut line = match &link.frame {
+        None => "-".to_owned(),
+        Some(frame) => {
+            let [red, green, blue] = frame.colour;
+            format!("{}:{red:02x}{green:02x}{blue:02x}", frame.width)
+        }
+    };
+    let _ = write!(line, " {}", link.pieces.len());
+    for piece in &link.pieces {
+        let (left, top, right, bottom) = (piece.left, piece.top, piece.right, piece.bottom);
+        let _ = write!(line, " {left} {top} {right} {bottom}");
+    }
+    let _ = match &link.target {
+        LinkTarget::Page(page) => writeln!(line, " page {page}"),
+        LinkTarget::Address(address) => writeln!(line, " address {address}"),
+    };
+    line
 }
 
 /// How many bytes at the start of `heard` the first answer is, once it is
@@ -399,10 +452,10 @@ fn page_of(
         Some(RGBA) => parse_answer(rest, expect)?,
         _ => None,
     };
-    let Some(Answer::Page(Drawn { image, .. })) = page else {
+    let Some(Answer::Page(page)) = page else {
         return Err(unfollowed(NOTE, RGBA));
     };
-    Ok(Some(Answer::Page(Drawn { image, missing })))
+    Ok(Some(Answer::Page(Drawn { missing, ..page })))
 }
 
 /// Why an answer `kind`, which comes before one of `follows`, is refused

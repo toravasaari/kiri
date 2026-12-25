@@ -1,5 +1,6 @@
 use super::*;
 use crate::typeset::fonts::Region;
+use crate::typeset::images::page_links::{LinkFrame, LinkTarget, Piece};
 
 /// `answer` as the worker writes it.
 fn written(answer: &Answer) -> Vec<u8> {
@@ -374,6 +375,7 @@ fn without(missing: &[Region]) -> Answer {
     Answer::Page(Drawn {
         image: RgbaImage::new(3, 1),
         missing: missing.iter().copied().collect(),
+        links: Vec::new(),
     })
 }
 
@@ -450,4 +452,66 @@ fn a_pager_that_does_not_know_a_note_skips_its_line() {
     assert_eq!(read(&heard, PAGE), Ok((None, line + 1)));
     heard.drain(..line + 1);
     assert_eq!(read(&heard, PAGE), Ok((Some(without(&[])), heard.len())));
+}
+
+/// The page of [`without`] with two links: one of two pieces with a frame
+/// of its own, to page 7, and one to an address with a space in it.
+fn linked(missing: &[Region]) -> Answer {
+    let piece = |left, top, right, bottom| Piece {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let Answer::Page(page) = without(missing) else {
+        unreachable!("a page")
+    };
+    let links = vec![
+        PageLink {
+            pieces: vec![piece(1.0, 2.0, 30.5, 14.0), piece(0.0, 16.0, 8.25, 28.0)],
+            target: LinkTarget::Page(7),
+            frame: Some(LinkFrame {
+                width: 1.5,
+                colour: [255, 0, 10],
+            }),
+        },
+        PageLink {
+            pieces: vec![piece(40.0, 2.0, 60.0, 14.0)],
+            target: LinkTarget::Address("https://a.example/ü b".into()),
+            frame: None,
+        },
+    ];
+    Answer::Page(Drawn { links, ..page })
+}
+
+/// What the worker writes of the links of [`linked`].
+const LINKS: &str = "LINKS 91 2\n\
+    1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7\n\
+    - 1 40 2 60 14 address https://a.example/ü b\n";
+
+#[test]
+fn the_links_of_a_page_are_written_before_its_note_and_its_pixels() {
+    let bytes = written(&linked(&[]));
+    let rest = bytes.strip_prefix(LINKS.as_bytes());
+    let shown = String::from_utf8_lossy(&bytes);
+    assert_eq!(rest, Some(&written(&without(&[]))[..]), "{shown}");
+    let bytes = written(&linked(&[Region::Japan]));
+    let rest = bytes.strip_prefix(LINKS.as_bytes());
+    let shown = String::from_utf8_lossy(&bytes);
+    let noted = written(&without(&[Region::Japan]));
+    assert_eq!(rest, Some(&noted[..]), "{shown}");
+}
+
+#[test]
+fn the_pager_skips_the_links_of_a_page_and_reads_the_page_after_them() {
+    for missing in [&[][..], &[Region::Japan]] {
+        let bytes = written(&linked(missing));
+        // Whole with the last byte of its links, before the page has come.
+        let links = LINKS.len();
+        assert_eq!(complete(&bytes[..links - 1], PAGE), Ok(None));
+        assert_eq!(read(&bytes[..links], PAGE), Ok((None, links)));
+        let page = read(&bytes[links..], PAGE);
+        let length = bytes.len() - links;
+        assert_eq!(page, Ok((Some(without(missing)), length)));
+    }
 }

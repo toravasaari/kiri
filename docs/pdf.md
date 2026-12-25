@@ -288,6 +288,9 @@ only after its answer has been read. The pager refuses an answer of the wrong
 kind or a picture of the wrong size, and replaces control characters in error
 texts, so that a PDF cannot send commands to your terminal through them.
 
+The links of a page go before its picture, as an answer of their own. The pager
+skips them so far.
+
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
 own and may change in any version.

@@ -97,7 +97,11 @@ fn drawn(
 ) -> Result<Drawn, String> {
     let image = caught(draw)??;
     let missing = caught(look).unwrap_or_default();
-    Ok(Drawn { image, missing })
+    Ok(Drawn {
+        image,
+        missing,
+        links: Vec::new(),
+    })
 }
 
 /// Whether a document of `count` pages is one kiri opens: the error says
