@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::typeset::model::{Block, Document, Extent};
 use crate::typeset::position::Pos;
 
@@ -53,9 +55,9 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
             let row = rows.row_at(byte);
             let start = |row| Pos::text(file, &[0], rows.first_text(row), 0);
             let mut empty = true;
-            rows.texts(row..row + 1, |_, _, text| empty &= text.is_empty());
-            // A row of empty cells has no text: the layouts give its line the
-            // place of a byte of its first cell.
+            rows.texts(row..row + 1, |_, _, text| empty &= draws_nothing(text));
+            // A row whose cells draw nothing has no text on its line: the
+            // layouts give the line the place of a byte of its first cell.
             let end = match empty {
                 true => Pos::text(file, &[0], rows.first_text(row), 1),
                 false => start(row + 1),
@@ -81,6 +83,15 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
         }
     }
 }
+/// Whether `text` draws nothing: it is empty, or only spaces, tabs, line
+/// breaks and characters of no width. A control character is drawn.
+pub(crate) fn draws_nothing(text: &str) -> bool {
+    text.chars().all(|c| {
+        matches!(c, ' ' | '\t' | '\n' | '\r')
+            || !c.is_control() && (c.is_whitespace() || c.width() == Some(0))
+    })
+}
+
 /// The byte after each line end of `text`: a line ends at `\n`, at `\r\n`
 /// and at a `\r` of its own, as comrak counts them.
 pub(crate) fn line_ends(text: &str) -> impl Iterator<Item = usize> + '_ {

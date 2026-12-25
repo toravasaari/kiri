@@ -8,6 +8,7 @@ use crate::typeset::color::{Color, Underline};
 use crate::typeset::grid::{Cell, Grid};
 use crate::typeset::model::Alignment;
 use crate::typeset::size::TextSize;
+use crate::typeset::source_lines::draws_nothing;
 use crate::typeset::style::{self, Line, Origin, Origins, Spaces, Span, Style, push};
 use crate::typeset::wrap::{keeps_together, plain_rows, split, width, words, wrap};
 
@@ -1010,23 +1011,27 @@ pub(super) fn place_of_nothing(number: usize) -> Span {
     span
 }
 
-/// Gives the first of `lines`, those of `row`, the place of its first cell
-/// when no cell of the row has any text: nothing else on them has one.
+/// Gives the first of `lines`, those of `row`, the place of its first text
+/// when none of them carries the place of a text of the row, as for a row of
+/// empty or blank cells: the row's line would have none. A stacked table's
+/// lines carry the header's places too.
 fn mark_blank(row: &[Cell<Content>], lines: &mut [Line]) {
-    let blank = |cell: &Cell<Content>| match cell {
-        Cell::Leaf(Content::Text(spans)) => spans.iter().all(|span| span.text.is_empty()),
-        _ => false,
+    let of_row = || {
+        row.iter().flat_map(|cell| match cell {
+            Cell::Leaf(Content::Text(spans)) => spans.as_slice(),
+            _ => &[],
+        })
     };
-    if !row.iter().all(blank) {
+    let origins = || of_row().flat_map(|span| span.origins.iter());
+    // A row whose cells draw nothing is gone to by its first text alone.
+    let blank = of_row().all(|span| draws_nothing(&span.text));
+    let carried = (lines.iter().flat_map(|line| &line.spans))
+        .flat_map(|span| span.origins.iter())
+        .any(|drawn| origins().any(|origin| origin.text == drawn.text));
+    if carried && !blank {
         return;
     }
-    let origin = match row.first() {
-        Some(Cell::Leaf(Content::Text(spans))) => {
-            spans.iter().find_map(|span| span.origins.iter().next())
-        }
-        _ => None,
-    };
-    if let (Some(line), Some(origin)) = (lines.first_mut(), origin) {
+    if let (Some(line), Some(origin)) = (lines.first_mut(), origins().next()) {
         line.line_break = Some(Box::new(origin.clone()));
     }
 }

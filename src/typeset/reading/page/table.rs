@@ -7,6 +7,7 @@ use crate::typeset::reading::page::{
     Cell, FITS, Flow, Grid, Ink, Leaf, Shape, TableStyle, Wide, runs,
 };
 use crate::typeset::reading::text::{self, Paragraph};
+use crate::typeset::source_lines::draws_nothing;
 use crate::typeset::style::Origin;
 
 impl Flow<'_> {
@@ -335,10 +336,12 @@ impl Flow<'_> {
                 let ink = self.ink(width);
                 let mut paragraph =
                     self.cell_text(grid, (row, column), &leaf.content, width, wrap, ink);
-                // A row of empty cells has no text: the line of its first one
-                // keeps a byte of it as its place.
-                let blank =
-                    |cell: &Cell| matches!(cell, Cell::Leaf(leaf) if leaf.content.is_empty());
+                // A row whose cells draw nothing has no text on its line: the
+                // line of its first one keeps a byte of it as its place.
+                let blank = |cell: &Cell| {
+                    let nothing = |inline: &Inline| matches!(inline, Inline::Text(text) if draws_nothing(text));
+                    matches!(cell, Cell::Leaf(leaf) if leaf.content.iter().all(nothing))
+                };
                 if column == 0
                     && let Some(number) = leaf.text
                     && grid.rows[row].iter().all(blank)

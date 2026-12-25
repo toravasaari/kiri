@@ -161,12 +161,15 @@ fn document_of(content: Content<'_>, file: usize) -> &Document {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+    use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
     use crate::typeset::driver::content;
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
-    use crate::typeset::parse::{csv, parse};
+    use crate::typeset::parse::{csv, file, parse};
     use crate::typeset::reading::engine::Reading;
     use crate::typeset::source_rows::Separator;
 
@@ -282,6 +285,132 @@ mod tests {
                     let hidden = target(found, seen) == Target::Hidden;
                     assert!(!hidden, "{}:{line}", path.display());
                 }
+            }
+        }
+    }
+
+    /// Sources of a whole file, made of what a line may be: nothing, blanks,
+    /// line breaks, control characters and characters of no width, and in a
+    /// CSV its quotes and separators. A `\r` alone is not promised.
+    fn source() -> impl Strategy<Value = String> {
+        let pieces = prop_oneof![
+            3 => Just("a"),
+            4 => Just("\n"),
+            1 => Just("\r\n"),
+            2 => Just(" "),
+            2 => Just("\t"),
+            1 => Just("\u{c}"),
+            1 => Just("\u{1}"),
+            1 => Just("\u{85}"),
+            2 => Just("\u{200b}"),
+            1 => Just("\u{ad}"),
+            3 => Just(","),
+            2 => Just("\""),
+        ];
+        proptest::collection::vec(pieces, 1..24).prop_map(|pieces| pieces.concat())
+    }
+
+    /// Whether `document` is a CSV whose header gives no labels, or no rows
+    /// to give them to.
+    fn unlabelled(document: &Document) -> bool {
+        let Some(Block::Table(table)) = document.blocks.first() else {
+            return false;
+        };
+        let Some(rows) = table.source() else {
+            return false;
+        };
+        let mut empty = true;
+        rows.texts(0..1, |_, _, text| {
+            empty &= source_lines::draws_nothing(text)
+        });
+        empty || rows.len() == 1
+    }
+
+    /// The first line of `document` that is not gone to, in `width` columns.
+    fn not_gone_to(document: &Document, width: u16, reading: Option<Reading>) -> Option<usize> {
+        let inputs = Inputs {
+            reading,
+            ..Inputs::new(Capabilities::kitty_with_cells(width))
+        };
+        let stream = content(Content::Document(document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let seen = Seen {
+            map: &map,
+            lines: &stream.lines,
+        };
+        (1..=document.places.lines()).find(|&line| {
+            let found = source_lines::find(document, 0, line);
+            found != LineAt::Nowhere && target(found, seen) == Target::Hidden
+        })
+    }
+
+    /// Checks every line of `source` as a text file, a highlighted one and a
+    /// CSV, in both modes, wide and narrow.
+    fn every_line_is_gone_to(source: &str) -> Result<(), String> {
+        let csv = csv::parse(source, Separator::Comma).ok();
+        let documents = [
+            ("text", Some(file(source, None))),
+            ("highlighted", Some(file(source, Some("rs")))),
+            ("csv", csv),
+        ];
+        for (name, document) in documents {
+            let Some(document) = document else { continue };
+            for width in [80, 5] {
+                for reading in [None, Some(Reading::fixture())] {
+                    let mode = if reading.is_some() { "reading" } else { "text" };
+                    // A table too narrow for columns draws its header only as
+                    // the labels of its rows: with no labels, or no rows,
+                    // the header and blank rows may be on no line.
+                    if width == 5 && unlabelled(&document) {
+                        continue;
+                    }
+                    let found = not_gone_to(&document, width, reading);
+                    if let Some(line) = found {
+                        return Err(format!(
+                            "{name} {source:?}:{line}, {mode} mode, {width} columns"
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_line_that_holds_only_blanks_is_gone_to() {
+        let sources = [
+            // Rows of blank cells, and a blank header.
+            "h,i\na,b\n , \nc,d\n",
+            "h,i\na,b\n\t,\nc,d\n",
+            "h,i\na,b\n, \nc,d\n",
+            "h,i\n\"\n\",\n",
+            " , \na,b\n",
+            " ",
+            // A form feed, a control character and characters of no width.
+            "a\n\u{c}\nb",
+            "a\n\u{1}\nb",
+            "\u{c}",
+            "a\u{c}a\t",
+            "h,i\n\u{200b},\nc,d\n",
+            "a\n,\u{200b}",
+            "\u{200b}\n",
+        ];
+        for source in sources {
+            if let Err(error) = every_line_is_gone_to(source) {
+                panic!("{error}");
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        /// The rule: every line of a whole file is gone to, unless its row is
+        /// left out by the capped view.
+        #[test]
+        fn every_line_of_a_whole_file_is_gone_to(source in source()) {
+            if let Err(error) = every_line_is_gone_to(&source) {
+                prop_assert!(false, "{}", error);
             }
         }
     }
