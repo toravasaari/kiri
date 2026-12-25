@@ -9,9 +9,9 @@
 //! pointer go to it as they go to the document.
 //!
 //! Today at most one card is open at a time: the help takes every key
-//! but the few that scroll or close it, and the prompt, the colon and the number take
-//! every key, so none can be opened over another. Whether cards stack is
-//! decided rule by rule, and each rule reads the deck as follows.
+//! but the few that scroll or close it, and the prompt, the colon and the
+//! number take every key, so none can be opened over another. Whether cards
+//! stack is decided rule by rule, and each rule reads the deck as follows.
 //!
 //! - The top card alone: [`Deck::press`] (a key goes to the card on top
 //!   and to no other), [`Deck::dismiss`] (Escape closes one card, the
@@ -200,9 +200,9 @@ impl Deck {
         }
     }
 
-    /// The window has no status line any more: the prompt, which lives on
-    /// it, closes. The help, which has a panel of its own, and the colon,
-    /// which waits unseen, stay.
+    /// The window has no status line any more: the prompt and the number,
+    /// which live on it, close. The help, which has a panel of its own, and
+    /// the colon, which waits unseen, stay.
     pub(crate) fn lose_status_line(&mut self) {
         self.cards.retain(|card| match card {
             Card::Prompt(_) | Card::Number(_) => false,

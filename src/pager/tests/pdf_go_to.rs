@@ -3,13 +3,16 @@
 //! so and leaves the view where it was.
 
 use super::files::{show_files, two_files};
-use super::pdf_ahead::{ROWS, drive_window, pages_sized};
+use super::pdf_ahead::{ROWS, caps, drive_window, pages_sized};
 use super::pdf_far::no_stand_in;
 use super::pdf_place::{
-    PORTRAIT, SHEET, SHORT, TINY, arriving, driven_on, pages_of, rested, run, top,
+    PORTRAIT, SHEET, SHORT, TINY, arriving, driven_on, number, pages_of, rested, run, top,
+    unplanned,
 };
 use super::pdf_zoom::text;
 use super::*;
+use crate::load::testing::Expecting;
+use crate::typeset::inputs::Inputs;
 
 #[test]
 fn a_colon_number_and_enter_go_to_the_top_of_that_page() {
@@ -123,7 +126,8 @@ fn a_number_too_large_to_read_is_past_the_last_page_too() {
 
 #[test]
 fn an_enter_on_an_emptied_number_moves_nothing() {
-    // The digit goes, which cancels the number: Enter then is the document's.
+    // One Backspace takes the digit off and leaves the number open and empty;
+    // Enter then cancels it and does nothing else.
     let ran = run(
         &pages_of(&[PORTRAIT, PORTRAIT]),
         120,
@@ -177,13 +181,67 @@ fn a_zero_after_a_colon_opens_no_number() {
 
 #[test]
 fn a_window_with_no_status_line_opens_no_number() {
-    let mut terminal = Fake::new(40, 1, &[b":1"]);
+    // Without a status line the colon does not open, so `j` after it is the
+    // document's and scrolls a line.
+    let mut terminal = Fake::new(40, 1, &[b":1", b"j"]);
     show(&numbers(30), &mut terminal);
-    let screens = terminal.screens();
-    assert!(
-        screens
-            .iter()
-            .all(|screen| !screen_text(screen).contains(":1▏")),
-        "{screens:#?}"
+    let texts: Vec<Vec<String>> = (terminal.seen().iter())
+        .map(|seen| vec![seen.row(1).trim_end().to_owned()])
+        .collect();
+    assert_eq!(texts, [["  Line 1"], [""]], "{texts:#?}");
+}
+
+/// Every page fails to draw: the page that is gone to shows its reason.
+fn all_fail(terminal: &mut Fake, asked: &Expecting) {
+    let asked = asked.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (_, arrival) in asked.0.borrow_mut().drain(..) {
+            if !arrival.stopped() {
+                arrival.come(Err(ImageError::PageLimit("too slow".into())));
+            }
+        }
+    }));
+}
+
+#[test]
+fn a_number_that_goes_to_a_failed_page_shows_its_reason_and_the_number() {
+    let (seen, _) = drive_window(
+        &pages_of(&[PORTRAIT; 5]),
+        (pictures(), (120, ROWS)),
+        &[b"x", b":3\r", b"", b"", b"", b"q"],
+        None,
+        all_fail,
+        || {},
     );
+    // The frame after the jump shows the reason on the top row, and the status
+    // line the page. The last frame is the repaint at quitting, which is at
+    // page 1 again, so it is not the one looked at.
+    let jumped = seen.iter().any(|frame| {
+        frame.row(1).contains("✗ page 3: too slow") && number(frame).as_deref() == Some("3/5")
+    });
+    assert!(jumped, "{seen:#?}");
+}
+
+#[test]
+fn a_g_still_waiting_for_pages_is_done_waiting_when_a_number_goes_somewhere() {
+    // `G` waits for pages the layout has not reached. `:50` is a move: the
+    // view goes to page 50, not to the end that `G` was waiting for.
+    let tall = (600.0, 1700.0);
+    let mut typed = vec![b"x".as_slice(), b"G"];
+    typed.extend([b"".as_slice(); 8]);
+    typed.push(b":50\r");
+    typed.extend([b"".as_slice(); 100]);
+    typed.push(b"q");
+    let seen = unplanned(&pages_of(&[tall; 100]), &typed);
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    assert_eq!(tops, ["p1 r0", "p3 r93", "p50 r0"], "{tops:?}");
+}
+
+/// Inputs of a terminal that draws pictures, as a failed page needs to show
+/// its reason.
+fn pictures() -> Inputs {
+    let mut inputs = Inputs::new(caps());
+    inputs.caps.height = Some(ROWS);
+    inputs
 }

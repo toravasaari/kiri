@@ -179,7 +179,7 @@ fn a_reader_who_went_to_the_end_stays_there_through_a_zoom() {
 /// `typed` comes, with no worker for its pages, so that no page waits with a
 /// band over it: with such bands the pager lays all of so short a document
 /// out before a key.
-fn unplanned(document: &Document, typed: &[&[u8]]) -> Vec<Seen> {
+pub(super) fn unplanned(document: &Document, typed: &[&[u8]]) -> Vec<Seen> {
     let mut terminal = Fake::new(120, ROWS, typed);
     let mut inputs = text(120);
     inputs.reading = Some(super::reading::reading());
