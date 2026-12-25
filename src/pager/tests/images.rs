@@ -374,6 +374,86 @@ fn a_new_cell_size_loads_the_heading_images_for_it() {
 }
 
 #[test]
+fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
+    // Two heading pictures of 100 × 40 pixels, 16 000 bytes each, and a
+    // budget of 20 000: one fits. After the zoom to the cells of 8 × 16 the
+    // picture of 10 × 20 is in no view's note, so it is removed (not let go
+    // of, which keeps it as a placeholder) and read again for the old cells.
+    let key = |cell| kiri_heading(cell, crate::typeset::inputs::Headings::Auto);
+    let (old, new) = ((10, 20), (8, 16));
+    let pixels = |columns: u16, cell: (u16, u16)| WindowSize {
+        columns,
+        rows: 6,
+        width: columns * cell.0,
+        height: 6 * cell.1,
+    };
+    let picture = || {
+        let image = image::RgbaImage::from_pixel(100, 40, image::Rgba([200, 30, 30, 255]));
+        crate::images::Source::Text {
+            image,
+            breaks: Vec::new(),
+            ends: vec![10],
+        }
+    };
+    let mut inputs = Inputs::new(Capabilities {
+        text_sizing: false,
+        cell_pixels: Some(old),
+        ..Capabilities::kitty(60)
+    });
+    inputs.images.insert(key(old), Ok(picture()));
+    inputs.headings = crate::typeset::inputs::Headings::Auto;
+    let mut loads = Loads::inline_builds();
+    let (settings, env) = (plain_settings(), crate::config::Environment::default());
+    let theme = inputs.theme.clone();
+    let options = || Options {
+        planner: Some(heading_planner(
+            crate::typeset::inputs::Headings::Auto,
+            theme.clone(),
+            &settings,
+            &env,
+        )),
+        image_budget: 10_000,
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b"q"]);
+    terminal.size = pixels(60, old);
+    terminal.sizes = [pixels(60, old), pixels(70, new)].into();
+    run_document_in(
+        &crate::typeset::parse::parse("# Kiri\n\nText\n"),
+        &mut inputs,
+        options(),
+        &mut loads,
+        &mut terminal,
+    );
+    let old_key = key(old);
+    assert!(
+        inputs.images.get(&old_key).is_none() && inputs.images.evicted_bytes(&old_key).is_none(),
+        "the old heading was not removed: {:?}",
+        inputs.images.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+    );
+    // Back to the old cells, the heading is read again.
+    let mut back = Fake::new(70, 6, &[b"", b"", b"", b"", b"q"]);
+    back.size = pixels(70, new);
+    back.sizes = [pixels(70, new), pixels(60, old)].into();
+    run_document_in(
+        &crate::typeset::parse::parse("# Kiri\n\nText\n"),
+        &mut inputs,
+        options(),
+        &mut loads,
+        &mut back,
+    );
+    assert!(
+        inputs.images.get(&old_key).is_some()
+            || loads.loading(&old_key)
+            || inputs.images.placeholder(&old_key).is_some(),
+        "the old heading was not read again: {:?}",
+        inputs.images.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+    );
+    loads.halt();
+    loads.wait(crate::images::STOPPING);
+}
+
+#[test]
 fn a_cell_size_answer_loads_the_heading_images_for_it() {
     let key = |cell| kiri_heading(cell, crate::typeset::inputs::Headings::Auto);
     // Inside tmux the window tells tmux's guess of 16 x 32 pixels a cell
