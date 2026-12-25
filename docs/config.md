@@ -812,7 +812,7 @@ One animation plays at a time, so starting one stops the one that plays or
 waits, and a stopped animation is back on its first frame. A picture in a link
 follows the link on a click and on Enter, and `p` starts it.
 
-An animation plays as many times as its file sets, but at most
+An animation plays as many times as its file specifies, but at most
 `animation_plays` times, 3 unless the configuration file sets another limit; 0
 is without limit. So a GIF that loops without end plays 3 times and then rests
 on its last frame, and one that plays twice plays twice. An animation that has

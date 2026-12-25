@@ -103,12 +103,12 @@ with Tab and press `p` or Enter. It shows its first frame with a play
 button. A white half circle turns on it while its frames get ready, and
 then it plays. A second click or `p` stops it, back on its first frame, and
 starting another animation stops the one that plays. It plays as often as its
-file sets, at most 3 times (`animation_plays` in the configuration file; 0 is
-without limit), and then rests on its last frame with a replay icon. Scrolling
-stops it. The status line shows what plays, in a pill at its right: the alt
-text, a bar and the time, as `3.2 / 8.0 s`; the key hints come back when Esc
-takes the pill off. Tab scrolls to show the whole picture. Printed, with `-P`,
-an animation shows its first frame.
+file specifies, at most 3 times (`animation_plays` in the configuration file;
+0 is without limit), and then rests on its last frame with a replay icon.
+Scrolling stops it. The status line shows what plays, in a pill at its right:
+the alt text, a bar and the time, as `3.2 / 8.0 s`; the key hints come back
+when Esc takes the pill off. Tab scrolls to show the whole picture. Printed,
+with `-P`, an animation shows its first frame.
 
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture

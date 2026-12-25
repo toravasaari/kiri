@@ -1789,7 +1789,7 @@ apart from it, so that scrolling does not wait for them.
 - `kiri -h` gives each option one short line; `kiri --help` shows the
   details below it.
 
-#### G6.3 No hidden I/O or shared state
+#### G6.3 Clear boundaries between the parts
 
 - G6.3.1 (done) The decisions kiri makes at start, taken out of `main.rs` into a
   module of their own with unit tests; the answers that need I/O come in
@@ -1864,7 +1864,7 @@ apart from it, so that scrolling does not wait for them.
   positions as named structs instead of tuples; then Clippy's cast lints
   on in `src/typeset/reading/` and `src/typeset/images/size.rs`.
 
-#### G6.9 Tests that load images as kiri does
+#### G6.9 Image loading and shared helpers in tests
 
 - The render tests load images through the queue the binary uses; the
   synchronous loader (`load`, `load_with`, `load_parts`) goes or becomes
