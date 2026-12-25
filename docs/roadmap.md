@@ -904,6 +904,12 @@ Needs 4.12.2.1.
 
 - The PDF's title, author, dates and other metadata are shown on request.
 
+##### 4.12.2.12 A PDF among several files
+
+Needs 4.12.2.1 and 4.9.2.
+
+- A PDF opens with other files, where its place now has a message.
+
 #### 4.12.3 Several images
 
 The counterpart of several files (4.9.2) for images.
