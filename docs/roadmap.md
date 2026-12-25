@@ -442,6 +442,8 @@ Its open items need G7.3.1.
 
 - The target of the link under the mouse or the one chosen with Tab is
   shown, for example on the status line.
+- The link under the mouse is highlighted, in the pages of a PDF too. The
+  pager follows the mouse as it moves.
 
 #### 4.6.12 Source beside the document
 
