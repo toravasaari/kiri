@@ -10,9 +10,10 @@ mod tests;
 /// The columns a piece covers, `left..right` in pixels, with cells `cell_width`
 /// wide: each column as `(column, over)`, where `over` says that the column's
 /// centre is over the piece. A piece over no column's centre claims only the
-/// column its middle is in, with `over` false. Empty when `right <= left`.
+/// column its middle is in, with `over` false. Empty when `right <= left`, and
+/// for a piece wholly left of the picture (`right <= 0`).
 pub fn columns_of_piece(left: f32, right: f32, cell_width: f32) -> Vec<(u16, bool)> {
-    if right <= left {
+    if right <= left || right <= 0.0 {
         return Vec::new();
     }
     let first = (left / cell_width - 0.5).ceil().max(0.0) as u16;

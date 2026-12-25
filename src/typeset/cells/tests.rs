@@ -51,3 +51,8 @@ fn a_piece_wholly_above_the_picture_is_on_no_row_even_with_the_fallback() {
     assert!(!piece_on_row(-30.0, 5.0, 0, 20.0, true));
 }
 
+#[test]
+fn a_piece_wholly_left_of_the_picture_claims_no_column() {
+    // Cells 10 pixels wide: the piece from -25 to -5 lies left of column 0.
+    assert!(columns_of_piece(-25.0, -5.0, 10.0).is_empty());
+}
