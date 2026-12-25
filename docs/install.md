@@ -102,5 +102,5 @@ into `~/.local/share/bash-completion/completions/kiri` when bash is your login
 shell. Bash reads that file when the bash-completion package is installed.
 
 For zsh and other shells, or after installing from source, `kiri
---completions SHELL` writes the script; [options](options.md#completion) says
+--completions SHELL` writes the script; [options](options.md#completion) tells
 where to put it.

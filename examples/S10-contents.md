@@ -7,9 +7,9 @@ tags: [contents, headings, navigation]
 # Contents
 
 A document for checking the contents bar by eye in a real kitty window, in a
-window of 110 columns or more. Each section says what to look for; anything
-else is a bug. In a window this wide the bar shows by itself; the other two
-commands show it or hide it when the pager opens:
+window of 110 columns or more. Each section tells you what to look for;
+anything else is a bug. In a window this wide the bar shows by itself; the
+other two commands show it or hide it when the pager opens:
 
 ```sh
 kiri examples/S10-contents.md
@@ -30,11 +30,11 @@ levels in bold, in the colour of the headings; the deeper ones are quieter. The
 heading you are reading has a coloured mark at the left of its row and a
 tinted row. After `t` the line at the right and the selected row turn
 the colour of links, and the selected row is drawn in reverse, so that you
-see at once that the keys go to the bar. The status line says it too: a
-"contents" badge and the keys of the bar, `Up Down move`, `Enter jump` and
-the rest, as many as the window has room for. The colours come from the
-theme; see the `[contents]` table in `docs/theme.md`. With `--light` or
-`--dark` the bar is in greys.
+see at once that the keys go to the bar. The status line shows it too: a
+"contents" badge and the keys of the bar, `Up Down move`, `Enter jump` and the
+rest, as many as the window has room for. The colours come from the theme; see
+the `[contents]` table in `docs/theme.md`. With `--light` or `--dark` the bar
+is in greys.
 
 ## First part
 

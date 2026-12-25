@@ -10,8 +10,8 @@ none given, it is `~/.config/kiri/theme.toml` (or
 `$XDG_CONFIG_HOME/kiri/theme.toml`) when it exists.
 [Configuration](config.md#theme) gives the order. Every key is
 optional; the ones you leave out keep the defaults below. If the file has
-a mistake, kiri stops and tells which key is wrong, for example
-`unknown colour "pink" for h2.background`.
+a mistake, kiri stops and shows which key is wrong, for example `unknown
+colour "pink" for h2.background`.
 
 ## All headings at once
 
@@ -47,8 +47,8 @@ Solarized Dark and Ghostty's Bright Lights, and the built-in theme draws
 quote bars, rules, list markers and table borders in it, and mixes the
 pager's status line from it. When you use no theme file and no paper
 theme, kiri then lightens that grey until it shows, when
-the terminal tells it its colours. A theme file keeps the colours it
-gives, even the same `bright-black`.
+the terminal reports its colours. A theme file keeps the colours it gives,
+even the same `bright-black`.
 
 ## Defaults
 
@@ -90,7 +90,7 @@ table_border = "bright-black"
 # How reading mode draws tables and front matter, nested tables included;
 # only reading mode reads it, as the text layout draws its own frame.
 # "frame": a rounded frame, lines between the columns and under the header
-# row, none between the rows, which the shading tells apart.
+# row, none between the rows, which the shading separates.
 # "grid": a line round every cell and square corners, as GitHub draws it.
 table_style = "frame"
 # Messages kiri writes into the document, such as why a diagram could
@@ -233,7 +233,7 @@ badge_foreground = "auto"
 # current match black on orange (#ff9632). Otherwise auto and none keep
 # the text's own colour, and a colour set here is used in both modes.
 # Without colours, as with NO_COLOR, matches are in reverse video in both
-# whatever the theme says.
+# whatever the theme sets.
 [search]
 match_foreground = "auto"
 match_background = "auto"
@@ -244,12 +244,12 @@ current_background = "auto"
 # the search goes around an end, the match number on the status line
 # fades too, from the reverse of the bar's colours back into them. The
 # fade needs both ends as RGB, from the theme or from the colours the
-# terminal tells; without them, the current match is marked at once and
+# terminal reports; without them, the current match is marked at once and
 # the match number stands apart from the bar, bold and reversed, for half
 # a second.
 
 # Marked text, HTML's <mark>: a colour or none. Without colours, as with
-# NO_COLOR, marked text is in reverse video whatever the theme says.
+# NO_COLOR, marked text is in reverse video whatever the theme sets.
 # With colours, setting both to none draws no mark at all.
 [mark]
 foreground = "black"
@@ -284,7 +284,7 @@ border = "auto"
 
 # Formulas drawn as images: text is their letters and lines, none for
 # the colour of the text around them; background is behind them, none
-# for the page. A palette colour needs a terminal that tells kiri its
+# for the page. A palette colour needs a terminal that reports its
 # palette; otherwise text is the text's colour and background is none.
 [formula]
 text = "none"
@@ -322,17 +322,16 @@ mode) the thumb is drawn in blocks and the track is left blank, as in the
 help.
 
 Where the theme has no page background of its own, the bar takes the
-terminal's, which kiri asks it for; where the terminal does not tell it
+terminal's, which kiri asks it for; where the terminal does not report it
 either, the bar has none and the rows are drawn on the terminal's own
 background. A theme with no colour for inline code gets the background of
-`[mark]` for `current` instead. When `current` or `border` come from the
-theme this way and would hardly show on the bar, as a rule in the page's own
-grey does on Solarized Dark, kiri makes them darker or lighter until they
-do; a colour you write in `[contents]` is used as you wrote it. The row's
-background follows `current`: set `current` alone and the row is tinted with
-it. Without colours, as with `NO_COLOR`, the bar is plain: the heading you
-are reading is in bold, the selected row in reverse video, and there is no
-line at its edge.
+`[mark]` for `current` instead. When `current` or `border` come from the theme
+this way and would hardly show on the bar, as a rule in the page's own grey
+does on Solarized Dark, kiri makes them darker or lighter until they do; a
+colour you write in `[contents]` is used as you wrote it. The row's background
+follows `current`: set `current` alone and the row is tinted with it. Without
+colours, as with `NO_COLOR`, the bar is plain: the heading you are reading is
+in bold, the selected row in reverse video, and there is no line at its edge.
 
 For example, this theme gives the bar a blue current row and leaves
 everything else to the derivation:

@@ -6,7 +6,7 @@ tags: [alerts, note, tip, warning]
 
 # Alerts
 
-Each section says what to look for; anything else is a bug. Themes and
+Each section tells you what to look for; anything else is a bug. Themes and
 colourless output: [README.md](README.md):
 
 ```sh

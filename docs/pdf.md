@@ -47,7 +47,7 @@ version cannot be opened, the status line shows why and the old pages stay.
 
 While the status line shows `reloading…`, a page that is not drawn yet stays an
 empty box. After a reload that failed, such a page is still drawn if the file
-is still the one whose pages are shown; if it is another one, the page says
+is still the one whose pages are shown; if it is another one, the page shows
 `the file changed, reload`.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
@@ -65,14 +65,14 @@ and cannot read it again with `r`.
 
 ## When something is not shown
 
-When a page fails, kiri tells why in its place, and the other pages are usually
-still shown. Here page 11 of the example PDF is broken on purpose:
+When a page fails, kiri shows the reason in its place, and the other pages are
+usually still shown. Here page 11 of the example PDF is broken on purpose:
 
-![Between pages 10 and 12 of the example PDF, a red line tells why page 11 could not be drawn](assets/pdf-failed-page.png)
+![Between pages 10 and 12 of the example PDF, a red line shows why page 11 could not be drawn](assets/pdf-failed-page.png)
 
-When kiri cannot show the PDF at all, it tells why on the command line and ends
-with a failure. The worker in the messages is [the process that draws the
-pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
+When kiri cannot show the PDF at all, it prints the reason on the command line
+and ends with a failure. The worker in the messages is [the process that draws
+the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 
 | Message | What happened | What helps |
 |---|---|---|

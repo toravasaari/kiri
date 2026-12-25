@@ -132,7 +132,7 @@ headings = "auto"
 # Table row style: "zebra", "lines", "indent", "underline" or "off".
 table_rows = "zebra"
 
-# Where kiri tells why a diagram could not be drawn: "inline", "stderr"
+# Where kiri shows why a diagram could not be drawn: "inline", "stderr"
 # or "both"; see Render errors below.
 render_errors = "both"
 
@@ -174,31 +174,30 @@ The pager looks at the file once a second. When you save it, kiri does not
 apply the change yet: the line above the status line names the keys that now
 differ from the ones kiri started with, such as `settings: toc changed; it
 takes effect when kiri is started again`. A save that changes no key shows
-nothing, and takes back what was told before: mend a typo, or put the file
-back as it was, and the line goes. A file that no longer reads, say a typo in
-a key, is told the way it is at the start, and the settings kiri started with
-stay. A file that you remove counts as a change to the defaults, and when
-`KIRI_CONFIG` names it, as an error. An editor that saves by removing the
-file and writing it anew is waited for: kiri reads what a second look finds
-the same. Only a file that kiri read from the disk is watched, not one that
+nothing, and removes the earlier message: fix a typo, or put the file back as
+it was, and the line disappears. A file that no longer reads, say a typo in a
+key, is reported the way it is at the start, and the settings kiri started
+with stay. A file that you remove counts as a change to the defaults, and when
+`KIRI_CONFIG` names it, as an error. An editor that saves by removing the file
+and writing it anew is waited for: kiri reads what a second look finds the
+same. Only a file that kiri read from the disk is watched, not one that
 `KIRI_CONFIG` names as standard input or a pipe, and the pager of `--doctor`
 and `--list-emojis` does not watch it.
 
-The theme's file is watched the same way, and a change in it is told as the
-key `theme`, though the configuration file stays as it is: edit `mine.toml`
-while `theme = "mine"` is in use, and `settings: theme changed; it takes
-effect when kiri is started again` shows. The file watched is the one the
-theme resolved to when the settings were last resolved, so it follows the
-`theme` key when you change it. `theme.toml` in the configuration directory
-is watched too, also when it is not there yet, since making it can change the
+The theme's file is watched the same way, and a change in it is reported as
+the key `theme`, though the configuration file stays as it is: edit
+`mine.toml` while `theme = "mine"` is in use, and `settings: theme changed; it
+takes effect when kiri is started again` shows. The file watched is the one
+the theme resolved to when the settings were last resolved, so it follows the
+`theme` key when you change it. `theme.toml` in the configuration directory is
+watched too, also when it is not there yet, since making it can change the
 theme. What is not watched is a `themes/NAME.toml` made later: with `theme =
-"mine"` and no `mine.toml`, the file is an error told once, and making
-`mine.toml` afterwards tells nothing until the configuration file or
-another theme file changes, or you start kiri again. Neither the
-configuration file nor the theme's files are watched when either was read
-from standard input or a pipe, such as `kiri --theme /dev/stdin` or
-`--theme <(...)`: a second read would find it empty or wait, so the settings
-are not resolved again.
+"mine"` and no `mine.toml`, the file is an error reported once, and making
+`mine.toml` afterwards shows nothing until the configuration file or another
+theme file changes, or you start kiri again. Neither the configuration file
+nor the theme's files are watched when either was read from standard input or
+a pipe, such as `kiri --theme /dev/stdin` or `--theme <(...)`: a second read
+would find it empty or wait, so the settings are not resolved again.
 
 ## Mode
 
@@ -214,27 +213,27 @@ uses:
 `kitty` forces all of kitty's features without asking the terminal.
 `sixel` draws images as sixel whether or not the terminal's device
 attributes list it, which helps with a terminal that has sixel and does not
-say so. It still asks for the size of a cell and for the limits of sixel,
+report it. It still asks for the size of a cell and for the limits of sixel,
 and without a size for a cell images stay alt text. `auto` draws sixel in a
-terminal whose device attributes list it, such as xterm started with
-`-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
-tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
-finds tmux as `auto` does. Where the terminal draws no image protocol,
-as in GNOME Terminal and Alacritty, and tmux in them, `auto` draws pictures
-in block characters too, as `blocks` does; not under `NO_COLOR`, on the
-Linux console (`TERM=linux`), with `--no-images`, or in the modes `plain`
-and `ansi`. `blocks` draws pictures in block characters,
-such as `▀` and `▚`, each cell in two colours, in any terminal that has
-colour: `kiri --mode blocks photo.png` shows a photo as coloured
-characters. It asks the terminal for its size of a cell and its 16
-colours, and uses the colour depth the terminal has, or the one
-[Colours](#colours) sets. The characters it uses depend on the terminal's
+terminal whose device attributes list it, such as xterm started with `-ti
+vt340`, unless the terminal has kitty's Unicode placeholders; behind tmux it
+does too, as [tmux](tmux.md) describes, and `--mode sixel` finds tmux as
+`auto` does. Where the terminal draws no image protocol, as in GNOME Terminal
+and Alacritty, and tmux in them, `auto` draws pictures in block characters
+too, as `blocks` does; not under `NO_COLOR`, on the Linux console
+(`TERM=linux`), with `--no-images`, or in the modes `plain` and `ansi`.
+`blocks` draws pictures in block characters, such as `▀` and `▚`, each cell in
+two colours, in any terminal that has colour: `kiri --mode blocks photo.png`
+shows a photo as coloured characters. It asks the terminal for its size of a
+cell and its 16 colours, and uses the colour depth the terminal has, or the
+one [Colours](#colours) sets. The characters it uses depend on the terminal's
 name: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every
 group, Konsole and foot all but the octants, Alacritty and WezTerm the
-sextants but not the wedges, and any other terminal half blocks and
-quadrants; `--doctor` says which and why. Pictures in text that the layout shows in one row (up to about
-three rows high) keep their alt text, as do reading mode, headings, formulas and diagrams, which would
-be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
+sextants but not the wedges, and any other terminal half blocks and quadrants;
+`--doctor` shows which and why. Pictures in text that the layout shows in one
+row (up to about three rows high) keep their alt text, as do reading mode,
+headings, formulas and diagrams, which would be unreadable in blocks. Under
+`NO_COLOR` blocks draw nothing.
 
 ## Colours
 
@@ -250,13 +249,13 @@ these that is given decides it:
 2. `KIRI_COLORS` with the same values; an empty value counts as unset, and
    any other value is left out with a warning
 3. `colors` in the configuration file, such as `colors = "256"`
-4. the terminal's own answers: `truecolor` when it says 24-bit colour,
-   `16` for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256` otherwise
-   (never `gray` or `mono`)
+4. the terminal's own answers: `truecolor` when it reports 24-bit colour, `16`
+   for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256`
+   otherwise (never `gray` or `mono`)
 
-Behind tmux, a terminal that tmux says has the `RGB` feature counts as
-`truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and
-the setting under `colors`.
+Behind tmux, a terminal that tmux lists with the `RGB` feature counts as
+`truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and the
+setting under `colors`.
 
 ## Width
 
@@ -273,7 +272,7 @@ given decides instead:
 A width of 0 means the terminal's own width, as `max_width = 0` does in a
 theme. It is a choice like any other, so `width = 0` in the file beats
 nothing but a flag or a variable, and `KIRI_WIDTH=0 kiri doc.md` uses the
-terminal's width whatever the file says.
+terminal's width whatever the file sets.
 
 ## Margins
 
@@ -304,11 +303,11 @@ their alt text:
 
 The pager keeps the images it has sent to the terminal within a budget.
 Past it, it lets go of the images far from the view, before the terminal
-drops images without telling: kitty and Ghostty keep about 320 MB of
-images for a screen, and past that kitty drops at once every image it is
-not showing. The pictures on the screen are always kept, even when they
-alone take more than the budget. The budget is whole megabytes of 1 000 000
-bytes, from 16 to 4000. The first of these that is given decides:
+drops images without reporting it: kitty and Ghostty keep about 320 MB of
+images for a screen, and past that kitty drops at once every image it is not
+showing. The pictures on the screen are always kept, even when they alone take
+more than the budget. The budget is whole megabytes of 1 000 000 bytes, from
+16 to 4000. The first of these that is given decides:
 
 1. `--image-memory 256`
 2. `KIRI_IMAGE_MEMORY`, such as `KIRI_IMAGE_MEMORY=256`; an empty value
@@ -375,7 +374,7 @@ What it counts and what it does not:
   picture is read for the view. Reading only the size of a picture reads its
   whole file but decodes nothing, so it holds no pixels.
 - Until it is read, an animation counts as one frame, so a long one takes
-  more than the budget says for as long as it is held; once it is read, the
+  more than the budget allows for as long as it is held; once it is read, the
   count is exact.
 - A picture that comes back takes a moment, and while it does the picture's
   place shows as a loading band, unless reading mode draws it from a copy
@@ -400,8 +399,8 @@ kiri draws the pages of a PDF in a worker, a process of its own (see
 [the PDF page](pdf.md)), which stops when its heap would pass a limit:
 2048 MB, or `max_worker_heap` in the configuration file, in whole MB of
 1 000 000 bytes from 64 to 65536, such as `max_worker_heap = 4096`. A page
-that needs more is told too big. A PDF from standard input counts in it as
-well, so its size is added to the limit.
+that needs more is reported as too big. A PDF from standard input counts in it
+as well, so its size is added to the limit.
 
 ## Theme
 
@@ -422,7 +421,7 @@ the themes directory (`$XDG_CONFIG_HOME/kiri/themes/` or
 `~/.config/kiri/themes/`), and `light` and `dark` are the built-in paper
 themes unless a `light.toml` or `dark.toml` is in that directory. Anything else is a path, as
 `~/themes/mine.toml` or `./mine`. An unknown name is an error that lists
-the names kiri knows, and says how to write a file:
+the names kiri knows, and shows how to write a file:
 
 ```sh
 kiri --theme mine doc.md        # ~/.config/kiri/themes/mine.toml
@@ -449,26 +448,26 @@ instead:
    given together
 2. `KIRI_NO_IMAGES`, a switch like `KIRI_MOUSE`, but for the thing turned
    off: `1` (or `on`) turns images off, and `0` (or `off`) turns them on
-   whatever the configuration file says; an empty value counts as unset,
-   and any other value, such as `yes`, is left out with a warning:
-   `KIRI_NO_IMAGES=yes kiri doc.md` says
-   ``KIRI_NO_IMAGES: `yes` is not auto, on, off, 1 or 0; left out``
+   whatever the configuration file sets; an empty value counts as unset, and
+   any other value, such as `yes`, is left out with a warning:
+   `KIRI_NO_IMAGES=yes kiri doc.md` shows ``KIRI_NO_IMAGES: `yes` is not auto,
+   on, off, 1 or 0; left out``
 3. `images` in the configuration file: `"auto"`, `true` or `false`
 
 `auto` is the same as `true` (images on) except in one place: behind tmux
 with a sixel terminal, where kiri draws pictures only in the pager, when
 there is no terminal to read keys from (no controlling terminal, or a
 background job such as `kiri doc.md &`), the document is printed with the
-pictures in block characters, not as blank cells, with `-p` too, which says that
-there is no terminal to read keys from. `--images` and `images = true`
+pictures in block characters, not as blank cells, with `-p` too, which warns
+that there is no terminal to read keys from. `--images` and `images = true`
 keep the pictures, blank cells included. Other terminals are not affected.
 
 With images off, kiri reads no image files and shows every image as its
 alt text, without warnings about images that would not have loaded, and
 [diagrams](diagrams.md) in code blocks stay code. These settings are about
 images inside documents: an image or Mermaid file given on the command
-line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they say. A PDF is
-the exception: with images off it is not shown.
+line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they are set to.
+A PDF is the exception: with images off it is not shown.
 
 ## Paging
 
@@ -541,17 +540,17 @@ moves to a change too while following is `auto`. A PDF is the exception:
 with `auto` it keeps your place, as with `on`, also when `r` is pressed.
 
 `F` in the pager goes from `off` to `on` to `auto` and back to `off`, and
-the status line says `F follow` after the position while following is on
-and `F auto` while it is auto. Following notices a change by the file's
-modification time and length, so on a filesystem that keeps the time only
-to the second, an edit within the same second that keeps the length waits
-for the next change. The pictures the document shows from files on your
-disk are watched the same way: when one changes or is removed, the document is
-read again and the picture shown anew. Pictures from the web and diagrams are
-not watched. A document from standard input, or several files,
-cannot be followed yet: with `-f`, `--fa`, `--follow on` or `--follow
-auto` the pager says `nothing to follow`, and with `KIRI_FOLLOW` or
-`follow` in the configuration file it says nothing.
+the status line shows `F follow` after the position while following is on and
+`F auto` while it is auto. Following notices a change by the file's
+modification time and length, so on a filesystem that keeps the time only to
+the second, an edit within the same second that keeps the length waits for the
+next change. The pictures the document shows from files on your disk are
+watched the same way: when one changes or is removed, the document is read
+again and the picture shown anew. Pictures from the web and diagrams are not
+watched. A document from standard input, or several files, cannot be followed
+yet: with `-f`, `--fa`, `--follow on` or `--follow auto` the pager shows
+`nothing to follow`, and with `KIRI_FOLLOW` or `follow` in the configuration
+file it shows nothing.
 
 ## Follow jump
 
@@ -602,39 +601,37 @@ screen is shown.
 
 With `background`, each image and diagram shows as it does without its
 image until it comes, a diagram as its code and an image as its alt
-text, with a thin moving band below it, and the status line says
-`[rendering: 1/3]` in place of the name meanwhile, as after a
-[reload](#follow); it counts the pictures being read, not the sizes
-being measured, so it says nothing while only sizes are read. The view keeps its top line as the images come, so
-the text below an image moves down when it arrives; that is why `wait`
-is the default. The warnings about images and diagrams that failed, which
-`wait` writes on standard error before the pager opens, come once the
-pager has closed, for what still fails then.
+text, with a thin moving band below it, and the status line shows `[rendering:
+1/3]` in place of the name meanwhile, as after a [reload](#follow); it counts
+the pictures being read, not the sizes being measured, so it shows nothing
+while only sizes are read. The view keeps its top line as the images come, so
+the text below an image moves down when it arrives; that is why `wait` is the
+default. The warnings about images and diagrams that failed, which `wait`
+writes on standard error before the pager opens, come once the pager has
+closed, for what still fails then.
 
 This holds where the pager surely opens: when paging is `always`, as with
 `-p`, or when it follows a lone document, as with `-f`, and with paging on
 `auto` when the document is longer than the window with each image and
 diagram that has not loaded counted at three rows. A shorter document
-waits for its images, and is then paged or printed as their real height
-says. So, with `wait`, a document that shows the hint below can still
-be printed once its images turn out smaller than three rows each. A
-printed document always waits: in a window of 40 rows,
-`kiri --initial-load background notes.md` shows a document of 50 rows of
-text at once, and waits for one of 30 rows of text and two diagrams.
-With several files, the images of the documents among them load in the
-background too, and an image or diagram file waits for its image, among
-others or on its own.
+waits for its images, and is then paged or printed depending on their real
+height. So, with `wait`, a document that shows the hint below can still be
+printed once its images turn out smaller than three rows each. A printed
+document always waits: in a window of 40 rows, `kiri --initial-load background
+notes.md` shows a document of 50 rows of text at once, and waits for one of 30
+rows of text and two diagrams. With several files, the images of the documents
+among them load in the background too, and an image or diagram file waits for
+its image, among others or on its own.
 
 With `wait`, in those same places Space or Enter cuts the wait short:
-while standard error says `kiri: loading images 1/3… (space: open
-now)`, either key opens the pager at once, with the images that have
-come, and the rest load in the background as with `background`. Other
-keys do nothing meanwhile and are not kept for the pager, and Ctrl-C
-ends kiri as it does whenever it waits. Where the pager may not open,
-such as in print mode or with paging on `auto` for a document that
-fits, there is no hint and the keys do nothing, and so it is when
-standard error is not a terminal, as in `kiri -p notes.md 2>log`, where
-the line cannot show.
+while standard error shows `kiri: loading images 1/3… (space: open now)`,
+either key opens the pager at once, with the images that have come, and the
+rest load in the background as with `background`. Other keys do nothing
+meanwhile and are not kept for the pager, and Ctrl-C ends kiri as it does
+whenever it waits. Where the pager may not open, such as in print mode or with
+paging on `auto` for a document that fits, there is no hint and the keys do
+nothing, and so it is when standard error is not a terminal, as in `kiri -p
+notes.md 2>log`, where the line cannot show.
 
 ## Passthrough
 
@@ -654,7 +651,7 @@ when `TMUX` is set and not empty, and turns on the pane's
 with `on` or `all` is left as it is. With `tmux`, kiri wraps them
 always and runs no tmux command, and with `none` it never wraps them.
 Everything else that is particular to tmux (the pictures behind it, the
-hooks that tell kiri the pane moved, zoom, what Ctrl+L still mends and
+hooks that notify kiri when the pane moved, zoom, what Ctrl+L still fixes and
 what was measured) is on [its own page](tmux.md).
 
 ## Mouse
@@ -677,31 +674,29 @@ opens it, and any other address is copied. A click on a picture that is in
 a link follows the link. A click on a picture that plays starts it, and
 a click on text with no link does nothing. Kitty selects text when you
 hold Shift as you drag, and a click with Shift is kitty's, not the
-pager's. With more than one view open, the status line tells the path
-of their file names, without directories (`start.md › other.md`), and a click
-on a name before the last goes back to that view. The path takes at most
-half of the status line, whatever link or picture is selected, so it does not
-change as Tab moves between them. When it does not fit in that, the start of
-the path is cut to `…`, and a click on it goes back to the nearest view it
-stands for. The mouse's back button goes back, as Backspace and Alt+Left
-do, and its forward button goes forward, as Alt+Right does: to the file
-that going back left, at the place it was left. A new link that opens a
-view forgets what was to go forward to. Alt+Left and Alt+Right need a
-terminal that sends Alt with the arrow as a modified key (`CSI 1;3D`), as
-kitty, Ghostty, xterm and tmux do; one that sends Alt as an Escape prefix does
-not get them. With the help open, the wheel
-scrolls it, also outside its frame, and the document under it stays where it
-is. When the help has more rows than show, a bar by its right edge tells where
-you are: a click on the track above or below the bar moves a page that way,
-and you can drag the bar. A click elsewhere in the frame does nothing, and a
-click outside it closes the help and does nothing else, so a link under the
-click is not followed. For the drag the pager asks the terminal for the
-motion of the mouse while a button is held, and not otherwise. With the mouse
-off, kitty turns
-the wheel into arrow keys in the pager, and inside tmux with `mouse on`
-the wheel does not scroll the pager: tmux 3.6 drops it, and older tmux
-may go into its copy mode. A printed document leaves the mouse alone
-either way.
+pager's. With more than one view open, the status line shows the path of their
+file names, without directories (`start.md › other.md`), and a click on a name
+before the last goes back to that view. The path takes at most half of the
+status line, whatever link or picture is selected, so it does not change as
+Tab moves between them. When it does not fit in that, the start of the path is
+cut to `…`, and a click on it goes back to the nearest view it stands for. The
+mouse's back button goes back, as Backspace and Alt+Left do, and its forward
+button goes forward, as Alt+Right does: to the file that going back left, at
+the place it was left. A new link that opens a view forgets what was to go
+forward to. Alt+Left and Alt+Right need a terminal that sends Alt with the
+arrow as a modified key (`CSI 1;3D`), as kitty, Ghostty, xterm and tmux do;
+one that sends Alt as an Escape prefix does not get them. With the help open,
+the wheel scrolls it, also outside its frame, and the document under it stays
+where it is. When the help has more rows than show, a bar by its right edge
+shows where you are: a click on the track above or below the bar moves a page
+that way, and you can drag the bar. A click elsewhere in the frame does
+nothing, and a click outside it closes the help and does nothing else, so a
+link under the click is not followed. For the drag the pager asks the terminal
+for the motion of the mouse while a button is held, and not otherwise. With
+the mouse off, kitty turns the wheel into arrow keys in the pager, and inside
+tmux with `mouse on` the wheel does not scroll the pager: tmux 3.6 drops it,
+and older tmux may go into its copy mode. A printed document leaves the mouse
+alone either way.
 
 ## Contents bar
 
@@ -724,11 +719,11 @@ it stays hidden, however wide the window, until `T` or `t` shows it:
 kiri --toc off README.md
 ```
 
-`T` shows and hides the bar for the rest of the run, whatever the setting
-says at the start. While the focus is in the bar (`t`), the status line says
-so, with a "contents" badge and the keys of the bar, as many as fit. The
-setting is only about the pager. When the document is printed rather than
-shown in the pager, no contents are printed, whatever `toc` says.
+`T` shows and hides the bar for the rest of the run, whatever the setting is
+at the start. While the focus is in the bar (`t`), the status line shows it,
+with a "contents" badge and the keys of the bar, as many as fit. The setting
+is only about the pager. When the document is printed rather than shown in the
+pager, no contents are printed, whatever `toc` is set to.
 
 The bar's list stays where it is while you read, and moves only as far as it
 must to keep the heading you are reading in view: down a row when you scroll
@@ -751,15 +746,15 @@ the last. A document opened from a link has a bar of its own, which `t`
 reaches too.
 
 With the focus in the bar (`t`), moving the selection can move the document
-too, if the configuration file says `toc_preview = true`; it is off unless
+too, if the configuration file sets `toc_preview = true`; it is off unless
 set, and there is no flag or variable for it. The document then shows the
-heading selected, and Esc, `0` or `T` puts it back where it was when the
-focus came to the bar, also when the window gets too narrow for the bar. A
-click in the text or a search keeps the place the preview reached, as the
-reader chose it. Folding a heading with `h` and opening
-it with `l` does not scroll the document, but `h` on a heading with nothing
-under it selects its parent, which is a move of the selection, so it does. Enter keeps the place the document has, and Backspace goes
-back to where it was before the visit:
+heading selected, and Esc, `0` or `T` puts it back where it was when the focus
+came to the bar, also when the window gets too narrow for the bar. A click in
+the text or a search keeps the place the preview reached, as the reader chose
+it. Folding a heading with `h` and opening it with `l` does not scroll the
+document, but `h` on a heading with nothing under it selects its parent, which
+is a move of the selection, so it does. Enter keeps the place the document
+has, and Backspace goes back to where it was before the visit:
 
 ```toml
 toc_preview = true
@@ -770,17 +765,16 @@ toc_preview = true
 Reading mode is experimental. It draws headings, paragraphs, lists and
 quotes as images, in the system's fonts, so the text looks as a browser
 shows it, and it is on unless you turn it off. It needs a terminal that
-draws images, such as kitty; elsewhere the document is shown as text, and
-nothing is said about it, since you did not ask for reading mode. With
-`--reading`, `KIRI_READING=1` or `reading = true` in the configuration
-file you did ask, and kiri then warns that it is showing the text. The
-text cannot be selected or copied, as it is drawn as images. For that
-reason `kiri --doctor` and `kiri --list-emojis` show as text unless you
-asked for reading mode by name; `M` in the pager turns it on for them. The
-same goes for a CSV or TSV file, or any file shown with `--format text`,
-when it is the only kind of file you give: `kiri data.csv` shows the table
-as text. Next to a Markdown file they share its reading mode, as it is one
-choice for the whole run.
+draws images, such as kitty; elsewhere the document is shown as text, and no
+message is shown about it, since you did not ask for reading mode. With
+`--reading`, `KIRI_READING=1` or `reading = true` in the configuration file
+you did ask, and kiri then warns that it is showing the text. The text cannot
+be selected or copied, as it is drawn as images. For that reason `kiri
+--doctor` and `kiri --list-emojis` show as text unless you asked for reading
+mode by name; `M` in the pager turns it on for them. The same goes for a CSV
+or TSV file, or any file shown with `--format text`, when it is the only kind
+of file you give: `kiri data.csv` shows the table as text. Next to a Markdown
+file they share its reading mode, as it is one choice for the whole run.
 
 The first of these that is given decides whether it is on:
 
@@ -794,7 +788,7 @@ A configuration file with `reading = false` shows every document as text,
 and `--reading` turns reading mode on again for one run:
 
 ```sh
-kiri --reading notes.md   # reading mode, whatever the file says
+kiri --reading notes.md   # reading mode, whatever the file sets
 ```
 
 ## Animations
@@ -818,31 +812,31 @@ One animation plays at a time, so starting one stops the one that plays or
 waits, and a stopped animation is back on its first frame. A picture in a link
 follows the link on a click and on Enter, and `p` starts it.
 
-An animation plays as many times as its file says, but at most
-`animation_plays` times, 3 unless the configuration file says otherwise; 0
-is without limit. So a GIF that loops without end plays 3 times and then
-rests on its last frame, and one that plays twice plays twice. An animation
-that has played its plays stays on its last frame, with a replay icon in its
-bottom right corner, until you read the file again with `r`; a click anywhere
-on it plays it again.
+An animation plays as many times as its file sets, but at most
+`animation_plays` times, 3 unless the configuration file sets another limit; 0
+is without limit. So a GIF that loops without end plays 3 times and then rests
+on its last frame, and one that plays twice plays twice. An animation that has
+played its plays stays on its last frame, with a replay icon in its bottom
+right corner, until you read the file again with `r`; a click anywhere on it
+plays it again.
 
-The status line tells the animation that plays, or played last, in a pill
-at its right edge: a mark (▶ playing, ■ stopped or ended), the picture's alt
-text (or its file's name), a bar of one play and the time, `3.2 / 8.0 s` for
-an animation under a minute and `1:03 / 2:10` from a minute on. It appears
-with the first start, stays when its picture is off the screen, and is drawn
-four times a second while the animation plays, its time moving in
-quarter-second steps. The animation or link Tab selected is told after the
-file's name, an animation in the yellow of its frame and a link in blue, whole
-when the line has room and cut with `…` when it has not; it is told while its
-frame is shown, also for the animation in the pill. While the pill is on the
-line the key hints (`? help`, `q quit`) are not shown; they return when the
-pill goes. When the window narrows, the file's name goes first, then the
-pill's time, then half its bar, then the words and the position, the
-selected animation or link, and last the pill. The search stays, with the
-position it goes with, and a selected link or animation stays longer than the
-pill's time; with a search, a long selected piece is cut to the room that is
-left beside the search and the pill.
+The status line shows the animation that plays, or played last, in a pill at
+its right edge: a mark (▶ playing, ■ stopped or ended), the picture's alt text
+(or its file's name), a bar of one play and the time, `3.2 / 8.0 s` for an
+animation under a minute and `1:03 / 2:10` from a minute on. It appears with
+the first start, stays when its picture is off the screen, and is drawn four
+times a second while the animation plays, its time moving in quarter-second
+steps. The animation or link Tab selected is shown after the file's name, an
+animation in the yellow of its frame and a link in blue, whole when the line
+has room and cut with `…` when it has not; it stays there while its frame is
+shown, also for the animation in the pill. While the pill is on the line the
+key hints (`? help`, `q quit`) are not shown; they return when the pill goes.
+When the window narrows, the file's name goes first, then the pill's time,
+then half its bar, then the words and the position, the selected animation or
+link, and last the pill. The search stays, with the position it goes with, and
+a selected link or animation stays longer than the pill's time; with a search,
+a long selected piece is cut to the room that is left beside the search and
+the pill.
 
 Tab selects the first animation or link on the screen, and goes on to the next
 in the whole document, round at the end; Shift+Tab goes back. The view
@@ -855,13 +849,13 @@ taller than the window has its top at the top of it, unless the window's top
 is already inside the picture: then the view stays. A piece that is wholly in
 the window does not move it, and a click on a picture does not scroll.
 
-The status line tells a selected animation in the yellow of its frame and a
+The status line shows a selected animation in the yellow of its frame and a
 selected link in the blue of its own. Esc lets the selection go, and a second
 Esc takes the pill off the status line. A click on the status line scrolls to
-the picture the pill tells of and selects it (any click on the line does,
-whatever its column, except one on a name of the path of views or on its `…`).
-`p` with nothing selected starts the first animation on the screen, or when
-there is none, scrolls to the pill's picture and starts it.
+the pill's picture and selects it (any click on the line does, whatever its
+column, except one on a name of the path of views or on its `…`). `p` with
+nothing selected starts the first animation on the screen, or when there is
+none, scrolls to the pill's picture and starts it.
 
 Scrolling, resizing, searching and opening the help or the prompt stop the
 animation that plays. Printing shows the first frame, since kiri is gone
@@ -901,7 +895,7 @@ a whole percent. The first of these that is given decides:
 
 The column of text is 42 times the text's size wide, so it widens with the
 zoom until the window is full, and then wide content scrolls or wraps as
-[Wide](#wide) says. Printing zooms too. The text layout does not zoom: it
+[Wide](#wide) describes. Printing zooms too. The text layout does not zoom: it
 follows the terminal's font, which is changed in the terminal.
 
 A PDF is zoomed too, in reading mode and without it, in the pager and when
@@ -915,10 +909,10 @@ one step smaller: 50, 67, 80, 90, 100, 110, 125, 150, 175 and 200 %. A zoom
 between two steps moves to the next step in the direction pressed. The
 change lasts until kiri exits and is not saved; to keep a zoom, set
 `zoom`. The key works in text mode too, and the zoom is there when `M`
-turns reading mode on. On a PDF the status line says how large the page at the
-top of the view is shown, with a star when the window holds it below the zoom,
-as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z` goes to
-the first step that makes it smaller.
+turns reading mode on. On a PDF the status line shows how large the page at
+the top of the view is shown, with a star when the window holds it below the
+zoom, as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z`
+goes to the first step that makes it smaller.
 
 In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a notch up
 is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
@@ -926,7 +920,7 @@ scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whe
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 
 On a PDF `v` zooms once so that one page fills the window and puts it at the
-top, and the status line says the zoom it came to, which may be under 50 % or
+top, and the status line shows the zoom it came to, which may be under 50 % or
 over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
 `z` works.
 
@@ -1009,28 +1003,28 @@ YAML, TOML or JSON that does not parse shows as a code block in the
 table style, with a warning naming the line of the file, such as
 `kiri: front matter, line 4: …`. CSV and TSV files have no front matter.
 
-In the pager, a reload whose document has such a warning says `reloaded` as
-any reload does, and shows the warning twice, as below. A document that has
-the warning when it is first opened gets the same, after kiri has printed the
+In the pager, a reload whose document has such a warning shows `reloaded` as
+any reload does, and the warning twice, as below. A document that has the
+warning when it is first opened gets the same, after kiri has printed the
 warning on standard error as it always does.
 
 - The status line gets `⚠ 1` before the position, the number being how many
   warnings the document shown has. The mark stays until a reload brings a
   document without warnings, and its number flashes when it changes, as the
   match number does when a search goes around an end. In a narrow window
-  the mark is left out right after the word that tells kiri follows the
+  the mark is left out right after the word that shows that kiri follows the
   file.
 - The row just above the status line gets a line of text at the right edge,
   over whatever the document has there, in the theme's `error` colour on the
   page colour: `⚠ [:3] front matter: …`, where `[:3]` is the line of the file
-  the parser stopped at, left out when it does not tell. With more than one
-  warning the first is shown, followed by `and 2 more warnings…` in
-  italics and a dimmer colour. A line too long for the window is cut with
-  `…`. It stays for 5 seconds and then fades out over 0.75 seconds into the
-  page colour, or goes at once when the colours are not known as RGB. A key
-  does not remove it; a new reload replaces it, or removes it when the new
-  document has no warnings. A window with no row for it above the status
-  line does not show it.
+  the parser stopped at, left out when it does not report it. With more than
+  one warning the first is shown, followed by `and 2 more warnings…` in
+  italics and a dimmer colour. A line too long for the window is cut with `…`.
+  It stays for 5 seconds and then fades out over 0.75 seconds into the page
+  colour, or goes at once when the colours are not known as RGB. A key does
+  not remove it; a new reload replaces it, or removes it when the new document
+  has no warnings. A window with no row for it above the status line does not
+  show it.
 
 ## Headings
 
@@ -1062,11 +1056,10 @@ code, on its background, and emphasis is in italics. Links, strikethrough,
 `<mark>` and other inline styles are drawn as the heading's own text, and a
 link in a heading image cannot be clicked. The image's font is the
 system's sans-serif one, not the terminal's, and a colour of the
-terminal's palette that the terminal does not tell is drawn as xterm's
-default for it. The theme's `inline_code_wrap` does not apply there: a
-heading image wraps at every space, also inside inline code, and text
-right against inline code or emphasis, such as a comma after it, stays on
-its line.
+terminal's palette that the terminal does not report is drawn as xterm's
+default for it. The theme's `inline_code_wrap` does not apply there: a heading
+image wraps at every space, also inside inline code, and text right against
+inline code or emphasis, such as a comma after it, stays on its line.
 
 ## Table rows
 
@@ -1080,15 +1073,14 @@ drawn with borders:
 
 `zebra` shades every second row with the page colour mixed a little
 towards the text colour. It needs 24-bit colour and the terminal's own
-colours, which kitty and most modern terminals tell, or a page colour
-from the theme, and draws nothing where it cannot have them. `lines`
-draws a rule between the rows. `indent` starts the lines after the first
-of a wrapped value two cells in. `underline` underlines each row's last
-line, dashed, in the table border colour; it needs underline styles, as
-kitty has them, and draws nothing elsewhere. `off` marks nothing. A
-table too narrow for its columns is stacked as `Header: value` lines and
-keeps that layout whatever this says. In plain output only `lines` and
-`indent` mark the rows.
+colours, which kitty and most modern terminals report, or a page colour from
+the theme, and draws nothing where it cannot have them. `lines` draws a rule
+between the rows. `indent` starts the lines after the first of a wrapped value
+two cells in. `underline` underlines each row's last line, dashed, in the
+table border colour; it needs underline styles, as kitty has them, and draws
+nothing elsewhere. `off` marks nothing. A table too narrow for its columns is
+stacked as `Header: value` lines and keeps that layout whatever this is set
+to. In plain output only `lines` and `indent` mark the rows.
 
 ## Diagrams
 
@@ -1110,23 +1102,22 @@ value is left out with a warning. `diagrams.mermaid.command` and
 
 ## Render errors
 
-The first of these that is given decides where kiri tells why a diagram
-could not be drawn:
+The first of these that is given decides where kiri shows why a diagram could
+not be drawn:
 
 1. `--render-errors inline|stderr|both`
 2. `KIRI_RENDER_ERRORS` with the same values, as for `KIRI_FRONT_MATTER`
 3. `render_errors` in the configuration file
 4. `both`
 
-`inline` tells it only in the document, below the diagram's code, in the
-theme's `error` colour, or without colour where there are none;
-`stderr` only in a warning on standard error; `both` in both. Warnings
-about images that do not load go to standard error whatever this says.
-What failed while the pager showed the document, loading in the
-background after a reload or with the [initial load](#initial-load) in
-the background, is told on standard error once the pager has closed: the
-images and diagrams that still fail in the document as it is then, each
-once.
+`inline` shows it only in the document, below the diagram's code, in the
+theme's `error` colour, or without colour where there are none; `stderr` only
+in a warning on standard error; `both` in both. Warnings about images that do
+not load go to standard error whatever this is set to. What failed while the
+pager showed the document, loading in the background after a reload or with
+the [initial load](#initial-load) in the background, is reported on standard
+error once the pager has closed: the images and diagrams that still fail in
+the document as it is then, each once.
 
 ## HTML in Markdown
 
@@ -1207,7 +1198,7 @@ html_tags = "hide"
 | `KIRI_HEADINGS` | How headings show; see [Headings](#headings) |
 | `KIRI_TABLE_ROWS` | Table row style; see [Table rows](#table-rows) |
 | `KIRI_DIAGRAMS` | Diagrams drawn or shown as code; see [Diagrams](diagrams.md) |
-| `KIRI_RENDER_ERRORS` | Where kiri tells why a diagram was not drawn; see [Render errors](#render-errors) |
+| `KIRI_RENDER_ERRORS` | Where kiri shows why a diagram was not drawn; see [Render errors](#render-errors) |
 | `NO_COLOR` | No colours, when set and not empty; see [no-color.org](https://no-color.org) |
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |

@@ -11,9 +11,9 @@ These are the options kiri takes on the command line.
 | `--theme FILE-OR-NAME` | Colours and heading sizes, from a file or from a theme's name; see [Theme](theme.md) and [Theme](config.md#theme) |
 | `--light`, `--dark` | Short for `--theme light` and `--theme dark`: a light or dark page in greys; see [Paper themes](theme.md#paper-themes) |
 | `-M`, `--no-margins` | No margins or padding, so text and code copy cleanly |
-| `--margins` | Keep the margins, whatever the environment and configuration say; see [Margins](config.md#margins) |
+| `--margins` | Keep the margins, whatever the environment and configuration set; see [Margins](config.md#margins) |
 | `-I`, `--no-images` | Show images as their alt text, without reading them, and diagrams as code |
-| `--images` | Show images, whatever the environment and configuration say; also behind tmux with sixel when kiri has no keys to read, where `images = "auto"` prints alt text |
+| `--images` | Show images, whatever the environment and configuration set; also behind tmux with sixel when kiri has no keys to read, where `images = "auto"` prints alt text |
 | `--max-image-size MB` | Largest image file to read: 10 MB unless set, at most 100; see [Largest image](config.md#largest-image) |
 | `--image-memory MB` | Most image memory the pager keeps in the terminal: 128 MB unless set, from 16 to 4000; printing has no budget; see [Image memory](config.md#image-memory) |
 | `--image-budget MB` | Most decoded pictures the pager keeps in kiri's memory: 256 MB unless set, from 16 to 4000; the pictures on the screen are always kept; printing has no budget; see [Image budget](config.md#image-budget) |
@@ -27,7 +27,7 @@ These are the options kiri takes on the command line.
 | `--passthrough detect\|none\|tmux` | Whether images pass through tmux: wrapped inside tmux, with the pane's `allow-passthrough` turned on as `kitten icat` does (`detect`), always (`tmux`, which wraps without asking, so `--mode sixel --passthrough tmux` has no pane's place and shows alt text) or never (`none`); `detect` unless set |
 | `--mouse`, `--no-mouse` | Whether the pager takes the mouse, so that the wheel scrolls it inside tmux too; on unless set; see [Mouse](config.md#mouse) |
 | `--front-matter table\|code\|hide\|off` | Front matter render style; `table` unless set |
-| `--reading`, `--no-reading` | Experimental: headings, paragraphs, lists and quotes drawn as images, in the system's fonts; on where the terminal draws images, unless turned off; `--no-reading` turns it off whatever the variable and the file say, and `--reading` asks for it by name, so that a terminal without images is warned of; see [Reading](config.md#reading) |
+| `--reading`, `--no-reading` | Experimental: headings, paragraphs, lists and quotes drawn as images, in the system's fonts; on where the terminal draws images, unless turned off; `--no-reading` turns it off whatever the variable and the file set, and `--reading` asks for it by name, so that a terminal without images is warned of; see [Reading](config.md#reading) |
 | `--wide wrap\|scroll` | Experimental: in reading mode, a code block or table wider than its area wraps to fit it, or scrolls sideways in the pager; `wrap` unless set; see [Wide](config.md#wide) |
 | `--zoom FACTOR` | How large reading mode shows text and pictures, and a PDF its pages, from 0.5 to 2; 1 unless set; see [Zoom](config.md#zoom) |
 | `--headings auto\|sized\|images\|plain` | How headings show: large with text sizing, as images, or in one row; `auto` unless set; see [Headings](config.md#headings) |

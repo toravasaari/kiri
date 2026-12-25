@@ -7,7 +7,7 @@ tags: [reading, experimental]
 # Reading mode
 
 A document for checking reading mode by eye in a real kitty window. Each
-section says what to look for; anything else is a bug. Reading mode is
+section tells you what to look for; anything else is a bug. Reading mode is
 experimental, and its option's name may still change:
 
 ```sh
@@ -22,7 +22,7 @@ kiri --no-reading examples/S09-reading-mode.md
 Reading mode is what plain `kiri` shows in a terminal that draws images;
 `--no-reading` gives the text layout that `README.md` describes.
 `M` in the pager turns reading mode on and off and keeps the same block at
-the top; the status line says `M reading` while it is on.
+the top; the status line shows `M reading` while it is on.
 
 The text is in the system's sans-serif font in a column of at most 42 times
 a row's height, at the left of an area half as wide again, where code blocks
@@ -213,7 +213,7 @@ Tab, Shift+Tab, Enter and Escape select, copy and release links as
 `S01-text.md` describes, with a box round the selected link in place of
 reverse video. This includes the badges above, and the wrapped link stays
 selected when you scroll its first line away. Enter also copies in tmux when
-it passes images through, and the status line says `link copied`.
+it passes images through, and the status line shows `link copied`.
 
 An address too long for the status line is cut in the middle with `…`, so
 that both ends show, as with
@@ -325,12 +325,11 @@ has a single term and its definition:
 ## Zoom
 
 `z` makes the text and the pictures larger and `Z` smaller, a step at a
-time from 50 % to 200 %, and the status line says `zoom: 125 %` for a
-moment. Ctrl with the mouse wheel does the same, a notch up as `z`, if your
-terminal passes it on; in the text layout it only scrolls. Everything in
-the column grows together, as when a browser zooms a page: the text, the
-headings, the code, the test pattern above and the formula, and the column
-and the area widen with them until the window is full. The block at the top
-of the window stays at the top. `--zoom 1.5` or `zoom = 1.5` in the
-configuration file starts at 150 %. The text layout (`M`) does not change
-with the zoom.
+time from 50 % to 200 %, and the status line shows `zoom: 125 %` for a moment.
+Ctrl with the mouse wheel does the same, a notch up as `z`, if your terminal
+passes it on; in the text layout it only scrolls. Everything in the column
+grows together, as when a browser zooms a page: the text, the headings, the
+code, the test pattern above and the formula, and the column and the area
+widen with them until the window is full. The block at the top of the window
+stays at the top. `--zoom 1.5` or `zoom = 1.5` in the configuration file
+starts at 150 %. The text layout (`M`) does not change with the zoom.

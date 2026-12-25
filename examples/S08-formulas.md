@@ -6,7 +6,7 @@ tags: [formulas, math]
 
 # Formulas
 
-Each section says what to look for; anything else is a bug. Themes and
+Each section tells you what to look for; anything else is a bug. Themes and
 colourless output: [README.md](README.md):
 
 ```sh
@@ -93,9 +93,9 @@ $$
 \frac{1}{2
 $$
 
-Below the code, in red, kiri says why, in lines that start with a cross
-and "formula could not be drawn". A warning on standard error says the same,
-`kiri: formula on line …: …`. `--render-errors` chooses one, as for
+Below the code, in red, kiri shows the reason, in lines that start with a
+cross and "formula could not be drawn". A warning on standard error shows the
+same, `kiri: formula on line …: …`. `--render-errors` chooses one, as for
 diagrams.
 
 ## Formulas in a line

@@ -60,11 +60,11 @@ takes two rows, and a fraction three.
   dollar signs and backticks included, and so does one in a table cell,
   which is drawn as text for now.
 - **A formula that does not draw**, such as `\frac{a` with its brace
-  never closed, stays code. As for a [diagram](diagrams.md), kiri tells
-  why below the code, in the theme's `error` colour, as in
-  `✗ formula could not be drawn: ParseError at position 7: …`, and in a
-  warning on standard error, as in `kiri: formula on line 12: …`.
-  [Render errors](config.md#render-errors) choose either one alone.
+  never closed, stays code. As for a [diagram](diagrams.md), kiri shows the
+  reason below the code, in the theme's `error` colour, as in `✗ formula could
+  not be drawn: ParseError at position 7: …`, and in a warning on standard
+  error, as in `kiri: formula on line 12: …`. [Render
+  errors](config.md#render-errors) choose either one alone.
 - **Formulas with images off**, with `--no-images`, or in a terminal
   without kitty's graphics, show as code, as images show their alt text.
 - **Formulas with diagrams off**, `--diagrams off`, `KIRI_DIAGRAMS=0` or

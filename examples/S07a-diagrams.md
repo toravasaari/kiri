@@ -6,7 +6,7 @@ tags: [diagrams, mermaid]
 
 # Diagrams
 
-Each section says what to look for; anything else is a bug. Themes and
+Each section tells you what to look for; anything else is a bug. Themes and
 colourless output: [README.md](README.md):
 
 ```sh
@@ -84,10 +84,10 @@ flowchart LR
     Middle -->
 ```
 
-Below the code, in red, kiri says why, in lines that start with a cross
-and "mermaid diagram could not be drawn". They are no wider than the code's
-box, so a long reason wraps. A warning on standard error says the same and
-names the diagram by its line. By default you get both; `--render-errors`
+Below the code, in red, kiri shows the reason, in lines that start with a
+cross and "mermaid diagram could not be drawn". They are no wider than the
+code's box, so a long reason wraps. A warning on standard error shows the same
+and names the diagram by its line. By default you get both; `--render-errors`
 chooses one:
 
 ```sh

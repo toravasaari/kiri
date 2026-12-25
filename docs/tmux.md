@@ -1,11 +1,11 @@
 # kiri inside tmux
 
 What is particular to running kiri inside tmux: what kiri needs from tmux,
-how pictures get through, what tells kiri that its pane moved or was
-redrawn, and what is left for Ctrl+L. The settings are in
-[config.md](config.md#passthrough) and the report that shows what kiri
-found is `kiri --doctor` ([doctor.md](doctor.md)). How the code does it is
-in [architecture.md](architecture.md).
+how pictures get through, how kiri notices that its pane moved or was redrawn,
+and what is left for Ctrl+L. The settings are in
+[config.md](config.md#passthrough) and the report that shows what kiri found
+is `kiri --doctor` ([doctor.md](doctor.md)). How the code does it is in
+[architecture.md](architecture.md).
 
 ## What kiri needs from tmux
 
@@ -46,8 +46,8 @@ screen. That works in the pager only:
   it does elsewhere. See [Paging](config.md#paging).
 - With no keys to read (`kiri doc.md &`), the document is printed with the
   pictures in block characters. `--images` keeps the blank cells.
-- In a popup, which has no place of its own, and where tmux does not tell the
-  place, the pictures are drawn in block characters.
+- In a popup, which has no place of its own, and where tmux does not report
+  the place, the pictures are drawn in block characters.
 - A page down of a full window in reading mode, 80 by 24 cells of 10 by 20
   pixels, writes about 39 KB, nearly all of it the tiles of every row again.
   tmux 3.8 redraws each row an update touches, whole (3.7 is not
@@ -56,11 +56,11 @@ screen. That works in the pager only:
 With a tmux built with sixel support kiri still wraps, and accepts tmux's own
 sixel answer.
 
-## What tells kiri that the pane moved
+## How kiri notices that the pane moved
 
 tmux erases a sixel picture whenever it repaints the cells it was drawn over,
-and gives the program no word of it. Where it can, kiri hears about it from
-tmux hooks.
+and does not notify the program. Where it can, kiri notices it through tmux
+hooks.
 
 While the pager is open behind tmux with sixel, kiri sets three hooks:
 `pane-mode-changed` on its pane (it fires when a mode starts and when it
@@ -88,7 +88,7 @@ on the screen, asks tmux for the pane's place once, and draws the page whole
 there. It does this at every signal, as tmux repaints the pane at some of them
 without moving it, and what tmux repainted cannot be read from outside.
 
-| What happens | Heard | Why |
+| What happens | Noticed | Why |
 |---|---|---|
 | `swap-pane`, `rotate-window` (also `prefix {` and `}`) | yes | the window's layout or active pane changes |
 | a split, a resize, a pane killed beside kiri's | yes | layout change; a resize reaches kiri as a size change too |
@@ -97,7 +97,7 @@ without moving it, and what tmux repainted cannot be read from outside.
 | `select-pane` in kiri's window | yes, and redraws | the active pane changed; tmux 3.6 repaints only borders unless pane styles are set, so this redraw is wasted there. The cost is one more redraw |
 | `break-pane`, `join-pane`, `move-pane` of kiri's pane to another window | by the old window's hook or by the resize | the hooks stay on the window kiri started in |
 | a swap or rotation in the window kiri was moved to | no | hooks are not set again there; Ctrl+L |
-| `refresh-client`, any `set-option` | no | tmux 3.6 and 3.8 repaint and tell no hook; Ctrl+L |
+| `refresh-client`, any `set-option` | no | tmux 3.6 and 3.8 repaint and fire no hook; Ctrl+L |
 | `display-panes` | tmux 3.8: yes, twice; tmux 3.6: no | 3.8 repaints and fires `window-layout-changed`; 3.6 repaints and fires nothing. `display-message` is not measured |
 | a `status-position` change | no | Ctrl+L |
 | a window switch or a popup that closes | by focus events, if they are on | `focus-events` |
@@ -115,7 +115,7 @@ picture from a pane in another window to the client as well (with `on` it
 drops it). kiri checks only for zoom, so a kiri in a window you have left,
 with an animated picture running and focus events off, can draw over the
 window in front. kiri does not check this. `allow-passthrough on`, which is
-enough for kiri, drops such a picture, and with `focus-events` on kiri hears
+enough for kiri, drops such a picture, and with `focus-events` on kiri notices
 that the window was left and stops its animation.
 
 **Ctrl+L** stays for what is in the table with "no", and always works. It is

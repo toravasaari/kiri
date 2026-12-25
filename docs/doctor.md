@@ -28,7 +28,7 @@ Most rows come from the probe: in `--mode auto`, kiri sends the terminal
 a few questions and reads its answers. The [Probe answers](#probe-answers)
 section below tells which answer leads to which row.
 
-The **Terminal** row tells whether the probe ran:
+The **Terminal** row shows whether the probe ran:
 
 | Terminal row | Meaning |
 |---|---|
@@ -43,30 +43,27 @@ The **Terminal** row tells whether the probe ran:
 `TERM=` after it is the `TERM` environment variable, for reference; kiri
 takes the colour depth from it (the Colours row) and Alacritty's name.
 
-Inside tmux, tmux answers most questions itself, so the Terminal row says
+Inside tmux, tmux answers most questions itself, so the Terminal row shows
 `tmux 3.8` or so. When kiri wraps kitty's images for tmux, as
-[Passthrough](config.md#passthrough) says, a **tmux** row follows: the
-terminal outside tmux, as tmux names it, and the pane's
-`allow-passthrough` and tmux's `focus-events`, and the pane's place on the
-screen, such as
-``passthrough for `kitty(0.47.1)`, allow-passthrough `on`, turned on by kiri, focus-events `on`, pane at row 2, column 1 ``.
-In a tmux popup there is no pane of its own, and the row says the place is
-unknown.
-With `allow-passthrough off: images cannot pass`, kiri could not turn the
-option on; `tmux set -p allow-passthrough on` in the pane does it. With
-`focus-events off`, tmux does not tell the pager when its window is shown
-again, so images sent while it was hidden, as when following a file, stay
-away until Ctrl+L. `set -g focus-events on` in tmux.conf turns it on;
-kiri leaves it alone, as it is an option for every pane. tmux passes
-links on only when its terminal features for the terminal outside include
-`hyperlinks`; when they do not, the Hyperlinks row says so and names the
-line for tmux.conf, such as
-`set -as terminal-features ',xterm-kitty:hyperlinks'`, which kiri also
-leaves to you. tmux gives a terminal its features when it attaches, so
-after adding the line, reload tmux.conf (`tmux source-file` with its
-path, such as `~/.tmux.conf`), detach and attach again; a new tmux
-server is not needed. With `passthrough = "tmux"` kiri does not ask tmux
-at all.
+[Passthrough](config.md#passthrough) describes, a **tmux** row follows: the
+terminal outside tmux, as tmux names it, and the pane's `allow-passthrough`
+and tmux's `focus-events`, and the pane's place on the screen, such as
+``passthrough for `kitty(0.47.1)`, allow-passthrough `on`, turned on by kiri,
+focus-events `on`, pane at row 2, column 1 ``. In a tmux popup there is no
+pane of its own, and the row shows that the place is unknown. With
+`allow-passthrough off: images cannot pass`, kiri could not turn the option
+on; `tmux set -p allow-passthrough on` in the pane does it. With `focus-events
+off`, tmux does not notify the pager when its window is shown again, so images
+sent while it was hidden, as when following a file, stay away until Ctrl+L.
+`set -g focus-events on` in tmux.conf turns it on; kiri leaves it alone, as it
+is an option for every pane. tmux passes links on only when its terminal
+features for the terminal outside include `hyperlinks`; when they do not, the
+Hyperlinks row shows it and names the line for tmux.conf, such as `set -as
+terminal-features ',xterm-kitty:hyperlinks'`, which kiri also leaves to you.
+tmux gives a terminal its features when it attaches, so after adding the line,
+reload tmux.conf (`tmux source-file` with its path, such as `~/.tmux.conf`),
+detach and attach again; a new tmux server is not needed. With `passthrough =
+"tmux"` kiri does not ask tmux at all.
 
 What each other row means, and where it comes from:
 
@@ -87,62 +84,59 @@ What each other row means, and where it comes from:
 | Underline styles | Whether a curly or dotted underline can be drawn | The probe |
 | Adapter | The adapter that sends the images: kitty's graphics protocol, where the terminal holds each image, shown through Unicode placeholders or, as in zellij, placed row by row; sixel, where each row is written with its pixels; block characters, where each row is characters in two colours; or `none`, with the reason when no image is drawn | The graphics the probe found, and whether images are drawn |
 | Blocks chosen | With block characters only: `automatically: no image protocol draws here`, or `by --mode blocks` | Where nothing else draws images, and the output has colour and is not the Linux console (`TERM=linux`), kiri draws blocks by itself |
-| Block characters | With block characters only: the groups of characters pictures are made of, such as `half blocks, quadrants` | The terminal's name, as the Terminal row says it: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every group; Konsole and foot no octants; Alacritty and WezTerm sextants but no wedges; any other terminal, and tmux when it does not tell the terminal outside, half blocks and quadrants |
+| Block characters | With block characters only: the groups of characters pictures are made of, such as `half blocks, quadrants` | The terminal's name, as the Terminal row shows it: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every group; Konsole and foot no octants; Alacritty and WezTerm sextants but no wedges; any other terminal, and tmux when it does not report the terminal outside, half blocks and quadrants |
 | Block characters, why | With block characters only: the terminal's name and the measurement behind its set: the first group it lacks, or the last when it has all | The same |
-| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours`, `16 colours` (the terminal's own, or Tango's when it did not tell its own), `grey` (the 256 palette's greys) or `black and white` (the terminal's own colours, or assumed ones when it did not tell them) | The Colours row above |
+| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours`, `16 colours` (the terminal's own, or Tango's when it did not report its own), `grey` (the 256 palette's greys) or `black and white` (the terminal's own colours, or assumed ones when it did not report them) | The Colours row above |
 | Carrier | What sits between kiri and the terminal: `none`, or tmux with its version, where graphics are wrapped in its passthrough | The tmux pane, and the version tmux answers to the version query |
 
 A terminal that answers the graphics query or draws the text sizing tests
-speaks kitty's protocols. kiri then takes it to have 24-bit colour,
+supports kitty's protocols. kiri then takes it to have 24-bit colour,
 clickable links and underline styles too, without asking for them.
 
 **Graphics** has eleven values. `yes, with Unicode placeholders` means
 images are drawn. `yes, without Unicode placeholders: images show their
 alt text` means the terminal answered the graphics query, but kiri cannot
-tell whether it also has the Unicode placeholders through which kiri
+determine whether it also has the Unicode placeholders through which kiri
 places every image; in automatic mode such a terminal gets block characters
-instead, and alt text stays only under `NO_COLOR` and on the Linux console.
-No query tells that, so kiri trusts a terminal that
-names itself kitty 0.28 or later or Ghostty 1.0 or later, or one that
-also passed the text sizing tests, which only kitty from 0.40 on does.
-A terminal that answers the graphics query but rejects the placeholder
-query, as zellij does, gets the next value, `yes, kitty's protocol: every
-image row is placed directly over blank cells, without Unicode placeholders`:
-kiri places each row of an image at its cells instead. A terminal that
-draws none of these gets block characters, the last value below. The next
-value,
-`yes, sixel: every image row is drawn as a slice one cell high`, means the
-terminal's device attributes list sixel, or `--mode sixel` asked for it, and
-no placeholders were found; it adds that the terminal also has kitty's
-graphics protocol when that answered. The next, `sixel, but the size of a
-cell is unknown: images show their alt text`, is sixel when neither the
-window size nor the terminal tells the size of a cell. The next, `yes, sixel,
-drawn through tmux, in the pager`, is sixel found inside tmux: kiri places each
-picture at the pane's place, which only the pager's frames can do. The
-next, `sixel behind tmux, but the pane's place is unknown`, is `--mode sixel`
-inside tmux in a popup, or where tmux did not tell the place: images show
-their alt text; without `--mode sixel` block characters draw there. The last
-says `yes, block characters: every picture is drawn in coloured characters,
-not as an image`: nothing else draws images, as in GNOME Terminal, Alacritty,
-tmux in them, and a terminal that answers kitty's query but has no
+instead, and alt text stays only under `NO_COLOR` and on the Linux console. No
+query shows that, so kiri trusts a terminal that names itself kitty 0.28 or
+later or Ghostty 1.0 or later, or one that also passed the text sizing tests,
+which only kitty from 0.40 on does. A terminal that answers the graphics query
+but rejects the placeholder query, as zellij does, gets the next value, `yes,
+kitty's protocol: every image row is placed directly over blank cells, without
+Unicode placeholders`: kiri places each row of an image at its cells instead.
+A terminal that draws none of these gets block characters, the last value
+below. The next value, `yes, sixel: every image row is drawn as a slice one
+cell high`, means the terminal's device attributes list sixel, or `--mode
+sixel` asked for it, and no placeholders were found; it adds that the terminal
+also has kitty's graphics protocol when that answered. The next, `sixel, but
+the size of a cell is unknown: images show their alt text`, is sixel when
+neither the window size nor the terminal reports the size of a cell. The next,
+`yes, sixel, drawn through tmux, in the pager`, is sixel found inside tmux:
+kiri places each picture at the pane's place, which only the pager's frames
+can do. The next, `sixel behind tmux, but the pane's place is unknown`, is
+`--mode sixel` inside tmux in a popup, or where tmux did not report the place:
+images show their alt text; without `--mode sixel` block characters draw
+there. The last is `yes, block characters: every picture is drawn in coloured
+characters, not as an image`: nothing else draws images, as in GNOME Terminal,
+Alacritty, tmux in them, and a terminal that answers kitty's query but has no
 placeholders, or `--mode blocks` asked for it. Under `NO_COLOR`, which leaves
-the characters no colour to show a picture by, it is
-`block characters, but colour is off (`NO_COLOR`): images show their alt text`.
-[Pictures in block characters](block-images.md) tells how they are made and
-which characters each terminal gets.
+the characters no colour to show a picture by, it is `block characters, but
+colour is off (`NO_COLOR`): images show their alt text`. [Pictures in block
+characters](block-images.md) tells how they are made and which characters each
+terminal gets.
 
 ## Settings
 
-The **From** column tells where each value came from: a command-line
-option, an environment variable, the configuration file, or the default.
-Each setting is named by its key in the configuration file, with its unit
-after it in parentheses, such as `max_image_size` (MB). Its value is
-written as the flag and the variable take it, in plain numbers: `10` for
-the largest image in MB, `1` for a zoom of 100 % (a scale, from 0.5 to 2).
-When a value is not what you expect, this is the column to read: an
-environment variable set in a shell start-up file overrides the
-configuration file, for example. [Configuration](config.md) lists the
-order.
+The **From** column shows where each value came from: a command-line option,
+an environment variable, the configuration file, or the default. Each setting
+is named by its key in the configuration file, with its unit after it in
+parentheses, such as `max_image_size` (MB). Its value is written as the flag
+and the variable take it, in plain numbers: `10` for the largest image in MB,
+`1` for a zoom of 100 % (a scale, from 0.5 to 2). When a value is not what you
+expect, this is the column to read: an environment variable set in a shell
+start-up file overrides the configuration file, for example.
+[Configuration](config.md) lists the order.
 
 **Heading sizes** lists h1 to h6 as times the normal size, from the
 theme. A size kiri had to round to draw it shows both:
@@ -174,7 +168,7 @@ Each answer, what it looks like and what kiri takes from it:
 | Answer | Looks like | What kiri takes from it |
 |---|---|---|
 | Cursor position, three times | `\e[5;1R` | The row and the column of the cursor before and after two text sizing tests, which draw a space two cells wide and a space at twice the size. When the columns grow by two each time, such as 1, 3 and 5, the terminal has text sizing: **Text sizing** is `yes`. The same column three times, such as 1, 1 and 1, means it has not |
-| Graphics | `\e_Gi=31;OK\e\\` | The terminal speaks kitty's graphics protocol: **Graphics** is at least `yes, without Unicode placeholders`. No such answer means no images |
+| Graphics | `\e_Gi=31;OK\e\\` | The terminal supports kitty's graphics protocol: **Graphics** is at least `yes, without Unicode placeholders`. No such answer means no images |
 | Placeholders | `\e_Gi=32;OK\e\\` | The answer to a second graphics query, which asks for an image shown through Unicode placeholders. kitty and Ghostty answer `OK`; zellij, which draws kitty's images itself, answers `\e_Gi=32;ENOTSUPPORTED:unicode placeholders are not supported\e\\`. Not asked behind tmux. An error answer, where the graphics query was answered `OK` and sixel is not listed, makes **Graphics** `yes, kitty's protocol: every image row is placed directly over blank cells, without Unicode placeholders`. An `OK`, or no answer, changes nothing |
 | Foreground colour | `\e]10;rgb:dddd/dddd/dddd\e\\` | The text colour, which kiri mixes with the background for shaded table rows and other muted colours |
 | Background colour | `\e]11;rgb:0000/0000/0000\e\\` | The page colour. A dark one makes **Background** `dark`, a light one `light` |
@@ -182,25 +176,28 @@ Each answer, what it looks like and what kiri takes from it:
 | Name and version | `\eP>\|kitty(0.47.1)\e\\` | The **Terminal** row. A kitty from 0.28 on, or a Ghostty from 1.0 on, has Unicode placeholders, so with the graphics answer **Graphics** is `yes, with Unicode placeholders` |
 | Sixel limits | `\e[?2;0;1000;1000S`, `\e[?1;0;256S` | The widest sixel and the number of colour registers, asked with `\e[?2;4;0S` and `\e[?1;1;0S` in a second round that is sent when the device attributes list sixel, and always with `--mode sixel`, which forces sixel; otherwise a terminal without sixel is not asked. Behind tmux this round goes through the passthrough, so the limits are the terminal's, not tmux's. Without an answer kiri takes 1000 pixels and 256 registers |
 | 24-bit colour | `\eP1$r0;38:2::1:2:3m\e\\` | kiri sets a colour in 24 bits and asks for the terminal's rendition (DECRQSS). A terminal that gives the colour back has 24-bit colour, as xterm does without setting `COLORTERM`: **Colours** is `24-bit` |
-| Cell size | `\e[6;20;10t` | The height and the width of a cell in pixels. Asked when the window size has no pixels, as over some SSH connections and in containers, and always inside tmux, through tmux to the terminal outside: tmux gives a pane 16 × 32 pixels a cell when its own terminal does not tell the pixels |
+| Cell size | `\e[6;20;10t` | The height and the width of a cell in pixels. Asked when the window size has no pixels, as over some SSH connections and in containers, and always inside tmux, through tmux to the terminal outside: tmux gives a pane 16 × 32 pixels a cell when its own terminal does not report the pixels |
 | Device attributes | `\e[?62;4;c` | Attribute 4 means sixel: **Image protocols found** lists `sixel`, and **Graphics** is `sixel` when there is no kitty graphics answer. Behind tmux, both tmux's own answer and the wrapped answer from the outer terminal must list 4. Every terminal answers it, so it also marks the end of the answers. Inside tmux, tmux answers it at once, and kitty's answer to the same question sent through tmux comes after kitty's graphics answer and ends the answers there |
 
 ## When something looks wrong
 
-**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. Behind tmux, pictures that went after something kiri is not told of come back with Ctrl+L; [tmux](tmux.md) lists what. With `no`,
-look for `\e_G` in the probe answers: without it, the terminal did not
-answer the graphics query. Inside screen, the questions may not reach the
-terminal at all; inside tmux, they reach it only when kiri wraps them and
-the pane's `allow-passthrough` is on: read the **tmux** row. With
-`without Unicode placeholders`, the placeholder query was answered `OK` or
-not answered at all (behind tmux it is not sent). Look at the name and version
-answer: kiri trusts the placeholders only for kitty 0.28 or later, Ghostty 1.0
-or later, or a terminal that passed the text sizing tests. A terminal that
-rejected the placeholder query gets the placed value instead, and images are
-placed row by row. Any other terminal gets block characters. Also check that
-the `images` row under Settings is `auto` or `on`; with `off`, and with
-`NO_COLOR`, `--mode plain` or `--mode ansi`, and `TERM=linux`, images show
-their alt text.
+**Images show their alt text.** Read the **Graphics** row. With `sixel`, the
+terminal has sixel, which kiri does not draw without the size of a cell, nor
+behind tmux where tmux did not report where the pane is, as in a popup. Behind
+tmux, pictures that went after something kiri is not notified of come back
+with Ctrl+L; [tmux](tmux.md) lists what. With `no`, look for `\e_G` in the
+probe answers: without it, the terminal did not answer the graphics query.
+Inside screen, the questions may not reach the terminal at all; inside tmux,
+they reach it only when kiri wraps them and the pane's `allow-passthrough` is
+on: read the **tmux** row. With `without Unicode placeholders`, the
+placeholder query was answered `OK` or not answered at all (behind tmux it is
+not sent). Look at the name and version answer: kiri trusts the placeholders
+only for kitty 0.28 or later, Ghostty 1.0 or later, or a terminal that passed
+the text sizing tests. A terminal that rejected the placeholder query gets the
+placed value instead, and images are placed row by row. Any other terminal
+gets block characters. Also check that the `images` row under Settings is
+`auto` or `on`; with `off`, and with `NO_COLOR`, `--mode plain` or `--mode
+ansi`, and `TERM=linux`, images show their alt text.
 
 **Headings are at normal size.** Read **Text sizing**. With `no`, look at
 the three cursor columns at the start of the answers. The same column
@@ -216,4 +213,4 @@ background.
 **Nothing is drawn, only plain text.** With `did not answer` or `none` in
 the **Terminal** row, kiri fell back to colours and text styles, or to
 plain text. `--mode kitty` forces all of kitty's features without asking,
-to tell a detection problem from a drawing problem.
+to distinguish a detection problem from a drawing problem.

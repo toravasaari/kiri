@@ -6,7 +6,7 @@ tags: [text, headings, links, emoji]
 
 # Text
 
-Each section says what to look for; anything else is a bug. Themes and
+Each section tells you what to look for; anything else is a bug. Themes and
 colourless output: [README.md](README.md):
 
 ```sh
@@ -342,9 +342,9 @@ A long link wraps onto the next line:
 [a link whose text goes on long enough to span two lines in most windows](https://example.com/visual-check).
 Every line of it is underlined. In the pager, Tab selects the first link
 on the screen and goes on to the next, round at the end, scrolling to show
-it; it shows in reverse video on both its lines, and the status line says
-where it goes. Enter copies the address, Shift+Tab selects the one before
-and Escape lets go. The selection stays through a reload with `r`.
+it; it shows in reverse video on both its lines, and the status line shows its
+address. Enter copies the address, Shift+Tab selects the one before and Escape
+lets go. The selection stays through a reload with `r`.
 
 Two links to one address that touch are one link, even when the style
 changes between them:
@@ -354,17 +354,17 @@ a line breaks between them.
 
 Inside tmux, links open once tmux.conf has
 `set -as terminal-features ',xterm-kitty:hyperlinks'`. Without it the
-address follows the link in dimmed `<…>`, and `kiri --doctor` says so on
-its Hyperlinks row.
+address follows the link in dimmed `<…>`, and `kiri --doctor` shows it on its
+Hyperlinks row.
 
 ### Links to a place in the document
 
 [The thematic break below](#thematic-break) links to a heading, written as
 GitHub writes it. Tab selects it and Enter takes you there, with the
 heading on the top line; a click does the same. Backspace comes back, also
-after a reload, and says `nothing to go back to` when there is nowhere to
-go. [This one](#no-such-heading) says `no #no-such-heading here` and the
-view stays.
+after a reload, and shows `nothing to go back to` when there is nowhere to go.
+[This one](#no-such-heading) shows `no #no-such-heading here` and the view
+stays.
 
 With several files, a link such as `[the other file](other.md#heading)`
 jumps to the file when both are given to kiri.
@@ -380,7 +380,7 @@ the current name in bold; a click on an earlier name goes back to that
 view, and in a narrow window the start of the path becomes `…`.
 [The block quotes of the same file](S02-lists-and-quotes.md#block-quotes)
 opens with that heading on the top line. [A missing file](no-such-file.md)
-says `cannot open examples/no-such-file.md` on the status line and nothing
+shows `cannot open examples/no-such-file.md` on the status line and nothing
 opens. A link to a file that is not Markdown, such as [the pattern
 image](S06b-pattern.png), is copied as an address away is.
 

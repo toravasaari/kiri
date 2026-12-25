@@ -6,7 +6,7 @@ tags: [images, png, svg, webp]
 
 # Images
 
-Each section says what to look for; anything else is a bug.
+Each section tells you what to look for; anything else is a bug.
 [`README.md`](README.md) shows one PNG.
 
 Images show in kitty unless turned off with `-I`, `KIRI_NO_IMAGES` or the
@@ -72,19 +72,18 @@ in block characters such as `▀` and `▚` by itself; `--mode blocks` asks for
 them in any terminal with colour. The fern shows as a coloured mosaic whose shapes you can still tell, and the
 colours are the picture's, not the terminal's; with `--colors 16` they
 shrink to the 16 of the terminal's palette (Tango's, when the terminal does
-not tell its own); with `--colors 256` the dark parts keep their greys and
+not report its own); with `--colors 256` the dark parts keep their greys and
 the detail in the shadows of the fern and the trees, which a coarser grey
-would flatten to black. `--colors gray` turns the fern into a grey
-mosaic with the same shapes, and `--colors mono` into one of two tones, the
-terminal's own foreground and background, so the fern is blocks of one
-of them on the other, rougher where the picture is dim.
-`NO_COLOR=1` brings back the alt text.
-A badge or an icon in a line of text, one row high, stays its alt text in
-brackets, and so do headings, formulas and diagrams. An animation plays
-frame by frame. `kiri --doctor` says which adapter, characters and colours
-are used, and why that set of characters: GNOME Terminal and other VTE
-terminals get every group, Alacritty no wedges, and an unknown terminal half
-blocks and quadrants only.
+would flatten to black. `--colors gray` turns the fern into a grey mosaic with
+the same shapes, and `--colors mono` into one of two tones, the terminal's own
+foreground and background, so the fern is blocks of one of them on the other,
+rougher where the picture is dim. `NO_COLOR=1` brings back the alt text. A
+badge or an icon in a line of text, one row high, stays its alt text in
+brackets, and so do headings, formulas and diagrams. An animation plays frame
+by frame. `kiri --doctor` shows which adapter, characters and colours are
+used, and why that set of characters: GNOME Terminal and other VTE terminals
+get every group, Alacritty no wedges, and an unknown terminal half blocks and
+quadrants only.
 
 Inside zellij in kitty or Ghostty, kiri places each row of an image over
 blank cells, as zellij draws no Unicode placeholders, so images show there as
@@ -103,13 +102,13 @@ To play an animated GIF, WebP or APNG in the pager, click it, or select it
 with Tab and press `p` or Enter. It shows its first frame with a play
 button. A white half circle turns on it while its frames get ready, and
 then it plays. A second click or `p` stops it, back on its first frame, and
-starting another animation stops the one that plays. It plays as often as
-its file says, at most 3 times (`animation_plays` in the configuration
-file; 0 is without limit), and then rests on its last frame with a replay
-icon. Scrolling stops it. The status line tells what plays, in a pill at
-its right: the alt text, a bar and the time, as `3.2 / 8.0 s`; the key
-hints come back when Esc takes the pill off. Tab scrolls to show the whole
-picture. Printed, with `-P`, an animation shows its first frame.
+starting another animation stops the one that plays. It plays as often as its
+file sets, at most 3 times (`animation_plays` in the configuration file; 0 is
+without limit), and then rests on its last frame with a replay icon. Scrolling
+stops it. The status line shows what plays, in a pill at its right: the alt
+text, a bar and the time, as `3.2 / 8.0 s`; the key hints come back when Esc
+takes the pill off. Tab scrolls to show the whole picture. Printed, with `-P`,
+an animation shows its first frame.
 
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture

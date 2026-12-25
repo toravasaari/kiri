@@ -19,12 +19,12 @@ blurred; the last point matters below.
 
 - **By itself**, when nothing else can draw pictures: the terminal has no
   image protocol (neither kitty's nor sixel), the output has colour, and
-  `TERM` is not `linux`. `kiri --doctor` says `automatically: no image
+  `TERM` is not `linux`. `kiri --doctor` shows `automatically: no image
   protocol draws here` in its "Blocks chosen" row. A terminal that has sixel,
   such as Konsole, WezTerm, mlterm, foot or xterm started with `-ti vt340`,
   gets sixel pictures instead; only where the output goes through tmux's
-  passthrough and is printed, not paged ([tmux.md](tmux.md)), are blocks
-  used there too.
+  passthrough and is printed, not paged ([tmux.md](tmux.md)), are blocks used
+  there too.
 - **When you ask**: `kiri --mode blocks photo.png` draws blocks in any
   terminal that has colour, also one that draws real pictures.
 - **Not** with `--no-images` (`-I`), which shows alt text, nor under
@@ -32,8 +32,9 @@ blurred; the last point matters below.
   nor in the modes `plain` and `ansi`.
 
 The number of colours comes from the terminal, and you can set it:
-`--colors 16|256|gray|mono|truecolor` or `KIRI_COLORS`, as [Colours](config.md#colours)
-says. A terminal that tells kiri it has 24-bit colour gets truecolor.
+`--colors 16|256|gray|mono|truecolor` or `KIRI_COLORS`, as
+[Colours](config.md#colours) describes. A terminal that reports 24-bit colour
+gets truecolor.
 
 ### What stays text
 
@@ -42,7 +43,7 @@ columns wide is only 640 pixels across, in cells of two colours each. Things
 that need fine pixels therefore stay text, as they do with `--no-images`:
 
 - **Reading mode** (`--reading`), which turns the document into pictures of
-  its text, because the text would not be readable. kiri says so and shows
+  its text, because the text would not be readable. kiri reports it and shows
   the document as text.
 - **Headings** at their normal size, one row high, and **formulas** and
   **diagrams**, which are shown as their source.
@@ -58,7 +59,7 @@ and W of the compass show.
 
 kiri shrinks the picture to the cells it will take, 8 pixels across and 16
 down for each cell, and then looks at one cell at a time. A cell can show two
-colours and one character: the character says which pixels of the cell take
+colours and one character: the character sets which pixels of the cell take
 the first colour (the foreground) and which the second (the background).
 
 Every block character is such a *mask*. `▀` marks the upper half of the cell,
@@ -139,7 +140,7 @@ themselves; they get blocks, with the set above, when you ask for
 The cell's two colours are written as the terminal can show them.
 
 - **Truecolor** (24-bit): the two averages as they are. This is the picture
-  at its best, and the default where the terminal says it has 24-bit colour.
+  at its best, and the default where the terminal reports 24-bit colour.
 - **256 colours**: the same cells, with each colour replaced by the nearest
   of the terminal's colours number 16 to 255 (the colour cube and the greys;
   the first 16 are left out).
@@ -185,9 +186,9 @@ for black and white.
 
 An animated GIF, WebP or APNG is drawn frame by frame: each frame is a
 picture of blocks, written again where the one before it was, when you start
-it, as [Animations](config.md#animations) says. kiri draws every frame itself, and a frame
-that is not ready when it is due shows the frame before it until it comes, so
-an animation cannot play faster than kiri builds its frames. In truecolor and
-256 colours that is about 25 milliseconds a frame at 80 columns; 16 colours,
-a quarter of a second a frame, plays slowly, at about four frames a second at
-best. A narrower window makes the frames quicker.
+it, as [Animations](config.md#animations) describes. kiri draws every frame
+itself, and a frame that is not ready when it is due shows the frame before it
+until it comes, so an animation cannot play faster than kiri builds its
+frames. In truecolor and 256 colours that is about 25 milliseconds a frame at
+80 columns; 16 colours, a quarter of a second a frame, plays slowly, at about
+four frames a second at best. A narrower window makes the frames quicker.
