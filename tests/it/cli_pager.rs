@@ -1117,7 +1117,8 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
     // the reload has sent both again. A count of frames would not do: a
     // picture the reload deleted waits empty for its still, which comes
     // off the loop at a moment of its own.
-    let shown = |frames: &[String], _: &std::path::Path| sends(frames) >= 2;
+    // Both were red and of one size, so one send of them shows both.
+    let shown = |frames: &[String], _: &std::path::Path| sends(frames) >= 1;
     let sent_again =
         |frames: &[String], dir: &std::path::Path| reloaded(frames, dir) && sends(frames) >= 2;
     let stages = [
@@ -1138,7 +1139,7 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
     // the screen, below it.
     let mut widths = sent_widths(&seen);
     widths.sort();
-    assert_eq!(widths, ["s=20", "s=20", "s=20", "s=40"], "{seen:?}");
+    assert_eq!(widths, ["s=20", "s=20", "s=40"], "{seen:?}");
     assert!(seen.contains("[image: a]"), "{seen:?}");
     assert!(seen.contains("[image: b]"), "{seen:?}");
     assert!(seen.contains("\x1b_Ga=p,"), "{seen:?}");

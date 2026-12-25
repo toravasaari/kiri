@@ -424,9 +424,9 @@ fn tab_only_selects_and_starts_nothing() {
 #[test]
 fn the_selected_animated_image_is_sent_again_with_a_highlighted_frame() {
     let (out, _) = played_in(14, stops(), &[b"\t", b"q"]);
-    // Plain, and again with the frame; the first has the frame in no pixel
-    // of its edge. Both go with their frames.
-    assert_eq!(out.matches("\x1b_Ga=T,").count(), 4, "{out:?}");
+    // The plain image and the framed one are each sent once in the frame,
+    // with their frames; the plain one is not sent a second time within it.
+    assert_eq!(out.matches("\x1b_Ga=T,").count(), 3, "{out:?}");
 }
 
 #[test]

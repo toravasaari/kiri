@@ -259,10 +259,9 @@ fn twins_reloaded(after: &str, rgba: [u8; 4]) -> String {
 fn a_changed_image_keeps_the_id_another_placement_still_shows() {
     let out = twins_reloaded("![a](square.png)\n\n![b](twin.png)\n", [0, 0, 255, 255]);
     let sent = sent_ids(&out);
-    // Both, of one id, and `square.png` anew.
-    assert_eq!(sent.len(), 3, "{out:?}");
-    assert_eq!(sent[0], sent[1], "{out:?}");
-    assert_ne!(sent[1], sent[2], "{out:?}");
+    // The twins are sent once, under one id, and `square.png` anew.
+    assert_eq!(sent.len(), 2, "{out:?}");
+    assert_ne!(sent[0], sent[1], "{out:?}");
     // `twin.png` still shows the red one until the pager quits.
     let (running, quitting) = until_quit(&out);
     assert_eq!(deleted_ids(running), [0; 0], "{out:?}");
@@ -273,8 +272,7 @@ fn a_changed_image_keeps_the_id_another_placement_still_shows() {
 fn a_layout_without_one_placement_keeps_the_id_the_other_shows() {
     let out = twins_reloaded("![b](twin.png)\n", [255, 0, 0, 255]);
     let sent = sent_ids(&out);
-    assert_eq!(sent.len(), 2, "{out:?}");
-    assert_eq!(sent[0], sent[1], "{out:?}");
+    assert_eq!(sent.len(), 1, "{out:?}");
     let (running, quitting) = until_quit(&out);
     assert_eq!(deleted_ids(running), [0; 0], "{out:?}");
     assert_eq!(deleted_ids(quitting), [sent[0]], "{out:?}");
