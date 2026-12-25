@@ -68,8 +68,23 @@ pub(super) fn resolved<'a>(pdf: &'a Document, object: MaybeRef<Object<'a>>) -> O
 pub(super) struct Destinations {
     /// The number of each page, the first being 1, by its reference.
     pages: OnceCell<HashMap<ObjRef, usize>>,
-    /// The page of each name.
-    names: OnceCell<HashMap<Box<[u8]>, usize>>,
+    /// The pages of the names.
+    names: OnceCell<Named>,
+}
+
+/// The page of each name of a table.
+type Table = HashMap<Box<[u8]>, usize>;
+
+/// The names of a document's destinations. A file may have both tables, with
+/// another page for the same name in each.
+#[derive(Default)]
+struct Named {
+    /// Those of the catalog's `Dests`, as old files have them: a
+    /// destination that is a name object is one of these.
+    dictionary: Table,
+    /// Those of the tree of names: a destination that is a string is one of
+    /// these.
+    tree: Table,
 }
 
 impl Destinations {
@@ -78,18 +93,16 @@ impl Destinations {
     /// document has no such page or name. `pdf` must be the same each time.
     /// hayro may panic.
     pub(super) fn page(&self, pdf: &Document, destination: &Object<'_>) -> Option<usize> {
-        let name = match destination {
+        let read = || Names::new(self, pdf, Instant::now() + NAMES_TIME).read();
+        let named = || self.names.get_or_init(read);
+        // A file may mix the two kinds up, so the other table comes second.
+        let (name, [first, second]) = match destination {
             Object::Array(array) => return self.first(pdf, array),
-            Object::Name(name) => name.as_ref(),
-            Object::String(name) => name.as_bytes(),
+            Object::Name(name) => (name.as_ref(), [&named().dictionary, &named().tree]),
+            Object::String(name) => (name.as_bytes(), [&named().tree, &named().dictionary]),
             _ => return None,
         };
-        let names = self.names.get_or_init(|| {
-            let mut names = Names::new(self, pdf, Instant::now() + NAMES_TIME);
-            names.read();
-            names.found
-        });
-        names.get(name).copied()
+        first.get(name).or_else(|| second.get(name)).copied()
     }
 
     /// The page that `array`, a destination, starts with: a reference, or in
@@ -126,11 +139,12 @@ struct Names<'d, 'a> {
     pdf: &'a Document,
     /// When the reading ends at the latest.
     until: Instant,
-    /// The page of each name read so far. The first of two alike is kept.
-    found: HashMap<Box<[u8]>, usize>,
+    /// The names of the table being read, so far. The first of two alike
+    /// is kept.
+    found: Table,
     /// How many names were looked at, those of no page too.
     looked: usize,
-    /// The bytes of the names in `found`.
+    /// The bytes of the names kept, of both tables.
     bytes: usize,
 }
 
@@ -146,23 +160,23 @@ impl<'d, 'a> Names<'d, 'a> {
         }
     }
 
-    /// Reads the names of the catalog's `Dests`, as old files have them, and
-    /// then those of its tree of names.
-    fn read(&mut self) {
+    /// Reads the names of the catalog's `Dests` and then those of its tree
+    /// of names, until a limit is met: the limits are of both together.
+    fn read(mut self) -> Named {
         let xref = self.pdf.xref();
         let Some(catalog) = xref.get::<Dict<'a>>(xref.root_id()) else {
-            return;
+            return Named::default();
         };
-        if let Some(old) = catalog.get::<Dict<'a>>("Dests") {
-            for (name, value) in old.entries() {
-                if !self.name(name.as_ref(), value) {
-                    return;
-                }
-            }
-        }
+        let old = catalog.get::<Dict<'a>>("Dests").unwrap_or_default();
+        let whole = (old.entries()).all(|(name, value)| self.name(name.as_ref(), value));
+        let dictionary = std::mem::take(&mut self.found);
         let names = catalog.get::<Dict<'a>>("Names");
-        if let Some(root) = names.and_then(|names| names.get::<Dict<'a>>("Dests")) {
+        if whole && let Some(root) = names.and_then(|names| names.get::<Dict<'a>>("Dests")) {
             self.tree(root);
+        }
+        Named {
+            dictionary,
+            tree: self.found,
         }
     }
 

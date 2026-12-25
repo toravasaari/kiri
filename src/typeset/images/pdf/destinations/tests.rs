@@ -18,17 +18,19 @@ fn three_pages(catalog: &str, more: &[String]) -> Document {
 /// The catalog's entry for a tree of names whose root is object 6.
 const TREE: &str = "/Names << /Dests 6 0 R >>";
 
-/// The names of `pdf` with their pages, sorted.
-fn names(pdf: &Document) -> Vec<(String, usize)> {
-    let destinations = Destinations::default();
-    let mut names = Names::new(&destinations, pdf, Instant::now() + LONG);
-    names.read();
-    sorted(names)
+/// What is read of the names of `pdf` before `until`.
+fn read(pdf: &Document, until: Instant) -> Named {
+    Names::new(&Destinations::default(), pdf, until).read()
 }
 
-fn sorted(names: Names<'_, '_>) -> Vec<(String, usize)> {
+/// The names of the tree of `pdf` with their pages, sorted.
+fn names(pdf: &Document) -> Vec<(String, usize)> {
+    sorted(read(pdf, Instant::now() + LONG).tree)
+}
+
+fn sorted(table: Table) -> Vec<(String, usize)> {
     let text = |name: Box<[u8]>| String::from_utf8_lossy(&name).into_owned();
-    let named = names.found.into_iter();
+    let named = table.into_iter();
     let mut named: Vec<(String, usize)> = named.map(|(name, page)| (text(name), page)).collect();
     named.sort();
     named
@@ -55,29 +57,26 @@ fn names_come_from_the_dictionary_and_from_the_tree() {
             "<< /D [4 0 R /XYZ 0 0 0] >>".into(),
         ],
     );
-    let expected = [
-        ("both", 3),
-        ("dict", 2),
-        ("direct", 3),
-        ("last", 3),
-        ("old", 2),
-    ];
-    assert_eq!(names(&pdf), named(&expected));
+    let read = read(&pdf, Instant::now() + LONG);
+    assert_eq!(sorted(read.dictionary), named(&[("both", 3), ("old", 2)]));
+    let tree = [("both", 1), ("dict", 2), ("direct", 3), ("last", 3)];
+    assert_eq!(sorted(read.tree), named(&tree));
+}
+
+/// The page of `pdf` that `destination`, as a file writes it, goes to.
+fn page_of(pdf: &Document, destination: &str) -> Option<usize> {
+    let other = three_pages("", &[format!("<< /Dest {destination} >>")]);
+    let holder: Dict<'_> = other.xref().get(ObjRef::new(6, 0).into()).unwrap();
+    let Some(Action::GoTo(destination)) = action(&holder) else {
+        panic!("no destination: {destination}")
+    };
+    Destinations::default().page(pdf, &destination)
 }
 
 #[test]
 fn a_destination_is_found_by_its_page_and_by_its_name() {
     let pdf = three_pages(TREE, &["<< /Names [(two) [4 0 R /Fit]] >>".into()]);
-    let destinations = Destinations::default();
-    let page = |source: &str| {
-        let holder = format!("<< /Dest {source} >>");
-        let other = three_pages("", &[holder]);
-        let holder: Dict<'_> = other.xref().get(ObjRef::new(6, 0).into()).unwrap();
-        let Some(Action::GoTo(destination)) = action(&holder) else {
-            panic!("no destination: {source}")
-        };
-        destinations.page(&pdf, &destination)
-    };
+    let page = |destination: &str| page_of(&pdf, destination);
     assert_eq!(page("[5 0 R /Fit]"), Some(3));
     assert_eq!(page("[1 /Fit]"), Some(2));
     assert_eq!(page("(two)"), Some(2));
@@ -86,6 +85,20 @@ fn a_destination_is_found_by_its_page_and_by_its_name() {
     assert_eq!(page("[3 /Fit]"), None);
     assert_eq!(page("[2 0 R /Fit]"), None);
     assert_eq!(page("7"), None);
+}
+
+#[test]
+fn a_name_in_both_tables_is_of_the_one_its_kind_belongs_to() {
+    let pdf = three_pages(
+        "/Dests << /both [4 0 R /Fit] /old [4 0 R /Fit] >> /Names << /Dests 6 0 R >>",
+        &["<< /Names [(both) [5 0 R /Fit] (new) [5 0 R /Fit]] >>".into()],
+    );
+    let page = |destination: &str| page_of(&pdf, destination);
+    assert_eq!(page("(both)"), Some(3));
+    assert_eq!(page("/both"), Some(2));
+    // Files that mix the two up are followed too.
+    assert_eq!(page("(old)"), Some(2));
+    assert_eq!(page("/new"), Some(3));
 }
 
 #[test]
@@ -150,10 +163,7 @@ fn the_bytes_of_the_names_have_a_limit() {
 #[test]
 fn names_are_not_read_past_their_time() {
     let pdf = three_pages(TREE, &["<< /Names [(a) [3 0 R /Fit]] >>".into()]);
-    let destinations = Destinations::default();
-    let mut names = Names::new(&destinations, &pdf, Instant::now());
-    names.read();
-    assert_eq!(sorted(names), []);
+    assert_eq!(sorted(read(&pdf, Instant::now()).tree), []);
 }
 
 #[test]
