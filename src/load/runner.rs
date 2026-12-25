@@ -321,7 +321,10 @@ impl Threads {
                 return;
             }
             let image = match page {
-                Ok(image) => Ok(Loaded::Pixels(Source::Raster(Arc::new(image)))),
+                Ok(drawn) => Ok(Loaded::Page {
+                    picture: Source::Raster(Arc::new(drawn.image)),
+                    links: drawn.links,
+                }),
                 Err(Failure::Stopped) => return,
                 Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
                     Err(ImageError::PageLimit(why.to_string()))
@@ -535,16 +538,17 @@ mod tests {
     fn a_page_job_is_drawn_by_the_handle_of_its_context() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();
-        let worker = page_worker(DRAW);
+        let linked = format!(r"printf 'LINKS 19 1\n- 1 1 2 3 4 page 2\n'; {DRAW}");
+        let worker = page_worker(&linked);
         let job = Job::page(3, 8, Some(worker.clone()));
         threads.run(vec![queued(job, 7)], &sender);
         let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!((done.id, done.key.to_string()), (7, "page 3".to_owned()));
-        let size = match &done.image {
-            Ok(Loaded::Pixels(source)) => Some(source.size()),
+        let came = match &done.image {
+            Ok(Loaded::Page { picture, links }) => Some((picture.size(), links.len())),
             _ => None,
         };
-        assert_eq!(size, Some((8, 3)), "{:?}", done.image);
+        assert_eq!(came, Some(((8, 3), 1)), "{:?}", done.image);
     }
 
     #[test]

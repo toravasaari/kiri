@@ -1294,3 +1294,37 @@ fn an_answer_that_came_but_was_not_taken_is_dropped_when_the_work_is_asked_again
     assert_eq!(came.len(), 1);
     assert_eq!(number(&came[0]), 2);
 }
+
+#[test]
+fn the_links_that_came_with_a_page_go_into_the_store_with_its_picture() {
+    use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
+
+    let piece = Piece {
+        left: 1.0,
+        top: 2.0,
+        right: 3.0,
+        bottom: 4.0,
+    };
+    let links = vec![PageLink {
+        pieces: vec![piece],
+        target: LinkTarget::Page(2),
+        frame: None,
+    }];
+    for late in [false, true] {
+        let mut images = Images::new();
+        let key = ImageKey::Page {
+            document: 1,
+            number: 4,
+            width: 10,
+        };
+        let picture = square().expect("a picture");
+        let came = Loaded::Page {
+            picture,
+            links: links.clone(),
+        };
+        Loaded::record(&mut images, key.clone(), Ok(came), late);
+        assert!(images.get(&key).is_some_and(|image| image.is_ok()));
+        assert_eq!(images.late.contains(&key), late);
+        assert_eq!(images.page_links(1, 4), links);
+    }
+}

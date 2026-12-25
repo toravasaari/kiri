@@ -23,6 +23,7 @@ use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::{decode_named_as, measure_named};
 use crate::typeset::images::drawn::finish_diagram;
+use crate::typeset::images::page_links::PageLink;
 use crate::typeset::images::{Images, Measured};
 use crate::typeset::theme::Paper;
 
@@ -53,6 +54,11 @@ impl Fetch {
 #[derive(Debug, Clone)]
 pub enum Loaded {
     Pixels(Source),
+    /// The picture of a page of a PDF, and the page's links.
+    Page {
+        picture: Source,
+        links: Vec<PageLink>,
+    },
     Size(Measured),
     Answer(Answer),
 }
@@ -108,7 +114,10 @@ impl Loaded {
     #[cfg(test)]
     pub fn pixels(self) -> Option<Source> {
         match self {
-            Loaded::Pixels(source) => Some(source),
+            Loaded::Pixels(source)
+            | Loaded::Page {
+                picture: source, ..
+            } => Some(source),
             Loaded::Size(_) | Loaded::Answer(_) => None,
         }
     }
@@ -117,7 +126,10 @@ impl Loaded {
     #[cfg(test)]
     pub fn size(&self) -> (u32, u32) {
         match self {
-            Loaded::Pixels(source) => source.size(),
+            Loaded::Pixels(source)
+            | Loaded::Page {
+                picture: source, ..
+            } => source.size(),
             Loaded::Size(measured) => measured.size,
             Loaded::Answer(_) => unreachable!("an answer is no image"),
         }
@@ -136,6 +148,15 @@ impl Loaded {
         image: Result<Loaded, ImageError>,
         late: bool,
     ) {
+        // A page's links are kept apart from its picture, which goes in as any
+        // other.
+        let image = match image {
+            Ok(Loaded::Page { picture, links }) => {
+                images.set_page_links(&key, links);
+                Ok(Loaded::Pixels(picture))
+            }
+            image => image,
+        };
         match (image, late) {
             (Ok(Loaded::Size(measured)), _) => images.sized(key, measured),
             // An answer is no picture: nothing is recorded; the loads give it apart.
@@ -144,6 +165,7 @@ impl Loaded {
             (Ok(Loaded::Pixels(source)), false) => images.insert(key, Ok(source)),
             (Err(error), true) => images.came(key, Err(error)),
             (Err(error), false) => images.insert(key, Err(error)),
+            (Ok(Loaded::Page { .. }), _) => unreachable!("a page's picture is pixels by now"),
         }
     }
 
@@ -151,7 +173,10 @@ impl Loaded {
     /// is not asked for where the pixels are wanted: printing decodes.
     pub fn into_pixels(image: Result<Loaded, ImageError>) -> Result<Source, ImageError> {
         match image? {
-            Loaded::Pixels(source) => Ok(source),
+            Loaded::Pixels(source)
+            | Loaded::Page {
+                picture: source, ..
+            } => Ok(source),
             Loaded::Size(_) => Err(ImageError::Corrupt(
                 "the picture was measured, not decoded".to_owned(),
             )),

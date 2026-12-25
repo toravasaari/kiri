@@ -1530,3 +1530,28 @@ fn a_page_may_be_as_tall_as_its_shape_and_no_taller_than_a_picture_can_be() {
     assert_eq!(tallest, drawn_height(612.0, 21_000.0, tall));
     assert_eq!((narrow, capped), (1, 65532));
 }
+
+#[test]
+fn a_pdf_read_again_forgets_the_links_of_its_pages_and_keeps_the_others() {
+    use crate::typeset::images::page_links::{LinkTarget, PageLink};
+
+    let links = vec![PageLink {
+        pieces: Vec::new(),
+        target: LinkTarget::Page(2),
+        frame: None,
+    }];
+    let mut images = Images::new();
+    for document in [0, 1] {
+        let key = ImageKey::Page {
+            document,
+            number: 1,
+            width: 10,
+        };
+        images.set_page_links(&key, links.clone());
+    }
+    let mut loads = Loads::with(Box::new(crate::load::testing::Expecting::default()));
+    reload_pages(1, &mut images, &mut loads);
+    assert_eq!(images.page_links(1, 1), []);
+    assert_eq!(images.page_links(0, 1), links);
+    loads.halt();
+}

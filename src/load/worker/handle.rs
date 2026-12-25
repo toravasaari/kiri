@@ -40,7 +40,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use image::RgbaImage;
 use rustix::process::Pid;
 
 use super::client::{hear, tell};
@@ -219,7 +218,7 @@ impl State {
     }
 
     /// Notes what came of a page.
-    fn note_page(&mut self, page: &Result<RgbaImage, Failure>) {
+    fn note_page(&mut self, page: &Result<Drawn, Failure>) {
         match page {
             Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
             Err(why) => self.note_failure(why),
@@ -357,7 +356,7 @@ impl Handle {
         key: ImageKey,
         page: Page,
         stop: Arc<AtomicBool>,
-        reply: impl FnOnce(Result<RgbaImage, Failure>) + Send + 'static,
+        reply: impl FnOnce(Result<Drawn, Failure>) + Send + 'static,
     ) {
         let task = self.asking(key, stop, reply, move |shared, stop| {
             shared.page(page, stop)
@@ -519,7 +518,7 @@ impl Shared {
     }
 
     /// `page` drawn, unless `stop` is set and the rules give it up.
-    fn page(&self, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+    fn page(&self, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let mut state = lock(&self.state);
         let drawn = self.draw(&mut state, page, stop);
         state.note_page(&drawn);
@@ -527,7 +526,7 @@ impl Shared {
     }
 
     /// [`Shared::page`], with what came of it not yet noted.
-    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let request = Request::Page {
             page: page.number,
             width: page.width,
@@ -538,15 +537,17 @@ impl Shared {
             let running = self.worker(state, For::Page)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
-                Ok((mut running, Answer::Page(Drawn { image, missing, .. }))) => {
-                    lock(&self.missing).extend(missing);
+                Ok((mut running, Answer::Page(mut page))) => {
+                    // The regions are the handle's to keep; the links go with
+                    // the picture.
+                    lock(&self.missing).extend(std::mem::take(&mut page.missing));
                     running.drew = true;
-                    running.drawn = running.drawn.saturating_add(image.as_raw().len());
+                    running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
                     // Past the mark, the next request starts a new worker.
                     if running.drawn < self.rules.mark {
                         state.worker = Some(running);
                     }
-                    return Ok(image);
+                    return Ok(page);
                 }
                 Ok((running, Answer::Error(line))) => {
                     state.worker = Some(running);

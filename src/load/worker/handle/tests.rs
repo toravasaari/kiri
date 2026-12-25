@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 
+use image::RgbaImage;
+
 use super::*;
 use crate::testing::{Scratch, group_runs, timing_off};
 
@@ -84,7 +86,7 @@ impl Fake {
 
     /// Asks for page `number` as the picture `p<number>`, stopped by
     /// `stop`, and gives what came on the receiver.
-    fn ask(&self, number: usize, stop: &Arc<AtomicBool>) -> Receiver<Result<RgbaImage, Failure>> {
+    fn ask(&self, number: usize, stop: &Arc<AtomicBool>) -> Receiver<Result<Drawn, Failure>> {
         let (sender, receiver) = mpsc::channel();
         let page = Page {
             number,
@@ -101,6 +103,11 @@ impl Fake {
 
     /// Page `number`, or why there is none.
     fn page(&self, number: usize) -> Result<RgbaImage, Failure> {
+        self.came(number).map(|page| page.image)
+    }
+
+    /// Page `number` as the handle gives it, or why there is none.
+    fn came(&self, number: usize) -> Result<Drawn, Failure> {
         self.ask(number, &Arc::default())
             .recv_timeout(WAIT)
             .unwrap()
@@ -209,7 +216,7 @@ fn held(fake: &Fake, done: &mpsc::Sender<usize>) -> mpsc::Sender<()> {
         .page("p1".into(), page, Arc::default(), move |result| {
             let _ = started.send(());
             let _ = held.recv_timeout(WAIT);
-            let _ = done.send(result.map_or(0, |page| page.height() as usize));
+            let _ = done.send(result.map_or(0, |page| page.image.height() as usize));
         });
     start.recv_timeout(WAIT).unwrap();
     gate
@@ -253,7 +260,10 @@ fn a_stopped_request_is_not_sent_and_its_owner_is_told() {
     let third = fake.ask(3, &Arc::default());
     drop(gate);
     assert_eq!(stopped.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
-    assert_eq!(height(third.recv_timeout(WAIT).unwrap()), 3);
+    assert_eq!(
+        height(third.recv_timeout(WAIT).unwrap().map(|page| page.image)),
+        3
+    );
     assert_eq!(fake.log(), ["open path", "page 1", "page 3"]);
     fake.end();
 }
@@ -519,7 +529,10 @@ fn an_unwanted_page_at_work_gives_way_to_a_wanted_one_after_a_while() {
     stop.store(true, Ordering::SeqCst);
     let wanted = fake.ask(2, &Arc::default());
     assert_eq!(unwanted.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
-    assert_eq!(height(wanted.recv_timeout(WAIT).unwrap()), 2);
+    assert_eq!(
+        height(wanted.recv_timeout(WAIT).unwrap().map(|page| page.image)),
+        2
+    );
     if !timing_off() {
         let waited = start.elapsed();
         assert!(waited < Duration::from_secs(3), "{waited:?}");
@@ -536,7 +549,10 @@ fn an_unwanted_page_at_work_is_waited_for_when_nothing_wanted_waits() {
     let unwanted = fake.ask(1, &stop);
     fake.until_sent(2);
     stop.store(true, Ordering::SeqCst);
-    assert_eq!(height(unwanted.recv_timeout(WAIT).unwrap()), 1);
+    assert_eq!(
+        height(unwanted.recv_timeout(WAIT).unwrap().map(|page| page.image)),
+        1
+    );
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 1);
     fake.end();
@@ -972,7 +988,10 @@ fn a_request_stopped_at_work_does_not_count() {
         assert_eq!(at_work.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
         (stop, at_work) = (next, waiting);
     }
-    assert_eq!(height(at_work.recv_timeout(WAIT).unwrap()), 2);
+    assert_eq!(
+        height(at_work.recv_timeout(WAIT).unwrap().map(|page| page.image)),
+        2
+    );
     assert_eq!(fake.pids().len(), MOST_ENDED + 2);
     fake.end();
 }
@@ -1083,7 +1102,10 @@ fn pages_shown_are_noted_before_a_page_that_is_wanted_first() {
     assert!(fake.show(&opened));
     let page = fake.ask(2, &Arc::default());
     drop(gate);
-    assert_eq!(height(page.recv_timeout(WAIT).unwrap()), 2);
+    assert_eq!(
+        height(page.recv_timeout(WAIT).unwrap().map(|page| page.image)),
+        2
+    );
     fake.end();
 }
 
@@ -1137,3 +1159,16 @@ fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first
 }
 
 mod versions_props;
+
+#[test]
+fn the_links_of_a_page_come_with_it() {
+    use crate::typeset::images::page_links::LinkTarget;
+
+    let linked = format!(r"printf 'LINKS 19 1\n- 1 1 2 3 4 page 7\n'; {DRAW}");
+    let fake = Fake::new(&linked);
+    fake.open().unwrap();
+    let page = fake.came(2).unwrap();
+    let targets: Vec<_> = page.links.into_iter().map(|link| link.target).collect();
+    assert_eq!(targets, [LinkTarget::Page(7)]);
+    assert_eq!(page.image.height(), 2);
+}
