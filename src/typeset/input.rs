@@ -236,7 +236,7 @@ static INPUT_NAMES: &[Row] = &[
         extensions: &["pdf"],
         extensions_are_names: false,
         input: Input::Pdf,
-        help: Help::Hidden,
+        help: Help::Name,
     },
 ];
 
