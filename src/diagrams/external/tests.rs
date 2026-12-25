@@ -822,14 +822,14 @@ fn a_program_that_cannot_start_says_why() {
 fn a_program_stopped_by_a_signal_says_so() {
     let scratch = scratch("signal");
     let renderer = script_renderer(&scratch, "kill -KILL $$\n");
-    assert_eq!(failure(&renderer), "sh was stopped by a signal");
+    assert_eq!(failure(&renderer), "sh was stopped by signal 9");
 }
 
 #[test]
 fn a_program_stopped_by_a_signal_after_saying_something_says_both() {
     let scratch = scratch("signal-said");
     let renderer = script_renderer(&scratch, "echo oops >&2\nkill -KILL $$\n");
-    assert_eq!(failure(&renderer), "sh was stopped by a signal: oops");
+    assert_eq!(failure(&renderer), "sh was stopped by signal 9: oops");
 }
 
 #[test]

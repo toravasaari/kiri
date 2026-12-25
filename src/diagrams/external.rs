@@ -17,7 +17,7 @@ use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{self, Stdio};
 use std::sync::Arc;
@@ -361,8 +361,10 @@ impl External {
                 code,
                 said,
             },
+            // A status with no code ended by a signal, which it names.
             None => DiagramError::Signalled {
                 program: program.to_owned(),
+                signal: status.signal().unwrap_or_default(),
                 said,
             },
         })
