@@ -1352,6 +1352,17 @@ fn a_whole_file_is_one_block_with_all_its_bytes() {
     }
 }
 
+#[test]
+fn a_whole_file_has_a_place_of_its_own_extent() {
+    for source in ["a\nb\n", "\tcode", ""] {
+        assert_eq!(Place::file(source.len()).extent, Extent::File, "{source:?}");
+    }
+    // A tab-indented code block that ends the source is no whole file.
+    let document = parse("\tcode");
+    let place = document.places.get(&[0]).expect("a place");
+    assert_eq!(place.extent, Extent::Exact);
+}
+
 /// Every block of a fixture or an example has its place on its source: its
 /// bytes, and its line among the lines of its bytes.
 #[test]

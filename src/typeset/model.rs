@@ -105,7 +105,7 @@ impl Place {
         Self {
             line: 1,
             bytes: 0..len,
-            extent: Extent::Exact,
+            extent: Extent::File,
         }
     }
 }
@@ -120,6 +120,9 @@ pub enum Extent {
     /// one HTML block that holds several blocks, or a paragraph that
     /// display math splits: the bytes are the whole piece.
     Inside,
+    /// The block is the whole file: the bytes are all of it, the line break
+    /// at its end and all.
+    File,
 }
 
 impl SourceMap {
