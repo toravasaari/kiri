@@ -56,13 +56,9 @@ fn a_followed_document_shows_an_image_whose_file_changed_and_keeps_the_others() 
         .loads("a.png", Duration::ZERO, red_of(32));
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    // Only `a.png` is sent again; the terminal still holds `b.png`.
-    assert_eq!(
-        sent_widths(&ran.out),
-        ["s=20", "s=20", "s=40"],
-        "{:?}",
-        ran.out
-    );
+    // `a.png` and `b.png` were red of one size, so one send held both; only
+    // `a.png` is sent again, and the terminal still holds `b.png`.
+    assert_eq!(sent_widths(&ran.out), ["s=20", "s=40"], "{:?}", ran.out);
     assert_eq!(reads(&ran), 2, "{:?}", ran.opened);
 }
 
@@ -74,7 +70,7 @@ fn a_document_that_is_not_followed_keeps_the_image_whose_file_changed() {
         .loads("a.png", Duration::ZERO, red_of(32));
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(sent_widths(&ran.out), ["s=20", "s=20"], "{:?}", ran.out);
+    assert_eq!(sent_widths(&ran.out), ["s=20"], "{:?}", ran.out);
     assert_eq!(reads(&ran), 1, "{:?}", ran.opened);
 }
 
@@ -139,12 +135,8 @@ fn an_image_file_written_again_before_it_settles_is_read_once() {
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert_eq!(reads(&ran), 2, "{:?}", ran.opened);
-    assert_eq!(
-        sent_widths(&ran.out),
-        ["s=20", "s=20", "s=40"],
-        "{:?}",
-        ran.out
-    );
+    // The twins go as one send, as in the test above.
+    assert_eq!(sent_widths(&ran.out), ["s=20", "s=40"], "{:?}", ran.out);
 }
 
 #[test]

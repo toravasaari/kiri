@@ -508,27 +508,31 @@ impl Pager<'_, '_> {
         };
         // The wait ends when the reader has rested long enough to check.
         if let Some(rest) = self.state.rest {
-            let left = rest.saturating_duration_since(self.now);
-            wait = wait.min(left.max(Duration::from_millis(1)));
+            wait = shorter(wait, rest.saturating_duration_since(self.now));
         }
         // So does the end of the hold on the pages' new widths.
         if let Some(end) = self.state.settling {
-            let left = end.saturating_duration_since(self.now);
-            wait = wait.min(left.max(Duration::from_millis(1)));
+            wait = shorter(wait, end.saturating_duration_since(self.now));
         }
         // So does the cursor move that is due.
         if let Some(nudge) = self.state.nudge {
-            let left = nudge.saturating_duration_since(self.now);
-            wait = wait.min(left.max(Duration::from_millis(1)));
+            wait = shorter(wait, nudge.saturating_duration_since(self.now));
         }
         // An animation that starts, ends or shows another frame is not
         // left waiting for a poll.
         let redraws = self.state.document().animation.redraws();
         match self.state.document().animation.due(self.now, redraws) {
-            Some(due) => wait.min(due.max(Duration::from_millis(1))),
+            Some(due) => shorter(wait, due),
             None => wait,
         }
     }
+}
+
+/// `wait`, or `left` when that is shorter: the time until a deadline. A
+/// deadline that has passed still waits for at least 1 ms, so that the
+/// loop does not spin.
+fn shorter(wait: Duration, left: Duration) -> Duration {
+    wait.min(left.max(Duration::from_millis(1)))
 }
 
 /// Ends the layout with `effects`: what the pending cell size answer asks

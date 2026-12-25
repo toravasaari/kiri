@@ -137,7 +137,8 @@ fn the_pages_are_those_the_worker_opened_and_not_a_fixed_three() {
     let mut sim = opened_by(&crate::frontend::sim::opening(&sizes));
     for at in 1..=5 {
         let width = super::pdf::drawn_width(sizes[0]);
-        let pixel = image::Rgba([0, 0, 255, 255]);
+        // Another blue for each page: equal pixels are sent once.
+        let pixel = image::Rgba([0, 0, 50 * at as u8, 255]);
         let picture =
             crate::images::Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
         sim = sim.loads_page(

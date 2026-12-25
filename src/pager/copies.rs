@@ -15,6 +15,9 @@ pub(super) struct Copied {
     /// The documents of the views closed whose copies a layout still held
     /// then.
     closed: Vec<usize>,
+    /// Whether reading mode was on when the round started: the copies are
+    /// weighed for that mode for the whole round.
+    reading: bool,
 }
 
 impl Copied {
@@ -23,14 +26,19 @@ impl Copied {
         Self {
             cache: reading.map(|reading| reading.pictures.clone()),
             closed: Vec::new(),
+            reading: false,
         }
     }
 
-    /// The copies as the budget weighs them; `reading` tells whether reading
-    /// mode is on.
-    pub(super) fn weigh(&self, reading: bool) -> Copies {
+    /// Notes whether reading mode is on at the start of a round.
+    pub(super) fn begin_round(&mut self, reading: bool) {
+        self.reading = reading;
+    }
+
+    /// The copies as the budget weighs them, in the mode of the round.
+    pub(super) fn weigh(&self) -> Copies {
         let weights = (self.cache.as_ref()).map_or(Vec::new(), |cache| cache.borrow().weights());
-        Copies::new(weights, reading)
+        Copies::new(weights, self.reading)
     }
 
     /// Lets go of the spare copy `key`.

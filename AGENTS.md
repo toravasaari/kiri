@@ -123,10 +123,12 @@ Run everything through `make` so local runs match CI:
   with `cargo test` otherwise.
 - `make build` compiles everything `make check` needs without running
   it, so a later `make check` finds most of the build done.
-- `make sweep` deletes compiled crates and test binaries in `target/` that
-  cargo has not built or checked for 7 days, and then the oldest ones until
-  `target/` is under 100 GB. `make check` runs it after a passing run; it
-  skips itself in a container or without `cargo-sweep`.
+- `make sweep` runs `scripts/sweep.py`, which deletes the compiled units and
+  incremental data in `target/` that cargo has not used for 7 days, and then
+  the least recently used ones until `target/` is under 100 GB. Finished
+  programs and logs stay. `make check` runs it after a passing run; it skips
+  itself in a container. No cargo-sweep is needed. `python3 scripts/sweep.py
+  --dry-run` lists what would go; its tests are `scripts/test_sweep.py`.
 - `make props` runs only the property tests, with `PROPTEST_CASES` cases
   each (10000 by default); `make check` runs them with a few cases. A
   property that fails gets its smallest case as an ordinary test first.

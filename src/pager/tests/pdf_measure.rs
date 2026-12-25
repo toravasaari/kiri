@@ -1,5 +1,5 @@
-//! A measurement and no test: what a large PDF costs the pager in a round,
-//! for PDF-6.1.0. Run it by hand, on a base and on a branch, in the same
+//! A measurement and no test: what a large PDF costs the pager in a round.
+//! Run it by hand, on a base and on a branch, in the same
 //! build profile (a test build is a debug build, so ratios between the two
 //! runs are what counts, not the times):
 //!

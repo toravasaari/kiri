@@ -511,6 +511,10 @@ impl Encoder {
             sent: true,
             states,
         };
+        // The same pixels under another placement are held, or under one the
+        // last layout placed, which the terminal still holds: not sent again.
+        // Asked before `put_still` holds the new still as sent.
+        let sent = self.ledger.holds_sent(scaled.id) || self.ledger.take_back(scaled.id, states);
         let old = self.ledger.put_still(placement.clone(), held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
@@ -521,9 +525,7 @@ impl Encoder {
             }
             self.let_go(old.id, scaled.id, caps, out)?;
         }
-        // The same pixels as an image the last layout placed, which the
-        // terminal still holds: not deleted, and not sent again.
-        if !self.ledger.take_back(scaled.id, states) {
+        if !sent {
             self.send_marked(&scaled, caps, out)?;
         }
         Ok(scaled.id)
