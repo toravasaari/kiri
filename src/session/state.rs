@@ -105,7 +105,7 @@ pub(crate) enum Waiting {
 pub(crate) struct State {
     /// How a search treats case.
     pub(crate) case: SearchCase,
-    /// The help, the search prompt and the colon, while they are open.
+    /// The help, the search prompt, the colon and the number, while they are open.
     pub(crate) deck: Deck,
     /// The state of the first document, which the deck's cards of
     /// documents are on top of.
@@ -622,7 +622,7 @@ impl State {
             Err(effects) => return effects,
         };
         match routed {
-            Routed::Taken if colon && !several => {}
+            Routed::Taken if colon && !several && !self.deck.number_open() => {}
             Routed::Taken => return Vec::new(),
             Routed::Find(term) => {
                 // The reader chose the document by searching it.
@@ -667,6 +667,7 @@ impl State {
                 return vec![Effect::Relayout { reuse: true }];
             }
             Some(Action::Search) => self.deck.open(Card::Prompt(Prompt::default())),
+            Some(Action::GoTo(number)) => return self.go_to_number(number, layout, now),
             Some(Action::Next) => self.step(Search::forward, now, layout),
             Some(Action::Previous) => self.step(Search::backward, now, layout),
             Some(Action::NextFile) => self.step_file(true, layout),
@@ -686,13 +687,7 @@ impl State {
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
-            Some(Action::Sideways(step)) => {
-                let doc = doc!(self);
-                if let Some(edition) = &doc.edition {
-                    let shown = layout.map;
-                    doc.bands_moved |= doc.bands.scroll(edition, shown, step);
-                }
-            }
+            Some(Action::Sideways(step)) => self.sideways(step, layout),
             Some(Action::SelectLink { back }) => self.select_link(layout, back),
             Some(Action::Back) => return self.back(layout),
             Some(Action::Forward) => return self.forward(layout, now),
@@ -704,6 +699,15 @@ impl State {
             Some(Action::Click { .. } | Action::Scroll { .. } | Action::Wheel { .. }) => {}
         }
         Vec::new()
+    }
+
+    /// Scrolls a wide block sideways, as the bands of the layout allow.
+    fn sideways(&mut self, step: crate::session::bands::Step, layout: &Layout) {
+        let doc = doc!(self);
+        if let Some(edition) = &doc.edition {
+            let shown = layout.map;
+            doc.bands_moved |= doc.bands.scroll(edition, shown, step);
+        }
     }
 
     /// Answers Enter on the stop selected on the screen: an animation

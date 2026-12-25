@@ -16,7 +16,7 @@ fn on() -> Options<'static> {
 /// The files `a.md` of 3 lines and `b.md` of 10, as [`numbers`] has
 /// them. In a stream, `a.md` takes lines 0 to 8, its header and blank
 /// line included, and `b.md` starts on line 10.
-fn two_files() -> Vec<File> {
+pub(super) fn two_files() -> Vec<File> {
     [("a.md", 3), ("b.md", 10)]
         .into_iter()
         .map(|(name, count)| File {
@@ -28,7 +28,7 @@ fn two_files() -> Vec<File> {
 
 /// Shows `files` on `terminal` as the binary does, without a name of
 /// its own.
-fn show_files(files: &[File], terminal: &mut Fake) {
+pub(super) fn show_files(files: &[File], terminal: &mut Fake) {
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     run(
         Content::Files(files),

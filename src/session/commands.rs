@@ -43,6 +43,9 @@ pub(crate) enum Action {
     /// Goes down a line, or follows the link selected on the screen: a
     /// jump to the place it names, or its address copied.
     Enter,
+    /// Goes to line `n` of the file, or to page `n` of a PDF, counted from 1,
+    /// as typed after a colon.
+    GoTo(usize),
     /// Opens the search prompt.
     Search,
     /// Moves to the next match of the last search.
@@ -215,9 +218,9 @@ pub const WHEEL: usize = 3;
 /// Every command the pager knows, in the order the help lists them.
 pub const COMMANDS: &[Command] = {
     use Action::{
-        Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, Help,
-        Move, Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload, Search,
-        SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
+        Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, GoTo,
+        Help, Move, Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload,
+        Search, SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
     };
     use Key::{Char, Ctrl};
     use Motion::*;
@@ -297,6 +300,15 @@ pub const COMMANDS: &[Command] = {
         ),
         Command::also(Moving, &[Key::WheelUp], Move(Up(WHEEL))).setting(&["mouse"]),
         Command::also(Moving, &[Key::WheelDown], Move(Down(WHEEL))).setting(&["mouse"]),
+        // The number is typed after the colon; the key of Enter sends it, so
+        // the row has no key of its own, as Ctrl+wheel has none.
+        Command::new(
+            Moving,
+            &[],
+            ":12 Enter",
+            "go to line 12, PDF: page 12",
+            GoTo(0),
+        ),
         Command::new(
             Files,
             &[Key::Command('n'), Key::ShiftPageDown],

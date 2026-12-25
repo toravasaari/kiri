@@ -61,6 +61,7 @@ mod pdf_ahead;
 mod pdf_failed_place;
 mod pdf_far;
 mod pdf_fonts;
+mod pdf_go_to;
 mod pdf_measure;
 mod pdf_page_number;
 mod pdf_place;

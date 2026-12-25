@@ -215,7 +215,7 @@ fn the_help_and_the_prompt_hold_the_pointer_and_the_colon_does_not() {
 fn the_status_line_shows_the_prompt_or_the_colon_and_otherwise_the_document() {
     assert_eq!(Deck::default().status_line(), StatusLine::Document);
     assert_eq!(deck_of([help()]).status_line(), StatusLine::Document);
-    assert_eq!(deck_of([Card::Colon]).status_line(), StatusLine::Colon);
+    assert_eq!(deck_of([Card::Colon]).status_line(), StatusLine::Colon(""));
     assert_eq!(prompt_with("ab").status_line(), StatusLine::Prompt("ab"));
 }
 
@@ -398,4 +398,96 @@ fn a_view_is_held_while_it_is_on_the_deck() {
     assert!(!deck.holds(b));
     deck.back_to(None);
     assert!(!deck.holds(a));
+}
+
+/// Presses each of `keys` on `deck`, which must take every one.
+fn typed_on(deck: &mut Deck, keys: &[Key]) {
+    for &key in keys {
+        assert_eq!(deck.press(key), Routed::Taken, "{key:?}");
+    }
+}
+
+#[test]
+fn a_digit_from_1_to_9_after_a_colon_opens_a_number_that_stays() {
+    for digit in '1'..='9' {
+        let mut deck = deck_of([Card::Colon]);
+        assert_eq!(deck.press(Key::Char(digit)), Routed::Taken, "{digit}");
+        assert!(matches!(deck.top(), Some(Card::Number(_))), "{digit}");
+        assert_eq!(deck.status_line(), StatusLine::Colon(&digit.to_string()));
+    }
+}
+
+#[test]
+fn zero_after_a_colon_is_no_number() {
+    let mut deck = deck_of([Card::Colon]);
+    assert_eq!(deck.press(Key::Char('0')), Routed::Act(None));
+    assert!(deck.top().is_none());
+}
+
+#[test]
+fn digits_add_to_the_number_and_enter_sends_it() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('1'), Key::Char('0'), Key::Char('2')]);
+    assert_eq!(deck.status_line(), StatusLine::Colon("102"));
+    assert_eq!(deck.press(Key::Enter), Routed::Act(Some(Action::GoTo(102))));
+    assert!(deck.top().is_none());
+}
+
+#[test]
+fn backspace_takes_a_digit_off_and_cancels_when_none_is_left() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('1'), Key::Char('2')]);
+    assert_eq!(deck.press(Key::Backspace), Routed::Taken);
+    assert_eq!(deck.status_line(), StatusLine::Colon("1"));
+    assert_eq!(deck.press(Key::Backspace), Routed::Taken);
+    assert_eq!(deck.status_line(), StatusLine::Colon(""));
+    assert_eq!(deck.press(Key::Backspace), Routed::Taken);
+    assert_eq!(deck.status_line(), StatusLine::Document);
+    assert!(deck.top().is_none());
+}
+
+#[test]
+fn escape_and_ctrl_c_cancel_a_number() {
+    for key in [Key::Escape, Key::Ctrl('c')] {
+        let mut deck = deck_of([Card::Colon]);
+        typed_on(&mut deck, &[Key::Char('4')]);
+        assert_eq!(deck.press(key), Routed::Taken, "{key:?}");
+        assert!(deck.top().is_none(), "{key:?}");
+    }
+}
+
+#[test]
+fn enter_on_an_emptied_number_searches_nothing_and_closes() {
+    let mut deck = deck_of([Card::Number(Prompt::default())]);
+    assert_eq!(deck.press(Key::Enter), Routed::Taken);
+    assert!(deck.top().is_none());
+}
+
+#[test]
+fn other_keys_do_nothing_while_a_number_is_open() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('7')]);
+    for key in [Key::Char('j'), Key::Char(':'), Key::Char('/'), Key::Up] {
+        assert_eq!(deck.press(key), Routed::Taken, "{key:?}");
+        assert_eq!(deck.status_line(), StatusLine::Colon("7"), "{key:?}");
+    }
+}
+
+#[test]
+fn a_number_too_large_to_read_is_sent_past_any_page() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('9'); 30]);
+    assert_eq!(
+        deck.press(Key::Enter),
+        Routed::Act(Some(Action::GoTo(usize::MAX)))
+    );
+}
+
+#[test]
+fn a_number_holds_the_pointer_and_closes_with_the_status_line() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('3')]);
+    assert!(!deck.lets_pointer_through());
+    deck.lose_status_line();
+    assert!(deck.top().is_none());
 }

@@ -333,7 +333,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
-| [`prompt.rs`](../src/session/prompt.rs) | The search prompt: the term as the reader types it on the status line. |
+| [`prompt.rs`](../src/session/prompt.rs) | The search prompt and the number after a colon: the term as the reader types it on the status line. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |

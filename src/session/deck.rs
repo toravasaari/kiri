@@ -9,7 +9,7 @@
 //! pointer go to it as they go to the document.
 //!
 //! Today at most one card is open at a time: the help takes every key
-//! but the few that scroll or close it, and the prompt and the colon take
+//! but the few that scroll or close it, and the prompt, the colon and the number take
 //! every key, so none can be opened over another. Whether cards stack is
 //! decided rule by rule, and each rule reads the deck as follows.
 //!
@@ -56,8 +56,11 @@ use crate::session::view::Motion;
 pub(crate) enum Card {
     /// The search prompt, with the term typed so far.
     Prompt(Prompt),
-    /// A colon was typed: the next key gives a command.
+    /// A colon was typed: the next key gives a command, or a digit starts a
+    /// number.
     Colon,
+    /// A number after a colon, `:12`, with the digits typed so far.
+    Number(Prompt),
     /// A panel, of this kind, and where it is scrolled to.
     Panel(PanelKind, PanelScroll),
     /// A document opened over the one below, with the state it has of its
@@ -78,7 +81,7 @@ impl Card {
         match self {
             Card::Panel(kind, _) => Some(Sheet::Panel(*kind)),
             Card::Document(document) => Some(Sheet::View(document.view)),
-            Card::Prompt(_) | Card::Colon => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon => None,
         }
     }
 }
@@ -137,8 +140,9 @@ pub(crate) enum StatusLine<'a> {
     Document,
     /// The search prompt, with this term.
     Prompt(&'a str),
-    /// The colon.
-    Colon,
+    /// The colon, with the number typed after it so far, empty for the
+    /// colon alone.
+    Colon(&'a str),
 }
 
 impl Deck {
@@ -166,11 +170,11 @@ impl Deck {
         routed
     }
 
-    /// Whether a click or the wheel reaches the document: the help and
-    /// the prompt hold it, and the colon does not.
+    /// Whether a click or the wheel reaches the document: the help, the prompt
+    /// and the number hold it, and the colon does not.
     pub(crate) fn lets_pointer_through(&self) -> bool {
         self.cards.iter().all(|card| match card {
-            Card::Panel(..) | Card::Prompt(_) => false,
+            Card::Panel(..) | Card::Prompt(_) | Card::Number(_) => false,
             Card::Colon | Card::Document(_) => true,
         })
     }
@@ -190,7 +194,8 @@ impl Deck {
     pub(crate) fn status_line(&self) -> StatusLine<'_> {
         match self.top() {
             Some(Card::Prompt(prompt)) => StatusLine::Prompt(prompt.term()),
-            Some(Card::Colon) => StatusLine::Colon,
+            Some(Card::Colon) => StatusLine::Colon(""),
+            Some(Card::Number(number)) => StatusLine::Colon(number.term()),
             Some(Card::Panel(..) | Card::Document(_)) | None => StatusLine::Document,
         }
     }
@@ -200,7 +205,7 @@ impl Deck {
     /// which waits unseen, stay.
     pub(crate) fn lose_status_line(&mut self) {
         self.cards.retain(|card| match card {
-            Card::Prompt(_) => false,
+            Card::Prompt(_) | Card::Number(_) => false,
             Card::Panel(..) | Card::Colon | Card::Document(_) => true,
         });
     }
@@ -214,7 +219,7 @@ impl Deck {
                 title: kind.title(),
                 scroll,
             }),
-            Card::Prompt(_) | Card::Colon | Card::Document(_) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Document(_) => None,
         })
     }
 
@@ -222,7 +227,7 @@ impl Deck {
     pub(crate) fn panel_mut(&mut self) -> Option<&mut PanelScroll> {
         self.cards.iter_mut().rev().find_map(|card| match card {
             Card::Panel(_, scroll) => Some(scroll),
-            Card::Prompt(_) | Card::Colon | Card::Document(_) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Document(_) => None,
         })
     }
 
@@ -249,7 +254,7 @@ impl Deck {
     pub(crate) fn document(&self) -> Option<&DocumentState> {
         self.cards.iter().rev().find_map(|card| match card {
             Card::Document(document) => Some(&**document),
-            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -257,7 +262,7 @@ impl Deck {
     pub(crate) fn documents_mut(&mut self) -> impl Iterator<Item = &mut DocumentState> {
         self.cards.iter_mut().filter_map(|card| match card {
             Card::Document(document) => Some(&mut **document),
-            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -265,7 +270,7 @@ impl Deck {
     pub(crate) fn document_mut(&mut self) -> Option<&mut DocumentState> {
         self.cards.iter_mut().rev().find_map(|card| match card {
             Card::Document(document) => Some(&mut **document),
-            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -291,7 +296,7 @@ impl Deck {
     pub(crate) fn view_below(&self) -> Option<ViewId> {
         let mut views = self.cards.iter().rev().filter_map(|card| match card {
             Card::Document(document) => Some(document.view),
-            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
+            Card::Prompt(_) | Card::Number(_) | Card::Colon | Card::Panel(..) => None,
         });
         views.nth(1)
     }
@@ -326,11 +331,16 @@ impl Deck {
         gone
     }
 
+    /// Whether a number after a colon is open on top of the deck.
+    pub(crate) fn number_open(&self) -> bool {
+        matches!(self.top(), Some(Card::Number(_)))
+    }
+
     /// The prompt, while it is open.
     pub(crate) fn prompt(&self) -> Option<&Prompt> {
         self.cards.iter().find_map(|card| match card {
             Card::Prompt(prompt) => Some(prompt),
-            Card::Panel(..) | Card::Colon | Card::Document(_) => None,
+            Card::Panel(..) | Card::Colon | Card::Number(_) | Card::Document(_) => None,
         })
     }
 }
@@ -340,8 +350,44 @@ fn answer(card: &mut Card, key: Key) -> (Routed, bool) {
     match card {
         Card::Panel(PanelKind::Help, _) => help_answer(key),
         Card::Prompt(prompt) => prompt_answer(prompt, key),
-        Card::Colon => colon_answer(key),
+        Card::Colon => match key {
+            // A digit from 1 starts a number, which stays open for more.
+            Key::Char(digit @ '1'..='9') => {
+                let mut prompt = Prompt::default();
+                prompt.edit(Key::Char(digit));
+                *card = Card::Number(prompt);
+                (Routed::Taken, true)
+            }
+            _ => colon_answer(key),
+        },
+        Card::Number(prompt) => number_answer(prompt, key),
         Card::Document(_) => (Routed::Document, true),
+    }
+}
+
+/// The number after a colon: digits add to it, Backspace takes one off and
+/// cancels when none is left, and Escape and Ctrl+C cancel. Enter goes to the
+/// number, or cancels when it was emptied again, and searches nothing. Other
+/// keys do nothing while it is open.
+fn number_answer(prompt: &mut Prompt, key: Key) -> (Routed, bool) {
+    match key {
+        Key::Char(digit) if digit.is_ascii_digit() => {
+            prompt.edit(key);
+            (Routed::Taken, true)
+        }
+        Key::Backspace => match prompt.edit(key) {
+            Edit::Cancel => (Routed::Taken, false),
+            _ => (Routed::Taken, true),
+        },
+        Key::Enter if prompt.term().is_empty() => (Routed::Taken, false),
+        // A number too large to read is past any page or line: the document
+        // reports it, as it does any other number past the end.
+        Key::Enter => {
+            let number = prompt.term().parse().unwrap_or(usize::MAX);
+            (Routed::Act(Some(Action::GoTo(number))), false)
+        }
+        Key::Escape | Key::Ctrl('c') => (Routed::Taken, false),
+        _ => (Routed::Taken, true),
     }
 }
 

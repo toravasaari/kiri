@@ -16,7 +16,7 @@ use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
-use crate::session::state::{State, zoom_words};
+use crate::session::state::{State, Told, zoom_words};
 use crate::session::step::Effect;
 use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
@@ -71,6 +71,46 @@ impl State {
         layout.view.settled();
         self.document_mut().go_to_page(number, layout);
         self.set_zoom(zoom, Some((page, room)), layout, now)
+    }
+
+    /// Takes the reader to the top of page `number`, counted from 0, as `v`
+    /// does, with the view settled first: a jump that is not a typed number.
+    pub(crate) fn jump_to_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
+        // A move: a `G` that still waits for pages is done waiting.
+        layout.view.settled();
+        self.document_mut().go_to_page(number, layout);
+        vec![Effect::Relayout { reuse: false }]
+    }
+
+    /// Answers `:12` and Enter: the top of page 12 of a PDF. Past the last page
+    /// the view stays and the status line says so. Other documents say that
+    /// they have no pages to go to, and stay.
+    pub(crate) fn go_to_number(
+        &mut self,
+        number: usize,
+        layout: &mut Layout,
+        now: Instant,
+    ) -> Vec<Effect> {
+        let pdf = match layout.shown.content {
+            Content::Document(document) => match document.blocks.first() {
+                Some(Block::PdfPage(_)) if layout.shown.pages.is_some() => Some(document),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(document) = pdf else {
+            self.told = Some(Told::fading("no pages to go to", now));
+            return Vec::new();
+        };
+        let last = document.blocks.len();
+        if number > last {
+            self.told = Some(Told::fading(
+                format!("no page {number}, the last is {last}"),
+                now,
+            ));
+            return Vec::new();
+        }
+        self.jump_to_page(number - 1, layout)
     }
 }
 
