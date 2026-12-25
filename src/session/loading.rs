@@ -25,9 +25,9 @@ thread_local! {
     /// How many times this thread gathered the blocks of a reloaded document
     /// to find the one a key is of.
     static SEARCHES: crate::testing::Counter = const { crate::testing::Counter::new() };
-    /// How many pictures of the store this thread looked at to find those
-    /// of a page at another width.
-    static LOOKED: crate::testing::Counter = const { crate::testing::Counter::new() };
+    /// How many times this thread read the page of a key, by which a test
+    /// tells how often keys were compared by their pages.
+    static PAGES_READ: crate::testing::Counter = const { crate::testing::Counter::new() };
 }
 
 /// The key of the image `block` shows, when it may show one: the image of
@@ -200,6 +200,8 @@ pub fn starting<'k>(
 /// The document and the number of the page `key` is a picture of; `None`
 /// for a key that is no page's.
 fn page_of(key: &ImageKey) -> Option<(usize, usize)> {
+    #[cfg(test)]
+    PAGES_READ.with(crate::testing::Counter::bump);
     match key {
         ImageKey::Page {
             document, number, ..
@@ -225,8 +227,6 @@ impl<'a> PagePictures<'a> {
     pub fn new(images: &'a Images) -> Self {
         let mut by_page: HashMap<_, Widths> = HashMap::new();
         for (key, image) in images.iter() {
-            #[cfg(test)]
-            LOOKED.with(crate::testing::Counter::bump);
             if let (ImageKey::Page { width, .. }, Some(page), Ok(image)) =
                 (key, page_of(key), image)
             {
@@ -244,12 +244,8 @@ impl<'a> PagePictures<'a> {
             return None;
         };
         let pictures = self.by_page.get(&page_of(key)?)?;
-        let (_, other, image) = (pictures.iter())
-            .inspect(|_| {
-                #[cfg(test)]
-                LOOKED.with(crate::testing::Counter::bump);
-            })
-            .min_by_key(|(other, ..)| other.abs_diff(*width))?;
+        let (_, other, image) =
+            (pictures.iter()).min_by_key(|(other, ..)| other.abs_diff(*width))?;
         Some((other, image))
     }
 }
@@ -260,6 +256,22 @@ impl<'a> PagePictures<'a> {
 pub fn old_before(key: &ImageKey, pictures: &PagePictures) -> Option<Placeholder> {
     let (_, image) = pictures.nearest(key)?;
     Some(Placeholder::Old(image.clone()))
+}
+
+/// Each of `keys` with what [`old_before`] gives it, all found in one index
+/// of `images`, which is not built for no key. The index borrows the store,
+/// so every stand-in is found before the caller puts any in.
+pub fn old_stand_ins(keys: Vec<ImageKey>, images: &Images) -> Vec<(ImageKey, Option<Placeholder>)> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let pictures = PagePictures::new(images);
+    (keys.into_iter())
+        .map(|key| {
+            let stand = old_before(&key, &pictures);
+            (key, stand)
+        })
+        .collect()
 }
 
 /// Stands in anew for each page that `gone` names a picture of and that an
@@ -277,17 +289,8 @@ pub fn restand_pages(images: &mut Images, gone: &[ImageKey]) {
         .filter(|key| matches!(images.placeholder(key), Some(Placeholder::Old(_))))
         .cloned()
         .collect();
-    // The index borrows the store: every stand-in is found before any is put
-    // in.
-    let pictures = PagePictures::new(images);
-    let stands: Vec<_> = (stale.into_iter())
-        .map(|key| {
-            let stand = old_before(&key, &pictures).unwrap_or(Placeholder::Unsized);
-            (key, stand)
-        })
-        .collect();
-    for (key, stand) in stands {
-        images.wait(key, stand);
+    for (key, stand) in old_stand_ins(stale, images) {
+        images.wait(key, stand.unwrap_or(Placeholder::Unsized));
     }
 }
 
@@ -487,6 +490,7 @@ impl Reloaded<'_> {
 mod tests {
     use super::*;
     use crate::typeset::compare::compare;
+    use crate::typeset::images::store::LOOKED;
     use crate::typeset::parse::parse;
 
     fn square(size: u32) -> Source {
@@ -913,6 +917,61 @@ mod tests {
         let looked = LOOKED.with(crate::testing::Counter::get);
         assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
         assert!(unplanned.is_empty(), "{unplanned:?}");
+    }
+
+    #[test]
+    fn standing_in_anew_for_nothing_looks_at_no_picture() {
+        let mut images = pages_at_800(3);
+        LOOKED.with(crate::testing::Counter::reset);
+        restand_pages(&mut images, &[page(0, 1, 700)]);
+        assert_eq!(LOOKED.with(crate::testing::Counter::get), 0);
+    }
+
+    #[test]
+    fn a_stand_in_is_made_anew_of_what_is_left_after_the_old_widths_went() {
+        let mut images = Images::new();
+        let (came, old, waiting) = (page(0, 1, 400), page(0, 1, 790), page(0, 1, 800));
+        images.insert(old.clone(), Ok(square(7)));
+        images.insert(came.clone(), Ok(square(4)));
+        images.wait(waiting.clone(), Placeholder::Old(square(7)));
+        drop_old_widths(&mut images, std::slice::from_ref(&came), [&waiting]);
+        assert!(images.get(&old).is_none());
+        let stand = images.placeholder(&waiting);
+        assert!(
+            matches!(stand, Some(Placeholder::Old(old)) if old.size() == (4, 4)),
+            "{stand:?}"
+        );
+    }
+
+    #[test]
+    fn the_stand_ins_of_pages_that_start_look_at_each_picture_a_few_times() {
+        const PAGES: usize = 200;
+        let images = pages_at_800(PAGES);
+        let keys: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        LOOKED.with(crate::testing::Counter::reset);
+        let stands = old_stand_ins(keys, &images);
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
+        assert_eq!(stands.len(), PAGES);
+        assert!(stands.iter().all(|(_, stand)| stand.is_some()));
+    }
+
+    #[test]
+    fn many_pages_that_came_let_go_of_their_old_widths_without_a_walk_each() {
+        const PAGES: usize = 200;
+        let mut images = pages_at_800(PAGES);
+        let came: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
+        for key in &came {
+            images.insert(key.clone(), Ok(square(2)));
+        }
+        LOOKED.with(crate::testing::Counter::reset);
+        PAGES_READ.with(crate::testing::Counter::reset);
+        drop_old_widths(&mut images, &came, &came);
+        let looked = LOOKED.with(crate::testing::Counter::get);
+        let read = PAGES_READ.with(crate::testing::Counter::get);
+        assert!(looked <= 4 * PAGES, "{looked} pictures looked at");
+        assert!(read <= 8 * PAGES, "the page of a key read {read} times");
+        assert_eq!(images.len(), PAGES);
     }
 
     #[test]

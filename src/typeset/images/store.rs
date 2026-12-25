@@ -17,6 +17,13 @@ use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::size::Unit;
 use crate::typeset::images::warnings;
 
+#[cfg(test)]
+thread_local! {
+    /// How many pictures [`Images::iter`] gave on this thread, by which a
+    /// test tells how often the store was walked.
+    pub(crate) static LOOKED: crate::testing::Counter = const { crate::testing::Counter::new() };
+}
+
 /// Every image of a document by its key, loaded or not.
 #[derive(Debug, Default)]
 pub struct Images {
@@ -527,7 +534,12 @@ impl Images {
     /// Every key and its outcome, in the order they were first inserted;
     /// an evicted key has none.
     pub fn iter(&self) -> impl Iterator<Item = (&ImageKey, &Result<Source, ImageError>)> {
-        (self.order.iter()).filter_map(|key| Some((key, self.by_key.get(key)?)))
+        (self.order.iter())
+            .filter_map(|key| Some((key, self.by_key.get(key)?)))
+            .inspect(|_| {
+                #[cfg(test)]
+                LOOKED.with(crate::testing::Counter::bump);
+            })
     }
 
     /// Takes `key` as loading, with `placeholder` in its place until it

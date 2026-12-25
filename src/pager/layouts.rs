@@ -717,17 +717,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
         let keys = source.planned.iter().map(|job| &job.key);
         let starting = loading::starting(keys, &inputs.images);
-        // The index borrows the store: every stand-in is found before any is
-        // put in.
-        let pictures = (!starting.is_empty()).then(|| loading::PagePictures::new(&inputs.images));
-        let stands: Vec<_> = (starting.into_iter())
-            .map(|key| {
-                let stand =
-                    (pictures.as_ref()).and_then(|pictures| loading::old_before(&key, pictures));
-                (key, stand)
-            })
-            .collect();
-        for (key, stand) in stands {
+        for (key, stand) in loading::old_stand_ins(starting, &inputs.images) {
             // A page of the same document has a picture to stand in for the
             // new width: the new widths wait for the reader to rest.
             if room_changed && stand.is_some() {
