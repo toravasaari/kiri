@@ -56,3 +56,24 @@ fn a_piece_wholly_left_of_the_picture_claims_no_column() {
     // Cells 10 pixels wide: the piece from -25 to -5 lies left of column 0.
     assert!(columns_of_piece(-25.0, -5.0, 10.0).is_empty());
 }
+
+#[test]
+fn a_cell_goes_to_the_link_over_its_middle_and_then_to_the_earlier() {
+    // Link 0 has column 2 only for its middle, so link 1, over its middle,
+    // has it; of links 1 and 2, both over column 3, the earlier has it.
+    let claims = [
+        (0..1, true, 0),
+        (2..3, false, 0),
+        (2..4, true, 1),
+        (3..6, true, 2),
+    ];
+    assert_eq!(owned_runs(claims, 8), vec![(0..1, 0), (2..4, 1), (4..6, 2)]);
+}
+
+#[test]
+fn the_runs_of_a_link_are_joined_and_cut_at_the_last_column() {
+    // Two pieces of link 3 side by side are one run, and a gap makes two;
+    // nothing is past the columns there are.
+    let claims = [(0..2, true, 3), (2..3, false, 3), (5..9, true, 3)];
+    assert_eq!(owned_runs(claims, 7), vec![(0..3, 3), (5..7, 3)]);
+}

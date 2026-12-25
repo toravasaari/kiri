@@ -23,7 +23,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::typeset::caps::Capabilities;
-use crate::typeset::cells::{columns_of_piece, piece_on_row};
+use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::color::Color;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{PlacedKey, ReadingKey};
@@ -142,14 +142,11 @@ impl Parts {
             let band = self.page.bands.get(number as usize)?;
             Some((number as usize, band.x, band.visible, offset as f32))
         });
-        // The cell each link claims: for those over its centre, a link
-        // number to beat another's, and 0 for those it has only for its
-        // middle.
         let columns = match band {
             Some(_) => self.columns,
             None => self.columns_of(u32::from(row / PART_ROWS)),
         };
-        let mut claims: Vec<(u16, bool, usize)> = Vec::new();
+        let mut claims = Vec::new();
         for &(number, at) in self.link_candidates(shown.map(|(band, ..)| band), row) {
             let piece = &self.page.links()[number].pieces[at];
             if !piece_on_row(piece.y, piece.height, row, cell_height, false) {
@@ -165,31 +162,16 @@ impl Parts {
             claims.extend(
                 columns_of_piece(left, right, cell_width)
                     .into_iter()
-                    .map(|(at, over)| (at, over, number)),
+                    .map(|(at, over)| (at..at.saturating_add(1), over, number)),
             );
         }
-        // A cell goes to the link over its centre, and then to the earlier.
-        let mut owners: Vec<(u16, usize)> = Vec::new();
-        claims.sort_by_key(|&(at, over, number)| (at, !over, number));
-        for (at, _, number) in claims {
-            if at < columns && owners.last().is_none_or(|&(last, _)| last != at) {
-                owners.push((at, number));
-            }
-        }
-        let mut found: Vec<RowLink> = Vec::new();
-        for (at, number) in owners {
-            match found.last_mut() {
-                Some(last) if last.link.1 == number && last.columns.end == at => {
-                    last.columns.end = at + 1;
-                }
-                _ => found.push(RowLink {
-                    columns: at..at + 1,
-                    url: Rc::clone(&self.page.links()[number].url),
-                    link: (address, number),
-                }),
-            }
-        }
-        found
+        (owned_runs(claims, columns).into_iter())
+            .map(|(columns, number)| RowLink {
+                columns,
+                url: Rc::clone(&self.page.links()[number].url),
+                link: (address, number),
+            })
+            .collect()
     }
 
     /// The page's size in cells and the size of a cell, in pixels.

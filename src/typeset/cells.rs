@@ -1,11 +1,13 @@
 //! Which cells a piece of a link in pixels covers: the rule that reading mode's
 //! links use to find their cells, as functions of one piece and the size of a
-//! cell. Pure arithmetic, with no page or terminal in it. Tests: `props.rs`, `tests.rs`.
+//! cell, and which of two links gets a cell both claim. Pure arithmetic, with no page or terminal in it. Tests: `props.rs`, `tests.rs`.
 
 #[cfg(test)]
 mod props;
 #[cfg(test)]
 mod tests;
+
+use std::ops::Range;
 
 /// The columns a piece covers, `left..right` in pixels, with cells `cell_width`
 /// wide: each column as `(column, over)`, where `over` says that the column's
@@ -47,4 +49,35 @@ pub fn piece_on_row(top: f32, height: f32, row: u16, cell_height: f32, fallback:
     // which a cast to u16 would turn into row 0.
     let own = ((top + height / 2.0) / cell_height).floor();
     !holds_middle && f32::from(row) == own
+}
+
+/// Who gets each of the `columns` cells of a row, of the `claims` on them: the
+/// columns a link claims, whether its text is over their middles, and its
+/// number. A cell goes to a link that is over its middle before one that has
+/// it only for the middle of its text, and then to the earlier link. Gives the
+/// runs of cells of one link, in order and apart, each with its link's number.
+pub fn owned_runs(
+    claims: impl IntoIterator<Item = (Range<u16>, bool, usize)>,
+    columns: u16,
+) -> Vec<(Range<u16>, usize)> {
+    // The better claim on each cell is the smaller one.
+    let mut owners: Vec<Option<(bool, usize)>> = vec![None; usize::from(columns)];
+    for (claimed, over, number) in claims {
+        let claim = (!over, number);
+        let cells = owners.iter_mut().take(usize::from(claimed.end));
+        for owner in cells.skip(usize::from(claimed.start)) {
+            if owner.is_none_or(|owner| claim < owner) {
+                *owner = Some(claim);
+            }
+        }
+    }
+    let mut runs: Vec<(Range<u16>, usize)> = Vec::new();
+    for (at, owner) in (0..columns).zip(owners) {
+        let Some((_, number)) = owner else { continue };
+        match runs.last_mut() {
+            Some((run, last)) if *last == number && run.end == at => run.end = at + 1,
+            _ => runs.push((at..at + 1, number)),
+        }
+    }
+    runs
 }
