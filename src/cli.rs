@@ -59,7 +59,7 @@ pub struct Cli {
 
     /// Show what kiri finds out about the terminal, for a bug report
     ///
-    /// The report also tells which settings kiri uses. It is Markdown when
+    /// The report also shows which settings kiri uses. It is Markdown when
     /// written to a file.
     #[arg(long, conflicts_with_all = ["files", "format"])]
     pub doctor: bool,
@@ -204,7 +204,7 @@ pub struct Cli {
     #[arg(help = help_text("--reading"), long_help = long_help_text("--reading"), long, conflicts_with = "no_reading")]
     pub reading: bool,
 
-    /// Reading mode off, whatever KIRI_READING and the configuration say
+    /// Reading mode off, whatever KIRI_READING and the configuration set
     #[arg(long, conflicts_with = "reading")]
     pub no_reading: bool,
 
@@ -305,7 +305,7 @@ fn format_help() -> &'static str {
         format!(
             "{FORMAT_SUMMARY}\n\n\
              The formats are {}, or {IMAGE_FORMATS}. By default its extension and \
-             content tell.",
+             content decide.",
             names.join(", ")
         )
     });
@@ -337,7 +337,7 @@ fn mode_help(mode: Mode) -> Option<&'static str> {
         Mode::Ansi => "Colours and attributes, no kitty extensions",
         Mode::Kitty => "All kitty features, without asking the terminal",
         Mode::Sixel => "Sixel images, whether or not the terminal lists sixel",
-        Mode::Blocks => "Pictures in block characters, whatever the terminal says",
+        Mode::Blocks => "Pictures in block characters, whatever the terminal reports",
     })
 }
 

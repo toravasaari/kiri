@@ -21,7 +21,7 @@ Options:
       --doctor
           Show what kiri finds out about the terminal, for a bug report
           
-          The report also tells which settings kiri uses. It is Markdown when written to a file.
+          The report also shows which settings kiri uses. It is Markdown when written to a file.
 
       --list-emojis
           List the emoji shortcodes, such as :smile:
@@ -46,7 +46,7 @@ Options:
           
           The formats are markdown, csv, tsv, text (the file as it is, without rendering it), image,
           mermaid (a diagram shown on its own), math (a formula shown on its own), or an image
-          format such as svg, png or jpg. By default its extension and content tell.
+          format such as svg, png or jpg. By default its extension and content decide.
 
       --width <WIDTH>
           Width in cells; defaults to the terminal width
@@ -62,7 +62,7 @@ Options:
           - ansi:   Colours and attributes, no kitty extensions
           - kitty:  All kitty features, without asking the terminal
           - sixel:  Sixel images, whether or not the terminal lists sixel
-          - blocks: Pictures in block characters, whatever the terminal says
+          - blocks: Pictures in block characters, whatever the terminal reports
 
       --colors <DEPTH>
           Colours the terminal shows: 16, 256, gray, mono or truecolor
@@ -94,7 +94,7 @@ Options:
           Leaves out the margins, heading indents and code block padding.
 
       --margins
-          Keep the margins, whatever KIRI_MARGINS and the configuration say
+          Keep the margins, whatever KIRI_MARGINS and the configuration set
 
   -I, --no-images
           Show images as their alt text and diagrams as code
@@ -102,7 +102,7 @@ Options:
           Images are not read. An image or diagram file given on its own is still shown.
 
       --images
-          Show images, whatever KIRI_NO_IMAGES and the configuration say
+          Show images, whatever KIRI_NO_IMAGES and the configuration set
           
           Diagrams are shown too, unless they are off. Behind tmux with sixel and no keys to read,
           the setting auto prints alt text; this flag keeps the pictures.
@@ -220,7 +220,7 @@ Options:
           [possible values: on, off]
 
       --render-errors <WHERE>
-          Where to tell why a diagram could not be drawn
+          Where to show why a diagram could not be drawn
           
           The places are inline (in the document, below its code), stderr (a warning) or both; both
           unless set.
@@ -236,7 +236,7 @@ Options:
       --mouse
           Let the pager take the mouse
           
-          Whatever KIRI_MOUSE and the configuration say.
+          Whatever KIRI_MOUSE and the configuration set.
 
       --reading
           Experimental: the text in a proportional font, as a browser shows it
@@ -247,7 +247,7 @@ Options:
           KIRI_READING and the configuration file set it too, and --no-reading turns it off.
 
       --no-reading
-          Reading mode off, whatever KIRI_READING and the configuration say
+          Reading mode off, whatever KIRI_READING and the configuration set
 
       --wide <HOW>
           Experimental: wide code and tables wrap or scroll in reading mode
@@ -268,9 +268,9 @@ Options:
           Image memory the pager keeps in the terminal, in MB [default: 128]
           
           From 16 to 4000, in whole megabytes of 1 000 000 bytes. Past it, the pager lets go of the
-          images far from the view before the terminal drops the oldest without telling; kitty and
-          Ghostty keep about 320 MB for a screen, so several kiri windows in one of them share it.
-          Printing has no budget. KIRI_IMAGE_MEMORY and the configuration file set it too.
+          images far from the view before the terminal drops the oldest without reporting it; kitty
+          and Ghostty keep about 320 MB for a screen, so several kiri windows in one of them share
+          it. Printing has no budget. KIRI_IMAGE_MEMORY and the configuration file set it too.
 
       --image-budget <MB>
           Decoded pictures the pager keeps in kiri's memory, in MB [default: 256]

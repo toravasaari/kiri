@@ -506,7 +506,7 @@ settings! {
         flag Some("--image-memory"), help Some("Image memory the pager keeps in the terminal, in MB [default: 128]\n\n\
         From 16 to 4000, in whole megabytes of 1 000 000 bytes. Past it, the pager \
         lets go of the images far from the view before the terminal drops the \
-        oldest without telling; kitty and Ghostty keep about 320 MB for a screen, \
+        oldest without reporting it; kitty and Ghostty keep about 320 MB for a screen, \
         so several kiri windows in one of them share it. Printing has no budget. \
         KIRI_IMAGE_MEMORY and the configuration file set it too."), env Env::is("KIRI_IMAGE_MEMORY");
 
@@ -533,12 +533,12 @@ settings! {
         /// Whether the theme keeps its margins.
         margins: bool = true;
         key "margins", effect Layout, medium Cells, scope General,
-        flag Some("--margins"), help Some("Keep the margins, whatever KIRI_MARGINS and the configuration say"), env Env::is("KIRI_MARGINS");
+        flag Some("--margins"), help Some("Keep the margins, whatever KIRI_MARGINS and the configuration set"), env Env::is("KIRI_MARGINS");
 
         /// Whether images are shown, or only their alt text.
         images: ImageMode = ImageMode::Auto;
         key "images", effect Images, medium Pixels, scope General,
-        flag Some("--images"), help Some("Show images, whatever KIRI_NO_IMAGES and the configuration say\n\n\
+        flag Some("--images"), help Some("Show images, whatever KIRI_NO_IMAGES and the configuration set\n\n\
         Diagrams are shown too, unless they are off. Behind tmux with sixel and no \
         keys to read, the setting auto prints alt text; this flag keeps the pictures."), env Env::not("KIRI_NO_IMAGES");
 
@@ -635,10 +635,10 @@ settings! {
         wrapped value start two cells in), underline (each row's last line \
         underlined), or off; zebra unless set."), env Env::is("KIRI_TABLE_ROWS");
 
-        /// Where kiri tells why a diagram could not be drawn.
+        /// Where kiri shows why a diagram could not be drawn.
         render_errors: RenderErrors = RenderErrors::default();
         key "render_errors", effect Images, medium Both, scope General,
-        flag Some("--render-errors"), help Some("Where to tell why a diagram could not be drawn\n\n\
+        flag Some("--render-errors"), help Some("Where to show why a diagram could not be drawn\n\n\
         The places are inline (in the document, below its code), stderr (a \
         warning) or both; both unless set."), env Env::is("KIRI_RENDER_ERRORS");
 
@@ -646,7 +646,7 @@ settings! {
         mouse: bool = true;
         key "mouse", effect Display, medium Cells, scope Pager,
         flag Some("--mouse"), help Some("Let the pager take the mouse\n\n\
-        Whatever KIRI_MOUSE and the configuration say."), env Env::is("KIRI_MOUSE");
+        Whatever KIRI_MOUSE and the configuration set."), env Env::is("KIRI_MOUSE");
 
         /// How many times an animation plays at most, once the reader has
         /// started it; 0 is no limit.
