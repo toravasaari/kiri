@@ -1,4 +1,4 @@
-//! The table of the blocks of the shown documents, which tells each laid-out
+//! The table of the blocks of the shown documents, which gives each laid-out
 //! line the block it comes from.
 //!
 //! The table has every block of the shown documents, a block before the

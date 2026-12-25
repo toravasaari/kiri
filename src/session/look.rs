@@ -1,5 +1,6 @@
-//! What tells one version of a document from another without reading it:
-//! its `Look`, and `Change`, how a new look differs from the one read.
+//! How one version of a document is distinguished from another without
+//! reading it: its `Look`, and `Change`, how a new look differs from the one
+//! read.
 
 use std::time::SystemTime;
 

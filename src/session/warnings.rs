@@ -1,4 +1,4 @@
-//! The warning line: one line just above the status line that tells the
+//! The warning line: one line just above the status line that shows the
 //! first of the document's warnings, right-aligned.
 
 use unicode_width::UnicodeWidthStr;

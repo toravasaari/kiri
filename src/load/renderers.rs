@@ -5,7 +5,7 @@
 //! `Renderers` is what draws a language, and `render_in_parallel` draws
 //! several diagrams at once on threads.
 //!
-//! What a renderer is spoken to in, and the renderers built in, are the
+//! The types for a request and its reply, and the renderers built in, are the
 //! typesetting engine's (`src/typeset/diagrams/`); finding and running a
 //! program is `src/diagrams/find.rs` and `src/diagrams/external.rs`.
 

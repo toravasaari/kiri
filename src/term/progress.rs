@@ -1,4 +1,4 @@
-//! The line that tells how far loading a document's images has got, such as
+//! The line that shows how far loading a document's images has got, such as
 //! `kiri: loading images 2/5…`. It shows while loading takes long enough for
 //! the reader to wonder: with mermaid-cli, a second or more per diagram.
 //!

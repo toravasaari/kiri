@@ -22,12 +22,12 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 |---|---|
 | [`align.rs`](../src/typeset/align.rs) | `Align`: the one way from a place in one version of a document to the place in the next, worked out from how the two versions compared. |
 | [`anchors.rs`](../src/typeset/anchors.rs) | The ids of headings, as GitHub makes them, so that `[a](#installation)` goes where it does there. |
-| [`block.rs`](../src/typeset/block.rs) | The table of the blocks of the shown documents, which tells each laid-out line the block it comes from. |
+| [`block.rs`](../src/typeset/block.rs) | The table of the blocks of the shown documents, which gives each laid-out line the block it comes from. |
 | [`caps.rs`](../src/typeset/caps.rs) | What the output terminal can do, as plain data: the renderer and the pager take it as input, and `term` finds it out. |
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
 | [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings as a flat list, and the heading the reader is in. Tests: `tests.rs`. |
-| [`diagnostic.rs`](../src/typeset/diagnostic.rs) | Diagnostics: what kiri found wrong while it read, loaded or drew a document, and tells the reader without stopping. |
+| [`diagnostic.rs`](../src/typeset/diagnostic.rs) | Diagnostics: what kiri found wrong while it read, loaded or drew a document, and shows the reader without stopping. |
 | [`driver.rs`](../src/typeset/driver.rs) | The driver of the layout: it walks what is to be laid out, one document or several files, and gives back the lines and the table of their blocks. Tests: `tests.rs`. |
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
@@ -49,7 +49,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`stretch.rs`](../src/typeset/stretch.rs) | Where a large block is cut: its lines in stretches, each a range of whole lines that the layout lays out on its own. |
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |
 | [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed or drawn: its links and its embeds, as stretches of its text. Tests: `tests.rs`. |
-| [`text.rs`](../src/typeset/text.rs) | What a document says, as text: the texts of each block, and the text of the shown documents as a whole. Tests: `props.rs`, `tests.rs`. |
+| [`text.rs`](../src/typeset/text.rs) | The text of a document: the texts of each block, and the text of the shown documents as a whole. Tests: `props.rs`, `tests.rs`. |
 | [`walk.rs`](../src/typeset/walk.rs) | The walk over the pieces of a file, as a place that can be kept, so that a walk that stops can go on where it stopped. |
 | [`wrap.rs`](../src/typeset/wrap.rs) | Word wrapping for styled text. Tests: `props.rs`, `tests.rs`. |
 
@@ -62,10 +62,10 @@ The diagram languages that kiri draws itself: each has a file here, and one entr
 | [`error.rs`](../src/typeset/diagrams/error.rs) | `DiagramError`: why a diagram could not be drawn, such as `no output file` or a renderer's own message. |
 | [`language.rs`](../src/typeset/diagrams/language.rs) | The languages kiri draws diagrams in, and what it knows about each: plain data, with a function where languages differ in what they do. |
 | [`math.rs`](../src/typeset/diagrams/math.rs) | Formulas in LaTeX, as ` ```math ` blocks and `$$…$$` give them, drawn by RaTeX inside kiri. |
-| [`names.rs`](../src/typeset/diagrams/names.rs) | What kiri says and knows about a diagram language by its name: its theme names, how a message calls it, and the page its source chooses. |
+| [`names.rs`](../src/typeset/diagrams/names.rs) | What kiri looks up for a diagram language by its name: its theme names, its name in messages, and the page its source chooses. |
 | [`output.rs`](../src/typeset/diagrams/output.rs) | `Output`: what an external command writes, which a language's configuration file's text depends on. |
 | [`renderer.rs`](../src/typeset/diagrams/renderer.rs) | The `Renderer` trait, the renderers built into kiri, and the stand-in for no renderer at all. |
-| [`request.rs`](../src/typeset/diagrams/request.rs) | What a diagram renderer is spoken to in: the page's theme, a request to draw, and the drawing that comes back. |
+| [`request.rs`](../src/typeset/diagrams/request.rs) | The types for a request to a diagram renderer and its reply: the page's theme, a request to draw, and the drawing that comes back. |
 
 ### [`src/typeset/diagrams/mermaid/`](../src/typeset/diagrams/mermaid/mod.rs)
 
@@ -272,14 +272,14 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
 
-kitty's escape sequences: the graphics protocol, the text sizing protocol, and the queries that tell whether a terminal speaks them.
+kitty's escape sequences: the graphics protocol, the text sizing protocol, and the queries that show whether a terminal supports them.
 
 | File | What it does |
 |---|---|
 | [`adapter.rs`](../src/present/kitty/adapter.rs) | kitty's graphics protocol behind the adapter contract, in the Held model. Tests: `tests.rs`. |
 | [`graphics.rs`](../src/present/kitty/graphics.rs) | kitty's graphics protocol: sending images and showing them with Unicode placeholders, or placed one row at a time. Tests: `tests.rs`. |
 | [`placed.rs`](../src/present/kitty/placed.rs) | kitty's graphics protocol behind the adapter contract without Unicode placeholders: each row of an image is placed over blank cells. Tests: `tests.rs`. |
-| [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
+| [`query.rs`](../src/present/kitty/query.rs) | Queries that show whether a terminal supports kitty's protocols, and how to read the answers. |
 | [`still.rs`](../src/present/kitty/still.rs) | What kitty's adapters make of a still ahead of its sending: its payload, compressed, and whether it is opaque. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |
 
@@ -328,7 +328,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
-| [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
+| [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
@@ -343,7 +343,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`status.rs`](../src/session/status.rs) | The status line at the bottom of the pager. Tests: `tests.rs`. |
 | [`step.rs`](../src/session/step.rs) | The pager's step: one message in, the effects it asks for out. Tests: `harness.rs`, `tests.rs`. |
 | [`view.rs`](../src/session/view.rs) | Which lines of a document fill the window, how scrolling moves them, and the rows at its top that a sticky file header covers. Tests: `tests.rs`. |
-| [`warnings.rs`](../src/session/warnings.rs) | The warning line: one line just above the status line that tells the first of the document's warnings, right-aligned. |
+| [`warnings.rs`](../src/session/warnings.rs) | The warning line: one line just above the status line that shows the first of the document's warnings, right-aligned. |
 
 ### [`src/session/panels/`](../src/session/panels/mod.rs)
 
@@ -370,14 +370,14 @@ A panel as a document: its look, its frame and its scroll.
 
 | File | What it does |
 |---|---|
-| [`child.rs`](../src/child.rs) | Programs kiri starts and watches: waiting for one, stopping it, what it says, and the directories it works in. Tests: `tests.rs`. |
+| [`child.rs`](../src/child.rs) | Programs kiri starts and watches: waiting for one, stopping it, what it prints, and the directories it works in. Tests: `tests.rs`. |
 | [`cli.rs`](../src/cli.rs) | The command line: the clap definition of kiri's options, and what each of them asks for, as `Options`, with the flag it comes from. |
 | [`doctor.rs`](../src/doctor.rs) | `kiri --doctor`: a report, in Markdown, of what kiri found out about the terminal and which settings it uses. |
 | [`heap.rs`](../src/heap.rs) | The heap limit of a kiri process: its global allocator, which counts the live heap and refuses an allocation that would pass a limit. Tests: `tests.rs`. |
 | [`lib.rs`](../src/lib.rs) | kiri renders Markdown documents for the terminal. Tests: `testing.rs`. |
 | [`list.rs`](../src/list.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
 | [`main.rs`](../src/main.rs) | The kiri binary: the platform's entry point. |
-| [`panics.rs`](../src/panics.rs) | Panics that kiri catches on purpose, told apart from the others. |
+| [`panics.rs`](../src/panics.rs) | Panics that kiri catches on purpose, kept apart from the others. |
 | [`reports.rs`](../src/reports.rs) | The reports that kiri writes itself instead of reading them from a file: `--doctor` and `--list-emojis`. |
 
 ### [`src/config/`](../src/config/mod.rs)
@@ -409,7 +409,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | File | What it does |
 |---|---|
 | [`adjusted.rs`](../src/frontend/adjusted.rs) | The settings that the route adjusts for its files, which are not what the files are shown with: `paging`, `diagrams` and `reading`. |
-| [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), what is told after it (`Drawn`), and the loading of the images of the documents among them. |
+| [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), what is reported after it (`Drawn`), and the loading of the images of the documents among them. |
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
@@ -459,7 +459,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | File | What it does |
 |---|---|
 | [`client.rs`](../src/load/worker/client.rs) | The pager's side of the conversation with kiri's worker: a request written and its answer read, within a time limit. Tests: `tests.rs`. |
-| [`failure.rs`](../src/load/worker/failure.rs) | Why a request to kiri's worker came to nothing, as the pager tells it: one function turns how the worker ended or what it answered into a reason. Tests: `tests.rs`. |
+| [`failure.rs`](../src/load/worker/failure.rs) | Why a request to kiri's worker came to nothing, as the pager shows it: one function turns how the worker ended or what it answered into a reason. Tests: `tests.rs`. |
 | [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn. Tests: `tests.rs`. |
@@ -475,14 +475,14 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | File | What it does |
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images and of the pictures built off the loop: what the loop does with the animations the state engine decided on. |
-| [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop tells the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
+| [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop notifies the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
 | [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
-| [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and tells the step what it found. |
+| [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
 
 ### [`src/term/`](../src/term/mod.rs)
 
@@ -494,9 +494,9 @@ The terminal itself: finding out what it can do, its window and the pager's scre
 | [`detect.rs`](../src/term/detect.rs) | What the output terminal can do: from the mode, the environment, the window and the probe. Tests: `tests.rs`. |
 | [`interrupt.rs`](../src/term/interrupt.rs) | Signals that would end kiri while programs outside kiri draw diagrams: Ctrl-C (SIGINT), Ctrl-\ (SIGQUIT), SIGTERM and SIGHUP. |
 | [`keys.rs`](../src/term/keys.rs) | The keys read while kiri waits for a document's images before the pager opens: Space or Enter opens it at once. |
-| [`printable.rs`](../src/term/printable.rs) | Control characters of a document replaced, so that text told on standard error cannot act on the terminal: done before a warning is written. |
+| [`printable.rs`](../src/term/printable.rs) | Control characters of a document replaced, so that text printed on standard error cannot act on the terminal: done before a warning is written. |
 | [`probe.rs`](../src/term/probe.rs) | Sending escape-sequence queries to the terminal and reading its answers. Tests: `tests.rs`. |
-| [`progress.rs`](../src/term/progress.rs) | The line that tells how far loading a document's images has got, such as `kiri: loading images 2/5…`. |
+| [`progress.rs`](../src/term/progress.rs) | The line that shows how far loading a document's images has got, such as `kiri: loading images 2/5…`. |
 | [`screen.rs`](../src/term/screen.rs) | The pager's screen: the alternate screen, and raw mode for keys. Tests: `tests.rs`. |
-| [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it says about the pane kiri runs in, its place on the screen among it: the platform side of running inside tmux. Tests: `tests.rs`. |
+| [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it reports about the pane kiri runs in, its place on the screen among it: the platform side of running inside tmux. Tests: `tests.rs`. |
 | [`window.rs`](../src/term/window.rs) | The size of a terminal window. |

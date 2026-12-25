@@ -1,4 +1,4 @@
-//! Running `tmux` and reading what it says about the pane kiri runs in, its
+//! Running `tmux` and reading what it reports about the pane kiri runs in, its
 //! place on the screen among it: the platform side of running inside tmux.
 //! The wrapping of graphics sequences for tmux is in `src/present/tmux.rs`,
 //! with the `Pane` type.

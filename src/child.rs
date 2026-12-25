@@ -1,5 +1,5 @@
 //! Programs kiri starts and watches: waiting for one, stopping it, what it
-//! says, and the directories it works in.
+//! prints, and the directories it works in.
 //!
 //! Several parts of kiri use it, each for its own kind of program. Nothing
 //! here knows what a program is for.

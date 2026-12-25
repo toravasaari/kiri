@@ -1,4 +1,4 @@
-//! The pager's side of a pane that tmux hid: the loop tells the encoder's
+//! The pager's side of a pane that tmux hid: the loop notifies the encoder's
 //! ledger, which knows what may be lost meanwhile, and draws again when
 //! something was.
 //!

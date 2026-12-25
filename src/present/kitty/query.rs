@@ -1,5 +1,5 @@
-//! Queries that tell whether a terminal speaks kitty's protocols, and how to
-//! read the answers.
+//! Queries that show whether a terminal supports kitty's protocols, and how
+//! to read the answers.
 
 use crate::typeset::facts::{self, Fact};
 

@@ -1,4 +1,4 @@
-//! Why a request to kiri's worker came to nothing, as the pager tells it:
+//! Why a request to kiri's worker came to nothing, as the pager shows it:
 //! one function turns how the worker ended or what it answered into a
 //! reason.
 //!

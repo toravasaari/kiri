@@ -1,5 +1,5 @@
 //! Diagnostics: what kiri found wrong while it read, loaded or drew a
-//! document, and tells the reader without stopping.
+//! document, and shows the reader without stopping.
 //!
 //! A bad setting, front matter that does not parse, an image that cannot
 //! be read, a diagram that does not draw and reading mode that cannot be

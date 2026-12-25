@@ -6,7 +6,7 @@
 //! as it does an image file, and another backend could use the same
 //! image.
 //!
-//! The types a diagram renderer is spoken to in, a request, a drawing and
+//! The types for a renderer's request and reply, a request, a drawing and
 //! the `Renderer` trait, the renderers built in and the names of the
 //! languages are the typesetting engine's (`src/typeset/diagrams/`), and
 //! this file re-exports them as `kiri::diagrams::…`. What is here is the

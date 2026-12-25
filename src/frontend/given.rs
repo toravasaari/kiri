@@ -1,5 +1,5 @@
 //! A file among several, ready to show: what it is shown as (`Shown`), what
-//! is told after it (`Drawn`), and the loading of the images of the
+//! is reported after it (`Drawn`), and the loading of the images of the
 //! documents among them.
 //!
 //! `Given` is the file ready to show; `Shown` and `Drawn` are what it comes

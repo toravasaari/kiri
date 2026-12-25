@@ -1,4 +1,4 @@
-//! What a document says, as text: the texts of each block, and the text of
+//! The text of a document: the texts of each block, and the text of
 //! the shown documents as a whole.
 //!
 //! What a document holds is asked of the model, and where it is shown is

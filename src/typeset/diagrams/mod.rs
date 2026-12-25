@@ -2,9 +2,9 @@
 //! one entry in `language.rs`. A program that draws a language is run by
 //! the platform, in `src/diagrams/` and `src/load/`.
 //!
-//! What a renderer is spoken to in is `request.rs`, the `Renderer` trait and
-//! the renderers built in are `renderer.rs`, and what a message says of a
-//! language by its name is `names.rs`.
+//! The types for a request and its reply are in `request.rs`, the `Renderer`
+//! trait and the renderers built in are in `renderer.rs`, and the names of
+//! the languages in messages are in `names.rs`.
 //!
 //! The modules are `error`, `language`, `math`, `mermaid`, `names`, `output`,
 //! `renderer` and `request`.

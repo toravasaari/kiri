@@ -1,5 +1,5 @@
 //! kitty's escape sequences: the graphics protocol, the text sizing protocol,
-//! and the queries that tell whether a terminal speaks them.
+//! and the queries that show whether a terminal supports them.
 //!
 //! Every kitty-specific sequence lives in this directory, and so does the
 //! adapter that serves the contract of `present/adapter.rs` with them.
