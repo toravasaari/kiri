@@ -30,6 +30,7 @@ A PDF is shown on its own, in a terminal that draws pictures. In the pager:
 | `V` | Back to 100 % |
 | Space, `b` | From the top of a page to the top of the next or the previous one. A page taller than the window takes several presses, so nothing of it is skipped |
 | `PgDn`, `PgUp` | A window down or up |
+| `:12` and Enter | Goes to the top of page 12. Backspace goes back to where the reader was |
 | `r` | Read the PDF again |
 
 [Zoom](config.md#zoom) tells the steps of the zoom and its setting.
