@@ -34,8 +34,8 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 
 ## Architecture rules
 
-- The pipeline is parse -> document model -> backend. Parsing knows nothing
-  about terminals; backends know nothing about Markdown syntax.
+- The pipeline is parse -> document model -> backend. Parsing does not
+  depend on terminals; backends do not depend on Markdown syntax.
 - Every escape sequence of a terminal protocol that kiri uses lives in
   that protocol's place: kitty's under `src/present/kitty/`, sixel's under
   `src/present/sixel/`, and tmux's passthrough in `src/present/tmux.rs`.
