@@ -245,3 +245,13 @@ fn annotations_past_the_limit_are_not_looked_at() {
     assert_eq!(of(MOST_ANNOTATIONS - 1).links(0).len(), 1);
     assert_eq!(of(MOST_ANNOTATIONS).links(0), []);
 }
+
+#[test]
+fn links_are_not_read_past_their_time() {
+    let link = format!("/Annots [{}]", annotation("10 20 60 40", HERE));
+    let pdf = opened(&one_page("0 0 200 100", &link));
+    let page = &pdf.pdf.pages()[0];
+    let read = |until| links_until(until, &pdf.pdf, page, &pdf.destinations).len();
+    assert_eq!(read(Instant::now()), 0);
+    assert_eq!(read(Instant::now() + Duration::from_secs(600)), 1);
+}

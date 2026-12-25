@@ -55,10 +55,19 @@ const NOT_SHOWN: u32 = 1 << 1 | 1 << 5;
 /// The links of `page`, a page of `pdf`, in the order of the file.
 /// `destinations` are the document's. hayro may panic.
 pub(super) fn links(pdf: &Document, page: &Page<'_>, destinations: &Destinations) -> Vec<PageLink> {
+    links_until(Instant::now() + LINKS_TIME, pdf, page, destinations)
+}
+
+/// [`links`], those read before `until`.
+fn links_until(
+    until: Instant,
+    pdf: &Document,
+    page: &Page<'_>,
+    destinations: &Destinations,
+) -> Vec<PageLink> {
     let Some(annotations) = page.raw().get::<Array<'_>>("Annots") else {
         return Vec::new();
     };
-    let until = Instant::now() + LINKS_TIME;
     let sheet = Sheet::of(page);
     annotations
         .raw_iter()
