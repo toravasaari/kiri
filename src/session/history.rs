@@ -1,5 +1,6 @@
-//! The places to go back to, as in a browser: where the reader was when
-//! they followed a link, so that Backspace brings them back.
+//! The places to go back to, as in a browser: where the reader was before
+//! they jumped, by a link or a typed number, so that Backspace brings them
+//! back.
 //!
 //! A place is the view's own [`Anchor`], the one that keeps the view where
 //! it was over a reload, so that going back after a reload comes to the same

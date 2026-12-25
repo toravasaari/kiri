@@ -113,8 +113,7 @@ pub(crate) struct State {
     /// Whether the status line tells that the last search found nothing,
     /// which it does until the next key.
     pub(crate) nowhere: bool,
-    /// The places the reader followed links from, which Backspace goes
-    /// back to.
+    /// The places the reader jumped from, which Backspace goes back to.
     pub(crate) history: History,
     /// The files going back left, which going forward opens again, the
     /// last to leave last.
@@ -1006,7 +1005,7 @@ impl State {
         }
     }
 
-    /// Answers Backspace: goes back to the place the last link was followed
+    /// Answers Backspace: goes back to the place the last jump was made
     /// from, in this view or in one below, and tells when there is none. A
     /// place in another view is the loop's to go to.
     fn back(&mut self, layout: &mut Layout) -> Vec<Effect> {

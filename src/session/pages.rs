@@ -75,8 +75,9 @@ impl State {
     }
 
     /// Takes the reader to the top of page `number`, counted from 0, as `v`
-    /// does, with the view settled first: a jump that is not a typed number.
-    /// The place the reader left goes to the history, as a link's does.
+    /// does, with the view settled first: the jump of a typed number, which
+    /// links and the outline will use too. The place the reader left goes to
+    /// the history, as a link's does.
     pub(crate) fn jump_to_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
         // A move: a `G` that still waits for pages is done waiting.
         layout.view.settled();

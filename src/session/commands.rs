@@ -85,7 +85,7 @@ pub(crate) enum Action {
     SelectLink {
         back: bool,
     },
-    /// Goes back to where the last link was followed from.
+    /// Goes back to where the reader was before the last jump.
     Back,
     /// Opens again the file that going back left, where it was left.
     Forward,

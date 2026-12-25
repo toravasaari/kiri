@@ -49,9 +49,9 @@ pub(super) fn arriving(terminal: &mut Fake, asked: &Expecting) {
     }));
 }
 
-#[derive(Debug)]
 /// What a run came to: each once in order, what the status line said of the
 /// zoom and the page at the top of the window.
+#[derive(Debug)]
 pub(super) struct Ran {
     pub(super) said: Vec<String>,
     pub(super) tops: Vec<String>,

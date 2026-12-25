@@ -83,6 +83,7 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
         }
     }
 }
+
 /// Whether `text` draws nothing: it is empty, or only spaces, tabs, line
 /// breaks and characters of no width. A control character is drawn.
 pub(crate) fn draws_nothing(text: &str) -> bool {
