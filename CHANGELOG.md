@@ -7,6 +7,10 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+For kiri's PDF support, great effort has been put forth so that the files
+open swiftly, the reading is smooth and badly formatted PDFs do not crash
+kiri. A PDF can have up to 100,000 pages.
+
 ### Added
 
 - kiri can read PDF files.
