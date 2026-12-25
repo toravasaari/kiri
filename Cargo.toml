@@ -69,7 +69,7 @@ pdf = ["dep:hayro", "dep:memmap2", "skrifa/agl"]
 
 [dependencies]
 base64 = "0.23.1"
-color_quant = "1.1.0"
+color_quant = "2.0.0"
 clap = { version = "4.6.8", features = ["derive", "wrap_help"] }
 clap_complete = "4.6.12"
 clap_complete_nushell = "4.6.3"
@@ -89,9 +89,9 @@ libc = "0.2.191"
 # The PDF's file mapped into the memory of kiri's worker (feature `pdf`).
 # The font crates use it already, in every build.
 memmap2 = { version = "0.9.12", optional = true }
-merman = { version = "0.12.2", optional = true, features = ["math"] }
+merman = { version = "0.13.1", optional = true, features = ["math"] }
 # Mermaid's colour functions, which merman no longer re-exports.
-merman-markup = { version = "0.12.2", optional = true, features = ["color"] }
+merman-markup = { version = "0.13.1", optional = true, features = ["color"] }
 # Reading mode's text layout. Without its `system` feature, which would
 # link libfontconfig: the fonts come from the fontdb that resvg loads.
 parley = { version = "0.14.0", default-features = false, features = ["std"] }
