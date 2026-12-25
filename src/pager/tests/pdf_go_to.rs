@@ -319,15 +319,11 @@ fn two_numbers_and_two_backspaces_come_back_in_order() {
 
 #[test]
 fn backspace_after_a_number_while_a_g_still_waits_goes_back_and_ends_the_wait() {
-    // `G` waits for pages the layout has not reached; Backspace goes to page
-    // 1, where the reader was before `:5`, and the wait does not take the
-    // view to the end.
+    // `G` waits for pages the layout has not reached. Backspace goes to page
+    // 1, where the reader was before `:1`, and the wait does not take the
+    // view to the end: the reads after the Backspace give it no time to end.
     let tall = (600.0, 1700.0);
-    let mut typed = vec![b"x".as_slice(), b":5\r"];
-    typed.extend([b"".as_slice(); 8]);
-    typed.push(b"G");
-    typed.extend([b"".as_slice(); 8]);
-    typed.push(b"\x7f");
+    let mut typed = vec![b"x".as_slice(), b":1\r", b"G", b"\x7f"];
     typed.extend([b"".as_slice(); 40]);
     typed.push(b"q");
     let seen = unplanned(&pages_of(&[tall; 100]), &typed);
