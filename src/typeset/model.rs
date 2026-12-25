@@ -75,14 +75,18 @@ impl Document {
 /// starts in its file: a CSV table and a file shown as code take the whole
 /// file. The map takes no part in comparing or hashing documents: two
 /// documents with the same blocks are equal wherever the blocks were
-/// written.
+/// written. The map also has the number of lines of the source.
 ///
 /// A place is all the map holds for a block today. A map from the text of
 /// a block to the bytes it came from, for an editor that has to put the
 /// cursor on a word, would be another field of [`Place`]; nothing needs it
 /// yet.
 #[derive(Debug, Clone, Default)]
-pub struct SourceMap(std::collections::BTreeMap<Vec<usize>, Place>);
+pub struct SourceMap {
+    places: std::collections::BTreeMap<Vec<usize>, Place>,
+    /// The number of lines of the source.
+    lines: usize,
+}
 
 /// Where one block was written in the source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,14 +130,28 @@ pub enum Extent {
 }
 
 impl SourceMap {
+    /// The map of a source of `lines` lines, with no places yet.
+    pub(crate) fn of(lines: usize) -> Self {
+        Self {
+            lines,
+            ..Self::default()
+        }
+    }
+
+    /// The number of lines of the source; a line break at its end starts no
+    /// line.
+    pub fn lines(&self) -> usize {
+        self.lines
+    }
+
     /// Records the place of the block at `path`.
     pub fn insert(&mut self, path: Vec<usize>, place: Place) {
-        self.0.insert(path, place);
+        self.places.insert(path, place);
     }
 
     /// Where the block at `path` was written, if it is known.
     pub fn get(&self, path: &[usize]) -> Option<&Place> {
-        self.0.get(path)
+        self.places.get(path)
     }
 
     /// The line the block at `path` starts on, if it is known.
@@ -145,7 +163,7 @@ impl SourceMap {
     /// any block's place, as the last block in path order, the footnotes
     /// list, may end early. `None` when no block has a place.
     pub fn source_size(&self) -> Option<usize> {
-        self.0.values().map(|place| place.bytes.end).max()
+        self.places.values().map(|place| place.bytes.end).max()
     }
 
     /// The byte of the source that the block at `path` starts at, or that
@@ -155,7 +173,7 @@ impl SourceMap {
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
         let place = (1..=path.len())
             .rev()
-            .find_map(|steps| self.0.get(&path[..steps]));
+            .find_map(|steps| self.places.get(&path[..steps]));
         match place {
             Some(place) => Some(
                 place
@@ -164,14 +182,14 @@ impl SourceMap {
                     .saturating_add(offset)
                     .min(place.bytes.end),
             ),
-            None => (!self.0.is_empty()).then_some(0),
+            None => (!self.places.is_empty()).then_some(0),
         }
     }
 
     /// The paths that have a place, in order.
     #[cfg(test)]
     pub(crate) fn paths(&self) -> impl Iterator<Item = &Vec<usize>> {
-        self.0.keys()
+        self.places.keys()
     }
 }
 
