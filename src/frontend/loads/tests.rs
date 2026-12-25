@@ -1,7 +1,10 @@
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::frontend::sim::Sim;
 use crate::load::loads::Wanted;
+use crate::load::runner::{Done, Queued, Runner};
 use crate::load::testing::Expecting;
 
 /// `loads`, running nothing, with the images `names` loading, and what
@@ -268,4 +271,83 @@ fn the_parts_of_an_opened_view_are_numbered_from_its_first_and_look_beside_their
     );
     assert_eq!(lone.len(), 1);
     assert_eq!((lone[0].number, lone[0].base), (1, Path::new("x")));
+}
+
+/// A runner that runs nothing, and notes at each stop whether a reload of
+/// `share` is asked already, which the handle's thread takes later.
+#[derive(Debug)]
+struct Noting {
+    share: Share,
+    asked: std::rc::Rc<std::cell::RefCell<Vec<bool>>>,
+}
+
+impl Runner for Noting {
+    fn run(&mut self, _: Vec<Queued>, _: &std::sync::mpsc::Sender<Done>) {}
+
+    fn stop(&mut self, flags: &[Arc<AtomicBool>]) {
+        self.asked.borrow_mut().push(self.share.reload_asked());
+        for flag in flags {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn prefer(&mut self, _: HashMap<crate::typeset::images::ImageKey, usize>) {}
+
+    fn wait(&self, _: Duration) -> bool {
+        true
+    }
+}
+
+/// Reads the PDF `source` again through the files, as `r` does, with a
+/// runner that notes each stop: what the reread answered, and for each stop
+/// whether the reload was asked before it.
+fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Vec<bool>) {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::share::Share;
+    use crate::session::sources::{Reread, Session};
+    use crate::typeset::input::Input;
+
+    let session = Session::new(["doc.pdf"]);
+    let job = Reread {
+        source: session.sources()[0].id(),
+        path: PathBuf::from("doc.pdf"),
+        input: Input::Pdf,
+        document: 1,
+    };
+    Sim::new(40, 10)
+        .file("doc.pdf", "%PDF-1.4")
+        .with_files(|files, caps| {
+            let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+            let share = Share::fake(source, "true", rules).expect("a handle");
+            let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let runner = Noting {
+                share: share.clone(),
+                asked: std::rc::Rc::clone(&asked),
+            };
+            let mut loads = Loads::with(Box::new(runner));
+            files.pdf = Some(share);
+            let mut images = crate::images::Images::new();
+            let (_, reloaded) = files.reread(&job, None, &mut images, &mut loads, caps);
+            let asked = asked.borrow().clone();
+            (reloaded, asked)
+        })
+}
+
+#[test]
+fn a_reread_pdf_stops_its_pages_before_the_worker_is_reloaded() {
+    let path = PathBuf::from("doc.pdf");
+    let (reloaded, asked) = reread_noting(crate::load::worker::protocol::Source::Path(path));
+    assert!(matches!(reloaded, Reloaded::Pending));
+    // The first stop is the pages' own, and the reload is not asked yet.
+    assert_eq!(asked.first(), Some(&false), "stops noted: {asked:?}");
+}
+
+#[test]
+fn a_pdf_from_standard_input_that_cannot_be_read_again_has_its_pages_stopped_too() {
+    let bytes = b"%PDF-1.4".to_vec();
+    let source = crate::load::worker::protocol::Source::Bytes(bytes);
+    let (reloaded, asked) = reread_noting(source);
+    assert!(matches!(reloaded, Reloaded::Failed(_)));
+    assert_eq!(asked.first(), Some(&false), "stops noted: {asked:?}");
 }
