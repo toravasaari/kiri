@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn sparing_the_stand_ins_in_view_looks_at_each_picture_a_few_times() {
-        use crate::session::eviction::{Note, unplanned_pages};
+        use crate::session::eviction::{Note, unplanned_pictures};
         const PAGES: usize = 200;
         let images = pages_at_800(PAGES);
         let planned: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
@@ -913,7 +913,7 @@ mod tests {
             ..Note::default()
         };
         LOOKED.with(crate::testing::Counter::reset);
-        let unplanned = unplanned_pages(&images, &planned, Some(&top));
+        let unplanned = unplanned_pictures(&images, &planned, Some(&top));
         let looked = LOOKED.with(crate::testing::Counter::get);
         assert!(looked <= 3 * PAGES, "{looked} pictures looked at");
         assert!(unplanned.is_empty(), "{unplanned:?}");

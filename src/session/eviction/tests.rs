@@ -190,8 +190,22 @@ fn a_picture_let_go_of_counts_the_bytes_it_had() {
 fn nothing_goes_while_the_store_is_within_the_budget() {
     let images = holding(&[("a", 100), ("b", 100)]);
     let top = note(&["a", "b"], &["a"], &["a", "b"]);
-    assert!(evictions((&images, &Copies::default(), 0), 800, (&[Some(&top)], &[])).is_empty());
-    assert!(!evictions((&images, &Copies::default(), 0), 799, (&[Some(&top)], &[])).is_empty());
+    assert!(
+        evictions(
+            (&images, &Copies::default(), 0),
+            800,
+            (&[Some(&top)], &HashSet::new())
+        )
+        .is_empty()
+    );
+    assert!(
+        !evictions(
+            (&images, &Copies::default(), 0),
+            799,
+            (&[Some(&top)], &HashSet::new())
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -206,7 +220,11 @@ fn the_pictures_shown_longest_ago_go_first() {
     let top = note(&["a", "d", "c", "b"], &["a"], &["a", "b", "c", "d"]);
     // 1600 bytes in all; 800 to fit, so two go: `c` and then `b`.
     assert_eq!(
-        evictions((&images, &Copies::default(), 0), 800, (&[Some(&top)], &[])),
+        evictions(
+            (&images, &Copies::default(), 0),
+            800,
+            (&[Some(&top)], &HashSet::new())
+        ),
         pixels(&["c", "b"])
     );
 }
@@ -227,7 +245,11 @@ fn among_pictures_never_shown_those_not_laid_out_go_first_then_the_farthest() {
         &["a"],
         &["a", "near", "x", "far", "y"],
     );
-    let gone = evictions((&images, &Copies::default(), 0), 400, (&[Some(&top)], &[]));
+    let gone = evictions(
+        (&images, &Copies::default(), 0),
+        400,
+        (&[Some(&top)], &HashSet::new()),
+    );
     assert_eq!(gone, pixels(&["y", "x", "far", "near"]));
 }
 
@@ -250,13 +272,21 @@ fn the_covered_views_go_first_the_deepest_first_and_the_return_screen_last() {
     let deck = [Some(&deep), Some(&under), Some(&top)];
     // 2000 bytes; a budget of 1200 lets two go.
     assert_eq!(
-        evictions((&images, &Copies::default(), 0), 1200, (&deck, &[])),
+        evictions(
+            (&images, &Copies::default(), 0),
+            1200,
+            (&deck, &HashSet::new())
+        ),
         pixels(&["deep", "under"])
     );
     // A smaller one lets the top's own go after, but not the return
     // screen, which fits, nor what is in view.
     assert_eq!(
-        evictions((&images, &Copies::default(), 0), 800, (&deck, &[])),
+        evictions(
+            (&images, &Copies::default(), 0),
+            800,
+            (&deck, &HashSet::new())
+        ),
         pixels(&["deep", "under", "top2"])
     );
 }
@@ -269,7 +299,7 @@ fn a_view_with_no_note_yet_lets_none_of_its_own_go() {
     let gone = evictions(
         (&images, &Copies::default(), 0),
         300,
-        (&[Some(&base), None], &[]),
+        (&[Some(&base), None], &HashSet::new()),
     );
     assert_eq!(gone, pixels(&["base"]));
 }
@@ -564,12 +594,19 @@ fn the_prepared_stills_count_toward_the_budget() {
     let top = note(&["a"], &["a"], &["a", "x"]);
     // 800 bytes of pictures fit the budget; with 300 of prepared stills they
     // do not, and a picture goes, not a still.
-    assert!(evictions((&images, &Copies::default(), 0), 800, (&[Some(&top)], &[])).is_empty());
+    assert!(
+        evictions(
+            (&images, &Copies::default(), 0),
+            800,
+            (&[Some(&top)], &HashSet::new())
+        )
+        .is_empty()
+    );
     assert_eq!(
         evictions(
             (&images, &Copies::default(), 300),
             800,
-            (&[Some(&top)], &[])
+            (&[Some(&top)], &HashSet::new())
         ),
         pixels(&["x"])
     );
@@ -595,9 +632,16 @@ fn the_copies_count_toward_the_budget() {
     let top = note(&["a"], &["a"], &["a", "x"]);
     // 800 bytes of pictures fit the budget; with 300 of copies they do not.
     let held = copies(vec![copy("a", 300, true)]);
-    assert!(evictions((&images, &Copies::default(), 0), 800, (&[Some(&top)], &[])).is_empty());
+    assert!(
+        evictions(
+            (&images, &Copies::default(), 0),
+            800,
+            (&[Some(&top)], &HashSet::new())
+        )
+        .is_empty()
+    );
     assert_eq!(
-        evictions((&images, &held, 0), 800, (&[Some(&top)], &[])),
+        evictions((&images, &held, 0), 800, (&[Some(&top)], &HashSet::new())),
         pixels(&["x"])
     );
     let walked = || note(&["a"], &["a"], &["a", "x"]);
@@ -627,7 +671,7 @@ fn a_pictures_decoded_pixels_go_before_its_copy_in_one_list_oldest_first() {
     images.touch([&key("b")]);
     let top = note(&["a", "b"], &[], &["a", "b"]);
     let held = copies(vec![copy("b", 100, false), copy("a", 200, false)]);
-    let gone = evictions((&images, &held, 0), 0, (&[Some(&top)], &[]));
+    let gone = evictions((&images, &held, 0), 0, (&[Some(&top)], &HashSet::new()));
     let own = |name: &str, bytes| Gone::Copy((key(name), 1, (bytes, 1)));
     let expected = vec![
         Gone::Pixels(key("a")),
@@ -652,7 +696,11 @@ fn spares_of_the_scale_before_and_in_no_note_go_before_the_decoded_pictures() {
     let now = copy("a", 60, false);
     let held = copies(vec![now, older, unnoted]);
     // 400 + 180 bytes: the two go, and the copy of the same scale stays.
-    let gone = evictions((&images, &held, 0), 400 + 60, (&[Some(&top)], &[]));
+    let gone = evictions(
+        (&images, &held, 0),
+        400 + 60,
+        (&[Some(&top)], &HashSet::new()),
+    );
     assert_eq!(
         copies_of(&gone),
         [("z".to_owned(), 70), ("a".to_owned(), 50)]
@@ -671,7 +719,7 @@ fn a_spare_of_an_earlier_scale_goes_before_the_decoded_pixels_of_its_picture() {
     };
     let held = copies(vec![copy("a", 60, false), older]);
     // 400 + 110 bytes against 460: the earlier copy alone is enough.
-    let gone = evictions((&images, &held, 0), 460, (&[Some(&top)], &[]));
+    let gone = evictions((&images, &held, 0), 460, (&[Some(&top)], &HashSet::new()));
     assert_eq!(copies_of(&gone), [("a".to_owned(), 50)]);
     assert_eq!(gone.len(), 1);
 }
@@ -681,7 +729,7 @@ fn a_copy_a_layout_holds_is_counted_and_never_goes() {
     let images = holding(&[("a", 100)]);
     let top = note(&[], &[], &["a"]);
     let held = copies(vec![copy("a", 300, true), copy("z", 70, true)]);
-    let gone = evictions((&images, &held, 0), 0, (&[Some(&top)], &[]));
+    let gone = evictions((&images, &held, 0), 0, (&[Some(&top)], &HashSet::new()));
     assert_eq!(gone, pixels(&["a"]));
 }
 
@@ -695,10 +743,10 @@ fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures() {
     let on = copies(weights.clone());
     let off = Copies::new(weights, false);
     assert_eq!(
-        evictions((&images, &on, 0), 400, (&[Some(&top)], &[])),
+        evictions((&images, &on, 0), 400, (&[Some(&top)], &HashSet::new())),
         pixels(&["a"])
     );
-    let gone = evictions((&images, &off, 0), 400, (&[Some(&top)], &[]));
+    let gone = evictions((&images, &off, 0), 400, (&[Some(&top)], &HashSet::new()));
     assert_eq!(copies_of(&gone), [("a".to_owned(), 200)]);
     assert_eq!(gone.len(), 1);
 }
@@ -710,7 +758,7 @@ fn the_copies_that_are_left_go_last_whatever_their_picture_is() {
     let images = holding(&[("a", 100)]);
     let top = note(&["a"], &["a"], &["a"]);
     let held = copies(vec![copy("a", 300, false)]);
-    let gone = evictions((&images, &held, 0), 400, (&[Some(&top)], &[]));
+    let gone = evictions((&images, &held, 0), 400, (&[Some(&top)], &HashSet::new()));
     assert_eq!(copies_of(&gone), [("a".to_owned(), 300)]);
 }
 
@@ -873,7 +921,7 @@ fn the_pictures_have_the_budget_less_the_prepared_stills_to_protect_in() {
         evictions(
             (&images, &Copies::default(), 300),
             800,
-            (&[Some(&top)], &[])
+            (&[Some(&top)], &HashSet::new())
         ),
         pixels(&["x"])
     );
@@ -907,7 +955,7 @@ fn a_page_that_nothing_plans_goes_before_any_planned_one() {
         may_go: vec![planned.clone()],
         ..Note::default()
     };
-    let unplanned = unplanned_pages(&images, [&planned], Some(&top));
+    let unplanned = unplanned_pictures(&images, [&planned], Some(&top));
     let held = (&images, &Copies::default(), 0);
     let gone = evictions(held, 400, (&[Some(&top)], &unplanned));
     assert_eq!(gone, [Gone::Pixels(old)]);
@@ -931,8 +979,11 @@ fn the_old_width_that_stands_in_for_a_page_in_view_is_not_unplanned() {
         ..Note::default()
     };
     let planned = [page(0, 1, 720), came];
-    let unplanned = unplanned_pages(&images, &planned, Some(&top));
-    assert_eq!(unplanned, [page(0, 1, 1000), page(0, 2, 800)]);
+    let unplanned = unplanned_pictures(&images, &planned, Some(&top));
+    assert_eq!(
+        unplanned,
+        HashSet::from([page(0, 1, 1000), page(0, 2, 800)])
+    );
 }
 
 #[test]
@@ -948,4 +999,44 @@ fn a_round_would_let_go_of_a_page_that_nothing_plans() {
     let held = (&images, &Copies::default(), 0);
     assert!(lets_go(held, 400, top, (&[], [&shown])));
     assert!(!lets_go(held, 400, top, (&[], [&shown, &old])));
+}
+
+/// The key of the heading `Title` of document `document`, drawn for `cell`.
+fn heading(document: usize, cell: (u16, u16)) -> ImageKey {
+    ImageKey::heading(1, "Title", cell).in_document(document)
+}
+
+#[test]
+fn old_headings_go_first_and_planned_ones_and_other_documents_stay() {
+    // The page and the heading of document 0 are planned at the new cells;
+    // its heading at the old cells is planned no more. Document 1, as a view
+    // below the top has, keeps its heading at the old cells.
+    let (shown, planned) = (page(0, 1, 720), heading(0, (10, 20)));
+    let (old, other) = (heading(0, (8, 16)), heading(1, (8, 16)));
+    let images = pages_held(&[shown.clone(), planned.clone(), old.clone(), other.clone()]);
+    let top = || Note {
+        may_go: vec![planned.clone()],
+        ..Note::default()
+    };
+    let unplanned = unplanned_pictures(&images, [&shown, &planned], Some(&top()));
+    assert!(unplanned.contains(&old), "{unplanned:?}");
+    assert!(
+        !unplanned.contains(&planned) && !unplanned.contains(&other),
+        "{unplanned:?}"
+    );
+    // 1600 bytes held and 1200 allowed: the old heading alone brings them in.
+    let held = (&images, &Copies::default(), 0);
+    let gone = evictions(held, 1200, (&[Some(&top())], &unplanned));
+    assert_eq!(gone, [Gone::Pixels(old)]);
+    assert!(lets_go(held, 1200, top, (&[], [&shown, &planned])));
+}
+
+#[test]
+fn old_headings_go_when_the_plan_names_only_headings() {
+    // No page is planned, so the document is named by its heading alone.
+    let (planned, old) = (heading(0, (10, 20)), heading(0, (8, 16)));
+    let images = pages_held(&[planned.clone(), old.clone()]);
+    let unplanned = unplanned_pictures(&images, [&planned], None);
+    assert!(unplanned.contains(&old), "{unplanned:?}");
+    assert!(!unplanned.contains(&planned), "{unplanned:?}");
 }
