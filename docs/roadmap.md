@@ -177,8 +177,8 @@ build for formulas alone.
   configuration it gets as `{config}` has the built-in renderer's look
   and layout, and each diagram at its own width. It
   replaces the built-in renderer, and one that fails does not fall back
-  to it. Its time limit, 20 s unless `timeout` says otherwise, and
-  Ctrl-C, Ctrl-\\, SIGTERM and SIGHUP stop it and what it started.
+  to it. Its time limit, 20 s unless `timeout` sets another, and Ctrl-C,
+  Ctrl-\\, SIGTERM and SIGHUP stop it and what it started.
 - `--diagrams on|off`, `KIRI_DIAGRAMS` and `enabled` in the configuration
   file's `[diagrams]` table; `--doctor` shows the switch, the time
   limit and the panels with their origins, and each language's
@@ -235,8 +235,8 @@ Needs G5.3 and G6.12.2.
     the file,
   - trusting every version of the file at its path,
   - trusting the files in its directory.
-- A block that is not drawn for want of trust stays as code, with a line
-  below it saying that drawing it was blocked.
+- A block that is not drawn because the document is not trusted stays as code,
+  with a note below it that drawing was blocked.
 - `-X` (`--allow-dangerous-execution` or a similar name) lets every
   renderer draw for that run alone. It has no environment variable and
   stores no trust.
@@ -265,8 +265,8 @@ Needs G5.3 and G6.12.2.
 #### 4.4.1 Animations inside a line of text
 
 - An animation in the middle of a line of text, or in a table cell.
-  It plays in the text layout with a few faults, and nothing tells the
-  reader that it can play; in reading mode it shows only its first frame.
+  It plays in the text layout with a few faults, and nothing shows the reader
+  that it can play; in reading mode it shows only its first frame.
 
 #### 4.4.2 Loading animation in the badge
 
@@ -390,11 +390,10 @@ Its open items need G7.3.1.
   pager, `--follow on|off`, `-f` (`--follow=on`, moved from `--format`),
   `-F` (`--follow=off`), `KIRI_FOLLOW` and `follow` in the configuration
   file; following pages the file however short it is. (done)
-- Auto-follow, which also jumps to a change, and a setting says which:
-  the first, the last or the one that takes the most rows. `--follow
-  auto`, `--fa`, `--follow-jump` and `follow_jump`; `F` goes from off to
-  on to auto. The change it went to shows in a lighter background that
-  fades out. (done)
+- Auto-follow, which also jumps to a change, and a setting chooses which: the
+  first, the last or the one that takes the most rows. `--follow auto`,
+  `--fa`, `--follow-jump` and `follow_jump`; `F` goes from off to on to auto.
+  The change it went to shows in a lighter background that fades out. (done)
 - Following can be switched from the menu (4.14) too, where the value
   can be set more finely.
 - Following standard input, such as `tail -f log | kiri`, as well as a
@@ -414,7 +413,7 @@ Its open items need G7.3.1.
 - The initial load in the background too, behind a setting, as moving
   content may annoy some readers: `initial_load = "background"`,
   `--initial-load`, `KIRI_INITIAL_LOAD`, where the pager surely opens.
-  Waiting, Space or Enter opens the pager at once. Failures are told on
+  Waiting, Space or Enter opens the pager at once. Failures are printed to
   standard error once the pager closes. Print mode waits as today. (done)
 - A grey box at the old image's size was tried as the placeholder and
   dropped for the block's own content. It may come back where it earns
@@ -431,8 +430,8 @@ Its open items need G7.3.1.
   (done)
 - A changed config or theme file takes effect while kiri runs, by what
   each key's change needs: paint and layout first, so that a theme
-  changes at once. G7.3.3 tells the change; settings that are read only
-  at the start keep needing one.
+  changes at once. G7.3.3 detects the change; settings that are read only at
+  the start still need a restart.
 
 #### 4.6.10 Changes as a diff
 
@@ -452,10 +451,10 @@ Its open items need G7.3.1.
 #### 4.6.14 Line numbers of the source
 
 - Line numbers of the Markdown source beside the document. Each block's
-  first line can be numbered already, as lines know their block and its
-  first source line; a number on each line where a source line starts
-  needs a map from a block's text to its bytes in the source. A test
-  shows that comrak's positions give it; nothing builds it yet.
+  first line can be numbered already, as each line records its block and its
+  first source line; a number on each line where a source line starts needs a
+  map from a block's text to its bytes in the source. A test shows that
+  comrak's positions give it; nothing builds it yet.
 
 #### 4.6.15 A minimap
 
@@ -484,17 +483,17 @@ Needs G1.15.3, G2.6.2 and G2.6.3, and G6.12.2 for a program such as pandoc.
 - `--format text`: any file shown as it is, in a code block highlighted
   by its extension, such as a Markdown or Mermaid file's source; plain
   output, such as into a pipe, gets the file as `cat` gives it. (done)
-- Files told as text by their name: only a Markdown extension makes a
-  file Markdown. Any other text file is shown as text, highlighted when
-  the highlighter knows its extension or its whole name (`config.yaml`,
+- Text files recognised by their name: only a Markdown extension makes a file
+  Markdown. Any other text file is shown as text, highlighted when the
+  highlighter knows its extension or its whole name (`config.yaml`,
   `Makefile`, `.gitignore`) and plain otherwise (`notes.txt`, `LICENSE`),
-  without the code block's band, padding and language label. Standard
-  input and a directory's `README` without an extension stay Markdown,
-  and standard input that is JSON, JSON Lines, a diff, a script with a
-  shebang, XML or HTML is shown as text; so is a file whose name tells
-  nothing, for highlighting. `--format` still decides. (done)
+  without the code block's band, padding and language label. Standard input
+  and a directory's `README` without an extension stay Markdown, and standard
+  input that is JSON, JSON Lines, a diff, a script with a shebang, XML or HTML
+  is shown as text; so is a file whose name does not show its type, for
+  highlighting. `--format` still decides. (done)
 - Left out of the content check on purpose: YAML and TOML, which cannot be
-  told from Markdown (`---` starts front matter, and `key: value` or
+  distinguished from Markdown (`---` starts front matter, and `key: value` or
   `[section]` lines are ordinary text).
 - A clearer message for a binary file that is not an image than "neither
   Markdown nor an image kiri knows", for example naming what its first
@@ -560,8 +559,8 @@ Left from 4.7.1:
   environment variable or command-line flag), the configuration file
   paths and the image formats this build decodes.
 - The external tools later parts need (Typst, ffmpeg, pandoc) join the
-  report with the part that uses each, saying whether it was found, as
-  the Mermaid renderers did with 4.3.1.
+  report with the part that uses each and whether it was found, as the Mermaid
+  renderers did with 4.3.1.
 - The report is a Markdown document that kiri renders itself, so it also
   shows how headings, tables and images look in this terminal. Piped to a
   file it stays plain Markdown, ready to paste into a bug report.
@@ -569,7 +568,7 @@ Left from 4.7.1:
 #### 4.8.2 Settings
 
 - (done) The report names each setting's key in the configuration file, so it
-  also tells how to change the setting.
+  also shows how to change the setting.
 - `--print-config` writes the settings in effect as a configuration file,
   a start for one's own.
 - `--config KEY=VALUE` (named so rather than `--option`) overrides any
@@ -599,7 +598,7 @@ Left from 4.7.1:
 
 - Warnings and debug output kept in a log file or the systemd journal
   instead of standard error, which the pager holds until it quits; a debug
-  level that tells each program kiri runs and how long it takes.
+  level that logs each program kiri runs and how long it takes.
 
 ### 4.9 Input
 
@@ -643,19 +642,19 @@ document from the start.
   work, or `keybind = shift+page_up=unbind` and
   `keybind = shift+page_down=unbind` in Ghostty's configuration hand the
   keys to kiri.
-- `:n` at the last file tells `no next file` on the status line, and
-  `:p` at the start of the first `no previous file`, until the next key.
-  A single document has no other file, so there `:` does nothing.
+- `:n` at the last file shows `no next file` on the status line, and `:p` at
+  the start of the first `no previous file`, until the next key. A single
+  document has no other file, so there `:` does nothing.
 
 #### 4.9.3 One file and several alike
 
 One file is shown as the special case of several (G6.5.1), and a few
 differences between the two were kept as they were. They are to be made
 alike:
-- A printed image alone tells the settings warnings, such as a wrong
+- An image printed alone shows the settings warnings, such as a wrong
   `KIRI_PAGING`, as a document does; now it drops them.
-- `--reading` in plain output tells that it does nothing for text
-  written as it is, alone as among several; now only among several.
+- `--reading` in plain output warns that it does nothing for text written as
+  it is, alone as among several; now only among several.
 - A named pipe reads its images from the current directory, alone as
   among several; among several it now reads them from the pipe's
   directory.
@@ -767,10 +766,10 @@ scale, built once for all of these:
   maps as tables three levels deep, lists of maps as stacked tables,
   deeper values as highlighted YAML), as GitLab's code block, hidden, or
   not recognised: `--front-matter`, `KIRI_FRONT_MATTER`, `front_matter`.
-- Table rows told apart, for every table: `--table-rows zebra` (the
-  default; every second row shaded from the page and text colours,
-  nothing where that cannot show), `lines`, `indent`, `underline` or
-  `off`, also as `KIRI_TABLE_ROWS` and `table_rows`.
+- Styles that separate table rows, for every table: `--table-rows zebra` (the
+  default; every second row shaded from the page and text colours, nothing
+  where that cannot show), `lines`, `indent`, `underline` or `off`, also as
+  `KIRI_TABLE_ROWS` and `table_rows`.
 - Code token colours made readable (WCAG 4.5:1) in every code theme.
 - Later: its title and date heading the document.
 
@@ -956,14 +955,14 @@ Needs G5.3 and G6.12.2.
   hosts. A setting and a command-line option choose the sources, or none.
   Browsers draw the same line: a page from the web needs the reader's
   permission to reach the local network.
-- Fetching an image tells its server that the document was opened, and an
-  image on the local network lets a document send requests to devices
-  there. The fetching itself is kept safe: an address is checked after its
-  name is resolved, the ports browsers block (the Fetch standard's list,
-  such as SMTP's 25) are not fetched from, the `--max-image-size` limit
-  and a timeout apply to each fetch, a few fetches run at a time, no
-  cookies or referrer are sent, and a cache keeps a document opened again
-  from fetching its images again.
+- Fetching an image reveals to its server that the document was opened, and an
+  image on the local network lets a document send requests to devices there.
+  The fetching itself is kept safe: an address is checked after its name is
+  resolved, the ports browsers block (the Fetch standard's list, such as
+  SMTP's 25) are not fetched from, the `--max-image-size` limit and a timeout
+  apply to each fetch, a few fetches run at a time, no cookies or referrer are
+  sent, and a cache keeps a document opened again from fetching its images
+  again.
 - Output that is not a terminal shows no images, so nothing is fetched
   for it.
 
@@ -1005,7 +1004,7 @@ Needs G1.8.1, G2.5.1 and G2.5.2.
 Needs G5.3.
 
 - Allowing remote images from the local network (4.12.8) from the menu,
-  for the document shown or for good, as a browser asks for it.
+  for this document or permanently, as a browser asks for it.
 
 #### 4.14.4 Commands by name
 
@@ -1089,12 +1088,11 @@ resvg already loads.
   black on yellow and orange where the theme leaves them to kiri. A
   match in a band scrolls it into view.
 - Links are OSC 8 hyperlinks over the placeholders, which kitty opens.
-  Tab and Shift+Tab select a link on the screen, and the status line
-  tells where it goes; a link in a band scrolled out of view is reached
-  too, and the band scrolls to it. Enter copies the URL of the selected
-  link to the clipboard with OSC 52, also in tmux, and the status line
-  says so; without a link selected on the screen it scrolls a line as
-  before.
+  Tab and Shift+Tab select a link on the screen, and the status line shows its
+  address; a link in a band scrolled out of view is reached too, and the band
+  scrolls to it. Enter copies the URL of the selected link to the clipboard
+  with OSC 52, also in tmux, and the status line shows that it was copied;
+  without a link selected on the screen it scrolls a line as before.
 
 #### 4.15.6 Search match fades
 
@@ -1229,7 +1227,7 @@ Needs 5.1.4.3.
 
 - Images, reading mode and large headings in zellij under kitty and
   Ghostty, placed directly, as zellij draws no Unicode placeholders.
-- `--doctor`'s "Plays animations" row in zellij, which says the terminal
+- `--doctor`'s "Plays animations" row in zellij, which shows that the terminal
   plays them while zellij answers that animation is not supported.
 
 ##### 5.1.5.2 Animation in zellij (done)
@@ -1293,12 +1291,12 @@ so large headings come with 5.3.
 
 #### 5.2.4 Links in tmux (done)
 
-- Links as OSC 8 hyperlinks inside tmux too. Today kiri tells from the
-  environment alone whether links work there, and inside tmux that says
-  tmux, so links show as plain text in kitty and Ghostty alike.
+- Links as OSC 8 hyperlinks inside tmux too. Today kiri decides from
+  environment variables alone whether links work there, and inside tmux they
+  show only tmux, so links show as plain text in kitty and Ghostty alike.
 - tmux passes links on only when its `terminal-features` give the outer
   terminal `hyperlinks`. kiri asks tmux whether it does, draws links when
-  it does, and `--doctor` tells what to add to tmux.conf when it does not.
+  it does, and `--doctor` shows what to add to tmux.conf when it does not.
 - Done: inside tmux only tmux's answer decides. tmux 3.6 gives kitty,
   Ghostty and WezTerm no `hyperlinks` by itself, so they need
   `set -as terminal-features ',xterm-kitty:hyperlinks'` (or
@@ -1428,7 +1426,7 @@ A part that needs one names it, such as "needs G1.3".
   finds. `ImageKey::Block` is renamed for its wider use. Images in running
   text (4.12.4) are its first use, inline formulas (4.2.2) the next.
 
-#### G1.5 Lines know their block (done)
+#### G1.5 Each line records its block (done)
 
 - Each laid-out line records the block it belongs to, for a table of
   contents, heading anchors, going back, keeping the place on reload or
@@ -1439,18 +1437,18 @@ A part that needs one names it, such as "needs G1.3".
 #### G1.6 Comparing two documents (done)
 
 - Two versions of a document compared block by block: which blocks
-  stayed, which changed, and which were added or removed. Each block
-  also knows the line of the source it starts on, so a reader can later
-  open the source there in an editor or point to it, such as `plan.md`
-  line 42. A reload (4.6.4) uses the comparison to keep the reader's
-  place; auto-follow uses it to find what changed, and the diff view will
-  use it to show it. Nothing uses the source lines yet.
+  stayed, which changed, and which were added or removed. Each block also
+  records the line of the source it starts on, so a reader can later open the
+  source there in an editor or point to it, such as `plan.md` line 42. A
+  reload (4.6.4) uses the comparison to keep the reader's place; auto-follow
+  uses it to find what changed, and the diff view will use it to show it.
+  Nothing uses the source lines yet.
 
-#### G1.7 Lines know their nested block (done)
+#### G1.7 Each line records its nested block (done)
 
 - The layout marks the blocks inside lists, quotes and alerts as it
-  marks those inside `<details>`, so each laid-out line knows the
-  innermost block it comes from.
+  marks those inside `<details>`, so each laid-out line records the innermost
+  block it comes from.
 
 #### G1.8 One look and layers
 
@@ -1470,14 +1468,14 @@ A part that needs one names it, such as "needs G1.3".
 
 - G1.9.1 (done) A test that lays out documents in both layouts and compares
   what each decided per block, with a list of the differences that are
-  meant. Seven differences nobody chose come first: list bullets from
-  the third level, the heading rule, heading sizes, numbered task lists,
-  dimmed quotes, table rows and table style, and `mark`, `sub` and `sup`.
+  meant. Seven unintended differences come first: list bullets from the third
+  level, the heading rule, heading sizes, numbered task lists, dimmed quotes,
+  table rows and table style, and `mark`, `sub` and `sup`.
 - G1.9.2 (done) Reading mode's layout split into modules by block type, as the
   text layout's is (G1.1), with every snapshot byte for byte the same.
-- G1.9.3 (done) The grid builders written once for both layouts. The sharing
-  out of widths stays twice, for cells and pixels, with one set of test
-  cases.
+- G1.9.3 (done) The grid builders written once for both layouts. Column widths
+  are still calculated separately in each layout, in cells and in pixels, with
+  one set of test cases.
 - G1.9.4 (done) One document driver: both layouts lay out whole documents side
   by side, instead of the text layout handing blocks to reading mode. A
   frontend that writes pages without a terminal can then be added.
@@ -1496,18 +1494,17 @@ A part that needs one names it, such as "needs G1.3".
   remembered in a document. Until then, what is kept across runs carries
   kiri's version in its key, and an upgrade only empties it.
 
-#### G1.11 The layout's queries
+#### G1.11 What other code can ask of the layout
 
 - G1.11.1 One contract for the lines of both layouts, with a block's
   decorations (bars, frames) on the lines' lead and trail.
-- G1.11.2 (done) The layout answers its rows for a range, its height and the
-  images it needs; the image plan moves under the last of these. With
-  them, a test that lazy layout gives the same as laying out everything,
-  before 4.7.2.
+- G1.11.2 (done) The layout gives its rows for a range, its height and the
+  images it needs; the image plan moves under the last of these. With them, a
+  test that lazy layout gives the same as laying out everything, before 4.7.2.
 - G1.11.3 (done) Layout in pieces by block, with reading mode's tiles cut
   along them, and the ids of a page's blocks numbered up front.
 - G1.11.4 (done) Large code blocks in stretches.
-- G1.11.5 (done) `Laid`: a layout that stops and goes on.
+- G1.11.5 (done) `Laid`: a layout that can be paused and resumed.
 - G1.11.6 (done) Search, Tab and changes with a part not laid out.
 - G1.11.7 Not built: nothing for logs and text needs it.
 - G1.11.8 (done) Lines only near the view; colours in the background.
@@ -1532,10 +1529,10 @@ A part that needs one names it, such as "needs G1.3".
 - Reading mode's layout made ready in the background while a document
   opened as text is shown.
 
-#### G1.15 Block types and formats said once
+#### G1.15 Block types and formats defined in one place
 
-- G1.15.1 (done) The text part of a block kind from one function, asked
-  by both layouts, the text and the image plan.
+- G1.15.1 (done) One function gives the text of each block type, used by both
+  layouts, the document's text and the image plan.
 - G1.15.2 (done) Whether reading mode lays a block kind out, as a method
   of `Block` beside `children`. One `match` for each layout stays.
 - G1.15.3 (done) Input formats as one table.
@@ -1545,10 +1542,10 @@ A part that needs one names it, such as "needs G1.3".
 #### G1.16 A part at a time in reading mode (done)
 
 - Reading mode lays out only near the view, as the cell layout does for
-  code blocks and long tables. A look first at what it lays out today.
+  code blocks and long tables. First, check what it lays out today.
 - Long tables are laid out whole, with their cap, until a part of their own.
 
-#### G1.17 Inlines said once (done)
+#### G1.17 One function for the text of inlines (done)
 
 - The text of an inline from one walk, so that a new inline kind touches
   one place. Four walks now differ in small rules, such as whether HTML
@@ -1642,7 +1639,7 @@ none is decided.
   were cut at block boundaries, text-only parts would be small and come at
   once, and only the pictures would wait, in grey, as on a web page.
 - Lighter encoding: photos compress better as PNG than as raw zlib. The
-  B24 baseline measurement tells whether this pays.
+  B24 baseline measurement shows whether this pays.
 - Blurred first instead of a grey placeholder: a version at a quarter of
   the resolution, about a sixteenth of the data, sent first and stretched
   to its cells by the terminal, then replaced by the sharp one. It looks
@@ -1700,15 +1697,14 @@ apart from it, so that scrolling does not wait for them.
 
 #### G3.5 Images drawn in place (done)
 
-- One question for the writer, whether images are drawn in place with
-  nothing held by the terminal, instead of asking whether the terminal is
-  a sixel one; iTerm2's protocol (5.1.3) answers it the same way. A rename
-  first.
+- The writer checks one thing: whether images are drawn in place with nothing
+  held by the terminal, instead of whether the terminal is a sixel one; the
+  check gives the same result for iTerm2's protocol (5.1.3). A rename first.
 
 #### G3.6 A terminal's facts in the sending half (done)
 
-- The facts only sending needs travel in `Sending`, asked of the table by
-  `profile`; zellij's store limit and resize loss are rows of the table.
+- The facts only sending needs travel in `Sending`, and `profile` reads them
+  from the table; zellij's store limit and resize loss are rows of the table.
 
 #### G3.7 The terminal layer split (done)
 
@@ -1762,11 +1758,11 @@ apart from it, so that scrolling does not wait for them.
   how the pager works, such as `search_case`, need no flag: they change
   in the file and later in the menu (4.14).
 
-#### G5.3 Trust in one place
+#### G5.3 One policy for what kiri may read and run
 
-- G5.3.1 One policy for what kiri may read and run, starting with the ban
-  on remote images moved out of the image URL code with no visible
-  change. Done at the start of its first user, 4.3.3 or 4.12.8.
+- G5.3.1 The policy starts with the ban on remote images, moved out of the
+  image URL code with no visible change. Done at the start of its first user,
+  4.3.3 or 4.12.8.
 
 #### G5.4 A setting in one entry (done)
 
@@ -1793,7 +1789,7 @@ apart from it, so that scrolling does not wait for them.
 - `kiri -h` gives each option one short line; `kiri --help` shows the
   details below it.
 
-#### G6.3 Purity by types
+#### G6.3 No hidden I/O or shared state
 
 - G6.3.1 (done) The decisions kiri makes at start, taken out of `main.rs` into a
   module of their own with unit tests; the answers that need I/O come in
@@ -1832,7 +1828,7 @@ apart from it, so that scrolling does not wait for them.
   protocol's sequences only in its own place, no plan named in a committed
   file.
 
-#### G6.5 One route (done)
+#### G6.5 The same code for one file and several (done)
 
 - G6.5.1 (done) One file shown as the special case of several, so that
   `main.rs`'s pairs of functions for one file and for several become
@@ -1847,7 +1843,7 @@ apart from it, so that scrolling does not wait for them.
   confusion, not that every name is unique: a few duplicates will stay
   where they are clear from the module.
 
-#### G6.7 Splits along seams
+#### G6.7 Splitting large files
 
 - `src/load/loads.rs` (test doubles, thread runner),
   `src/typeset/reading/page.rs` (the page as data apart from the flow that
@@ -1868,7 +1864,7 @@ apart from it, so that scrolling does not wait for them.
   positions as named structs instead of tuples; then Clippy's cast lints
   on in `src/typeset/reading/` and `src/typeset/images/size.rs`.
 
-#### G6.9 Tests as the product runs
+#### G6.9 Tests that load images as kiri does
 
 - The render tests load images through the queue the binary uses; the
   synchronous loader (`load`, `load_with`, `load_parts`) goes or becomes
@@ -1916,12 +1912,12 @@ Needs G7.2.1.
 - With the menu (4.14), a key such as `e` opens the warnings in a tab of
   their own.
 
-#### G7.2 The pager's vocabulary
+#### G7.2 Shared types for warnings, commands and links
 
 - G7.2.1 (done) One type for warnings, with where each came from, instead of
   the five ways warnings travel now.
 - G7.2.2 (done) Commands and keys as data, each with its topic; the help panel
-  built from them; Esc as one message that what is open answers.
+  built from them; Esc is one message, handled by whatever is open.
 - G7.2.3 (done) The help as a document in a panel that scrolls, by topic.
 - G7.2.4 (done) Typed targets in the pager, with following a link (4.6.6)
   and a link's title.
@@ -1974,7 +1970,7 @@ that needs it, not on its own.
 
 - A harness that lays a document out, steps keys, lays out again when the
   step asks for it, and gives the rows of the frame, without a terminal's
-  bytes. A look first at how much of the loop it needs.
+  bytes. First, check how much of the loop it needs.
 - The other pager tests stay on the loop until a test can read the top
   line and the status row from the harness's screens.
 
@@ -2022,21 +2018,20 @@ go.
   block; any other body is its text as one paragraph. The body could be
   split into its top-level elements, each read as an HTML block of its own
   is (4.10.2).
-- The status line: rethink how it is laid out and what it tells (the
-  animation pill, the selected picture and link, the key hints). Tried
-  with the animations (4.4): the pill first before the position and the
-  key hints, and then last at the right edge; the selected picture or link
-  after the file's name, in the colour of its frame, with no symbol; and a
-  drop order for a narrow window (the pill's time, half its bar, the
-  start of the file's name, the hints and the position, the selected
-  picture or link, the pill), with the search term never giving way to the
-  pill or the selection. The line has become crowded, and the pieces fight
-  for room, and the key hints are left out while the pill is on the line;
-  a click on the pill, which the line has no hit test for, would
-  want one. The pill could also say that a started animation is waiting
-  for its frames, as the mark over the picture does. Now it shows such an
-  animation as stopped. Key hints that can be clicked, and a layout given
-  as a template in the configuration, are ideas.
+- The status line: rethink how it is laid out and what it shows (the animation
+  pill, the selected picture and link, the key hints). Tried with the
+  animations (4.4): the pill first before the position and the key hints, and
+  then last at the right edge; the selected picture or link after the file's
+  name, in the colour of its frame, with no symbol; and a drop order for a
+  narrow window (the pill's time, half its bar, the start of the file's name,
+  the hints and the position, the selected picture or link, the pill), with
+  the search term never giving way to the pill or the selection. The line has
+  become crowded, and the pieces fight for room, and the key hints are left
+  out while the pill is on the line; a click on the pill, which the line has
+  no hit test for, would want one. The pill could also show that a started
+  animation is waiting for its frames, as the mark over the picture does. Now
+  it shows such an animation as stopped. Key hints that can be clicked, and a
+  layout given as a template in the configuration, are ideas.
 - Zoom with Ctrl and `+` or `-`; needs kitty's keyboard protocol.
 - kiri as the renderer of a Claude Code pane. A prototype mod shows the
   files Claude touched in a pane beside the chat, the chosen one drawn as
@@ -2219,43 +2214,43 @@ at a fraction, so nothing changes on the screen today.
 
 Fixed: inside tmux, kiri asks kitty for its cell size through
 passthrough and takes kitty's answer over the window size. The
-container's terminal does not tell its size in pixels, so tmux gave the
-pane 16 × 32 pixels a cell where kitty's were 10 × 21. kiri drew each
-part of a page for the wrong cells, and kitty, fitting the part into its
-cells, left gaps above and below it; where two parts met, rows were cut.
-Neither the tmux version nor `RGB` played a part. `--mode kitty` asks
-the terminal nothing, so inside such a tmux it still takes tmux's guess.
+container's terminal does not report its size in pixels, so tmux gave the pane
+16 × 32 pixels a cell where kitty's were 10 × 21. kiri drew each part of a
+page for the wrong cells, and kitty, fitting the part into its cells, left
+gaps above and below it; where two parts met, rows were cut. Neither the tmux
+version nor `RGB` played a part. `--mode kitty` asks the terminal nothing, so
+inside such a tmux it still takes tmux's guess.
 
 In the maintainer's kitty, reading mode shows a few broken rows in
 tmux inside a jailbee container (tmux 3.6): the lower part of a line of
 text is cut, the rest of the row starts a new line, and its text is
-gone, as near "fifths of a row's height" in S09. Ctrl+L does not mend
-it. It does not happen in the host's tmux (3.8), nor in the container
-without tmux, and could not be reproduced in kitty on a virtual
-display with either tmux. That tmux client's features were
-`bpaste,ccolour,clipboard,cstyle,focus,title`, without `RGB`, which
-the image ids in the placeholders' 24-bit colour depend on. A row on
-the edge of two 30-row parts of a page is another suspect.
+gone, as near "fifths of a row's height" in S09. Ctrl+L does not fix it. It
+does not happen in the host's tmux (3.8), nor in the container without tmux,
+and could not be reproduced in kitty on a virtual display with either tmux.
+That tmux client's features were
+`bpaste,ccolour,clipboard,cstyle,focus,title`, without `RGB`, which the image
+ids in the placeholders' 24-bit colour depend on. A row on the edge of two
+30-row parts of a page is another suspect.
 
 #### B13 Wrong cell size after a font change in a container's tmux (fixed)
 
 Fixed: when the window changes size, the pager asks the terminal for its
 cell size with `CSI 16 t`, through passthrough inside tmux, and lays the
-page out again if kitty's answer differs from the cells it has. Where
-the window tells real pixels outside tmux, as kitty on the host does, it
+page out again if kitty's answer differs from the cells it has. Where the
+window reports its size in pixels outside tmux, as kitty on the host does, it
 asks nothing.
 
 Right after kitty's font size changed, tmux often still answered its own
 guess of 16 × 32 pixels a cell, when the pager asked tmux for its
 client's cell size, in 5 of 8 tries on a virtual display. The pager kept
 the cells it had or took tmux's guess, so the page stayed at its old
-scale with the bottom of the window empty, and a key did not mend it.
-Outside tmux, in a container whose window tells no pixels, the pager
-never followed a font change at all. The terminal itself always knows
-its cells, and its answer comes among the keys. The pager lays the page
-out for the cells it has at once and again when the answer differs, so a
-frame for the old cells may show for a moment; waiting for the answer
-first would delay every resize by a terminal that never answers.
+scale with the bottom of the window empty, and a key did not fix it. Outside
+tmux, in a container whose window does not report its size in pixels, the
+pager never followed a font change at all. The terminal itself always knows
+its cells, and its answer comes among the keys. The pager lays the page out
+for the cells it has at once and again when the answer differs, so a frame for
+the old cells may show for a moment; waiting for the answer first would delay
+every resize by a terminal that never answers.
 
 #### B14 Two touching links to one address split at a line break (fixed)
 
@@ -2263,8 +2258,7 @@ In the pager's text layout, two links to one address that touch, with a
 style change between them, such as `[aaaa](u)**[bbbb](u)**`, are one
 link for Tab on one line but two when a line break falls between them.
 Without the style change they stay one. Reading mode keeps them one. A
-mark that the layout kept for touching parts across a break would mend
-it.
+mark that the layout kept for touching parts across a break would fix it.
 
 Fixed: a link that touches one to the same address reuses that link's
 `Rc`, so the pager joins the two across a break as it joins a link that
@@ -2285,8 +2279,8 @@ layouts.
 To keep a link wrapped inside a table cell one link, the pager's text
 layout finds the cells by their borders, `│` and `▎`. A bar in a cell's
 own text before the link, such as a bold `│`, counts as a border too,
-and the link splits in two there. Mending it needs the layout to mark
-its borders.
+and the link splits in two there. Fixing it needs the layout to mark its
+borders.
 
 Fixed already: a bar in the cell beside it, such as `` `│` ``, no
 longer splits the link, as the pager compares the column of the last
@@ -2311,11 +2305,11 @@ is as wide as the text.
 
 #### B18 Table rows in reading mode
 
-Reading mode knows only stripes, on or off: the text layout's `lines`,
-`indent` and `underline` styles of `table_rows` all become stripes
-there. `indent` and `underline` are about the text layout's wrapped
-lines and can stay its own; `lines` could draw lines between the rows
-in reading mode too. `table_style` works only in reading mode.
+Reading mode has only stripes, on or off: the text layout's `lines`, `indent`
+and `underline` styles of `table_rows` all become stripes there. `indent` and
+`underline` are about the text layout's wrapped lines and can stay its own;
+`lines` could draw lines between the rows in reading mode too. `table_style`
+works only in reading mode.
 
 #### B19 Two gaps in catching signals before the pager opens (fixed)
 
@@ -2329,15 +2323,15 @@ Both are older than the session work and were found in its final review.
   signal guard stays held until the pager's screen takes over. The pager
   lays the whole document out in between. A SIGINT, SIGTERM or SIGHUP that
   comes in then is noted, nobody reads it, and it is thrown away: the pager
-  opens and kiri ends with status 0 after `q`. Mending it: in the closure
-  that runs when the screen has caught the signals (`opening` in
-  `src/frontend/pager.rs`), raise the signal the guard noted before
-  dropping the guard.
+  opens and kiri ends with status 0 after `q`. The fix: in the closure that
+  runs when the screen has caught the signals (`opening` in
+  `src/frontend/pager.rs`), raise the signal the guard noted before dropping
+  the guard.
 - `wait_or_skip` switches the terminal to non-canonical mode without echo
   before the guard catches the signals. A signal in the few microseconds
   between ends kiri by its default action and leaves the terminal in that
-  mode. Mending it: catch first, then open the key reader, and release the
-  guard where there is no key reader.
+  mode. The fix: catch first, then open the key reader, and release the guard
+  where there is no key reader.
 
 #### B20 Code blocks in a language GitHub knows by another name are not highlighted (fixed)
 
@@ -2347,9 +2341,9 @@ or file extension (`find_syntax_by_token` in
 code, though GitHub highlights it. Seen: `shell`, the common name for
 shell commands in READMEs; `sh` and `bash` work. Other names to check
 the same way are `zsh`, `console`, `shellsession`, and languages
-syntect's set may lack altogether, such as TypeScript and TOML. Mending
-it: an alias table from GitHub's names to the bundled grammars, and a
-test that the names the docs and examples use all highlight.
+syntect's set may lack altogether, such as TypeScript and TOML. The fix: an
+alias table from GitHub's names to the bundled grammars, and a test that the
+names the docs and examples use all highlight.
 
 Fixed: kiri loads two-face's syntax set, which has 213 grammars, among
 them TOML and TypeScript, instead of syntect's bundled one. A fence's
@@ -2358,24 +2352,23 @@ from GitHub Linguist's `languages.yml`, then by syntect's own lookup,
 then in the table's file extensions. `shell`, `typescript`, `csharp`,
 `jsonc` and the file extensions such as `mjs` find their grammar there. A
 Linguist language gets a grammar only when the grammar's scope or name is
-the language's own, or when kiri says which grammar fits it, as for
-`shell` and Fortran; a grammar that lists one of the language's file
-extensions is not enough, so Prolog, COBOL and Smalltalk stay plain, as do VBA and Mojo, whose names are also
-extensions of Vim script and XML. The table never points to a hidden
-grammar, though syntect's own lookup may still find one by its name, such
-as `javadoc`. A file extension that several languages share goes to the
-most used of them, as a list in the generator decides, so `es` is
-JavaScript; where that language has no grammar, as for `spec` (RPM Spec)
-and `pro` (Prolog), the extension stays plain. A fence written with the
-language's name, such as `erlang`, gets that language's own grammar.
-kiri adds `console`, `shellsession`, `shell-session` and
-`shellscript` (commands with their output, shown with the Bash grammar),
-`containerfile`, `jsonl`, `dotenv`, `txt`, `proto3`, `h` (C, where syntect
-alone gives Objective-C) and `fs` (F#). `pwsh` is not among them, as
-two-face has no PowerShell grammar. The table is generated by an ignored
-test, and a test checks that every language the docs and examples fence
-is highlighted. The full build grew by about 0.6 MB and the minimal build
-by the same.
+the language's own, or when kiri itself assigns it one, as for `shell` and
+Fortran; a grammar that lists one of the language's file extensions is not
+enough, so Prolog, COBOL and Smalltalk stay plain, as do VBA and Mojo, whose
+names are also extensions of Vim script and XML. The table never points to a
+hidden grammar, though syntect's own lookup may still find one by its name,
+such as `javadoc`. A file extension that several languages share goes to the
+most used of them, as a list in the generator decides, so `es` is JavaScript;
+where that language has no grammar, as for `spec` (RPM Spec) and `pro`
+(Prolog), the extension stays plain. A fence written with the language's name,
+such as `erlang`, gets that language's own grammar. kiri adds `console`,
+`shellsession`, `shell-session` and `shellscript` (commands with their output,
+shown with the Bash grammar), `containerfile`, `jsonl`, `dotenv`, `txt`,
+`proto3`, `h` (C, where syntect alone gives Objective-C) and `fs` (F#). `pwsh`
+is not among them, as two-face has no PowerShell grammar. The table is
+generated by an ignored test, and a test checks that every language the docs
+and examples fence is highlighted. The full build grew by about 0.6 MB and the
+minimal build by the same.
 
 #### B21 `jobs_stopped_while_they_wait_never_start` fails now and then under load (fixed)
 
@@ -2399,17 +2392,16 @@ that tmux sends the focus event.
 #### B23 No loading bands on sixel
 
 While an image loads, kitty shows a moving band in its place. On sixel
-there is none: the status line tells the progress, as it does under tmux.
-The band was left out of 5.1.2 because it moves every tick, and xterm keeps
-only 16 sixel graphics: a slice drawn again takes a new place, and only
-scrolling off frees one, so a band would push the page's own images out
-the next time xterm redraws the window. That is reasoned from the spike's
-measurements, not tried. The first thing to do is to try a band in xterm
-and in foot, and see whether it flashes, is slow, or loses images. Whether
-animation playback (4.4) helps depends on how it redraws a frame, which
-needs the same measurement. The rule is one function,
-`Capabilities::places_bands`, so drawing bands on sixel is a change to it
-and to the writer.
+there is none: the status line shows the progress, as it does under tmux. The
+band was left out of 5.1.2 because it moves every tick, and xterm keeps only
+16 sixel graphics: a slice drawn again takes a new place, and only scrolling
+off frees one, so a band would push the page's own images out the next time
+xterm redraws the window. That is reasoned from the spike's measurements, not
+tried. The first thing to do is to try a band in xterm and in foot, and see
+whether it flashes, is slow, or loses images. Whether animation playback (4.4)
+helps depends on how it redraws a frame, which needs the same measurement. The
+rule is one function, `Capabilities::places_bands`, so drawing bands on sixel
+is a change to it and to the writer.
 
 When it is solved, the pager's tests choose by the rule `places_bands`
 and not by a test switch for the terminal (`on_sixel`): two byte-level
@@ -2570,12 +2562,12 @@ repaints), so the pictures of a kiri in a neighbour pane are erased until
 Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
 cause is measured with the tmux commands alone, not in a real terminal.
 
-#### B53 A view opened after a configuration change does not tell it
+#### B53 A view opened after a configuration change does not show the message about it
 
-What a changed configuration file tells is put on the documents open at
-that moment. A view opened later, such as a link followed, starts with
-the warnings of its own document only, so the message is not there
-while that view is on top. Read in the code, not seen in a terminal.
+The messages about a changed configuration file are put on the documents open
+at that moment. A view opened later, such as a link followed, starts with the
+warnings of its own document only, so the messages are not there while that
+view is on top. Read in the code, not seen in a terminal.
 
 #### B54 The share of a document at its footnotes is 0 %
 
