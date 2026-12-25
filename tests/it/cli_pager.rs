@@ -1089,8 +1089,9 @@ fn sends(frames: &[String]) -> usize {
 fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
     let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1000);
     let prepare = |dir: &std::path::Path| {
-        for name in ["a.png", "b.png"] {
-            png(&dir.join(name), 16, RED, long_ago);
+        // Two colours, as pictures of equal pixels are sent once for both.
+        for (name, colour) in [("a.png", RED), ("b.png", [0, 255, 0, 255])] {
+            png(&dir.join(name), 16, colour, long_ago);
         }
         let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
         std::fs::write(dir.join("images.md"), document).unwrap();

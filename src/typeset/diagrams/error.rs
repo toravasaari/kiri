@@ -48,9 +48,11 @@ pub enum DiagramError {
         code: i32,
         said: Option<String>,
     },
-    /// A signal stopped the program; `said` is as for `Exited`.
+    /// A signal stopped the program, the number of which is `signal`; `said`
+    /// is as for `Exited`.
     Signalled {
         program: String,
+        signal: i32,
         said: Option<String>,
     },
     /// The program wrote an image larger than the limit, which `limit`
@@ -102,8 +104,12 @@ impl fmt::Display for DiagramError {
                 write!(f, "{program} exited with status {code}")?;
                 said_after(f, said)
             }
-            DiagramError::Signalled { program, said } => {
-                write!(f, "{program} was stopped by a signal")?;
+            DiagramError::Signalled {
+                program,
+                signal,
+                said,
+            } => {
+                write!(f, "{program} was stopped by signal {signal}")?;
                 said_after(f, said)
             }
             DiagramError::TooLarge { program, limit } => {

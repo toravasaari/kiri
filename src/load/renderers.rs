@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::base::lock::lock;
 #[cfg(test)]
 use crate::diagrams::find;
 use crate::diagrams::{
@@ -109,7 +110,7 @@ fn render_in_parallel<R: Renderer + Sync + ?Sized>(
                         break;
                     };
                     let drawn = renderer.render(request);
-                    *results[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(drawn);
+                    *lock(&results[i]) = Some(drawn);
                     done();
                 }
             });

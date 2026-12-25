@@ -17,8 +17,8 @@ use std::sync::Arc;
 use image::{RgbaImage, imageops};
 
 use super::{
-    Command, Encoder, Overlays, Pages, Scaled, cells_of, counted, fit_frame, frame_of, held_of,
-    line_of, no_frames, selected_number,
+    Command, Encoder, Overlays, Pages, Scaled, canvas, cells_of, counted, fit_frame, frame_of,
+    held_of, line_of, no_frames, selected_number,
 };
 use crate::present::adapter::{
     Adapter as _, Cells, Identity, Plan, Play, Prepare, RowPlan, Slices,
@@ -301,10 +301,7 @@ impl Encoder {
                 Some(FramesJob::Image {
                     animation: Arc::clone(animation),
                     from: 0,
-                    canvas: (
-                        u32::from(size.columns) * u32::from(cell.0),
-                        u32::from(size.rows) * u32::from(cell.1),
-                    ),
+                    canvas: canvas(size, cell),
                     at: (i64::from(placement.at.0), i64::from(placement.at.1)),
                     size: (size.width, size.height),
                     selected: selected.map(|(rgb, rows)| (rgb, rows, cell.1)),

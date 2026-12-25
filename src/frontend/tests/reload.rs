@@ -92,17 +92,13 @@ fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
         .loads("b.png", Duration::from_millis(300), red_of(32));
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    // `a.png` and `b.png` are sent again, once they have loaded, for a file
-    // that is longer is another file whatever its time says; the terminal
-    // still holds `c.png` as it was. Meanwhile they show their alt text,
+    // `a.png` and `b.png` are sent again, once they have loaded, as one
+    // image: they are of the same pixels, and a file that is longer is
+    // another file whatever its time says. The terminal still holds
+    // `c.png` as it was. Meanwhile they show their alt text,
     // with the band, sent apart and placed over the screen, below it.
     let (widths, texts) = (sent_widths(&ran.out), ran.texts());
-    assert_eq!(
-        widths,
-        ["s=20", "s=20", "s=20", "s=40", "s=40"],
-        "{:?}",
-        ran.out
-    );
+    assert_eq!(widths, ["s=20", "s=40"], "{:?}", ran.out);
     for name in ["a", "b"] {
         let alt = format!("[image: {name}]");
         assert!(texts.iter().any(|text| text.contains(&alt)), "{texts:?}");

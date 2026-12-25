@@ -36,7 +36,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,7 @@ use super::failure::{Failure, How, failure};
 use super::limits::Limits;
 use super::protocol::{Answer, Drawn, Expect, FileIdentity, Request, Size, Source};
 use super::spawn::{self, Spawn};
+use crate::base::lock::lock;
 use crate::child::{Asked, Living};
 use crate::load::lane::consumer::{Ender, Waits};
 use crate::load::lane::{Lane, Step, Task};
@@ -761,11 +762,6 @@ impl Drop for Running {
         // Before the worker is reaped, so that its id is not killed after.
         drop(self.release());
     }
-}
-
-/// A lock of `mutex`, which a panic elsewhere does not poison.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@
 //! pdf.rs`), as this part is below the platform's `panics`.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use hayro::hayro_interpret::font::{FontData, FontQuery, Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::{BfString, CidFamily};
@@ -29,6 +29,7 @@ use image::RgbaImage;
 use skrifa::Font;
 
 use super::size::drawn_height;
+use crate::base::lock::lock;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
@@ -271,11 +272,6 @@ fn needs_its_font(unicode: Option<BfString>, drawn: u32, latin: Option<&Font>) -
         }
         Some(BfString::String(text)) => !text.chars().all(char::is_whitespace),
     }
-}
-
-/// A lock of `mutex`, which a panic of hayro's does not poison.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|held| held.into_inner())
 }
 
 /// The region of the font `query` asks for, if it is of one. A font whose
