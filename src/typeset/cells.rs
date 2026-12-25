@@ -1,6 +1,8 @@
 //! Which cells a piece of a link in pixels covers: the rule that reading mode's
 //! links use to find their cells, as functions of one piece and the size of a
-//! cell, and which of two links gets a cell both claim. Pure arithmetic, with no page or terminal in it. Tests: `props.rs`, `tests.rs`.
+//! cell. Which of two links gets a cell that both claim is defined here too.
+//! Pure arithmetic, with no page or terminal in it. Tests: `props.rs`,
+//! `tests.rs`.
 
 #[cfg(test)]
 mod props;

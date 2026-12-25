@@ -26,6 +26,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`block.rs`](../src/typeset/block.rs) | The table of the blocks of the shown documents, which gives each laid-out line the block it comes from. |
 | [`caps.rs`](../src/typeset/caps.rs) | What the output terminal can do, as plain data: the renderer and the pager take it as input, and `term` finds it out. |
 | [`cells.rs`](../src/typeset/cells.rs) | Which cells a piece of a link in pixels covers: the rule that reading mode's links use to find their cells, as functions of one piece and the size of a cell. Tests: `props.rs`, `tests.rs`. |
+| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
 | [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings as a flat list, and the heading the reader is in. Tests: `tests.rs`. |
@@ -242,6 +243,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
 | [`cache.rs`](../src/present/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
+| [`cells.rs`](../src/typeset/cells.rs) | Which cells a piece of a link in pixels covers: the rule that reading mode's links use to find their cells, as functions of one piece and the size of a cell. Tests: `props.rs`, `tests.rs`. |
 | [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
 | [`chosen.rs`](../src/present/chosen.rs) | The adapter of the terminal kiri draws on, chosen once by its graphics. Tests: `tests.rs`. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |
