@@ -695,9 +695,12 @@ impl DocumentState {
         };
         let seen = layout.seen();
         let mut all = links::of_document(edition, &self.animation, seen, layout.shown.links);
-        // A PDF has no other stops than those of its pages' links.
+        // The links of the pages come with their pictures, and join those of
+        // the documents in their order: a PDF alone has no others, a stream
+        // has those of its other files too.
         if layout.shown.pages.is_some() {
             all.extend(links::page_stops(seen));
+            all.sort_by(|a, b| a.range.start.cmp(&b.range.start));
         }
         all
     }

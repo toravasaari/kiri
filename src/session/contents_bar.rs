@@ -10,7 +10,7 @@ use crate::session::commands::{self, Action};
 use crate::session::edition::{Edition, Held};
 use crate::session::frame::Layout;
 use crate::session::outline::READING;
-use crate::session::pages::page_in_view;
+use crate::session::pages::{PageAt, page_in_view};
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::{Effect, Lines};
@@ -50,7 +50,7 @@ impl State {
         match target {
             Target::Top => self.go_to_target((file, None), from, layout),
             Target::Heading(id) => self.go_to_target((file, Some(&id)), from, layout),
-            Target::Page(page) => effects = self.jump_to_page(page, layout),
+            Target::Page(page) => effects = self.jump_to_page(PageAt { file, page }, layout),
             Target::Nowhere => self.told = Some(Told::new(NO_PAGE)),
         }
         if self.told.is_none() {
@@ -86,7 +86,7 @@ impl State {
             Target::Top => self.move_to((file, None), layout).is_ok(),
             Target::Heading(id) => self.move_to((file, Some(&id)), layout).is_ok(),
             Target::Page(page) => {
-                effects = self.preview_page(page, layout);
+                effects = self.preview_page(PageAt { file, page }, layout);
                 true
             }
             Target::Nowhere => false,
@@ -134,8 +134,8 @@ impl State {
 
     /// The entry of the contents the reader is in, with `layout` that of the
     /// document on top: the one that was jumped to from the bar while the
-    /// view has not moved. Else in the pages of a PDF, the entry of the page
-    /// that the status line numbers. Else the last heading on the screen when
+    /// view has not moved. Else in the pages of a PDF alone, the entry of the
+    /// page that the status line numbers. Else the last heading on the screen when
     /// the view is scrolled to the end of the document, or the last one at or
     /// above the top of the view.
     pub(crate) fn current_entry(&self, contents: &Contents, layout: &Layout) -> Option<usize> {
@@ -145,8 +145,11 @@ impl State {
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
         }
-        if let Some((page, _)) = page_in_view(layout) {
-            return contents.at_page(page);
+        // Of a PDF alone: a stream's entries are of files and headings.
+        if layout.shown.lone_pdf().is_some()
+            && let Some((at, _)) = page_in_view(layout)
+        {
+            return contents.at_page(at.page);
         }
         // The heading of the first line that is not under a sticky row.
         let first = view.uncovered().start;

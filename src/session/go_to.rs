@@ -10,6 +10,7 @@ use std::time::Instant;
 use crate::session::areas::Role;
 use crate::session::edition::documents;
 use crate::session::frame::Layout;
+use crate::session::pages::PageAt;
 use crate::session::reveal::{Seen, Show, bring};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
@@ -87,7 +88,7 @@ impl State {
             return Vec::new();
         }
         self.leave_bar_for_jump(layout);
-        self.jump_to_page(number - 1, layout)
+        self.jump_to_page(PageAt::lone(number - 1), layout)
     }
 
     /// From the contents bar, as Enter there: the focus goes to the

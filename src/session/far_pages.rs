@@ -16,7 +16,7 @@
 //! again.
 
 use crate::session::frame::Layout;
-use crate::session::pages::drawn_pdf;
+use crate::session::pages::{PageAt, drawn_pdf, page_of};
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::page_rows;
@@ -136,16 +136,22 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
     let end = view
         .left_over()
         .map_or(view.visible().end, |(line, _)| line + 1);
-    let start = go_back(lines.len(), layout.map, top, PAGES_AWAY);
-    let end = go_on(lines.len(), layout.map, end.max(top + 1), PAGES_AWAY);
+    let seen = (layout.shown.content, layout.map);
+    let start = go_back(lines.len(), seen, top, PAGES_AWAY);
+    let end = go_on(lines.len(), seen, end.max(top + 1), PAGES_AWAY);
     lines[start..end].iter().any(|line| line.stand_in > 0)
 }
 
-/// The page, as the index of its block, that line `line` shows a place of,
-/// from the map; `None` for a line that shows no place, as a blank line
-/// before a page that failed.
-pub(crate) fn page_on(map: &Map, line: usize) -> Option<usize> {
-    map.first_on(line).and_then(Pos::top_block)
+/// The page of `content` that line `line` shows a place of, from the map;
+/// `None` for a line that shows no page, as a blank line before a page that
+/// failed, or the text of a file among the PDFs.
+pub(crate) fn page_on(content: Content, map: &Map, line: usize) -> Option<PageAt> {
+    let pos = map.first_on(line)?;
+    page_of(content, pos)?;
+    Some(PageAt {
+        file: pos.file,
+        page: pos.top_block()?,
+    })
 }
 
 /// Which way [`walk`] goes through the lines.
@@ -156,29 +162,35 @@ enum Way {
 }
 
 /// The line where the `pages`-th page before the one `line` is in starts: a
-/// line that shows no place belongs to the page before it.
-fn go_back(count: usize, map: &Map, line: usize, pages: usize) -> usize {
-    walk(count, map, line, pages, Way::Back)
+/// line that shows no page belongs to the page before it.
+fn go_back(count: usize, seen: (Content, &Map), line: usize, pages: usize) -> usize {
+    walk(count, seen, line, pages, Way::Back)
 }
 
 /// The line after the `pages`-th page after the one that `line - 1` is in.
-fn go_on(count: usize, map: &Map, line: usize, pages: usize) -> usize {
-    walk(count, map, line, pages, Way::On)
+fn go_on(count: usize, seen: (Content, &Map), line: usize, pages: usize) -> usize {
+    walk(count, seen, line, pages, Way::On)
 }
 
 /// Walks from the boundary before line `line`, up for [`Way::Back`] and
 /// down for [`Way::On`], past `pages` changes of page, and gives the
 /// boundary it stops at, at most [`LOOK`] lines away.
-fn walk(count: usize, map: &Map, line: usize, pages: usize, way: Way) -> usize {
+fn walk(
+    count: usize,
+    (content, map): (Content, &Map),
+    line: usize,
+    pages: usize,
+    way: Way,
+) -> usize {
     let back = way == Way::Back;
     let first = if back { line } else { line - 1 };
     let mut at = line;
-    let mut block = page_on(map, first.min(count - 1));
+    let mut block = page_on(content, map, first.min(count - 1));
     let mut passed = 0;
     while (if back { at > 0 } else { at < count }) && at.abs_diff(line) < LOOK {
         // The line next across the boundary at `at`.
         let next = if back { at - 1 } else { at };
-        match (page_on(map, next), block) {
+        match (page_on(content, map, next), block) {
             (None, _) => {}
             (Some(other), Some(now)) if other != now => {
                 passed += 1;
