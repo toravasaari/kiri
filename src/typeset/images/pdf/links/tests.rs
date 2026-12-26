@@ -1,7 +1,7 @@
 use super::super::Pdf;
 use super::super::tests::{one_page, opened, pdf_of};
 use super::*;
-use crate::typeset::images::page_links::LONGEST_ADDRESS;
+use crate::typeset::images::page_links::{LONGEST_ADDRESS, WIDEST_FRAME};
 
 const EXAMPLE: &[u8] = include_bytes!("../../../../../examples/S11a-pdf.pdf");
 const BAD_LINKS: &[u8] = include_bytes!("../../../../../tests/fixtures/pdf/bad-links.pdf");
@@ -202,7 +202,7 @@ fn a_link_has_the_frame_it_asks_for() {
     assert_eq!(frame("/BS << /W 3 >> /Border [0 0 0]"), line(3.0, black));
     assert_eq!(frame("/BS << /S /U >> /Border [0 0 0]"), line(1.0, black));
     assert_eq!(frame("/BS << /W 0 >>"), None);
-    assert_eq!(frame("/BS << /W 1000 >>"), line(WIDEST_LINE, black));
+    assert_eq!(frame("/BS << /W 1000 >>"), line(WIDEST_FRAME, black));
     // Grey, RGB, CMYK, none, and out of range.
     assert_eq!(frame("/C [0.2]"), line(1.0, [51; 3]));
     assert_eq!(frame("/C [1 0 0.2]"), line(1.0, [255, 0, 51]));

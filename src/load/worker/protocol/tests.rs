@@ -609,6 +609,18 @@ fn an_address_of_the_web_or_of_mail_alone_is_taken() {
 }
 
 #[test]
+fn a_frame_wider_than_the_worker_writes_is_refused() {
+    let is_refused = |width: &str| {
+        let line = format!("{width}:000000 1 1 2 3 4 page 7\n");
+        links_refused(1, line.as_bytes())
+    };
+    assert!(!is_refused("36"));
+    for width in ["36.5", "1000000", "inf"] {
+        assert!(is_refused(width), "{width}");
+    }
+}
+
+#[test]
 fn a_header_of_links_that_claims_too_much_is_refused_before_its_body() {
     for header in [
         "LINKS 10 0\n".to_owned(),

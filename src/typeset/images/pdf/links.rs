@@ -18,7 +18,7 @@ use hayro::kurbo::{Affine, Rect};
 
 use super::destinations::{Action, Destinations, NAMES_TIME, action, resolved};
 use crate::typeset::images::page_links::{
-    LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, takes_address,
+    LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, WIDEST_FRAME, takes_address,
 };
 
 /// The most annotations of a page that are looked at, links or not.
@@ -35,9 +35,6 @@ const SLACK: f64 = 1.0;
 
 /// The width in points of the line of a frame that gives none.
 const LINE: f32 = 1.0;
-
-/// The widest line of a frame in points: half an inch.
-const WIDEST_LINE: f32 = 36.0;
 
 /// The flags of an annotation that is not shown on a screen, as hayro takes
 /// them: Hidden and NoView.
@@ -180,7 +177,7 @@ fn frame(annotation: &Dict<'_>) -> Option<LinkFrame> {
         Some(style) => style.get::<f32>("W"),
         None => (annotation.get::<Array<'_>>("Border")).and_then(|it| it.iter::<f32>().nth(2)),
     };
-    let width = width.unwrap_or(LINE).min(WIDEST_LINE);
+    let width = width.unwrap_or(LINE).min(WIDEST_FRAME);
     let colour = colour(annotation)?;
     (width > 0.0).then_some(LinkFrame { width, colour })
 }

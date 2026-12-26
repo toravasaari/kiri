@@ -18,6 +18,10 @@ pub const MOST_PIECES: usize = 100;
 /// out: cut, it would go elsewhere.
 pub const LONGEST_ADDRESS: usize = 2048;
 
+/// The widest line of a frame in points: the worker cuts a wider one to it, and
+/// the pager refuses one.
+pub const WIDEST_FRAME: f32 = 36.0;
+
 /// Whether a link to `address` is taken: one of the web or of mail, of at
 /// most [`LONGEST_ADDRESS`] bytes. It goes to the terminal, so one with a
 /// control character is not. Both sides of the protocol ask this.
@@ -75,7 +79,7 @@ impl LinkTarget {
 /// The frame a PDF asks for around a link.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkFrame {
-    /// The width of its line in points, above 0.
+    /// The width of its line in points, above 0 and at most [`WIDEST_FRAME`].
     pub width: f32,
     /// Its colour: red, green and blue.
     pub colour: [u8; 3],

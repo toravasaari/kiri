@@ -56,7 +56,8 @@ use image::RgbaImage;
 
 use crate::typeset::fonts::Region;
 use crate::typeset::images::page_links::{
-    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, takes_address,
+    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, WIDEST_FRAME,
+    takes_address,
 };
 
 /// The number of this protocol, the worker's first argument: a worker that
@@ -558,7 +559,9 @@ fn link_frame(word: &str) -> Option<LinkFrame> {
     let digits = colour.len() == 6 && colour.bytes().all(|b| b.is_ascii_hexdigit());
     let part = |from: usize| u8::from_str_radix(colour.get(from..from + 2)?, 16).ok();
     let colour = [part(0)?, part(2)?, part(4)?];
-    (digits && width.is_finite() && width > 0.0).then_some(LinkFrame { width, colour })
+    // NaN and infinity are outside the range too.
+    let widths = width > 0.0 && width <= WIDEST_FRAME;
+    (digits && widths).then_some(LinkFrame { width, colour })
 }
 
 /// Why an answer `kind`, which comes before one of `follows`, is refused
