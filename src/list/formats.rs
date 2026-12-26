@@ -8,6 +8,19 @@ use image::ImageFormat;
 
 use crate::typeset::input;
 
+/// The usual name of a raster format: its own name in lower case, when that
+/// is one of its extensions and no longer than the first, such as `pnm` for
+/// PNM; otherwise the first extension, such as `jpg` for JPEG.
+fn usual_name(format: ImageFormat) -> Option<&'static str> {
+    let extensions = format.extensions_str();
+    let first = *extensions.first()?;
+    let own = format!("{format:?}").to_lowercase();
+    match extensions.iter().find(|extension| **extension == own) {
+        Some(extension) if extension.len() <= first.len() => Some(extension),
+        _ => Some(first),
+    }
+}
+
 /// The names `--format` takes, with the phrase of each: the table's
 /// formats in its order, then the image rows the help leaves out, then the
 /// raster image formats this build decodes, by their usual extension. A
@@ -15,7 +28,7 @@ use crate::typeset::input;
 fn entries() -> Vec<(&'static str, Option<&'static str>)> {
     let images = ImageFormat::all()
         .filter(ImageFormat::reading_enabled)
-        .filter_map(|format| format.extensions_str().first().copied())
+        .filter_map(usual_name)
         .map(|name| (name, None));
     let hidden = input::hidden_image_names().map(|name| (name, None));
     input::listed().chain(hidden).chain(images).collect()
@@ -61,6 +74,21 @@ fn write_document(out: &mut String) -> std::fmt::Result {
 mod tests {
     use super::*;
 
+    /// The whole list of names, with each raster image named by its usual
+    /// extension: `jpg` for JPEG, `tiff` for TIFF and `pnm` for PNM. A change
+    /// in what the crate calls a format shows here.
+    #[test]
+    fn the_names_are_the_usual_ones() {
+        let names: Vec<&str> = entries().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(
+            names,
+            [
+                "markdown", "csv", "tsv", "text", "image", "pdf", "mermaid", "math", "svg", "gif",
+                "ico", "jpg", "png", "bmp", "tiff", "tga", "pnm", "webp", "qoi",
+            ]
+        );
+    }
+
     /// svg is a picture that `--format` takes and kiri draws, though the help
     /// leaves it out, so the list has it too.
     #[test]
@@ -83,7 +111,7 @@ mod tests {
     fn every_decodable_image_format_is_listed_once() {
         let names: Vec<&str> = entries().into_iter().map(|(name, _)| name).collect();
         for format in ImageFormat::all().filter(ImageFormat::reading_enabled) {
-            let first = format.extensions_str()[0];
+            let usual = usual_name(format).unwrap();
             assert_eq!(
                 names.iter().filter(|name| **name == first).count(),
                 1,
