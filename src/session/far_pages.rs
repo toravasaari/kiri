@@ -63,7 +63,7 @@ pub(crate) fn near_of(
     if !has_drawn_pages(content, inputs) {
         return None;
     }
-    let blocks = Blocks::of(content);
+    let blocks = AllBlocks::of(content);
     let last = blocks.len.checked_sub(1)?;
     // The block the window starts at, how many rows into it, and whether the
     // window is at the end of the documents, where it starts as far up as
@@ -124,14 +124,14 @@ pub(crate) fn near_of(
 }
 
 /// The blocks of the documents of a view, one list in the order of the files.
-struct Blocks<'a> {
+struct AllBlocks<'a> {
     documents: Vec<&'a Document>,
     /// The number of the blocks before those of each file.
     starts: Vec<usize>,
     len: usize,
 }
 
-impl<'a> Blocks<'a> {
+impl<'a> AllBlocks<'a> {
     fn of(content: Content<'a>) -> Self {
         let documents = documents(content);
         let mut len = 0;
