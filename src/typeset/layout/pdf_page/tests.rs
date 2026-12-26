@@ -168,17 +168,20 @@ fn a_cell_of_two_links_is_one_of_them_and_both_are_carried() {
 
 #[test]
 fn a_stand_in_of_a_far_page_carries_its_links() {
-    let mut inputs = inputs(100);
-    // Rows 12 and 13 of the page: the second line of 10 rows.
-    set(&mut inputs, 1, vec![link(&[(75.0, 180.0, 150.0, 210.0)])]);
-    inputs.near_pages = Some(NearPages {
-        pages: 2..=2,
-        rows: 10,
-    });
-    let (lines, map) = laid(&pages(2), &inputs);
-    assert_eq!(lines[1].stand_in, 10);
-    assert_eq!(carried(&lines), [(1, 0, 12, 10..20), (1, 0, 13, 10..20)]);
-    assert_eq!(shown(&lines, &map, 0), [1]);
+    // Rows 12 and 13 of 21 at 100 %; at 50 %, where the page is 40 columns
+    // and 11 rows, row 6.
+    for (zoom, rows, claims) in [
+        (100, 10, vec![(1, 0, 12, 10..20), (1, 0, 13, 10..20)]),
+        (50, 4, vec![(1, 0, 6, 5..10)]),
+    ] {
+        let mut inputs = inputs(zoom);
+        set(&mut inputs, 1, vec![link(&[(75.0, 180.0, 150.0, 210.0)])]);
+        inputs.near_pages = Some(NearPages { pages: 2..=2, rows });
+        let (lines, map) = laid(&pages(2), &inputs);
+        assert_eq!(lines[1].stand_in, rows, "{zoom}");
+        assert_eq!(carried(&lines), claims, "{zoom}");
+        assert_eq!(shown(&lines, &map, 0), [1], "{zoom}");
+    }
 }
 
 #[test]
