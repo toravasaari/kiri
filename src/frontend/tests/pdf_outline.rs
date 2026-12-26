@@ -298,6 +298,30 @@ fn t_reads_an_outline_that_came_late_and_opens_the_bar_then() {
 }
 
 #[test]
+fn a_second_t_lets_go_of_a_bar_that_waits_for_the_outline() {
+    let dir = Scratch::new("pdf-outline");
+    let once = dir.join("once");
+    let late = format!(
+        "if [ ! -e {once} ]; then touch {once}; sleep 0.6; fi; {}",
+        by_twos(),
+        once = once.display()
+    );
+    let waiting = |keys: &[(u64, &str)]| {
+        let sim = shown(120, &worker(&dir, &late)).slices_take(UNDER_WAY);
+        let sim = keys.iter().fold(sim, |sim, (at, key)| sim.keys(*at, key));
+        let _ = std::fs::remove_file(&once);
+        run(sim.keys(9000, "q"))
+    };
+    let ran = waiting(&[(2000, "T"), (2300, "T")]);
+    let last = ran.shown().last().unwrap().text();
+    assert!(!last.contains("Alpha"), "{last}");
+    assert!(!last.contains("reading the contents"), "{last}");
+    // And a third one opens it again.
+    let ran = waiting(&[(2000, "T"), (2300, "T"), (2600, "T")]);
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+}
+
+#[test]
 fn a_late_outline_opens_a_bar_that_is_set_to_show() {
     let dir = Scratch::new("pdf-outline");
     let late = format!("if [ $number = 0 ]; then sleep 0.4; fi; {}", by_twos());

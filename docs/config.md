@@ -743,7 +743,8 @@ page the status line shows, or the one you jumped to until you move. The
 bookmarks that the PDF keeps closed start folded. A PDF without bookmarks has
 no bar. A long list comes a part at a time while the bar shows,
 with `…` as its last row until it is whole. If the bookmarks take long to read,
-`auto` leaves the bar closed, and `T` or `t` opens it.
+`auto` leaves the bar closed, and `T` or `t` opens it when some of them are
+read; `T` again takes that back.
 
 The mouse works on the bar when the pager has it (see `mouse` above). The
 wheel over the bar scrolls its list without moving the selection or the

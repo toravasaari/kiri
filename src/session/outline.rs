@@ -24,6 +24,11 @@ impl Edition {
     pub(super) fn reads_on(&self) -> bool {
         self.contents.is_partial() && !self.rest_lost
     }
+
+    /// Whether it has no contents yet, and they can be read.
+    pub(super) fn is_unread(&self) -> bool {
+        self.contents.entries().is_empty() && self.reads_on()
+    }
 }
 
 impl State {
@@ -41,6 +46,14 @@ impl State {
         // late, so nothing is read for it.
         let shown = read > 0 || self.sidebar.visibility == Visibility::Open;
         (shown && self.sidebar.width(columns, true) > 0).then_some(read)
+    }
+
+    /// Whether the bar is to open in a window of `columns` as soon as some of
+    /// the outline is read.
+    pub(super) fn waits_for_outline(&self, columns: u16) -> bool {
+        self.sidebar.visibility == Visibility::Open
+            && self.sidebar.width(columns, true) > 0
+            && (self.document().edition.as_ref()).is_some_and(Edition::is_unread)
     }
 
     /// Takes in a slice of the outline that `read` has from the end of what

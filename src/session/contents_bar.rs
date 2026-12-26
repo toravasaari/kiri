@@ -218,8 +218,9 @@ impl State {
         }
     }
 
-    /// Answers `T`: hides the contents bar when it shows, and otherwise
-    /// opens it, as long as the window leaves the document 40 columns.
+    /// Answers `T`: hides the contents bar when it shows, or no longer waits
+    /// for the outline to open it, and otherwise opens it, as long as the
+    /// window leaves the document 40 columns.
     pub(super) fn toggle_contents(&mut self, layout: &mut Layout) -> Vec<Effect> {
         if layout.status.contents > 0 {
             if self.key_area == Role::Contents {
@@ -228,6 +229,10 @@ impl State {
             self.sidebar.visibility = Visibility::Closed;
             self.key_area = Role::Document;
             return vec![Effect::Relayout { reuse: false }];
+        }
+        if self.waits_for_outline(layout.status.width) {
+            self.sidebar.visibility = Visibility::Closed;
+            return Vec::new();
         }
         self.open_contents(layout)
     }
@@ -261,7 +266,7 @@ impl State {
     pub(super) fn open_contents(&mut self, layout: &Layout) -> Vec<Effect> {
         let edition = self.document().edition.as_ref();
         let listed = edition.is_some_and(|edition| !edition.contents.entries().is_empty());
-        let unread = !listed && edition.is_some_and(Edition::reads_on);
+        let unread = edition.is_some_and(Edition::is_unread);
         if !listed && !unread {
             self.told = Some(Told::new(NO_HEADINGS));
             return Vec::new();
