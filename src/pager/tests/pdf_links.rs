@@ -6,10 +6,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::opening::{BACKSPACE, click};
 use super::pdf_ahead::{
     A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_terminal, drive_window, pages_tall,
 };
-use super::pdf_place::{arriving, number as page_of, rested, top};
+use super::pdf_place::{arriving, arriving_with, number as page_of, rested, top, tops};
 use super::pdf_zoom::text;
 use super::sidebar::status_of;
 use super::*;
@@ -36,20 +37,10 @@ fn link() -> PageLink {
 /// Has each page that is asked for come at the next read, page 1 with its
 /// link.
 fn links_come(terminal: &mut Fake, asked: &Expecting) {
-    let asked = asked.clone();
-    terminal.hook = Some(Box::new(move |_| {
-        for (key, arrival) in asked.0.borrow_mut().drain(..) {
-            if arrival.stopped() {
-                continue;
-            }
-            let links = match super::pdf_ahead::number(&key) {
-                1 => vec![link()],
-                _ => Vec::new(),
-            };
-            let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
-            arrival.come_as(Ok(Loaded::Page { picture, links }));
-        }
-    }));
+    arriving_with(terminal, asked, |number| match number {
+        1 => vec![link()],
+        _ => Vec::new(),
+    });
 }
 
 /// The frames of a PDF in a window of 120 columns as the reader goes to its
@@ -82,11 +73,6 @@ fn zoomed_and_narrowed(pictures: fn(&mut Fake, &Expecting)) -> Vec<Seen> {
 
 #[test]
 fn a_link_on_the_top_row_leaves_the_place_as_it_is_through_a_zoom_and_a_narrower_window() {
-    let tops = |seen: &[Seen]| {
-        let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
-        tops.dedup();
-        tops
-    };
     let linked = zoomed_and_narrowed(links_come);
     let on_link = (linked.iter())
         .find(|seen| top(seen).as_deref() == Some("p1 r2"))
@@ -188,7 +174,6 @@ fn a_reread_keeps_the_place_on_a_row_with_a_link() {
 const TAB: &[u8] = b"\t";
 const SHIFT_TAB: &[u8] = b"\x1b[Z";
 const ENTER: &[u8] = b"\r";
-const BACKSPACE: &[u8] = b"\x7f";
 
 /// A link to `target` on the row whose top is `top` points down the page,
 /// over the columns of `left` to `left + 75` points.
@@ -228,29 +213,13 @@ fn following_pages(
         .collect();
     let window = (text(COLUMNS), (COLUMNS, ROWS));
     let come = move |terminal: &mut Fake, asked: &Expecting| {
-        let asked = asked.clone();
-        terminal.hook = Some(Box::new(move |_| {
-            for (key, arrival) in asked.0.borrow_mut().drain(..) {
-                if arrival.stopped() {
-                    continue;
-                }
-                let links = match super::pdf_ahead::number(&key) {
-                    1 => links.clone(),
-                    _ => Vec::new(),
-                };
-                let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
-                arrival.come_as(Ok(Loaded::Page { picture, links }));
-            }
-        }));
+        let links = links.clone();
+        arriving_with(terminal, asked, move |number| match number {
+            1 => links.clone(),
+            _ => Vec::new(),
+        });
     };
     drive_files(&document, files, window, &typed, None, come, || {}).0
-}
-
-/// The pages at the top of the window in turn, as `p1 r0`.
-fn tops(seen: &[Seen]) -> Vec<String> {
-    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
-    tops.dedup();
-    tops
 }
 
 /// Which of `marks` the status line shows in turn, a frame with none left
@@ -571,28 +540,20 @@ fn a_changes_the_marks_of_the_links_on_the_pages_in_view_without_asking_the_work
     let asked: Rc<RefCell<Vec<usize>>> = Rc::default();
     let record = asked.clone();
     let come = move |terminal: &mut Fake, expecting: &Expecting| {
-        let (expecting, record) = (expecting.clone(), record.clone());
-        terminal.hook = Some(Box::new(move |_| {
-            for (key, arrival) in expecting.0.borrow_mut().drain(..) {
-                if arrival.stopped() {
-                    continue;
-                }
-                let number = super::pdf_ahead::number(&key);
-                record.borrow_mut().push(number);
-                let links = match number {
-                    1 => vec![PageLink {
-                        frame: Some(LinkFrame {
-                            width: 2.0,
-                            colour: [0, 255, 0],
-                        }),
-                        ..link()
-                    }],
-                    _ => Vec::new(),
-                };
-                let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
-                arrival.come_as(Ok(Loaded::Page { picture, links }));
+        let record = record.clone();
+        arriving_with(terminal, expecting, move |number| {
+            record.borrow_mut().push(number);
+            match number {
+                1 => vec![PageLink {
+                    frame: Some(LinkFrame {
+                        width: 2.0,
+                        colour: [0, 255, 0],
+                    }),
+                    ..link()
+                }],
+                _ => Vec::new(),
             }
-        }));
+        });
     };
     let typed: [&[u8]; 5] = [b"x", b"x", b"A", b"x", b"q"];
     let (terminal, _) = drive_terminal(&document, None, window, &typed, None, come, || {});
@@ -641,9 +602,4 @@ fn the_box_of_the_selected_link_that_kitty_lost_is_sent_again_with_no_key() {
     assert_eq!(sends(&[&lost]), 2);
     // As any image: three tries, and no more.
     assert_eq!(sends(&[&lost, &lost, &lost, &lost, &lost]), 4);
-}
-
-/// The left button pressed and let go at `column` of `row`, counted from 1.
-fn click(column: u16, row: u16) -> Vec<u8> {
-    format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m").into_bytes()
 }

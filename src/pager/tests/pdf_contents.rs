@@ -4,7 +4,7 @@
 //! among headings.
 
 use super::pdf_ahead::{A4_HEIGHT, ROWS, pages_tall, planner};
-use super::pdf_place::{arriving, number, rested, top};
+use super::pdf_place::{arriving, number, rested, tops};
 use super::pdf_zoom::text;
 use super::sidebar::{click, marked, status_of};
 use super::*;
@@ -69,13 +69,6 @@ fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) ->
     drop(driver);
     loads.halt();
     terminal.seen().to_vec()
-}
-
-/// The page at the top of the window on each frame, once while it stays.
-fn tops(seen: &[Seen]) -> Vec<String> {
-    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
-    tops.dedup();
-    tops
 }
 
 #[test]
