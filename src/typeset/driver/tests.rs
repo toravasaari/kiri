@@ -957,6 +957,27 @@ fn a_loading_band_goes_on_the_last_stretch_and_covers_the_lines_above_it_in_the_
 }
 
 #[test]
+fn a_loading_band_is_on_the_bottom_row_of_its_block_and_not_on_the_notice_below_it() {
+    use crate::typeset::images::{ImageKey, Placeholder, Source};
+    let code = "graph TD\n".to_owned() + &"  A --> B\u{200B}\n".repeat(300);
+    let document = code_block(Some("mermaid"), &code, false);
+    let mut inputs = inputs();
+    let key = inputs.drawn(ImageKey::rendered("mermaid", &code));
+    // An image without size is not placed, so the code is shown.
+    let empty = Source::Raster((image::RgbaImage::new(0, 0)).into());
+    inputs.images.wait(key, Placeholder::Old(empty));
+    let whole = cut(&document, &inputs, usize::MAX);
+    let last = whole.lines.len() - 1;
+    assert!(text(&whole.lines[last].spans).starts_with('⚠'));
+    // The band covers the lines above it, the first of the block included.
+    let loading: Vec<(usize, usize)> = (whole.lines.iter().enumerate())
+        .filter_map(|(at, line)| Some((at, line.loading.as_ref()?.above)))
+        .collect();
+    assert_eq!(loading, [(last - 1, last - 1)]);
+    assert_stretches_equal_whole(&document, &inputs, 100);
+}
+
+#[test]
 fn a_range_across_two_stretches_is_found_as_in_the_block_whole() {
     use crate::typeset::locate::Map;
     use crate::typeset::position::Pos;

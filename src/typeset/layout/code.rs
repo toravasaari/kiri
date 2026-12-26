@@ -228,8 +228,8 @@ impl Layout<'_> {
     }
 
     /// What goes after the last line of a code block `width` cells wide: why
-    /// it was not drawn as a diagram, which characters are marked in it, and
-    /// the band that shows that it is loading. `before` is the number of
+    /// it was not drawn as a diagram, the band that shows that it is loading,
+    /// and which characters are marked in it. `before` is the number of
     /// lines the block has above `lines`, which are those of its last stretch.
     pub(super) fn code_end(
         &self,
@@ -239,7 +239,6 @@ impl Layout<'_> {
         lines: &mut Vec<Line>,
     ) {
         lines.extend(self.render_error(language, code, width));
-        lines.extend(self.code_notices(code, whole_file, width));
         if let Some(language) = language {
             let key = ImageKey::diagram(language, code, self.looks.diagram_look(), self.keys);
             self.loading_band(&key, width, lines);
@@ -248,6 +247,8 @@ impl Layout<'_> {
                 loading.above += before;
             }
         }
+        // Below the band, which is drawn over the last line it is given.
+        lines.extend(self.code_notices(code, whole_file, width));
     }
 
     /// The top padding line of a code block `width` cells wide, with
