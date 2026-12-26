@@ -184,7 +184,10 @@ fn a_stand_in_of_a_far_page_carries_its_links() {
     ] {
         let mut inputs = inputs(zoom);
         set(&mut inputs, 1, vec![link(&[(75.0, 180.0, 150.0, 210.0)])]);
-        inputs.near_pages = Some(NearPages { pages: 2..=2, rows });
+        inputs.near_pages = Some(NearPages {
+            pages: (0, 2)..=(0, 2),
+            rows,
+        });
         let (lines, map) = laid(&pages(2), &inputs);
         assert_eq!(lines[1].stand_in, rows, "{zoom}");
         assert_eq!(carried(&lines), claims, "{zoom}");
@@ -410,7 +413,7 @@ fn a_stand_in_of_a_far_page_has_no_frames() {
     set(&mut inputs, 1, vec![framed_link(&[WORD], 3.0)]);
     drawn(&mut inputs);
     inputs.near_pages = Some(NearPages {
-        pages: 2..=2,
+        pages: (0, 2)..=(0, 2),
         rows: 10,
     });
     let (lines, _) = laid(&pages(2), &inputs);

@@ -102,10 +102,10 @@ fn other_near_pages_lay_the_pdfs_out_again() {
         })
     };
     let mut inputs = inputs(false);
-    inputs.near_pages = near(1..=2);
+    inputs.near_pages = near((1, 1)..=(1, 2));
     let mut layouts = ended(&files, &inputs);
     assert!(layouts.near_kept(Sheet::Base, &inputs.caps).is_none());
-    inputs.near_pages = near(4..=5);
+    inputs.near_pages = near((1, 4)..=(1, 5));
     let begun = driver::layouts_begun();
     let laid = next(&mut layouts, &files, &inputs, None);
     assert_eq!(driver::layouts_begun(), begun, "no layout is begun");

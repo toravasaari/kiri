@@ -215,7 +215,7 @@ impl World {
             }
             Change::Near(from, to) => {
                 self.near = Some(NearPages {
-                    pages: *from..=*to,
+                    pages: (0, *from)..=(count - 1, *to),
                     rows: 20,
                 });
                 inputs.near_pages = self.near.clone();

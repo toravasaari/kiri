@@ -185,3 +185,22 @@ fn the_entry_of_the_contents_is_the_file_while_a_page_of_it_is_in_view() {
     let rows = ["a.md", "", "p.pdf"];
     assert_eq!(marked(last, &rows), ["p.pdf"], "{}", last.text());
 }
+
+#[test]
+fn moving_far_through_a_stream_of_long_pdfs_never_shows_a_stand_in() {
+    let files = [pdf("p", &[PORTRAIT; 12]), pdf("q", &[PORTRAIT; 12])];
+    let mut keys: Vec<&[u8]> = vec![b"\x1b[F"];
+    keys.extend(std::iter::repeat_n(PAGE_UP, 25));
+    keys.push(b"\x1b[H");
+    keys.extend(std::iter::repeat_n(PAGE_DOWN, 40));
+    let seen = drive_stream(&files, 120, &keys, arriving);
+    for (frame, seen) in seen.iter().enumerate() {
+        let rows: Vec<String> = seen.rows.iter().map(|row| row.text()).collect();
+        let rows = &rows[..rows.len() - 1];
+        let blank = |row: &String| row.trim().is_empty();
+        // A far page is a window of blank rows; the header of a file and the
+        // blank line before it are no more than two.
+        let stands_in = rows.windows(3).any(|three| three.iter().all(blank));
+        assert!(!stands_in, "frame {frame}: {}", seen.text());
+    }
+}

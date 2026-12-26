@@ -96,7 +96,7 @@ impl Layout<'_> {
             // height, which no picture is drawn on.
             if let Some(near) = self
                 .near_pages
-                .filter(|near| !near.pages.contains(&page.number))
+                .filter(|near| !near.pages.contains(&(self.document, page.number)))
             {
                 return stand_ins(page_rows(page.points(), room), near.rows, &claims);
             }
