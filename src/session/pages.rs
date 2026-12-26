@@ -95,6 +95,8 @@ impl State {
         let left = doc.page_place(layout);
         let view = doc.view;
         doc.go_to_page(number, layout);
+        // A jump ends the reader's own scroll of the bar.
+        doc.bar.clear_free_scroll();
         if let Some(place) = left {
             // A lone PDF has one file, the first.
             self.history.push(Back {

@@ -4,13 +4,14 @@
 //! among headings.
 
 use super::pdf_ahead::{A4_HEIGHT, ROWS, pages_tall, planner};
-use super::pdf_place::{arriving, number, rested, tops};
+use super::pdf_place::{arriving, arriving_with, number, rested, tops};
 use super::pdf_zoom::text;
 use super::sidebar::{click, marked, status_of};
 use super::*;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
 use crate::typeset::contents::{Contents, Given};
+use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 
 /// The frames of a PDF of three pages in a window of 120 columns, with the
 /// entries `One` (page 1), `Two` (page 2), `Lost` (no page) and `Three`
@@ -28,6 +29,18 @@ fn listed(preview: bool, typed: &[&[u8]]) -> Vec<Seen> {
 
 /// [`listed`] with `entries` in the bar, each its text and its page.
 fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) -> Vec<Seen> {
+    listing_on(entries, preview, typed, None, arriving)
+}
+
+/// [`listing`] with `files` to read the document again from, and the pages
+/// coming as `pictures` has them.
+fn listing_on(
+    entries: &[(&str, Option<usize>)],
+    preview: bool,
+    typed: &[&[u8]],
+    files: Option<&mut dyn SourceFiles>,
+    pictures: impl FnOnce(&mut Fake, &Expecting),
+) -> Vec<Seen> {
     let document = pages_tall(3, A4_HEIGHT);
     let keys = rested(typed);
     let keys: Vec<&[u8]> = [b"x".as_slice()]
@@ -37,9 +50,10 @@ fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) ->
         .collect();
     let runner = Expecting::default();
     let mut terminal = Fake::new(120, ROWS, &keys);
-    arriving(&mut terminal, &runner);
+    pictures(&mut terminal, &runner);
     let options = Options {
         planner: Some(planner()),
+        files,
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(runner));
@@ -192,4 +206,40 @@ fn a_page_number_typed_in_the_bar_is_not_undone_by_escape_and_backspace_goes_bac
             "{preview}"
         );
     }
+}
+
+/// Has each page come with page 1's one link, to page 3.
+fn linked(terminal: &mut Fake, asked: &Expecting) {
+    arriving_with(terminal, asked, |number| match number {
+        1 => vec![PageLink {
+            pieces: vec![Piece {
+                left: 75.0,
+                top: 30.0,
+                right: 150.0,
+                bottom: 48.0,
+            }],
+            target: LinkTarget::Page(3),
+            frame: None,
+        }],
+        _ => Vec::new(),
+    });
+}
+
+#[test]
+fn a_followed_link_brings_the_current_entry_back_into_view_in_a_scrolled_bar() {
+    let names: Vec<String> = (0..40).map(|n| format!("E{n:02}")).collect();
+    let entries: Vec<(&str, Option<usize>)> = (names.iter().enumerate())
+        .map(|(n, name)| (name.as_str(), [Some(0), Some(2)].get(n).copied().flatten()))
+        .collect();
+    let wheel: &[u8] = b"\x1b[<65;5;4M";
+    let typed = [wheel, wheel, wheel, wheel, wheel, wheel, b"\t", b"\r", b""];
+    let seen = listing_on(&entries, false, &typed, None, linked);
+    let last = seen.last().unwrap();
+    assert_eq!(tops(&seen).last().map(String::as_str), Some("p3 r0"));
+    // The entry of page 3 has the mark of the current one on its row.
+    let marked = (last.rows.iter()).any(|row| {
+        let row = row.text();
+        row.starts_with('▌') && row.contains("E01")
+    });
+    assert!(marked, "{}", last.text());
 }
