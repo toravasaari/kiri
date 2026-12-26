@@ -10,6 +10,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use hayro::hayro_syntax::Pdf as Document;
@@ -32,6 +33,37 @@ const MOST_BYTES: usize = 64_000_000;
 /// take milliseconds, and a request has 10 s of CPU time in all. Of a
 /// document with 100 000 names the reading takes well under a second.
 pub(super) const NAMES_TIME: Duration = Duration::from_secs(2);
+
+/// The most items after its page that tell where on it a destination is: the
+/// kind of view and up to four numbers.
+const MOST_VIEW: usize = 5;
+
+/// A number made of the destination `destination` of `pdf`, which goes to the
+/// page `page`: of its name, or of the page and where on it. Two links of a
+/// document have the same number when they are written to go to the same
+/// place.
+pub(super) fn spot(pdf: &Document, destination: &Object<'_>, page: usize) -> u64 {
+    let mut hash = DefaultHasher::new();
+    match destination {
+        Object::Name(name) => (1u8, name.as_ref()).hash(&mut hash),
+        Object::String(name) => (2u8, name.as_bytes()).hash(&mut hash),
+        other => {
+            (3u8, page).hash(&mut hash);
+            let view = match other {
+                Object::Array(array) => Some(array.raw_iter().skip(1).take(MOST_VIEW)),
+                _ => None,
+            };
+            for item in view.into_iter().flatten() {
+                match resolved(pdf, item) {
+                    Some(Object::Name(kind)) => (1u8, kind.as_ref()).hash(&mut hash),
+                    Some(Object::Number(at)) => (2u8, at.as_f64().to_bits()).hash(&mut hash),
+                    _ => 3u8.hash(&mut hash),
+                }
+            }
+        }
+    }
+    hash.finish()
+}
 
 /// What a link or a bookmark does, of what kiri follows.
 pub(super) enum Action<'a> {

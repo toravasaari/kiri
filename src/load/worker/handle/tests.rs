@@ -1166,7 +1166,7 @@ mod versions_props;
 fn the_links_of_a_page_come_with_it() {
     use crate::typeset::images::page_links::LinkTarget;
 
-    let linked = format!(r"printf 'LINKS 19 1\n- 1 1 2 3 4 page 2\n'; {DRAW}");
+    let linked = format!(r"printf 'LINKS 21 1\n- 1 1 2 3 4 page 2 0\n'; {DRAW}");
     let fake = Fake::new(&linked);
     fake.open().unwrap();
     let page = fake.came(2).unwrap();
@@ -1180,8 +1180,8 @@ fn a_link_to_a_page_the_document_does_not_have_is_no_link() {
     use crate::typeset::images::page_links::LinkTarget;
 
     // The fake opens two pages.
-    let links = r"- 1 1 2 3 4 page 3\n- 1 1 2 3 4 page 2\n";
-    let linked = format!(r"printf 'LINKS %d 2\n{links}' 38; {DRAW}");
+    let links = r"- 1 1 2 3 4 page 3 0\n- 1 1 2 3 4 page 2 0\n";
+    let linked = format!(r"printf 'LINKS %d 2\n{links}' 42; {DRAW}");
     let fake = Fake::new(&linked);
     fake.open().unwrap();
     let page = fake.came(2).unwrap();

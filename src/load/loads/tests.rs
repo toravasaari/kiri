@@ -1308,6 +1308,7 @@ fn the_links_that_came_with_a_page_go_into_the_store_with_its_picture() {
     let links = vec![PageLink {
         pieces: vec![piece],
         target: LinkTarget::Page(2),
+        spot: 0,
         frame: None,
     }];
     for late in [false, true] {

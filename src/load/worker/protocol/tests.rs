@@ -472,6 +472,7 @@ fn linked(missing: &[Region]) -> Answer {
         PageLink {
             pieces: vec![piece(1.0, 2.0, 30.5, 14.0), piece(0.0, 16.0, 8.25, 28.0)],
             target: LinkTarget::Page(7),
+            spot: 18_000_000_000_000_000_000,
             frame: Some(LinkFrame {
                 width: 1.5,
                 colour: [255, 0, 10],
@@ -480,6 +481,7 @@ fn linked(missing: &[Region]) -> Answer {
         PageLink {
             pieces: vec![piece(40.0, 2.0, 60.0, 14.0)],
             target: LinkTarget::Address("https://a.example/ü b".into()),
+            spot: 0,
             frame: None,
         },
     ];
@@ -487,8 +489,8 @@ fn linked(missing: &[Region]) -> Answer {
 }
 
 /// What the worker writes of the links of [`linked`].
-const LINKS: &str = "LINKS 91 2\n\
-    1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7\n\
+const LINKS: &str = "LINKS 112 2\n\
+    1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7 18000000000000000000\n\
     - 1 40 2 60 14 address https://a.example/ü b\n";
 
 #[test]
@@ -531,12 +533,12 @@ fn links_refused(count: usize, body: &[u8]) -> bool {
 
 #[test]
 fn links_that_are_as_the_worker_writes_them_are_taken() {
-    let line = "- 1 1 2 3 4 page 7\n";
+    let line = "- 1 1 2 3 4 page 7 0\n";
     assert!(!links_refused(1, line.as_bytes()));
     let most = line.repeat(MOST_LINKS);
     assert!(!links_refused(MOST_LINKS, most.as_bytes()));
     let pieces = " 1 2 3 4".repeat(MOST_PIECES);
-    let line = format!("- {MOST_PIECES}{pieces} page {CEILING}\n");
+    let line = format!("- {MOST_PIECES}{pieces} page {CEILING} 0\n");
     assert!(!links_refused(1, line.as_bytes()));
     let start = "https://";
     let address = start.to_owned() + &"a".repeat(LONGEST_ADDRESS - start.len());
@@ -549,38 +551,40 @@ fn links_that_are_not_ones_are_refused() {
     let longest = "https://".to_owned() + &"a".repeat(LONGEST_ADDRESS - 7);
     let many = " 1 2 3 4".repeat(MOST_PIECES + 1);
     let lines = [
-        "- 1 1 2 3 4 page 0\n".to_owned(),
-        format!("- 1 1 2 3 4 page {}\n", CEILING + 1),
-        "- 1 1 2 3 4 page 7 x\n".into(),
+        "- 1 1 2 3 4 page 0 0\n".to_owned(),
+        format!("- 1 1 2 3 4 page {} 0\n", CEILING + 1),
+        "- 1 1 2 3 4 page 7 0 x\n".into(),
+        "- 1 1 2 3 4 page 7\n".into(),
+        "- 1 1 2 3 4 page 7 -1\n".into(),
         "- 1 1 2 3 4 file /etc/passwd\n".into(),
         "- 1 1 2 3 4 address \n".into(),
         format!("- 1 1 2 3 4 address {longest}\n"),
         "- 1 1 2 3 4 address https://a.example/\x1b]8;;evil\n".into(),
         "- 1 1 2 3 4 address https://a.example/\r\n".into(),
         "- 1 1 2 3 4 address https://a.example/\u{9b}\n".into(),
-        "- 0 page 7\n".into(),
-        format!("- {}{many} page 7\n", MOST_PIECES + 1),
-        "- 2 1 2 3 4 page 7\n".into(),
-        "- 1 NaN 2 3 4 page 7\n".into(),
-        "- 1 1 2 inf 4 page 7\n".into(),
-        "- 1 -1 2 3 4 page 7\n".into(),
-        "- 1 3 2 3 4 page 7\n".into(),
-        "- 1 1 4 3 2 page 7\n".into(),
-        "0:000000 1 1 2 3 4 page 7\n".into(),
-        "NaN:000000 1 1 2 3 4 page 7\n".into(),
-        "1:00000 1 1 2 3 4 page 7\n".into(),
-        "1:00000g 1 1 2 3 4 page 7\n".into(),
-        "1:+1+1+1 1 1 2 3 4 page 7\n".into(),
-        "1 1 1 2 3 4 page 7\n".into(),
+        "- 0 page 7 0\n".into(),
+        format!("- {}{many} page 7 0\n", MOST_PIECES + 1),
+        "- 2 1 2 3 4 page 7 0\n".into(),
+        "- 1 NaN 2 3 4 page 7 0\n".into(),
+        "- 1 1 2 inf 4 page 7 0\n".into(),
+        "- 1 -1 2 3 4 page 7 0\n".into(),
+        "- 1 3 2 3 4 page 7 0\n".into(),
+        "- 1 1 4 3 2 page 7 0\n".into(),
+        "0:000000 1 1 2 3 4 page 7 0\n".into(),
+        "NaN:000000 1 1 2 3 4 page 7 0\n".into(),
+        "1:00000 1 1 2 3 4 page 7 0\n".into(),
+        "1:00000g 1 1 2 3 4 page 7 0\n".into(),
+        "1:+1+1+1 1 1 2 3 4 page 7 0\n".into(),
+        "1 1 1 2 3 4 page 7 0\n".into(),
         "- 1 1 2 3 4 page 7".into(),
-        "- 1 1 2 3 4 page 7\n- 1 1 2 3 4 page 7\n".into(),
+        "- 1 1 2 3 4 page 7 0\n- 1 1 2 3 4 page 7 0\n".into(),
         "\n".into(),
     ];
     for line in lines {
         assert!(links_refused(1, line.as_bytes()), "{line:?}");
     }
     assert!(links_refused(1, b"- 1 1 2 3 4 address \xff\n"));
-    assert!(links_refused(2, b"- 1 1 2 3 4 page 7\n"));
+    assert!(links_refused(2, b"- 1 1 2 3 4 page 7 0\n"));
 }
 
 #[test]
@@ -611,7 +615,7 @@ fn an_address_of_the_web_or_of_mail_alone_is_taken() {
 #[test]
 fn a_frame_wider_than_the_worker_writes_is_refused() {
     let is_refused = |width: &str| {
-        let line = format!("{width}:000000 1 1 2 3 4 page 7\n");
+        let line = format!("{width}:000000 1 1 2 3 4 page 7 0\n");
         links_refused(1, line.as_bytes())
     };
     assert!(!is_refused("36"));
@@ -636,7 +640,7 @@ fn a_header_of_links_that_claims_too_much_is_refused_before_its_body() {
 
 #[test]
 fn links_come_only_before_a_note_or_a_page() {
-    let links = b"LINKS 19 1\n- 1 1 2 3 4 page 7\n";
+    let links = b"LINKS 21 1\n- 1 1 2 3 4 page 7 0\n";
     for after in [&b"ERROR 2\nno"[..], b"PAGES 0 0\n", links] {
         let mut heard = links.to_vec();
         heard.extend_from_slice(after);

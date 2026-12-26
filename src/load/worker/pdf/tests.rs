@@ -81,6 +81,7 @@ fn a_look_or_links_that_panic_lose_no_page_that_drew() {
             bottom: 1.0,
         }],
         target: LinkTarget::Page(1),
+        spot: 0,
         frame: None,
     };
     let draw = || Ok(image.clone());

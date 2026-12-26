@@ -57,6 +57,7 @@ fn links(count: usize) -> Vec<PageLink> {
         .map(|to| PageLink {
             pieces: vec![piece],
             target: LinkTarget::Page(to + 1),
+            spot: 0,
             frame: None,
         })
         .collect()

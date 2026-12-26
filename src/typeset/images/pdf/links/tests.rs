@@ -277,3 +277,41 @@ fn every_link_of_the_example_page_is_a_stop_of_its_own() {
     assert!(links.len() > 2);
     assert_eq!(joined(&links), stops);
 }
+
+#[test]
+fn a_link_to_a_page_has_the_number_of_its_place_on_it() {
+    let spot = |dest: &str| only(one_link(dest)).spot;
+    let top = spot("/Dest [3 0 R /XYZ 0 100 0]");
+    assert_eq!(top, spot("/Dest [3 0 R /XYZ 0 100 0]"));
+    assert_eq!(top, spot("/A << /S /GoTo /D [3 0 R /XYZ 0 100 0] >>"));
+    assert_ne!(top, spot("/Dest [3 0 R /XYZ 0 50 0]"));
+    assert_ne!(top, spot("/Dest [3 0 R /XYZ null 100 0]"));
+    assert_ne!(top, spot("/Dest [3 0 R /FitH 100]"));
+    assert_eq!(
+        only(one_link("/A << /S /URI /URI (https://a.example/) >>")).spot,
+        0
+    );
+}
+
+#[test]
+fn a_link_by_a_name_has_the_number_of_the_name() {
+    // Two names of one place are two destinations.
+    let link = |dest: &str| annotation("10 20 60 40", &format!("/Dest {dest}"));
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /one [3 0 R /Fit] /two [3 0 R /Fit] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [{} {} {}] >>",
+            link("/one"),
+            link("/one"),
+            link("/two"),
+        ),
+    ];
+    let spots: Vec<u64> = (opened(&pdf_of(&objects)).links(0).iter())
+        .map(|link| link.spot)
+        .collect();
+    assert_eq!(spots.len(), 3);
+    assert_eq!(spots[0], spots[1]);
+    assert_ne!(spots[0], spots[2]);
+}

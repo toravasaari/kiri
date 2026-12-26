@@ -16,7 +16,7 @@ use hayro::hayro_syntax::object::{Array, Dict, Name, Object, Rect as PdfRect};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, Rect};
 
-use super::destinations::{Action, Destinations, NAMES_TIME, action, resolved};
+use super::destinations::{Action, Destinations, NAMES_TIME, action, resolved, spot};
 use crate::typeset::images::page_links::{
     LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, WIDEST_FRAME, takes_address,
 };
@@ -80,13 +80,17 @@ fn link(
         return None;
     }
     let pieces = pieces(pdf, annotation, sheet)?;
-    let target = match action(annotation)? {
-        Action::GoTo(destination) => LinkTarget::Page(destinations.page(pdf, &destination)?),
-        Action::Address(bytes) => LinkTarget::Address(address(bytes.as_bytes())?),
+    let (target, spot) = match action(annotation)? {
+        Action::GoTo(destination) => {
+            let page = destinations.page(pdf, &destination)?;
+            (LinkTarget::Page(page), spot(pdf, &destination, page))
+        }
+        Action::Address(bytes) => (LinkTarget::Address(address(bytes.as_bytes())?), 0),
     };
     Some(PageLink {
         pieces,
         target,
+        spot,
         frame: frame(annotation),
     })
 }

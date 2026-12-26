@@ -30,6 +30,7 @@ fn link() -> PageLink {
             bottom: 48.0,
         }],
         target: LinkTarget::Address("https://kiri.example/".to_owned()),
+        spot: 0,
         frame: None,
     }
 }
@@ -186,6 +187,7 @@ fn placed(left: f32, top: f32, target: LinkTarget) -> PageLink {
             bottom: top + 14.0,
         }],
         target,
+        spot: 0,
         frame: None,
     }
 }

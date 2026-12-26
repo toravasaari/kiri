@@ -1538,6 +1538,7 @@ fn a_pdf_read_again_forgets_the_links_of_its_pages_and_keeps_the_others() {
     let links = vec![PageLink {
         pieces: Vec::new(),
         target: LinkTarget::Page(2),
+        spot: 0,
         frame: None,
     }];
     let mut images = Images::new();

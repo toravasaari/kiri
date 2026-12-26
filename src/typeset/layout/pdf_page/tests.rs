@@ -46,6 +46,7 @@ fn link(pieces: &[(f32, f32, f32, f32)]) -> PageLink {
     PageLink {
         pieces: pieces.iter().map(piece).collect(),
         target: LinkTarget::Page(2),
+        spot: 0,
         frame: None,
     }
 }
@@ -159,6 +160,7 @@ fn a_cell_of_two_links_is_one_of_them_and_both_are_carried() {
     // Another place, or the two would be one stop.
     let word = PageLink {
         target: LinkTarget::Page(3),
+        spot: 0,
         ..link(&[WORD])
     };
     set(&mut inputs, 1, vec![link(&[sliver]), word]);
@@ -291,6 +293,7 @@ fn all_marks_every_link_with_a_thin_frame_by_where_it_goes() {
     inputs.link_marks = LinkMarks::All;
     let web = PageLink {
         target: LinkTarget::Address("https://kiri.example/".to_owned()),
+        spot: 0,
         ..framed_link(&[WORD], 3.0)
     };
     set(

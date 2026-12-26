@@ -220,6 +220,7 @@ fn linked(terminal: &mut Fake, asked: &Expecting) {
                 bottom: 48.0,
             }],
             target: LinkTarget::Page(3),
+            spot: 0,
             frame: None,
         }],
         _ => Vec::new(),

@@ -705,6 +705,7 @@ fn links_to(to: usize) -> Vec<PageLink> {
             bottom: 4.0,
         }],
         target: LinkTarget::Page(to),
+        spot: 0,
         frame: None,
     }]
 }

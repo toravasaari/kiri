@@ -40,13 +40,15 @@ pub fn takes_address(address: &str) -> bool {
 /// For each of `links`, a page's in the order of the file, the number of the
 /// first of the links that are one stop with it: a PDF writes an address
 /// broken over two lines as two links. A link is one with the link before it
-/// when both go to the same place and it [`continues`] that one.
+/// when both go to the same destination and it [`continues`] that one.
 pub fn joined(links: &[PageLink]) -> Vec<usize> {
     let mut firsts = Vec::with_capacity(links.len());
     for (number, link) in links.iter().enumerate() {
         let before = number.checked_sub(1).map(|at| (at, &links[at]));
         let first = before
-            .filter(|(_, before)| before.target == link.target && continues(before, link))
+            .filter(|(_, before)| {
+                before.target == link.target && before.spot == link.spot && continues(before, link)
+            })
             .map_or(number, |(at, _)| firsts[at]);
         firsts.push(first);
     }
@@ -111,6 +113,10 @@ pub struct PageLink {
     /// two lines has two.
     pub pieces: Vec<Piece>,
     pub target: LinkTarget,
+    /// Which place of its page a link to one goes to: a number made of the
+    /// destination as the file writes it, its name, or its page and where on
+    /// it. Links are one stop only with the same. 0 for an address.
+    pub spot: u64,
     /// The frame that is to be drawn around each piece. `None` when the PDF
     /// asks for none, or draws the link's look itself.
     pub frame: Option<LinkFrame>,
@@ -171,6 +177,7 @@ mod tests {
                 bottom: top + 12.0,
             }],
             target: LinkTarget::Page(to),
+            spot: 0,
             frame: None,
         }
     }
@@ -230,6 +237,18 @@ mod tests {
         // The first is 12 points tall and ends at 112.
         assert!(!one([300.0, 100.0, 500.0], [40.0, 124.0, 100.0]));
         assert!(one([300.0, 100.0, 500.0], [40.0, 123.0, 100.0]));
+    }
+
+    #[test]
+    fn two_places_of_one_page_are_two() {
+        // The page number at the end of an entry of a contents list, and the
+        // title of the next entry.
+        let at = |spot, left, top, right| PageLink {
+            spot,
+            ..link(2, left, top, right)
+        };
+        let entries = [at(1, 485.0, 100.0, 500.0), at(2, 40.0, 114.0, 200.0)];
+        assert_eq!(joined(&entries), [0, 1]);
     }
 
     #[test]

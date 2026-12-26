@@ -30,13 +30,15 @@
 //! address with no frame:
 //!
 //! ```text
-//! 1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7
+//! 1.5:ff000a 2 1 2 30.5 14 0 16 8.25 28 page 7 5381
 //! - 1 40 2 60 14 address https://a.example/
 //! ```
 //!
 //! After the frame, its width and its colour, come the number of pieces and
 //! the left, top, right and bottom of each in points of the page as it is
-//! drawn. An address goes on to the end of the line, and is one that
+//! drawn. A page is followed by the number of the place on it that the link
+//! goes to ([`PageLink::spot`]). An address goes on to the end of the line, and
+//! is one that
 //! [`takes_address`](crate::typeset::images::page_links::takes_address)
 //! takes: of the web or of mail, not too long, with no control characters.
 //!
@@ -437,7 +439,7 @@ fn link_line(link: &PageLink) -> String {
         let _ = write!(line, " {left} {top} {right} {bottom}");
     }
     let _ = match &link.target {
-        LinkTarget::Page(page) => writeln!(line, " page {page}"),
+        LinkTarget::Page(page) => writeln!(line, " page {page} {}", link.spot),
         LinkTarget::Address(address) => writeln!(line, " address {address}"),
     };
     line
@@ -588,18 +590,22 @@ fn page_link(line: &str) -> Option<PageLink> {
             (piece.left < piece.right && piece.top < piece.bottom).then_some(piece)
         })
         .collect::<Option<Vec<_>>>()?;
-    let target = match rest.split_once(' ')? {
-        ("page", page) => {
-            LinkTarget::Page(number(page).filter(|page| (1..=CEILING).contains(page))?)
+    let (target, spot) = match rest.split_once(' ')? {
+        ("page", words) => {
+            let (page, spot) = words.split_once(' ')?;
+            let page = number(page).filter(|page| (1..=CEILING).contains(page))?;
+            (LinkTarget::Page(page), number(spot)?)
         }
         ("address", address) => {
-            LinkTarget::Address(takes_address(address).then(|| address.to_owned())?)
+            let address = takes_address(address).then(|| address.to_owned())?;
+            (LinkTarget::Address(address), 0)
         }
         _ => return None,
     };
     Some(PageLink {
         pieces,
         target,
+        spot,
         frame,
     })
 }

@@ -2940,6 +2940,7 @@ fn linked_pages(near: Option<NearPages>) -> (Document, Inputs) {
             bottom: 498.0,
         }],
         target: LinkTarget::Page(1),
+        spot: 0,
         frame: None,
     };
     let key = ImageKey::page(&page(3), inputs.page_room());
