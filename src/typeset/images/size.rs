@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
+use crate::typeset::images::page_links::MOST_PIECES;
 use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
@@ -682,6 +683,35 @@ pub struct LinkFrameBox {
     pub line: u32,
     /// Red, green and blue.
     pub colour: [u8; 3],
+}
+
+/// Where a link is on the picture of a page of a PDF, for the box round it
+/// when it is selected, which reaches a little past the link.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LinkPlace {
+    /// Its pieces in pixels of the placement's canvas: the top left corner and
+    /// the size of each.
+    pub pieces: Vec<((u32, u32), (u32, u32))>,
+    /// The columns and rows of the picture that the box touches, those between
+    /// two pieces too.
+    pub columns: Range<u16>,
+    pub rows: Range<u16>,
+}
+
+impl LinkPlace {
+    /// Takes in `other`, the place of a link that is one stop with this one.
+    /// A piece at the place of another is left out, and so are those past
+    /// [`MOST_PIECES`]: each is drawn over the page.
+    pub fn join(&mut self, other: &LinkPlace) {
+        for piece in &other.pieces {
+            if self.pieces.len() < MOST_PIECES && !self.pieces.contains(piece) {
+                self.pieces.push(*piece);
+            }
+        }
+        let over = |a: &Range<u16>, b: &Range<u16>| a.start.min(b.start)..a.end.max(b.end);
+        self.columns = over(&self.columns, &other.columns);
+        self.rows = over(&self.rows, &other.rows);
+    }
 }
 
 /// A frame along the edge of the cells of some rows of an image's canvas.

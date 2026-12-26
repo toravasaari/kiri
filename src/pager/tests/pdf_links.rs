@@ -476,6 +476,89 @@ fn after_a_reload_tab_starts_at_the_first_link_on_the_screen() {
     );
 }
 
+/// The rows of the screen, counted from 1, and the columns on them, from 0,
+/// where the box of the selected link is.
+fn boxed(seen: &Seen) -> Vec<(usize, std::ops::Range<usize>)> {
+    (seen.rows.iter().enumerate())
+        .filter_map(|(row, shown)| {
+            // The status line's cells are no page's.
+            let is_page = shown.text().contains('⟦');
+            let on = |at: &usize| is_page && shown.cells[*at].style.reverse;
+            let columns: Vec<usize> = (0..shown.cells.len()).filter(on).collect();
+            let (first, last) = (*columns.first()?, *columns.last()?);
+            Some((row + 1, first..last + 1))
+        })
+        .collect()
+}
+
+#[test]
+fn the_selected_link_has_a_box_on_every_row_that_it_touches() {
+    // 100 to 200 pixels across and 40 to 59 down: columns 10 to 20 of row 2,
+    // counted from 0, and the box reaches into the cells round them.
+    let links = vec![
+        placed(75.0, 30.0, web("https://kiri.example/")),
+        placed(75.0, 90.0, web("https://other.example/")),
+    ];
+    let seen = following(links.clone(), &[]);
+    assert_eq!(boxed(seen.last().unwrap()), []);
+    let seen = following(links.clone(), &[TAB]);
+    assert_eq!(boxed(seen.last().unwrap()), [(2, 9..21), (3, 9..21)]);
+    // The next one, 120 pixels down.
+    let seen = following(links.clone(), &[TAB, TAB]);
+    assert_eq!(boxed(seen.last().unwrap()), [(6, 9..21), (7, 9..21)]);
+    let seen = following(links, &[TAB, b"\x1b"]);
+    assert_eq!(boxed(seen.last().unwrap()), [], "Esc");
+}
+
+#[test]
+fn an_address_broken_over_two_lines_has_one_box_over_the_cells_of_both() {
+    let long = "https://kiri.example/long";
+    let links = vec![
+        placed(400.0, 30.0, web(long)),
+        placed(75.0, 48.0, web(long)),
+    ];
+    let seen = following(links, &[TAB]);
+    let last = seen.last().unwrap();
+    // Two links of the file: 533 to 633 pixels across and 40 to 59 down, and
+    // 100 to 200 across and 64 to 83 down.
+    let columns = 9..64;
+    let rows: Vec<_> = (2..=5).map(|row| (row, columns.clone())).collect();
+    assert_eq!(boxed(last), rows, "{}", last.text());
+}
+
+#[test]
+fn a_page_whose_picture_has_not_come_has_no_box() {
+    // The links stay when the width changes, and the picture of the width
+    // before stands in.
+    let links = vec![placed(75.0, 30.0, web("https://kiri.example/"))];
+    let document = pages_tall(1, A4_HEIGHT);
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(&[TAB, b"Z"]))
+        .chain([b"q".as_slice()])
+        .collect();
+    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let come = |terminal: &mut Fake, asked: &Expecting| {
+        let asked = asked.clone();
+        let mut come = 0;
+        terminal.hook = Some(Box::new(move |_| {
+            for (_, arrival) in asked.0.borrow_mut().drain(..) {
+                come += 1;
+                if come == 1 {
+                    let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                    let links = links.clone();
+                    arrival.come_as(Ok(Loaded::Page { picture, links }));
+                }
+            }
+        }));
+    };
+    let (seen, _) = drive_window(&document, window, &typed, None, come, || {});
+    assert!(seen.iter().any(|seen| !boxed(seen).is_empty()), "selected");
+    let last = seen.last().unwrap();
+    assert!(last.text().contains("dimmed"), "{}", last.text());
+    assert_eq!(boxed(last), []);
+}
+
 /// The left button pressed and let go at `column` of `row`, counted from 1.
 fn click(column: u16, row: u16) -> Vec<u8> {
     format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m").into_bytes()

@@ -667,7 +667,7 @@ impl Encoder {
     /// Has the ledger hold `scaled` as `held`, where `put` puts it, giving
     /// back what was there: that is deleted, and `scaled` sent to `out`
     /// unless the terminal holds it.
-    fn hold(
+    pub(super) fn hold(
         &mut self,
         scaled: &Scaled,
         held: Held,

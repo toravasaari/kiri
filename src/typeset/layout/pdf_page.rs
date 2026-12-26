@@ -24,16 +24,17 @@ use super::{Layout, image_rows};
 use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::images::build::line_width;
 use crate::typeset::images::page_links::{
-    LinkMarks, LinkTarget, MOST_LINKS, PageLink, Piece, joined,
+    LINK_BLUE, LinkMarks, LinkTarget, MOST_LINKS, PageLink, Piece, joined,
 };
 use crate::typeset::images::size::{
-    LinkFrameBox, PageRoom, Placement, Shows, Size, page_fit, page_rows,
+    LinkFrameBox, LinkPlace, PageRoom, Placement, Shows, Size, page_fit, page_rows,
 };
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::reading::engine::RowLink;
+use crate::typeset::reading::paint::LINK_BOX_REACH;
 use crate::typeset::rendition::{self, PictureState};
-use crate::typeset::style::{Aside, Line, LineLink, Style};
+use crate::typeset::style::{Aside, DrawnLink, Line, LineLink, Style};
 
 /// The most claims of the links of one page on its rows, a claim being one
 /// piece on one row: a page of large links on top of each other has no more of
@@ -42,7 +43,7 @@ const MOST_ON_ROWS: usize = 20_000;
 
 /// The colours of the frames of [`LinkMarks::All`]: blue on a link to the web
 /// or to mail, magenta on one to a page.
-const WEB: [u8; 3] = [9, 105, 218];
+const WEB: [u8; 3] = LINK_BLUE;
 const INSIDE: [u8; 3] = [200, 30, 140];
 
 /// Whether `page` failed to draw at the width it has in `room`, so that the
@@ -134,7 +135,10 @@ impl Layout<'_> {
 fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) -> Vec<LineLink> {
     let mut claims: Vec<LineLink> = (links.iter().zip(joined(links)))
         .flat_map(|(link, number)| {
-            let target = Rc::new(link.target.clone());
+            let drawn = Rc::new(DrawnLink {
+                target: link.target.clone(),
+                place: place(link, points, size, cell),
+            });
             (link.pieces.iter())
                 .flat_map(move |piece| piece_claims(piece, points, size, cell))
                 .map(move |(row, columns, over)| LineLink {
@@ -142,7 +146,7 @@ fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) 
                     row,
                     columns,
                     over,
-                    target: Rc::clone(&target),
+                    link: Rc::clone(&drawn),
                 })
         })
         .take(MOST_ON_ROWS)
@@ -177,11 +181,10 @@ fn link_frames(
                 },
             };
             Some(link.pieces.iter().map(move |piece| {
-                let [left, top, right, bottom] = pixels(piece, points, size).map(|at| at.round());
-                let (left, top) = (left as u32, top as u32);
+                let (at, size) = whole_pixels(piece, points, size);
                 LinkFrameBox {
-                    at: (left, top),
-                    size: ((right as u32 - left).max(1), (bottom as u32 - top).max(1)),
+                    at,
+                    size,
                     line,
                     colour,
                 }
@@ -190,6 +193,46 @@ fn link_frames(
         .flatten()
         .take(MOST_LINKS)
         .collect()
+}
+
+/// Where `link` is on the picture of `size` of a page of `points`, on cells of
+/// `cell` pixels, with the cells that the box round it touches.
+fn place(link: &PageLink, points: (f64, f64), size: Size, cell: (u16, u16)) -> LinkPlace {
+    let pieces: Vec<_> = (link.pieces.iter())
+        .map(|piece| whole_pixels(piece, points, size))
+        .collect();
+    let (across, down) = LINK_BOX_REACH;
+    let columns = pieces.iter().map(|(at, size)| (at.0, at.0 + size.0));
+    let rows = pieces.iter().map(|(at, size)| (at.1, at.1 + size.1));
+    LinkPlace {
+        columns: cells_touched(columns, across, cell.0, size.columns),
+        rows: cells_touched(rows, down, cell.1, size.rows),
+        pieces,
+    }
+}
+
+/// The cells, of `most`, from the first that one of `stretches` in pixels
+/// touches to the last, when each reaches `reach` pixels past its ends and a
+/// cell has `cell` pixels.
+fn cells_touched(
+    stretches: impl Iterator<Item = (u32, u32)>,
+    reach: f32,
+    cell: u16,
+    most: u16,
+) -> Range<u16> {
+    let (reach, cell) = (reach as u32, u32::from(cell));
+    let (first, last) = stretches.fold((u32::MAX, 0), |(first, last), (from, to)| {
+        (first.min(from), last.max(to))
+    });
+    let cells = |at: u32| u16::try_from(at).unwrap_or(u16::MAX).min(most);
+    cells(first.saturating_sub(reach) / cell)..cells((last + reach).div_ceil(cell))
+}
+
+/// [`pixels`] as whole ones, at least one each way: the top left corner and
+/// the size.
+fn whole_pixels(piece: &Piece, points: (f64, f64), size: Size) -> ((u32, u32), (u32, u32)) {
+    let [left, top, right, bottom] = pixels(piece, points, size).map(|at| at.round() as u32);
+    ((left, top), ((right - left).max(1), (bottom - top).max(1)))
 }
 
 /// `piece` of a page of `points` in pixels of its picture of `size`, no

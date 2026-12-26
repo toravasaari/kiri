@@ -22,6 +22,10 @@ pub const LONGEST_ADDRESS: usize = 2048;
 /// the pager refuses one.
 pub const WIDEST_FRAME: f32 = 36.0;
 
+/// The blue of a link of the web or of mail, and of the box of the selected
+/// link: a page of a PDF is most often white, whatever the theme.
+pub const LINK_BLUE: [u8; 3] = [9, 105, 218];
+
 /// Whether a link to `address` is taken: one of the web or of mail, of at
 /// most [`LONGEST_ADDRESS`] bytes. It goes to the terminal, so one with a
 /// control character is not. Both sides of the protocol ask this.

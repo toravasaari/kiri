@@ -280,6 +280,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 | [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. Tests: `tests.rs`. |
 | [`pages.rs`](../src/present/encoder/pages.rs) | The pages of reading mode as the encoder sends them: a part of a page as an image, the overlay drawn over it and the bands of a picture that is loading. |
 | [`scaled.rs`](../src/present/encoder/scaled.rs) | An image scaled to the cells it covers, as the encoder sends it: its id, its pixels, and for an animation the frames and how long each stays. |
+| [`selected.rs`](../src/present/encoder/selected.rs) | The box of the selected link on a page of a PDF: an inset over the cells of the page's picture that the box touches. Tests: `tests.rs`. |
 | [`stills.rs`](../src/present/encoder/stills.rs) | The stills prepared off the loop, as the encoder lists, takes and lets go of them: a draw sends a placement's still as it was prepared. Tests: `tests.rs`. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)

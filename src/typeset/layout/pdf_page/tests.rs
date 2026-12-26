@@ -3,7 +3,7 @@ use crate::images::Source;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, content};
 use crate::typeset::images::page_links::{LinkFrame, LinkMarks, LinkTarget, PageLink, Piece};
-use crate::typeset::images::size::LinkFrameBox;
+use crate::typeset::images::size::{LinkFrameBox, LinkPlace};
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::locate::Map;
@@ -321,4 +321,39 @@ fn a_page_of_many_pieces_has_no_more_frames_than_the_bound() {
         frames(&lines).len(),
         crate::typeset::images::page_links::MOST_LINKS
     );
+}
+
+/// The place of the first link that the lines of page 1 carry.
+fn first_place(pieces: &[(f32, f32, f32, f32)], zoom: u16) -> LinkPlace {
+    let mut inputs = inputs(zoom);
+    set(&mut inputs, 1, vec![link(pieces)]);
+    let (lines, _) = laid(&pages(1), &inputs);
+    let carried = lines.iter().find_map(|line| line.page_links().first());
+    carried.unwrap().link.place.clone()
+}
+
+#[test]
+fn a_link_has_its_pixels_and_every_cell_the_box_round_it_touches() {
+    // The box reaches two pixels past the word to the sides, and one above
+    // and below: a cell more than the link has, each way.
+    let word = first_place(&[WORD], 100);
+    let expected = LinkPlace {
+        pieces: vec![((100, 40), (100, 24))],
+        columns: 9..21,
+        rows: 1..4,
+    };
+    assert_eq!(word, expected);
+    // On two lines: the cells of both, and those between.
+    let second = (15.0, 48.75, 30.0, 60.0);
+    let both = first_place(&[WORD, second], 100);
+    assert_eq!(both.pieces, [((100, 40), (100, 24)), ((20, 65), (20, 15))]);
+    assert_eq!((both.columns, both.rows), (1..21, 1..5));
+}
+
+#[test]
+fn the_cells_of_a_box_end_at_the_edges_of_the_page() {
+    let whole = first_place(&[(0.0, 0.0, 600.0, 300.0)], 50);
+    // 400 by 200 pixels, and the strip under the page.
+    assert_eq!(whole.pieces, [((0, 0), (400, 200))]);
+    assert_eq!((whole.columns, whole.rows), (0..40, 0..11));
 }

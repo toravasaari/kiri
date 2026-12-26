@@ -57,7 +57,7 @@ impl Map {
             }
             let links = lines.get(line)?.page_links();
             let link = links.iter().find(|link| link.number == number)?;
-            Some((shown.lo.clone()..shown.hi.clone(), &*link.target))
+            Some((shown.lo.clone()..shown.hi.clone(), &link.link.target))
         })
     }
 

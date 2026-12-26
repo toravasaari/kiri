@@ -11,7 +11,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_links::LinkTarget;
-use crate::typeset::images::size::{Fit, Placement};
+use crate::typeset::images::size::{Fit, LinkPlace, Placement};
 use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
@@ -446,6 +446,9 @@ pub struct ImageRow {
     pub overlay: Option<Rc<Overlay>>,
     /// The hyperlinks over the cells of the row, as the page has them.
     pub links: Vec<RowLink>,
+    /// For a page of a PDF, the place of its selected link, when the row has
+    /// some of the box round it. The state engine puts it in, never a layout.
+    pub selected: Option<Rc<LinkPlace>>,
 }
 
 /// What a line says about a block's image that is loading: which image,
@@ -490,9 +493,16 @@ pub struct LineLink {
     /// Whether its text is over the middles of those columns: otherwise they
     /// are its only for the middle of its text.
     pub over: bool,
-    /// Where the link goes, which all of its claims share: an address may be
-    /// long, and a page has many claims.
-    pub target: Rc<LinkTarget>,
+    /// Where the link goes and where it is on the picture, which all of its
+    /// claims share: an address may be long, and a page has many claims.
+    pub link: Rc<DrawnLink>,
+}
+
+/// A link of a PDF's page as a layout has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawnLink {
+    pub target: LinkTarget,
+    pub place: LinkPlace,
 }
 
 /// One output line. Text of a size other than the normal one is drawn with
@@ -707,6 +717,7 @@ impl Line {
                 page: None,
                 overlay: None,
                 links: Vec::new(),
+                selected: None,
             })),
             ..Self::blank()
         }

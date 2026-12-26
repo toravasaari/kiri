@@ -229,7 +229,7 @@ impl Encoder {
     /// The id of an inset the ledger has as `held`, when it is of the pixels
     /// as they are now, for `cell` and `states`, and the adapter can still
     /// ask for them.
-    fn inset_offered(
+    pub(super) fn inset_offered(
         &self,
         held: Option<&Held>,
         cell: (u16, u16),
@@ -241,7 +241,7 @@ impl Encoder {
 
     /// Keeps the pixels of the inset `scaled` for the adapter to ask for
     /// until the next draw; its id.
-    fn offer_inset(&mut self, scaled: Scaled) -> Identity {
+    pub(super) fn offer_inset(&mut self, scaled: Scaled) -> Identity {
         (self.drawn_frames).insert(scaled.id, Rc::new(scaled.pixels));
         scaled.id
     }

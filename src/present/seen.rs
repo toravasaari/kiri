@@ -231,6 +231,9 @@ fn line_cells(line: &Line, at: u8, tall: bool) -> Vec<Cell> {
                 if let Some(link) = image.links.iter().find(|l| l.columns.contains(&column)) {
                     cell.style.link = Some(link.url.clone());
                 }
+                // The cells of the box of a PDF's selected link are reversed.
+                cell.style.reverse = (image.selected.as_ref())
+                    .is_some_and(|at| at.rows.contains(&image.row) && at.columns.contains(&column));
             }
         }
     } else {
