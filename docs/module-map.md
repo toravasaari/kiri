@@ -25,7 +25,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`anchors.rs`](../src/typeset/anchors.rs) | The ids of headings, as GitHub makes them, so that `[a](#installation)` goes where it does there. |
 | [`block.rs`](../src/typeset/block.rs) | The table of the blocks of the shown documents, which gives each laid-out line the block it comes from. |
 | [`caps.rs`](../src/typeset/caps.rs) | What the output terminal can do, as plain data: the renderer and the pager take it as input, and `term` finds it out. |
-| [`cells.rs`](../src/typeset/cells.rs) | Which cells pixels cover: the rules that the links of reading mode and of a PDF's pages and the pictures that play in a page use to find their cells, as functions of pixels and the size of a cell. Tests: `props.rs`, `tests.rs`. |
+| [`cells.rs`](../src/typeset/cells.rs) | Which cells pixels cover: the rules by which links, in reading mode and on a PDF's pages, and the pictures that play in reading mode find theirs. Tests: `props.rs`, `tests.rs`. |
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
 | [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings, or entries given as a list, as a flat list, and the entry the reader is in. Tests: `tests.rs`. |
