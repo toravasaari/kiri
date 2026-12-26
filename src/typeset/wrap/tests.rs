@@ -878,3 +878,13 @@ fn filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces() {
         "fill takes {ratio} packings of the line with most spaces"
     );
 }
+
+#[test]
+fn starts_measure_every_control_character_as_a_replacement() {
+    let mut at = Vec::new();
+    starts("ab\tcd\x07e", 3, |start| at.push(start));
+    assert_eq!(at, [0, 3, 6]);
+    let mut lines = Vec::new();
+    starts("ab\ncd", 10, |start| lines.push(start));
+    assert_eq!(lines, [0]);
+}

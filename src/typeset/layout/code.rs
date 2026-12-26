@@ -816,6 +816,17 @@ mod tests {
     }
 
     #[test]
+    fn expanded_tabs_keep_line_breaks_and_replace_other_controls() {
+        let plain = expand_tabs_with("a\tb\nc");
+        assert_eq!(plain.shown(), "a   b\nc");
+        assert!(plain.replaced.is_none());
+        assert_eq!(
+            expand_tabs_with("a\x1b\u{9b}b").shown(),
+            "a\u{fffd}\u{fffd}b"
+        );
+    }
+
+    #[test]
     fn the_columns_of_a_line_are_the_width_of_the_line_with_its_tabs_spread() {
         let lines = [
             "plain",

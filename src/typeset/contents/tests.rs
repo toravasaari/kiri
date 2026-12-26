@@ -674,3 +674,8 @@ fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
     let longest = keys(deep).iter().map(String::len).max();
     assert!(longest <= Some(32), "{longest:?}");
 }
+
+#[test]
+fn a_heading_runs_of_white_space_are_one_space_and_controls_are_replaced() {
+    assert_eq!(one_line("  a\t\tb\x1bc\u{85}d  e \n"), "a b\u{fffd}c d e");
+}

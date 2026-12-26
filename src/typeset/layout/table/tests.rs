@@ -1179,3 +1179,8 @@ fn unreachable_spans(text: &str) -> Vec<Span> {
     assert!(text.contains('\n'), "made the spans of {text:?}");
     vec![Span::new(text, Style::default())]
 }
+
+#[test]
+fn a_cell_shows_a_tab_as_a_space_and_other_controls_as_replacements() {
+    assert_eq!(shown_as_span("a\tb\nc\x1b"), "a b\u{fffd}c\u{fffd}");
+}

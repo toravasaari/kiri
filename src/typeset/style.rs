@@ -1139,6 +1139,14 @@ mod tests {
     }
 
     #[test]
+    fn a_span_keeps_a_line_break_and_shows_a_tab_as_a_space() {
+        assert_eq!(
+            Span::new("a\nb\tc\x1bd", Style::default()).text,
+            "a\nb c\u{fffd}d"
+        );
+    }
+
+    #[test]
     fn two_spans_that_draw_alike_are_equal_whatever_they_show_of_the_document() {
         let mut shown = Vec::new();
         push_at(&mut shown, "ab", &Style::default(), Origin::exact(0, 4..6));

@@ -1793,3 +1793,8 @@ fn a_search_count_is_kept_before_the_position_on_the_focused_line() {
     assert_eq!(width(&line), 100);
     assert!(text(&line).ends_with("/foo 2/5   42% "), "{}", text(&line));
 }
+
+#[test]
+fn a_name_replaces_every_control_character_with_a_replacement() {
+    assert_eq!(printable("a\nb\tc\x1b"), "a\u{fffd}b\u{fffd}c\u{fffd}");
+}
