@@ -3,7 +3,7 @@
 //! names a file and a page. What the tests of streams of pages share is here.
 
 use super::opening::BACKSPACE;
-use super::pdf_ahead::{ROWS, drive_content};
+use super::pdf_ahead::{ROWS, drive_tuned};
 use super::pdf_place::{
     PORTRAIT, SHORT, TINY, arriving, arriving_with, pages_of, rested, top, tops,
 };
@@ -42,13 +42,24 @@ pub(super) fn drive_stream(
     keys: &[&[u8]],
     pictures: impl FnOnce(&mut Fake, &Expecting),
 ) -> Vec<Seen> {
+    drive_stream_tuned(files, columns, keys, pictures, |_| {})
+}
+
+/// [`drive_stream`] with the pager's settings as `tune` leaves them.
+fn drive_stream_tuned(
+    files: &[File],
+    columns: u16,
+    keys: &[&[u8]],
+    pictures: impl FnOnce(&mut Fake, &Expecting),
+    tune: impl FnOnce(&mut PagerSettings),
+) -> Vec<Seen> {
     let mut typed = vec![b"x".as_slice()];
     typed.extend_from_slice(keys);
     typed.push(b"q");
     let session = Session::new(files.iter().map(|file| file.name.as_str()));
     let content = (Content::Files(files), Some(session), Visibility::Auto);
     let window = (text(columns), (columns, ROWS));
-    let (terminal, _) = drive_content(content, None, window, &typed, None, pictures, || {});
+    let (terminal, _) = drive_tuned(content, None, window, &typed, None, pictures, || {}, tune);
     terminal.seen().to_vec()
 }
 
@@ -285,4 +296,72 @@ fn after_a_link_to_a_page_the_status_line_names_the_file_of_that_page() {
         status.contains("p.pdf") && !status.contains("q.pdf"),
         "{status}"
     );
+}
+
+/// [`from_deep_in_a_page`] with `toc_preview` on: the top before the keys
+/// and the run.
+fn previewing_from_deep_in_a_page(keys: &[&'static [u8]]) -> (String, Vec<Seen>) {
+    let (files, mut typed) = deep_in_a_page();
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    let before = drive_stream_tuned(&files, 120, &typed, arriving, preview);
+    let before = top(before.last().unwrap()).expect("a page at the top");
+    typed.extend(rested(keys));
+    let seen = drive_stream_tuned(&files, 120, &typed, arriving, preview);
+    (before, seen)
+}
+
+#[test]
+fn esc_from_a_preview_of_the_bar_comes_back_to_the_row_of_a_page_of_a_stream() {
+    // To the entry of the last file, then Esc.
+    let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"\x1b"]);
+    let (last, met) = last_top(&seen);
+    assert_eq!(last.as_deref(), Some(before.as_str()), "{met:?}");
+}
+
+#[test]
+fn giving_the_focus_back_after_a_preview_comes_back_to_the_row_of_a_page() {
+    let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"0"]);
+    let (last, met) = last_top(&seen);
+    assert_eq!(last.as_deref(), Some(before.as_str()), "{met:?}");
+}
+
+#[test]
+fn enter_after_a_preview_stays_there_and_backspace_comes_back_to_the_row_of_a_page() {
+    let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"\r"]);
+    let (last, met) = last_top(&seen);
+    assert_ne!(last.as_deref(), Some(before.as_str()), "{met:?}");
+    let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"\r", BACKSPACE]);
+    let (last, met) = last_top(&seen);
+    assert_eq!(last.as_deref(), Some(before.as_str()), "{met:?}");
+}
+
+#[test]
+fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
+    let (files, mut typed) = deep_in_a_page();
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    // The window narrows, which hides the bar, after `wide` reads, then `x`.
+    let narrowing = |typed: &[&[u8]], wide: usize| {
+        let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
+            .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
+        let sizes: Vec<_> = sizes.collect();
+        let seen = drive_stream_tuned(
+            &files,
+            120,
+            typed,
+            |terminal, asked| {
+                arriving(terminal, asked);
+                terminal.sizes = sizes.into();
+            },
+            preview,
+        );
+        top(seen.last().unwrap()).expect("a page at the top")
+    };
+    let wide = typed.len() + 1;
+    typed.extend(rested(&[b""]));
+    let before = narrowing(&typed, wide);
+    typed.truncate(wide - 1);
+    typed.extend(rested(&[b"t", b"G"]));
+    let wide = typed.len() + 1;
+    typed.extend(rested(&[b"", b"x"]));
+    assert_eq!(narrowing(&typed, wide), before);
 }

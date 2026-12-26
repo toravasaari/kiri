@@ -18,6 +18,7 @@ use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY
 use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
+use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
 use crate::session::pages::PagePlace;
@@ -229,7 +230,7 @@ pub(crate) struct Scrolled {
 #[derive(Debug, Clone)]
 pub(crate) struct Preview {
     /// Where the view was when the focus came to the bar.
-    pub(crate) place: Held<Anchor>,
+    pub(crate) place: Spot,
     /// The heading the reader was in then, as it was marked.
     pub(crate) reached: Option<Reached>,
     /// The last move to a file, as it was then.
@@ -268,8 +269,8 @@ pub(crate) struct BarPlace {
 /// What the view had before the bar's selection moved it, but the jump:
 /// [`BarPlace::restore_view`] puts that back itself.
 pub(crate) struct Restored {
-    /// Where the view was.
-    pub(crate) anchor: Anchor,
+    /// Where the view was, of the version that is shown.
+    pub(crate) place: Spot,
     /// The last move to a file, as it was.
     pub(crate) went: Option<Went>,
     /// The link that was selected.
@@ -360,7 +361,7 @@ impl BarPlace {
     /// the bar has now.
     pub(crate) fn save_view(
         &mut self,
-        place: Held<Anchor>,
+        place: Spot,
         went: Option<Went>,
         link: Option<Held<Range<Pos>>>,
     ) {
@@ -387,10 +388,12 @@ impl BarPlace {
     /// jump stays as it is.
     pub(crate) fn restore_view(&mut self, edition: &Edition) -> Option<Restored> {
         let before = self.before.take()?;
-        let anchor = before.place.get(edition)?.clone();
+        if !before.place.is_of(edition) {
+            return None;
+        }
         self.reached = before.reached;
         Some(Restored {
-            anchor,
+            place: before.place,
             went: before.went,
             link: before.link,
         })

@@ -634,8 +634,7 @@ impl State {
         self.nowhere = false;
         self.told = None;
         if action == Some(Action::Dismiss) {
-            self.dismiss_key(layout);
-            return Vec::new();
+            return self.dismiss_key(layout);
         }
         // A card on the deck answers the key first. The key after a colon
         // is a command's. A lone document has no files to move between, so
@@ -899,6 +898,9 @@ impl State {
         // that was followed: the first stop on the screen is the next.
         let doc = doc!(self);
         doc.links.selected = None;
+        // Nor is a place kept for the next layout, as Esc from a preview
+        // keeps one: this is where the reader is now.
+        doc.next.page = None;
         if layout.status.files.several() {
             doc.went = Some(Went {
                 file,
@@ -1104,13 +1106,34 @@ impl State {
         self.ahead.extend(left);
     }
 
-    /// Goes back to `place` in the view on top. An anchor is restored in the
-    /// layout on the screen. The reader's place in a PDF is put to the next
-    /// layout, which shows the page at the place as `v` does, and the view
-    /// is settled first, so a `G` that waits does not win over it.
+    /// Goes back to `place` in the view on top, for Backspace.
     fn back_here(&mut self, place: Spot, layout: &mut Layout) -> Vec<Effect> {
+        let on_page = matches!(place, Spot::Page(_));
+        match self.put_place(place, layout) {
+            Some(effects) => {
+                let doc = doc!(self);
+                if on_page {
+                    doc.bar.leave_reached();
+                }
+                doc.went = None;
+                doc.bar.clear_free_scroll();
+                effects
+            }
+            None => {
+                self.told = Some(Told::new("nothing to go back to"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Puts the view at `place`, where the reader was in this view: an anchor
+    /// in the layout on the screen, and the reader's place on a page of a PDF
+    /// in the next layout, which shows the page at the place as `v` does, so
+    /// that the effects ask for it. The view is settled first, so a `G` that
+    /// waits does not win over it. `None` when the place is gone.
+    pub(super) fn put_place(&mut self, place: Spot, layout: &mut Layout) -> Option<Vec<Effect>> {
         let doc = doc!(self);
-        let effects = match place {
+        match place {
             Spot::Anchor(held) => {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
@@ -1129,20 +1152,8 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
-                    doc.bar.leave_reached();
                     vec![Effect::Relayout { lines: Lines::Anew }]
                 })
-            }
-        };
-        match effects {
-            Some(effects) => {
-                doc.went = None;
-                doc.bar.clear_free_scroll();
-                effects
-            }
-            None => {
-                self.told = Some(Told::new("nothing to go back to"));
-                Vec::new()
             }
         }
     }
@@ -1498,9 +1509,10 @@ impl State {
 
     /// Answers Escape with `dismiss`, and when the contents bar gave the focus
     /// back, puts the view back where the focus came to the bar.
-    fn dismiss_key(&mut self, layout: &mut Layout) {
-        if self.dismiss() {
-            self.restore_place(layout);
+    fn dismiss_key(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        match self.dismiss() {
+            true => self.restore_place(layout),
+            false => Vec::new(),
         }
     }
 

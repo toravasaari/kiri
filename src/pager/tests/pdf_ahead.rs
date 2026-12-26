@@ -217,6 +217,20 @@ pub(super) fn drive_terminal(
 /// that of [`session_for`] when it is `None`, with the contents bar as
 /// `bar` has it at the start.
 pub(super) fn drive_content(
+    content: (Content, Option<Session>, Visibility),
+    files: Option<&mut dyn SourceFiles>,
+    window: (Inputs, (u16, u16)),
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Fake, Inputs) {
+    drive_tuned(content, files, window, keys, budget, setup, start, |_| {})
+}
+
+/// [`drive_content`] with the pager's settings as `tune` leaves them.
+#[expect(clippy::too_many_arguments)]
+pub(super) fn drive_tuned(
     (content, named, bar): (Content, Option<Session>, Visibility),
     files: Option<&mut dyn SourceFiles>,
     (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
@@ -224,6 +238,7 @@ pub(super) fn drive_content(
     budget: Option<usize>,
     setup: impl FnOnce(&mut Fake, &Expecting),
     start: impl FnOnce(),
+    tune: impl FnOnce(&mut PagerSettings),
 ) -> (Fake, Inputs) {
     let runner = Expecting::default();
     let mut terminal = Fake::new(columns, rows, keys);
@@ -234,6 +249,7 @@ pub(super) fn drive_content(
         ..Options::new(SearchCase::Smart)
     };
     options.pager.sidebar = bar;
+    tune(&mut options.pager);
     if let Some(budget) = budget {
         options.image_budget = budget;
     }

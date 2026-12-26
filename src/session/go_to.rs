@@ -76,8 +76,7 @@ impl State {
             _ => None,
         };
         let Some(document) = pdf else {
-            self.go_to_line(number, layout, now);
-            return Vec::new();
+            return self.go_to_line(number, layout, now);
         };
         let last = document.blocks.len();
         if number > last {
@@ -87,21 +86,23 @@ impl State {
             ));
             return Vec::new();
         }
-        self.leave_bar_for_jump(layout);
-        self.jump_to_page(PageAt::lone(number - 1), layout)
+        let restore = self.leave_bar_for_jump(layout);
+        let jump = self.jump_to_page(PageAt::lone(number - 1), layout);
+        self.jumped(jump, restore)
     }
 
     /// From the contents bar, as Enter there: the focus goes to the
     /// document, and the jump starts from the place the focus came with.
-    fn leave_bar_for_jump(&mut self, layout: &mut Layout) {
-        if self.key_area == Role::Contents {
-            self.leave_contents(layout);
+    fn leave_bar_for_jump(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        match self.key_area {
+            Role::Contents => self.leave_contents(layout),
+            _ => Vec::new(),
         }
     }
 
     /// Goes to line `number` of the file that the status line names. The place
     /// the reader left goes to the history, as a link's does.
-    fn go_to_line(&mut self, number: usize, layout: &mut Layout, now: Instant) {
+    fn go_to_line(&mut self, number: usize, layout: &mut Layout, now: Instant) -> Vec<Effect> {
         let file = self
             .document()
             .file(&layout.status.files, layout.view.top())
@@ -115,14 +116,14 @@ impl State {
         };
         if let Some(wrong) = wrong {
             self.told = Some(Told::fading(wrong, now));
-            return;
+            return Vec::new();
         }
         let target = target(found, layout.seen());
         if target == Target::Hidden {
             self.told = Some(Told::fading(not_shown, now));
-            return;
+            return Vec::new();
         }
-        self.leave_bar_for_jump(layout);
+        let restore = self.leave_bar_for_jump(layout);
         let from = self
             .document()
             .file(&layout.status.files, layout.view.top())
@@ -140,13 +141,14 @@ impl State {
         };
         if !went {
             self.told = Some(Told::fading(not_shown, now));
-            return;
+            return self.jumped(Vec::new(), restore);
         }
         // A jump ends the reader's own scroll of the bar.
         self.document_mut().bar.clear_free_scroll();
         if let Some(back) = back {
             self.history.push(back);
         }
+        self.jumped(Vec::new(), restore)
     }
 }
 
