@@ -27,6 +27,7 @@ use crate::images::{Images, Loads};
 use crate::session::look::Look;
 use crate::session::sources::{Looked, Reread, Watch, Watched};
 use crate::typeset::caps::Capabilities;
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::input::Input;
 use crate::typeset::model::Document;
 
@@ -86,6 +87,21 @@ pub trait SourceFiles {
     ) -> (Option<Look>, Reloaded) {
         let _ = (job, shown, images, loads, caps);
         (None, Reloaded::Failed("no reread is waiting".to_owned()))
+    }
+
+    /// Asks for a slice of the outline of the PDF from its entry `from`, the
+    /// first being 0. The pager asks at each poll of the loads while it wants
+    /// one: nothing is asked while a slice is on its way. Files without an
+    /// outline do nothing.
+    fn read_outline(&mut self, from: usize, loads: &mut Loads) {
+        let _ = (from, loads);
+    }
+
+    /// The slice of the outline that came since the last call, if one did:
+    /// `None` inside when it could not be read.
+    fn outline_came(&mut self, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+        let _ = loads;
+        None
     }
 
     /// Opens the file at `path`, read as `input`, as a document of its

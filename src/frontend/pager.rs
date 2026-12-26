@@ -35,8 +35,9 @@ use crate::typeset::style::Line;
 
 use super::given::{Given, Shown, image_file};
 use super::loads::{
-    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
-    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
+    Guard, OutlineAsked, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error,
+    finish_loading, load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting,
+    without_path,
 };
 use super::pdf;
 use super::print::{Held, print_alone, print_pdf_pages};
@@ -305,6 +306,7 @@ pub(super) fn page_files(
         pdf: pdf.clone(),
         opening: None,
         opened: None,
+        outline: OutlineAsked::default(),
     });
     let content = match one {
         true => Content::Document(&files[0].document),

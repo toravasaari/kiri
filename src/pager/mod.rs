@@ -845,7 +845,7 @@ fn carry(
         Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
             // A reread that waits may have its answer.
-            source.poll_answer(pager.state);
+            source.poll_answer(pager);
             // The order moves with the view, and what is let go of and read
             // again as well.
             if !source.loads.is_empty() {

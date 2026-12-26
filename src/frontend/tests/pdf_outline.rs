@@ -3,9 +3,9 @@
 //! fake worker answers as its script says, on the clock of the machine.
 
 use super::{on_kitty, paged};
-use crate::frontend::sim::{Ran, Sim, opening, outline_answer, pages_answer, requests};
+use crate::frontend::sim::{NO_OUTLINE, Ran, Sim, opening, outline_answer, pages_answer, requests};
 use crate::present::seen::Seen;
-use crate::session::settings::{InitialLoad, Paging};
+use crate::session::settings::{InitialLoad, Paging, Toc};
 use crate::testing::Scratch;
 use crate::typeset::caps::Capabilities;
 
@@ -157,4 +157,169 @@ fn a_pdf_read_again_brings_its_new_outline_and_the_bar_and_folds_stay() {
     assert!(bars.iter().all(shown), "{bars:?}");
     let last = ["▸ Alpha", "▾ Gamma", "    Delta", "  Zeta"];
     assert_eq!(bars.last().unwrap(), &last);
+}
+
+/// Answers the slice from entry `$number` with two of [`ENTRIES`], or with
+/// the last one, which the whole outline ends in.
+fn by_twos() -> String {
+    format!(
+        "case $number in 0) {} ;; 2) {} ;; *) {} ;; esac",
+        outline_answer(&ENTRIES[..2], "more"),
+        outline_answer(&ENTRIES[2..4], "more"),
+        outline_answer(&ENTRIES[4..], "whole"),
+    )
+}
+
+/// What the workers of `dir` were asked of the outline, in order.
+fn slices(dir: &Scratch) -> Vec<String> {
+    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    let outline = log.lines().filter(|line| line.starts_with("outline"));
+    outline.map(str::to_owned).collect()
+}
+
+/// The bars of the frames of `ran`, once while each stays.
+fn bars(ran: &Ran) -> Vec<Vec<String>> {
+    let mut bars: Vec<Vec<String>> = ran.shown().iter().map(bar).collect();
+    bars.dedup();
+    bars
+}
+
+#[test]
+fn the_outline_is_read_on_a_slice_at_a_time_while_the_bar_shows_it() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run(shown(120, &worker(&dir, &by_twos())).keys(3000, "q"));
+    let bars = bars(&ran);
+    assert_eq!(bars[0], ["▾ Alpha", "    Beta", "  …"]);
+    assert!(
+        bars.contains(&vec![
+            "▾ Alpha".into(),
+            "    Beta".into(),
+            "▸ Gamma".into(),
+            "  …".into()
+        ]),
+        "{bars:?}"
+    );
+    assert_eq!(bars.last().unwrap(), &FOLDED);
+    assert_eq!(slices(&dir), ["outline 0", "outline 2", "outline 4"]);
+}
+
+#[test]
+fn without_the_bar_only_the_first_slice_is_read_and_t_reads_on() {
+    let dir = Scratch::new("pdf-outline");
+    run(shown(90, &worker(&dir, &by_twos())).keys(3000, "q"));
+    assert_eq!(slices(&dir), ["outline 0"]);
+    let dir = Scratch::new("pdf-outline");
+    let ran = run(shown(90, &worker(&dir, &by_twos()))
+        .keys(1000, "t")
+        .keys(3000, "q"));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+    assert_eq!(slices(&dir).len(), 3);
+}
+
+#[test]
+fn a_bar_that_is_closed_stops_the_reading_and_goes_on_from_there() {
+    let dir = Scratch::new("pdf-outline");
+    // The bar is closed after the second slice is asked for.
+    let ran = run(shown(120, &worker(&dir, &by_twos()))
+        .keys(150, "T")
+        .keys(5000, "T")
+        .keys(9000, "q"));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+    assert_eq!(slices(&dir), ["outline 0", "outline 2", "outline 4"]);
+}
+
+#[test]
+fn a_bar_that_stays_closed_ends_the_reading_after_the_slice_in_hand() {
+    let dir = Scratch::new("pdf-outline");
+    let sim = shown(120, &worker(&dir, &by_twos()));
+    run(sim.keys(150, "T").keys(5000, "q"));
+    assert_eq!(slices(&dir), ["outline 0", "outline 2"]);
+}
+
+#[test]
+fn a_slice_of_the_file_before_it_was_read_again_is_not_added_to_the_new_one() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run(shown(120, &worker(&dir, &by_twos()))
+        .write(140, "three-pages.pdf", "%PDF-1.4 written again")
+        .keys(150, "r")
+        .keys(9000, "q"));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+    let asked = [
+        "outline 0",
+        "outline 2",
+        "outline 0",
+        "outline 2",
+        "outline 4",
+    ];
+    assert_eq!(slices(&dir), asked);
+}
+
+#[test]
+fn t_reads_an_outline_that_came_late_and_opens_the_bar_then() {
+    let dir = Scratch::new("pdf-outline");
+    let once = dir.join("once");
+    let late = format!(
+        "if [ ! -e {once} ]; then touch {once}; sleep 0.6; fi; {}",
+        by_twos(),
+        once = once.display()
+    );
+    let ran = run(shown(120, &worker(&dir, &late))
+        .keys(2000, "t")
+        .keys(6000, "q"));
+    let said = |seen: &Seen| seen.text().contains("reading the contents");
+    assert!(ran.shown().iter().any(said));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+}
+
+#[test]
+fn a_late_outline_opens_a_bar_that_is_set_to_show() {
+    let dir = Scratch::new("pdf-outline");
+    let late = format!("if [ $number = 0 ]; then sleep 0.4; fi; {}", by_twos());
+    let sim = shown(120, &worker(&dir, &late)).settings(|settings| settings.toc = Toc::On);
+    let ran = run(sim.keys(9000, "q"));
+    assert!(!ran.shown()[0].text().contains("Alpha"));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+}
+
+#[test]
+fn an_outline_that_is_none_after_all_is_told_when_it_is_read() {
+    let dir = Scratch::new("pdf-outline");
+    let late = format!("sleep 0.4; {NO_OUTLINE}");
+    let ran = run(shown(120, &worker(&dir, &late))
+        .keys(2000, "t")
+        .keys(6000, "q"));
+    let last = ran.shown().last().unwrap().text();
+    let told = |what: &str| ran.shown().iter().any(|seen| seen.text().contains(what));
+    assert!(told("reading the contents"), "{last}");
+    assert!(told("no headings to list"), "{last}");
+    assert!(!last.contains("…"), "{last}");
+}
+
+#[test]
+fn a_slice_that_ends_its_worker_leaves_the_outline_as_far_as_it_came() {
+    let dir = Scratch::new("pdf-outline");
+    let outline = format!("if [ $number = 2 ]; then exit 1; fi; {}", by_twos());
+    let sim = shown(120, &worker(&dir, &outline)).pages_from_the_worker();
+    let ran = run(sim.keys(3000, "G").keys(6000, "q"));
+    assert_eq!(bars(&ran), [["▾ Alpha", "    Beta", "  …"]]);
+    assert_eq!(slices(&dir), ["outline 0", "outline 2"]);
+    let last = ran.shown().last().unwrap().text();
+    assert!(last.contains("⟦p3 "), "{last}");
+}
+
+#[test]
+fn a_fold_past_the_first_slice_stays_when_the_pdf_is_read_again() {
+    let dir = Scratch::new("pdf-outline");
+    // Gamma, of the second slice, is opened, and Alpha of the first folded.
+    let ran = run(shown(120, &worker(&dir, &by_twos()))
+        .keys(3000, "t")
+        .keys(3100, "\x1b[D")
+        .keys(3200, "j")
+        .keys(3300, "\x1b[C")
+        .write(3400, "three-pages.pdf", "%PDF-1.4 written again")
+        .keys(3500, "r")
+        .keys(9000, "q"));
+    let last = ["▸ Alpha", "▾ Gamma", "    Delta", "  Epsilon"];
+    assert_eq!(bars(&ran).last().unwrap(), &last);
+    assert_eq!(slices(&dir).len(), 6);
 }

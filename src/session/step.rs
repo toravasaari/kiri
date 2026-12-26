@@ -397,9 +397,11 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             if !commands.is_empty() {
                 effects.push(Effect::Animate(commands));
             }
-            effects.extend(match came {
-                true => loaded(pager),
-                false => vec![Effect::PollWindow],
+            let grew = std::mem::take(&mut pager.state.outline_grew);
+            effects.extend(match (came, grew) {
+                (true, _) => loaded(pager),
+                (false, true) => outline_grew(pager),
+                (false, false) => vec![Effect::PollWindow],
             });
             effects
         }
@@ -411,6 +413,19 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
+}
+
+/// More of the outline came: the bar that it opens takes its columns from
+/// the document, which is laid out anew; a bar that is there shows it in the
+/// next frame.
+fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
+    let status = &pager.layout.status;
+    if pager.state.bar_columns(status.width) != status.contents {
+        return finish(pager, vec![Effect::Relayout { reuse: false }]);
+    }
+    pager.state.settle_bar(pager.layout);
+    pager.pending.again = true;
+    vec![Effect::PollWindow]
 }
 
 /// The first turn of a layout: the frame is drawn.

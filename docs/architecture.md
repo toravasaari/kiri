@@ -200,7 +200,9 @@ level, text and where Enter goes (and, when several files are shown, each file
 above its headings), are made from those named places in
 `src/typeset/contents.rs`, which also finds which entry a line of a layout is
 in; it also lists entries given to it, each with a level, a page and whether
-it starts folded. The contents bar at the window's left
+it starts folded. That is how the bookmarks of a PDF are listed: the pager
+reads them a slice at a time while the bar shows them
+(`src/session/outline.rs`). The contents bar at the window's left
 (`src/session/sidebar.rs`) draws that list as a second area of lines, one row
 for each heading. With the focus in the bar (`t`), the arrow keys, `j` `k` `h`
 `l`, `g` `G` and Enter move the selection, fold and open entries and jump to

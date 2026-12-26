@@ -346,6 +346,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
+| [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. |
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
@@ -354,7 +355,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
 | [`settings_change.rs`](../src/session/settings_change.rs) | What the pager does with the settings that a changed configuration file chooses otherwise than those in effect, by what a change of each needs. |
-| [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_scrollbar.rs`. |
+| [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_folds.rs`, `tests_scrollbar.rs`, `tests_unread.rs`. |
 | [`sources.rs`](../src/session/sources.rs) | The session: what the state engine knows of what the reader is looking at. Tests: `tests.rs`. |
 | [`state.rs`](../src/session/state.rs) | What the reader does in the pager besides scrolling, which stays when the window changes size: the state, and its answers to keys and to the passing of time. |
 | [`status.rs`](../src/session/status.rs) | The status line at the bottom of the pager. Tests: `tests.rs`. |

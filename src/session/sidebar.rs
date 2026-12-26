@@ -25,7 +25,8 @@
 //! (`listed` gives the list's rows, an entry or `None` for a gap, the blank row
 //! before each file but the first when several files are listed). A gap is
 //! never selected, the keys skip it, a click on it does nothing, and it counts
-//! in the scroll bar and the scrolling. A row has the fold glyph and the text
+//! in the scroll bar and the scrolling. The same holds for the last row, `…`,
+//! of contents that are only partly read. A row has the fold glyph and the text
 //! cut with `…`; a file's name and the empty cells after it are underlined
 //! (`rule` in `rows`) in the colour of the headings. The entry the reader is in
 //! is marked, or, with an entry selected (the bar has the focus), the selection
@@ -532,9 +533,10 @@ pub(crate) fn press(
     else {
         return Chosen::Selected(selected);
     };
-    let last = rows_list.len() - 1;
-    // The entry of a list row, the next one when it is a gap (a gap is never
-    // the last row), or the one before it.
+    // The last row that is an entry: there may be a `…` after it.
+    let last = rows_list.iter().rposition(Option::is_some).unwrap_or(here);
+    // The entry of a list row, the next one when it is a gap, or the one
+    // before it.
     let below = |row: usize| {
         let row = row.min(last);
         rows_list[row].or(rows_list.get(row + 1).copied().flatten())
@@ -683,11 +685,14 @@ pub(crate) fn rows(
                 )
             });
             // A gap between two files is blank, as the rows after the last
-            // entry are, but has the scroll bar's cell.
+            // entry are, but has the scroll bar's cell. The one after the
+            // last entry stands for those that are not read.
             let Some(at) = slot else {
                 let edge = Span::new(" ", looks.page.clone());
                 let blank = (&looks.normal, &looks.page, border, &looks.page);
-                return row(("", ' ', ""), columns, blank, (edge, bar, None));
+                let unread = contents.is_partial() && position + 1 == listed.len();
+                let text = if unread { "…" } else { "" };
+                return row(("", ' ', text), columns, blank, (edge, bar, None));
             };
             // The selection has its own look, and the entry the reader is
             // in a quieter one while another is selected: it is the other's
@@ -840,7 +845,8 @@ pub(crate) fn hit(
 /// The rows of the list: the entries that are listed, as indexes of the
 /// contents' entries (those that no folded entry above them hides), and
 /// `None` for a gap, the blank row before each file but the first when
-/// several files are listed.
+/// several files are listed. Contents that go on past what is read end in a
+/// row that is no entry either, which [`rows`] shows as `…`.
 pub(crate) fn listed(
     contents: &Contents,
     (folds, names): (&Folds, &[String]),
@@ -864,6 +870,9 @@ pub(crate) fn listed(
         if folds.is_folded(name, entry) && has_children(entries, at) {
             hidden_by = Some((entry.file, entry.level));
         }
+    }
+    if contents.is_partial() {
+        listed.push(None);
     }
     listed
 }
@@ -966,6 +975,9 @@ mod tests_folds;
 
 #[cfg(test)]
 mod tests_scrollbar;
+
+#[cfg(test)]
+mod tests_unread;
 
 #[cfg(test)]
 mod tests;

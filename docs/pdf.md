@@ -284,9 +284,10 @@ RGBA 7680000 1200 1600
 <7,680,000 bytes>
 ```
 
-There are two requests, one to open a document and one to draw a page, and the
-worker answers each with a result or with an error. It gets the next request
-only after its answer has been read. The pager refuses an answer of the wrong
+There are three requests: to open a document, to draw a page, and to read a
+slice of the outline, which is the document's bookmarks. The worker answers each
+with a result or with an error. It gets the next request only after its answer
+has been read. The pager refuses an answer of the wrong
 kind or a picture of the wrong size, and replaces control characters in error
 texts, so that a PDF cannot send commands to your terminal through them.
 
@@ -295,6 +296,15 @@ refuses an answer with more links than a page may have, or with an address that
 is not of the web or of mail, is too long or has a control character in it, or
 with a frame wider than 36 points. It leaves out a link to a page that the
 document does not have.
+
+The outline is read a slice at a time, so that a long one does not keep the
+pages waiting. A request names the entry to start from and how long to read,
+and the answer says whether there is more. The first slice, of 200 ms, comes
+before the first view, which waits for it 300 ms at most. The rest is read
+while the contents bar is shown, 500 ms at a time, and `…` ends the list until
+all of it is there. kiri lists 10,000 bookmarks at most, 32 levels deep, and
+cuts a title at 300 characters. A worker that takes over 3 seconds for a slice
+is ended, and the list then stays as far as it came.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's

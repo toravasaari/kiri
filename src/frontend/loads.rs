@@ -48,6 +48,7 @@ use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::Measured as MeasuredImage;
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::size::PageRoom;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
@@ -599,6 +600,20 @@ pub(crate) struct PlatformFiles<'a> {
     /// The open of a PDF read again that has come, and how its file looked
     /// when the reread began, until [`SourceFiles::answered`] takes it.
     pub(crate) opened: Option<(Option<Look>, Reopened)>,
+    /// Where the slice of the outline that the pager asked for is.
+    pub(crate) outline: OutlineAsked,
+}
+
+/// Where a slice of the outline that the pager asks for is.
+#[derive(Debug, Default)]
+pub(crate) enum OutlineAsked {
+    #[default]
+    No,
+    /// On its way.
+    Asked,
+    /// It came, or it could not be read, until
+    /// [`SourceFiles::outline_came`] takes it.
+    Came(Option<Bookmarks>),
 }
 
 impl SourceFiles for PlatformFiles<'_> {
@@ -622,18 +637,34 @@ impl SourceFiles for PlatformFiles<'_> {
     }
 
     fn answer_came(&mut self, loads: &mut Loads) -> bool {
-        for answered in loads.poll_answers() {
-            if !pdf::is_open(&answered.key) {
-                continue;
-            }
-            let opened = match answered.answer {
-                Ok(answer) => (answer.get::<Reopened>().cloned())
-                    .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
-                Err(error) => Err(error.to_string()),
-            };
-            self.opened = Some((self.opening.take().flatten(), opened));
-        }
+        self.sort_answers(loads);
         self.opened.is_some()
+    }
+
+    fn read_outline(&mut self, from: usize, loads: &mut Loads) {
+        let Some(worker) = &self.pdf else {
+            return;
+        };
+        if !matches!(self.outline, OutlineAsked::No) {
+            return;
+        }
+        // The work shows nothing, so what the terminal can do is all one.
+        let caps = Capabilities::plain(80);
+        let loading = loading(self.context, self.settings, self.adjusted, &caps);
+        let ask = pdf::reading_outline(worker.clone(), from);
+        loads.ask(crate::images::asking(pdf::outline_key(), ask, &loading));
+        self.outline = OutlineAsked::Asked;
+    }
+
+    fn outline_came(&mut self, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+        self.sort_answers(loads);
+        match std::mem::take(&mut self.outline) {
+            OutlineAsked::Came(read) => Some(read),
+            other => {
+                self.outline = other;
+                None
+            }
+        }
     }
 
     fn answered(
@@ -688,6 +719,26 @@ impl SourceFiles for PlatformFiles<'_> {
 }
 
 impl PlatformFiles<'_> {
+    /// Takes what the worker of a PDF answered since the last look at it: the
+    /// open of a reread, or a slice of the outline, each of which waits for
+    /// the pager to ask for it.
+    fn sort_answers(&mut self, loads: &mut Loads) {
+        for answered in loads.poll_answers() {
+            if pdf::is_open(&answered.key) {
+                let opened = match answered.answer {
+                    Ok(answer) => (answer.get::<Reopened>().cloned())
+                        .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
+                    Err(error) => Err(error.to_string()),
+                };
+                self.opened = Some((self.opening.take().flatten(), opened));
+            } else if answered.key == pdf::outline_key() {
+                let read = answered.answer.ok();
+                let read = read.and_then(|answer| answer.get::<Bookmarks>().cloned());
+                self.outline = OutlineAsked::Came(read);
+            }
+        }
+    }
+
     /// Reads the PDF of `job` again: its worker is ended and opens the file
     /// anew through the handle, which the loads ask for and answer later
     /// ([`Reloaded::Pending`]); the pages shown stay until it does.
@@ -708,6 +759,9 @@ impl PlatformFiles<'_> {
         // The pages asked before are the owner's to stop, before the reload,
         // so that the worker's handle starts none of them ahead of the open.
         crate::images::stop_pages(job.document, loads);
+        // A slice of the version before is no part of the new outline.
+        loads.forget(&pdf::outline_key());
+        self.outline = OutlineAsked::No;
         if !worker.reload() {
             let why = "a PDF from standard input cannot be read again";
             return (read, Reloaded::Failed(why.to_owned()));

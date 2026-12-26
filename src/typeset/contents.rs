@@ -231,6 +231,23 @@ impl Contents {
         }
     }
 
+    /// This list with the entries `given` after its own, when a list that is
+    /// given comes in parts: as [`Contents::listed`] makes it of all of them,
+    /// so the entries here keep their keys and their indexes. `partial` is
+    /// whether it goes on past them still.
+    pub fn grown(&self, given: impl IntoIterator<Item = Given>, partial: bool) -> Self {
+        let own = self.entries.iter().map(|entry| Given {
+            level: entry.level,
+            text: entry.text.clone(),
+            page: match entry.target {
+                Target::Page(page) => Some(page),
+                Target::Top | Target::Heading(_) | Target::Nowhere => None,
+            },
+            folded: entry.folded,
+        });
+        Self::listed(own.chain(given), partial)
+    }
+
     /// Whether the list goes on past the entries: an entry that is not among
     /// them may still be in the document.
     pub fn is_partial(&self) -> bool {

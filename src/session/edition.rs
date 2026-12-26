@@ -47,6 +47,9 @@ pub(crate) struct Edition {
     /// The headings of the documents, with each file above its own when
     /// several are shown, or the bookmarks of a PDF.
     pub(crate) contents: Contents,
+    /// Whether the rest of partial contents could not be read, and is not
+    /// asked for again.
+    pub(crate) rest_lost: bool,
     /// The name each file is shown by, as the session's sources have it: what
     /// keeps a file's folds in the contents bar through a reopened view.
     pub(crate) names: Vec<String>,
@@ -85,6 +88,7 @@ impl Edition {
                 })
                 .collect(),
             versions: versions(content, session, view),
+            rest_lost: false,
             contents: match content {
                 Content::Document(Document {
                     outline: Some(outline),

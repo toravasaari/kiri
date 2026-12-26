@@ -238,7 +238,7 @@ fn looks() -> Looks {
     Looks::plain(Style::default(), muted(), mark())
 }
 
-fn text_of(line: &Line) -> String {
+pub(super) fn text_of(line: &Line) -> String {
     line.spans.iter().map(|span| span.text.as_str()).collect()
 }
 

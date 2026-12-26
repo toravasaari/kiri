@@ -127,6 +127,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// Whether more of the outline of a PDF came since the step last looked.
+    pub(crate) outline_grew: bool,
     /// Following the documents as they change.
     pub(crate) follow: Follow,
     /// What the looks at the session's watches have seen.
@@ -340,6 +342,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             rereading: Waiting::No,
+            outline_grew: false,
             follow: Follow::default(),
             polls: Polls::default(),
             focus: Focus::Unknown,

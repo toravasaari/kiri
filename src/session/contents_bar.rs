@@ -7,8 +7,9 @@ use crate::session::state::{State, Told};
 use crate::present::keys::Key;
 use crate::session::areas::{self, Role};
 use crate::session::commands::{self, Action};
-use crate::session::edition::Held;
+use crate::session::edition::{Edition, Held};
 use crate::session::frame::Layout;
+use crate::session::outline::READING;
 use crate::session::pages::page_in_view;
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
@@ -16,7 +17,7 @@ use crate::session::step::Effect;
 use crate::typeset::contents::{Contents, Target};
 
 /// Told when the contents bar is asked for and the document has no headings.
-const NO_HEADINGS: &str = "no headings to list";
+pub(super) const NO_HEADINGS: &str = "no headings to list";
 
 /// Told on Enter on an entry that names no page of the document.
 const NO_PAGE: &str = "no page for this entry";
@@ -255,17 +256,23 @@ impl State {
 
     /// Opens the hidden bar by hand: the reader's choice stays, also when
     /// the window leaves no room for it now, and then the status line says
-    /// why.
+    /// why. The bar of a PDF whose outline is not read yet opens when some of
+    /// it comes, without the focus.
     pub(super) fn open_contents(&mut self, layout: &Layout) -> Vec<Effect> {
-        let listed = (self.document().edition.as_ref())
-            .is_some_and(|edition| !edition.contents.entries().is_empty());
-        if !listed {
+        let edition = self.document().edition.as_ref();
+        let listed = edition.is_some_and(|edition| !edition.contents.entries().is_empty());
+        let unread = !listed && edition.is_some_and(Edition::reads_on);
+        if !listed && !unread {
             self.told = Some(Told::new(NO_HEADINGS));
             return Vec::new();
         }
         self.sidebar.visibility = Visibility::Open;
         if self.sidebar.width(layout.status.width, true) == 0 {
             self.told = Some(Told::new(TOO_NARROW));
+            return Vec::new();
+        }
+        if unread {
+            self.told = Some(Told::new(READING));
             return Vec::new();
         }
         vec![Effect::Relayout { reuse: false }]
