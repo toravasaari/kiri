@@ -12,6 +12,7 @@ Arguments:
 Options:
       --doctor                  Show what kiri finds out about the terminal, for a bug report
       --list-emojis             List the emoji shortcodes, such as :smile:
+      --list-code-themes        List the code block themes, for code_theme_dark and code_theme_light
       --completions <SHELL>     Write the shell completion script to standard output [possible
                                 values: bash, zsh, fish, elvish, powershell, nushell]
       --raw                     With --doctor: the report as Markdown, also in a terminal

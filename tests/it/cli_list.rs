@@ -6,12 +6,13 @@ use crate::common::{Scratch, command, text};
 
 /// `kiri --list-emojis` with `args`, its output in a pipe.
 fn list(args: &[&str]) -> Output {
-    let dir = Scratch::new("list-emojis");
-    command(&dir)
-        .arg("--list-emojis")
-        .args(args)
-        .output()
-        .unwrap()
+    list_option("--list-emojis", args)
+}
+
+/// `kiri` with the list option `option` and `args`, its output in a pipe.
+fn list_option(option: &str, args: &[&str]) -> Output {
+    let dir = Scratch::new("list-option");
+    command(&dir).arg(option).args(args).output().unwrap()
 }
 
 /// In a pipe, each emoji is a line of its own: the emoji, its shortcodes
@@ -193,4 +194,63 @@ fn the_list_is_paged_when_paging_is_auto() {
     let (status, seen) = in_terminal_with_keys(&[]);
     assert!(status.success(), "{status:?}: {seen:.300?}");
     assert!(seen.contains(ENTER), "not paged: {seen:.300?}");
+}
+
+/// `kiri --list-code-themes` in a pipe: one line per code theme, its name
+/// as the theme file takes it, then `dark` or `light` by the theme's own
+/// background. There is no heading line.
+#[test]
+fn code_themes_are_one_line_each_with_dark_or_light() {
+    let out = list_option("--list-code-themes", &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines.len(), 7, "{stdout}");
+    for expected in [
+        "base16-eighties.dark\tdark",
+        "base16-mocha.dark\tdark",
+        "base16-ocean.dark\tdark",
+        "base16-ocean.light\tlight",
+        "InspiredGitHub\tlight",
+        "Solarized (dark)\tdark",
+        "Solarized (light)\tlight",
+    ] {
+        assert!(lines.contains(&expected), "{expected:?} missing: {stdout}");
+    }
+    for line in lines {
+        assert_eq!(line.split('\t').count(), 2, "{line:?}");
+    }
+}
+
+/// Each list option shows no file and no other report, so a file, a format,
+/// `--doctor`, `--raw`, `--completions` or another list option with it is a
+/// usage error.
+#[test]
+fn each_list_option_conflicts_with_the_other_options() {
+    let lists = ["--list-emojis", "--list-code-themes"];
+    for list in lists {
+        let mut others: Vec<Vec<&str>> = vec![
+            vec!["README.md"],
+            vec!["--format", "csv"],
+            vec!["--doctor"],
+            vec!["--raw"],
+            vec!["--completions", "bash"],
+        ];
+        others.extend(
+            lists
+                .into_iter()
+                .filter(|other| *other != list)
+                .map(|other| vec![other]),
+        );
+        for other in others {
+            let dir = Scratch::new("list-conflicts");
+            let out = command(&dir).arg(list).args(&other).output().unwrap();
+            let stderr = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{list} {other:?}: {stderr}");
+            assert!(
+                stderr.contains("cannot be used with"),
+                "{list} {other:?}: {stderr}"
+            );
+        }
+    }
 }

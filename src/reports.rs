@@ -1,7 +1,7 @@
 //! The reports that kiri writes itself instead of reading them from a file:
-//! `--doctor` and `--list-emojis`. `--doctor` tells what kiri found out about
-//! the terminal, the configuration and the theme. Each is rendered for a
-//! terminal and written as plain text otherwise.
+//! `--doctor` and the `--list-` lists. `--doctor` tells what kiri found out
+//! about the terminal, the configuration and the theme. Each is rendered for
+//! a terminal and written as plain text otherwise.
 //!
 //! What does not belong here is the content of a report, which the library
 //! makes (`kiri::doctor` and `kiri::list`), nor the showing of a document,
@@ -82,16 +82,25 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
     )
 }
 
-/// Writes the emoji shortcodes: a rendered document for a terminal, one
-/// line per emoji otherwise.
-pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
-    show_list(
-        real,
-        cli,
-        "kiri --list-emojis",
-        kiri::list::emoji_lines(),
-        kiri::list::emoji_document(),
-    )
+/// Shows the list that a `--list-` option names, or `None` when `cli` names
+/// none: a rendered document for a terminal, one line per item otherwise.
+pub(crate) fn list(real: &Real, cli: &Cli) -> Option<Result<(), Failure>> {
+    let (title, lines, document) = if cli.list_emojis {
+        (
+            "kiri --list-emojis",
+            kiri::list::emoji_lines(),
+            kiri::list::emoji_document(),
+        )
+    } else if cli.list_code_themes {
+        (
+            "kiri --list-code-themes",
+            kiri::list::code_theme_lines(),
+            kiri::list::code_theme_document(),
+        )
+    } else {
+        return None;
+    };
+    Some(show_list(real, cli, title, lines, document))
 }
 
 /// Shows a list of values: `lines` to a pipe or a file, one line per item,

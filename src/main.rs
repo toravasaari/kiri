@@ -39,7 +39,7 @@ mod cli;
 mod reports;
 
 use cli::{Cli, completions, followed, options};
-use reports::{doctor, list_emojis};
+use reports::{doctor, list};
 
 fn main() -> ExitCode {
     kiri::term::ignore_usr1();
@@ -63,8 +63,8 @@ fn main() -> ExitCode {
         completions(&mut command, shell, &mut io::stdout().lock())
     } else if cli.doctor {
         doctor(&real, &cli)
-    } else if cli.list_emojis {
-        list_emojis(&real, &cli)
+    } else if let Some(result) = list(&real, &cli) {
+        result
     } else {
         match plan::route(&cli.files, kiri::term::stdin_is_terminal()) {
             // clap cannot require the file only when stdin is a terminal,

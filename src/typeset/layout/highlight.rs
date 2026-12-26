@@ -281,6 +281,12 @@ pub fn highlight(code: &str, language: Option<&str>, theme_name: &str) -> Option
     })
 }
 
+/// The names of the bundled code themes, in order: what `background` and
+/// `foreground` take.
+pub fn code_themes() -> impl Iterator<Item = &'static str> {
+    themes().themes.keys().map(String::as_str)
+}
+
 /// Text colour of a bundled theme; `None` if there is no such theme.
 pub fn foreground(theme: &str) -> Option<Option<Color>> {
     let theme = themes().themes.get(theme)?;

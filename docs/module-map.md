@@ -399,10 +399,10 @@ A panel as a document: its look, its frame and its scroll.
 | [`doctor.rs`](../src/doctor.rs) | `kiri --doctor`: a report, in Markdown, of what kiri found out about the terminal and which settings it uses. |
 | [`heap.rs`](../src/heap.rs) | The heap limit of a kiri process: its global allocator, which counts the live heap and refuses an allocation that would pass a limit. Tests: `tests.rs`. |
 | [`lib.rs`](../src/lib.rs) | kiri renders Markdown documents for the terminal. Tests: `testing.rs`. |
-| [`list.rs`](../src/list.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
+| [`list.rs`](../src/list.rs) | The lists that the `--list-` options show: the values a setting or a format takes, from the data kiri itself uses. |
 | [`main.rs`](../src/main.rs) | The kiri binary: the platform's entry point. |
 | [`panics.rs`](../src/panics.rs) | Panics that kiri catches on purpose, kept apart from the others. |
-| [`reports.rs`](../src/reports.rs) | The reports that kiri writes itself instead of reading them from a file: `--doctor` and `--list-emojis`. |
+| [`reports.rs`](../src/reports.rs) | The reports that kiri writes itself instead of reading them from a file: `--doctor` and the `--list-` lists. |
 
 ### [`src/config/`](../src/config/mod.rs)
 
@@ -450,6 +450,13 @@ The images a document refers to, and what is loaded of them.
 |---|---|
 | [`pipeline.rs`](../src/images/pipeline.rs) | The jobs that load the images of a run's documents, and the bringing of the images up to date for a reload. Tests: `tests.rs`. |
 | [`stamps.rs`](../src/images/stamps.rs) | How the files behind a document's images looked when they were loaded, so that a reload loads again an image whose file has changed. |
+
+### `src/list/`
+
+| File | What it does |
+|---|---|
+| [`code_themes.rs`](../src/list/code_themes.rs) | `kiri --list-code-themes`: the code block themes that the theme file may name. |
+| [`emoji.rs`](../src/list/emoji.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
 
 ### [`src/load/`](../src/load/mod.rs)
 
