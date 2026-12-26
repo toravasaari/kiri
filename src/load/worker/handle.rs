@@ -32,9 +32,9 @@
 //! the limit below holds, when it ends by itself, passes the time a request
 //! may take, says what the protocol does not allow, or has drawn pages past
 //! the mark; and when the request at work is no longer wanted, has run over a
-//! while, and a wanted one waits. A page whose worker ends at its heap limit
-//! or is killed (SIGKILL or SIGTERM) after drawing other pages is asked once
-//! more of a new worker, once in all.
+//! while, and a wanted one waits, here or in the pool. A page whose worker
+//! ends at its heap limit or is killed (SIGKILL or SIGTERM) after drawing
+//! other pages is asked once more of a new worker, once in all.
 //!
 //! No new worker starts once a request was told that the file changed, nor
 //! once the requests whose worker ended reach `MOST_ENDED` and one more for
@@ -97,7 +97,8 @@ pub(crate) struct Rules {
     /// behind it.
     pub outline: Duration,
     /// How long a page that is no longer wanted is waited for when a wanted
-    /// one waits behind it. Ending it early costs the next one a new worker,
+    /// one waits behind it, of its document or of another that has no place
+    /// for its worker. Ending it early costs the next one a new worker,
     /// about 3 ms to start, and its open, 0.15 ms in the median of 501
     /// files and 16 ms at most, while the unwanted page may take up to the
     /// CPU limit.
@@ -599,6 +600,11 @@ impl<T> Drop for Reply<T> {
     }
 }
 
+/// Whether `stop` is there and set.
+fn is_set(stop: Option<&AtomicBool>) -> bool {
+    stop.is_some_and(|stop| stop.load(Ordering::SeqCst))
+}
+
 impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
@@ -654,7 +660,9 @@ impl Shared {
         let request = Request::Outline { from, most };
         // A slice has no page, so nothing is too tall for it.
         let (bytes, expect) = (request.to_bytes(), request.expect(0));
-        let asked = self.request(running, &bytes, expect, self.rules.outline, stop);
+        let asked = self.request(running, &bytes, expect, self.rules.outline, &|| {
+            self.gives_way(stop)
+        });
         let read = (asked.map_err(Failed::from)).and_then(|(running, answer)| match answer {
             Answer::Outline(mut read) => {
                 // An entry of a page the document does not have goes nowhere.
@@ -707,7 +715,9 @@ impl Shared {
         loop {
             let running = self.worker(state, For::Page(key), Some(stop))?;
             let drew = running.drew;
-            match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
+            match self.request(running, &bytes, expect, self.rules.page, &|| {
+                self.gives_way(Some(stop))
+            }) {
                 Ok((mut running, Answer::Page(mut page))) => {
                     // The regions are the handle's to keep; the links go with
                     // the picture.
@@ -777,14 +787,14 @@ impl Shared {
             () if state.at_limit() => Some(Failure::NotTried),
             () => None,
         };
-        let over = || self.given_up() || stop.is_some_and(|stop| stop.load(Ordering::SeqCst));
+        let over = || self.given_up() || is_set(stop);
         let taken = (self.seat).take(refused.is_none(), || self.rank(what), over);
         let place = match taken {
             Took::Own(running) => return Ok(*running),
             Took::Place(place) => place,
             Took::Nothing => return Err(refused.unwrap_or(Failure::Stopped)),
         };
-        match self.start(place) {
+        match self.start(place, stop) {
             Ok(running) if anew => {
                 state.reloaded = false;
                 Ok(running)
@@ -821,8 +831,10 @@ impl Shared {
         std::fs::metadata(path).map_or(true, |stat| FileIdentity::of(&stat) != file)
     }
 
-    /// A new worker in `place` that has opened the document.
-    fn start(&self, place: Place) -> Result<Running, Failure> {
+    /// A new worker in `place` that has opened the document. Its open is given
+    /// up once `stop` is set only for a page of another document: what waits
+    /// in the handle's own queue needs the open too.
+    fn start(&self, place: Place, stop: Option<&AtomicBool>) -> Result<Running, Failure> {
         let living = (self.spawn)().map_err(|error| {
             let why = format!("the worker cannot start: {error}");
             failure(How::Failed(std::io::Error::new(error.kind(), why)))
@@ -830,7 +842,9 @@ impl Shared {
         let running = Running::new(living, place);
         *lock(&self.group) = running.group();
         let (mut running, answer) =
-            self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;
+            self.request(running, &self.open, Expect::Pages, self.rules.open, &|| {
+                is_set(stop) && self.seat.holds_up_a_page()
+            })?;
         match answer {
             Answer::Pages { sizes, file } => {
                 running.pages = Pages { sizes, file };
@@ -845,16 +859,15 @@ impl Shared {
 
     /// Sends `request` to `running` and waits for its answer, as `expect`
     /// allows, at most `limit`, a slice at a time. It is given up when the
-    /// handle ends or a reload is asked for, and when `stop` is set, the
-    /// request has run over the rules' `unwanted`, and a wanted one waits.
-    /// Whatever fails ends the worker.
+    /// handle ends or a reload is asked for, and when it has run over the
+    /// rules' `unwanted` and `gives_way`. Whatever fails ends the worker.
     fn request(
         &self,
         mut running: Running,
         request: &[u8],
         expect: Expect,
         limit: Duration,
-        stop: Option<&AtomicBool>,
+        gives_way: &dyn Fn() -> bool,
     ) -> Result<(Running, Answer), Failure> {
         let start = Instant::now();
         // What it said of earlier requests is dropped, so that what it
@@ -868,8 +881,7 @@ impl Shared {
                 Ok(answer) => return Ok((running, answer)),
                 Err(Asked::TimedOut) => {
                     let ran = start.elapsed();
-                    let stopped = stop.is_some_and(|stop| stop.load(Ordering::SeqCst));
-                    let unwanted = stopped && ran >= self.rules.unwanted && self.waits.any();
+                    let unwanted = ran >= self.rules.unwanted && gives_way();
                     if self.given_up() || unwanted {
                         running.kill();
                         return Err(Failure::Stopped);
@@ -882,6 +894,13 @@ impl Shared {
                 Err(asked) => return Err(self.failed(running, asked)),
             }
         }
+    }
+
+    /// Whether a request at work gives way to one that waits: `stop` is set,
+    /// and one that is wanted waits in the queue, or a page of another
+    /// document for a place.
+    fn gives_way(&self, stop: Option<&AtomicBool>) -> bool {
+        is_set(stop) && (self.waits.any() || self.seat.holds_up_a_page())
     }
 
     /// Whether the request at work is given up for the handle's sake.

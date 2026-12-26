@@ -14,7 +14,9 @@
 //!    but for those that go before it.
 //! 3. Of the requests that wait, only the first in [`Rank`] takes anything, of
 //!    the same rank the one that came first: a place that is freed goes to it.
-//! 4. No worker that is at work is ended for a place.
+//! 4. No worker that works on a wanted page is ended for a place. One whose
+//!    page was stopped, and has run over a while, is ended when a wanted page
+//!    waits here ([`Seat::holds_up_a_page`]).
 //!
 //! What frees a place or puts a worker back wakes the first in rank. A stop
 //! and a reload wake nothing, so a request that waits also looks again every
@@ -287,6 +289,14 @@ impl Seat {
             }
         };
         drop(ended);
+    }
+
+    /// Whether a page that is wanted waits for a place and only a worker at
+    /// work can give it one.
+    pub(super) fn holds_up_a_page(&self) -> bool {
+        let places = lock(&self.places);
+        let page = |waiter: &Waiter| matches!(waiter.rank, Rank::Page(_));
+        !places.any() && places.waiting.iter().any(page)
     }
 
     /// Wakes this seat's request that waits, to look at whether it is over.

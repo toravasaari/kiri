@@ -40,12 +40,15 @@ impl Run {
     /// The document of the file numbered `file`, whose worker does `page` for
     /// a page, or reads the outline after `outline)` in it.
     fn document(&self, file: usize, page: &str) -> Fake {
-        self.document_in(Scratch::new("worker-pool"), file, page)
+        let dir = Scratch::new("worker-pool");
+        let script = script(&dir, page);
+        self.document_of(dir, file, &script)
     }
 
-    /// [`Run::document`], whose worker notes in `dir`.
-    fn document_in(&self, dir: Scratch, file: usize, page: &str) -> Fake {
-        let fake = spawn::script(&script(&dir, page));
+    /// The document of the file numbered `file`, whose worker is `script` and
+    /// notes in `dir`.
+    fn document_of(&self, dir: Scratch, file: usize, script: &str) -> Fake {
+        let fake = spawn::script(script);
         let started = Arc::clone(&self.started);
         let spawn: Spawn = Arc::new(move || {
             // One start at a time, so that the count is right.
@@ -68,8 +71,8 @@ impl Run {
         let busy: Vec<Fake> = (100..100 + MOST_ALIVE)
             .map(|file| {
                 let dir = Scratch::new("worker-pool-busy");
-                let page = until_released(&dir);
-                self.document_in(dir, file, &page)
+                let script = script(&dir, &until_released(&dir));
+                self.document_of(dir, file, &script)
             })
             .collect();
         busy.iter().for_each(|fake| drop(page(fake)));
@@ -259,6 +262,65 @@ fn a_page_that_is_stopped_reloaded_or_whose_handle_ends_waits_no_longer() {
     assert!(run.started().is_empty());
 }
 
+/// Asks for a page of a fifth document while four others have a page at work
+/// that never answers, or an open for it if `opens`, and checks that it is
+/// drawn once those pages are stopped.
+fn a_page_behind_four_that_never_answer(opens: bool) {
+    let run = Run::new(Rules {
+        page: Duration::from_secs(60),
+        open: Duration::from_secs(60),
+        ..rules()
+    });
+    let stop = Arc::new(AtomicBool::new(false));
+    let hung: Vec<Fake> = (0..MOST_ALIVE)
+        .map(|file| {
+            let dir = Scratch::new("worker-pool-hung");
+            let mut script = script(&dir, "sleep 100");
+            if opens {
+                script = script.replacen("open)", "open) sleep 100 ;; never)", 1);
+            }
+            run.document_of(dir, file, &script)
+        })
+        .collect();
+    let _told: Vec<_> = hung.iter().map(|fake| fake.ask(1, &stop)).collect();
+    let sent = if opens { 1 } else { 2 };
+    hung.iter().for_each(|fake| fake.until_sent(sent));
+    let fifth = run.document(MOST_ALIVE, DRAW);
+    let wanted = fifth.ask(2, &Arc::default());
+    run.until_waiting(1);
+    // While they are wanted, none is ended for it.
+    std::thread::sleep(2 * run.rules.unwanted);
+    assert_eq!(run.pool.waiting(), 1);
+    stop.store(true, Ordering::SeqCst);
+    let drawn = wanted
+        .recv_timeout(WAIT)
+        .map(|page| height(page.map(|page| page.image)));
+    assert_eq!(drawn, Ok(2), "the page of the fifth, behind stopped ones");
+    assert_eq!(run.most(), MOST_ALIVE);
+    hung.into_iter().for_each(Fake::end);
+    fifth.end();
+}
+
+#[test]
+fn four_stopped_pages_that_never_answer_do_not_hold_up_a_page_of_a_fifth_document() {
+    a_page_behind_four_that_never_answer(false);
+}
+
+#[test]
+fn four_opens_that_never_answer_for_stopped_pages_do_not_hold_up_a_page_of_a_fifth_document() {
+    a_page_behind_four_that_never_answer(true);
+}
+
+/// Waits a moment for the page `number` to be sent to the worker of `fake`,
+/// which it is not while another request is at work or no place is free.
+fn until_at_work(fake: &Fake, number: usize) {
+    let start = Instant::now();
+    let sent = format!("page {number}");
+    while !fake.log().contains(&sent) && start.elapsed() < Duration::from_millis(30) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// What happens to the documents of a run, one after the other.
 #[derive(Clone, Copy, Debug)]
 enum Event {
@@ -268,6 +330,8 @@ enum Event {
     Open(usize),
     /// Its page asked last is stopped.
     Stop(usize),
+    /// It is asked for a page that never answers, which is then stopped.
+    Hang(usize),
     /// Its worker ends at a page.
     Fatal(usize),
     /// It is read again.
@@ -283,12 +347,16 @@ const DOCUMENTS: usize = 10;
 /// The page that ends its worker.
 const FATAL: usize = 9;
 
+/// The page that never answers.
+const HANG: usize = 8;
+
 fn event() -> impl Strategy<Value = Event> {
     let of = || 0..DOCUMENTS;
     prop_oneof![
         10 => (of(), 1usize..=4).prop_map(|(of, page)| Event::Page(of, page)),
         4 => of().prop_map(Event::Open),
         3 => of().prop_map(Event::Stop),
+        2 => of().prop_map(Event::Hang),
         1 => of().prop_map(Event::Fatal),
         1 => of().prop_map(Event::Reload),
         1 => of().prop_map(Event::Drop),
@@ -313,6 +381,7 @@ fn heard(asked: &Asked) -> Result<(), TestCaseError> {
     match told {
         Ok(height) => prop_assert_eq!(height, asked.number),
         Err(Failure::Stopped) => prop_assert!(asked.given_up),
+        Err(Failure::Slow) => prop_assert_eq!(asked.number, HANG),
         Err(why) => prop_assert!(asked.number == FATAL, "page {}: {why:?}", asked.number),
     }
     Ok(())
@@ -325,29 +394,48 @@ proptest! {
     fn every_request_of_ten_documents_is_told_with_four_workers_alive_at_most(
         events in prop::collection::vec(event(), 1..=20),
     ) {
-        let run = Run::new(rules());
-        let page = format!("if [ $a = {FATAL} ]; then {CRASH}; fi; {DRAW}");
+        // A stopped page that never answers holds up what is no page, such as
+        // an open, until its time is up.
+        let run = Run::new(Rules {
+            unwanted: Duration::from_millis(20),
+            ..rules()
+        });
+        let page = format!(
+            "case $a in {FATAL}) {CRASH} ;; {HANG}) sleep 100 ;; esac; {DRAW}"
+        );
         let mut documents: Vec<Option<Fake>> = (0..DOCUMENTS)
             .map(|file| Some(run.document(file, &page)))
             .collect();
         run.prefer(&[2, 3, 1]);
-        let (mut pages, mut opens) = (Vec::<Asked>::new(), Vec::new());
+        let (mut pages, mut hung, mut opens) = (Vec::<Asked>::new(), Vec::new(), Vec::new());
         // Few enough that no document reaches the limit on ended workers.
         let mut fatal = [0; DOCUMENTS];
         for event in events {
             match event {
-                Event::Page(of, _) | Event::Fatal(of) => {
+                Event::Page(of, _) | Event::Hang(of) | Event::Fatal(of) => {
                     let number = match event {
                         Event::Page(_, number) => number,
+                        Event::Hang(_) => HANG,
                         _ => FATAL,
                     };
-                    fatal[of] += usize::from(number == FATAL);
+                    fatal[of] += usize::from(number >= HANG);
                     if let Some(fake) = &documents[of]
-                        && (number != FATAL || fatal[of] < MOST_ENDED)
+                        && (number < HANG || fatal[of] < MOST_ENDED)
                     {
                         let stop = Arc::default();
                         let told = fake.ask(number, &stop);
-                        pages.push(Asked { of, number, told, stop, given_up: false });
+                        let given_up = number == HANG;
+                        if given_up {
+                            until_at_work(fake, HANG);
+                            stop.store(true, Ordering::SeqCst);
+                        }
+                        let asked = Asked { of, number, told, stop, given_up };
+                        // One that never answers is heard last, since it goes on
+                        // until its time is up when nothing waits for it.
+                        match number {
+                            HANG => hung.push(asked),
+                            _ => pages.push(asked),
+                        }
                     }
                 }
                 Event::Open(of) => opens.extend(documents[of].as_ref().map(|fake| (of, false, opening(fake)))),
@@ -385,8 +473,11 @@ proptest! {
             let opened = came(opened);
             prop_assert!(opened.is_ok() || *given_up, "{opened:?}");
         }
-        prop_assert_eq!(run.pool.waiting(), 0);
         prop_assert!(run.most() <= MOST_ALIVE, "{} workers at once", run.most());
         documents.into_iter().flatten().for_each(Fake::end);
+        for asked in &hung {
+            heard(asked)?;
+        }
+        prop_assert_eq!(run.pool.waiting(), 0);
     }
 }
