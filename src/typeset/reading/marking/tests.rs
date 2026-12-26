@@ -312,6 +312,19 @@ fn a_band_cut_in_stretches_is_as_wide_as_its_widest_line_with_its_marks() {
 }
 
 #[test]
+fn a_band_of_code_whose_lines_end_in_crlf_has_room_for_the_carriage_return() {
+    let width = |ending: &str| {
+        let line = format!("let a = \"{}\";{ending}", "word ".repeat(40));
+        let (inputs, _) = laid("", Wide::Scroll);
+        // A file keeps its line endings, unlike the code of a fence.
+        let document = crate::typeset::parse::file(&line.repeat(3500), None);
+        let pages = engine::pages(&driver::layout(&document, &inputs));
+        pages[0].parts.page.bands[0].width
+    };
+    assert_eq!(width("\r\n"), width("x\n"));
+}
+
+#[test]
 fn every_token_stays_readable_where_text_is_turned() {
     use crate::typeset::color::{Color, READABLE};
     use crate::typeset::marking::turned_colors;

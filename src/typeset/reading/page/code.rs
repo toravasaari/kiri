@@ -516,10 +516,10 @@ impl Flow<'_> {
         let marking = self.look.hidden.marking;
         let widest = (source.code.split('\n').enumerate())
             .map(|(index, line)| {
-                let line = line.strip_suffix('\r').unwrap_or(line);
                 let starts_file = source.whole_file && index == 0;
                 match marking.filter(|marking| marking.changes_code(line, starts_file)) {
                     Some(marking) => {
+                        let line = line.strip_suffix('\r').unwrap_or(line);
                         upper_columns(&marking.code_text(&shown_line(line), starts_file))
                     }
                     None => upper_columns(line),
