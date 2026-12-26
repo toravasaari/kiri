@@ -4,7 +4,7 @@
 
 use super::opening::BACKSPACE;
 use super::pdf_ahead::{ROWS, drive_content};
-use super::pdf_place::{PORTRAIT, SHORT, arriving, arriving_with, pages_of, top};
+use super::pdf_place::{PORTRAIT, SHORT, arriving, arriving_with, pages_of, rested, top, tops};
 use super::pdf_zoom::{said, text};
 use super::sidebar::{marked, status_of};
 use super::*;
@@ -204,4 +204,51 @@ fn moving_far_through_a_stream_of_long_pdfs_never_shows_a_stand_in() {
         let stands_in = rows.windows(3).any(|three| three.iter().all(blank));
         assert!(!stands_in, "frame {frame}: {}", seen.text());
     }
+}
+
+/// A stream of a text, a PDF of 30 pages and a text, and keys that bring
+/// the second page of the PDF to the top, deep into it: its far pages stand
+/// in, so that a place counted in lines from its page is many pages on once
+/// that page stands in too.
+fn deep_in_a_page() -> ([File; 3], Vec<&'static [u8]>) {
+    let files = [words("a", 3), pdf("p", &[PORTRAIT; 30]), words("c", 3)];
+    let mut keys = down(94);
+    keys.extend([b"".as_slice(); 8]);
+    (files, keys)
+}
+
+/// The top of the last frame of `seen`, and the tops met on the way.
+fn last_top(seen: &[Seen]) -> (Option<String>, Vec<String>) {
+    (seen.last().and_then(top), tops(seen))
+}
+
+/// `keys` after those of [`deep_in_a_page`]: the top of the page before them
+/// and the run.
+fn from_deep_in_a_page(keys: &[&'static [u8]]) -> (String, Vec<Seen>) {
+    let (files, mut typed) = deep_in_a_page();
+    let before = drive_stream(&files, 120, &typed, arriving);
+    let before = top(before.last().unwrap()).expect("a page at the top");
+    assert!(before.starts_with("p2@1 r"), "{before}");
+    typed.extend(rested(keys));
+    (before, drive_stream(&files, 120, &typed, arriving))
+}
+
+#[test]
+fn backspace_after_a_jump_from_a_page_of_a_stream_comes_back_to_its_row() {
+    // To the entry of the last file in the contents bar.
+    let (before, seen) = from_deep_in_a_page(&[b"t", b"G", b"\r", BACKSPACE]);
+    let (last, met) = last_top(&seen);
+    assert_eq!(last.as_deref(), Some(before.as_str()), "{met:?}");
+}
+
+#[test]
+fn a_zoom_between_a_jump_and_backspace_keeps_the_row_of_a_page_in_proportion() {
+    let (before, seen) = from_deep_in_a_page(&[b"t", b"G", b"\r", b"z", BACKSPACE]);
+    let (files, mut keys) = deep_in_a_page();
+    keys.extend(rested(&[b"z"]));
+    let zoomed = drive_stream(&files, 120, &keys, arriving);
+    let zoomed = top(zoomed.last().unwrap()).expect("a page at the top");
+    assert_ne!(zoomed, before);
+    let (last, met) = last_top(&seen);
+    assert_eq!(last, Some(zoomed), "{met:?}");
 }

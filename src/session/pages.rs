@@ -21,7 +21,6 @@ use crate::session::document::DocumentState;
 use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
-use crate::session::history::{Back, Spot};
 use crate::session::reveal::Show;
 use crate::session::state::{State, zoom_words};
 use crate::session::step::{Effect, Lines};
@@ -91,8 +90,7 @@ impl State {
     /// Takes the reader to the top of the page `at`, as `v` does, with the
     /// view settled first: the jump of a typed number, which links and the
     /// contents bar use too. The place the reader left goes to the history,
-    /// as a link's does: the place in the pages of a PDF, or in a stream where
-    /// the top is on no page, the ordinary one.
+    /// as a link's does ([`State::here`]).
     pub(crate) fn jump_to_page(&mut self, at: PageAt, layout: &mut Layout) -> Vec<Effect> {
         // A move: a `G` that still waits for pages is done waiting.
         layout.view.settled();
@@ -100,19 +98,8 @@ impl State {
         let from = (self.document())
             .file(&layout.status.files, layout.view.top())
             .unwrap_or(0);
-        let elsewhere = match layout.shown.content {
-            Content::Files(_) => self.here(from, layout),
-            Content::Document(_) => None,
-        };
+        let left = self.here(from, layout);
         let doc = self.document_mut();
-        let view = doc.view;
-        let left = (doc.page_place(layout))
-            .map(|place| Back {
-                view,
-                file: from,
-                place: Spot::Page(place),
-            })
-            .or(elsewhere);
         doc.go_to_page(at, layout);
         // A jump ends the reader's own scroll of the bar.
         doc.bar.clear_free_scroll();
@@ -353,7 +340,7 @@ impl DocumentState {
     /// when they have moved since. Gives its anchor; `None` when `layout`
     /// shows no pages.
     pub(crate) fn keep_page(&mut self, layout: &Layout) -> Option<Anchor> {
-        let held = self.page_place(layout);
+        let held = self.page_held(layout);
         if held.is_some() {
             // A jump from the bar whose view has moved since is over.
             self.bar.keep_reached(layout.view.top());
@@ -363,14 +350,16 @@ impl DocumentState {
         anchor
     }
 
-    /// Takes the place that [`DocumentState::keep_page`] keeps.
-    fn page_place(&mut self, layout: &Layout) -> Option<Held<PagePlace>> {
+    /// The reader's place in the pages of a PDF that `layout` shows: the one
+    /// they came to, or where the view is when they have moved since. `None`
+    /// without pages of a PDF, and in a stream where the top is on none.
+    pub(super) fn page_held(&self, layout: &Layout) -> Option<Held<PagePlace>> {
         let edition = self.edition.as_ref()?;
-        let kept = (self.next.page.take()).filter(|held| {
+        let kept = (self.next.page.as_ref()).filter(|held| {
             held.get(edition)
                 .is_some_and(|page| page.stays_in(layout.view))
         });
-        kept.or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
+        (kept.cloned()).or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
     }
 
     /// Takes the reader to the top of the page `at` of those that `layout`

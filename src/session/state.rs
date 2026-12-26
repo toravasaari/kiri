@@ -954,14 +954,20 @@ impl State {
     }
 
     /// Where the reader is in file `from` of the view on top, as a place to
-    /// come back to.
+    /// come back to: on a page of a PDF the place in its pages, which a
+    /// layout with the page standing in or at another zoom puts back on it,
+    /// and elsewhere the view's anchor.
     pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
+        let place = match doc.page_held(layout) {
+            Some(page) => Spot::Page(page),
+            None => Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
+        };
         Some(Back {
             view: doc.view,
             file: from,
-            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
+            place,
         })
     }
 
