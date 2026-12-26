@@ -40,27 +40,36 @@ fn page(page: usize, width: u32) -> Request {
 }
 
 /// The answers in `bytes`, read as the pager reads them: the answer to an
-/// open, with its file or not, a page of the width its header says, or an
-/// error.
+/// open, with its file or not, a page of the width its header says, with its
+/// links, or an error.
 fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     let mut answers = Vec::new();
     while !bytes.is_empty() {
         let expect = match bytes.split(|&b| b == b' ').collect::<Vec<_>>()[..] {
             [b"PAGES" | b"FILE", ..] => Expect::Pages,
-            [b"RGBA", _, width, ..] => Expect::Page {
-                width: String::from_utf8_lossy(width).parse().unwrap(),
-                tallest: 65532,
-            },
-            _ => Expect::Page {
-                width: 1,
-                tallest: 1,
-            },
+            _ => page_expected(bytes),
         };
         let length = complete(bytes, expect).unwrap().expect("a whole answer");
         answers.extend(parse_answer(&bytes[..length], expect).unwrap());
         bytes = &bytes[length..];
     }
     answers
+}
+
+/// A page of the width that the first header of a page in `bytes` says: the
+/// page's own, or that of the page whose links or note come first. Of a
+/// width of 1 when there is none.
+fn page_expected(bytes: &[u8]) -> Expect {
+    let header = (bytes.split(|&b| b == b'\n')).find(|line| line.starts_with(b"RGBA "));
+    let width = header.and_then(|header| header.split(|&b| b == b' ').nth(2));
+    let width = width.map(|width| String::from_utf8_lossy(width).parse().unwrap());
+    Expect::Page {
+        width: width.unwrap_or(1),
+        tallest: match header {
+            Some(_) => 65532,
+            None => 1,
+        },
+    }
 }
 
 /// What the worker wrote on its standard error.
