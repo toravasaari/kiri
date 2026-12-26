@@ -16,10 +16,13 @@ kiri stays at 0.x until its command line settles.
 - Options that list what a value can be: `--list-code-themes` for the code
   block themes, `--list-formats` for `--format` and `--list-languages` for the
   languages of code blocks.
+- Twenty-one more code block themes, such as Dracula, Nord and GitHub.
 
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
+- Code blocks in the built-in theme are coloured with One Half Dark and One Half
+  Light, instead of Base16 Ocean and InspiredGitHub.
 
 ### Fixed
 
