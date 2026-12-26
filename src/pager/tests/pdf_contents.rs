@@ -243,3 +243,15 @@ fn a_followed_link_brings_the_current_entry_back_into_view_in_a_scrolled_bar() {
     });
     assert!(marked, "{}", last.text());
 }
+
+#[test]
+fn escape_after_a_reload_does_not_bring_back_the_selected_link() {
+    let mut then = Then::new([Reloaded::Document(pages_tall(3, A4_HEIGHT))]);
+    let entries = [("One", Some(0))];
+    let typed: [&[u8]; 4] = [b"\t", b"t", b"r", b"\x1b"];
+    let files = Some(&mut then as &mut dyn SourceFiles);
+    let seen = listing_on(&entries, true, &typed, files, linked);
+    assert_eq!(then.asked, 1);
+    let status = status_of(seen.last().unwrap());
+    assert!(!status.contains("page 3"), "{status}");
+}

@@ -840,6 +840,7 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             // link of the same number on it may be another one.
             if pager.layout.shown.pages.is_some() {
                 pager.state.document_mut().links.clear();
+                pager.state.document_mut().bar.forget_link();
             }
             pager.state.document_mut().next.changes = changes;
             pager.state.document_mut().next.hashes = Some(hashes);

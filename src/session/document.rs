@@ -341,6 +341,14 @@ impl BarPlace {
         });
     }
 
+    /// Drops the link that was selected from the kept view, so that Esc
+    /// puts the view back with none selected.
+    pub(crate) fn forget_link(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.link = None;
+        }
+    }
+
     /// Takes the kept view back, and with it the last jump that it kept,
     /// which is the last jump again. Gives the rest to put back, as it is
     /// in the version of `edition`; gives `None` when no view is kept, or
