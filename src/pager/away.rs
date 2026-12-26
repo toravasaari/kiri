@@ -1,6 +1,5 @@
-//! The pager's side of a pane that tmux hid: the loop notifies the encoder's
-//! ledger, which knows what may be lost meanwhile, and draws again when
-//! something was.
+//! The pager's side of images the terminal lost, as when tmux hid the pane:
+//! the loop notifies the encoder's ledger and draws again when something was.
 //!
 //! The state engine (`src/session/step.rs`) decides from focus reporting
 //! when the pane came back, and names no image. Which images tmux may have
