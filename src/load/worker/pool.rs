@@ -18,6 +18,17 @@
 //!    page was stopped, and has run over a while, is ended when a wanted page
 //!    waits here ([`Seat::holds_up_a_page`]).
 //!
+//! A handle does one request at a time, so the pages behind the one at work
+//! wait in its own queue and not here. They count all the same: when a handle
+//! puts its worker back or the worker ends, the first page of its queue that
+//! has a place in the order of the loads waits here from before that moment
+//! ([`Places::queue`]). So a page of another handle takes the worker or the
+//! place only when it goes before that page. The handle's thread then takes
+//! what it is to have, or ends the wait when it finds nothing to do
+//! ([`Seat::rest`]). Not counted are a queued page that has no place in that
+//! order, and a page that is tried once more after its worker ended: they wait
+//! from when they ask.
+//!
 //! What frees a place or puts a worker back wakes the first in rank. A stop
 //! and a reload wake nothing, so a request that waits also looks again every
 //! [`SLICE`]. An end wakes the handle's own request ([`Seat::wake`]).
@@ -25,7 +36,7 @@
 //! No worker is ended with the pool locked: ending one waits for its process,
 //! and gives back its place, which takes the lock.
 
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use super::running::Running;
@@ -86,6 +97,24 @@ struct Waiter {
     woken: Arc<Condvar>,
 }
 
+/// The place in the order of the loads of the first page in a handle's queue,
+/// `None` when no page there has one. It is asked with the pool not locked.
+type Queue = Box<dyn Fn() -> Option<usize> + Send + Sync>;
+
+/// The handle that a seat or a place is of.
+struct Owner {
+    number: u64,
+    /// Set once the handle has its queue.
+    queue: OnceLock<Queue>,
+}
+
+impl Owner {
+    /// The rank of the first page in the handle's queue.
+    fn queued(&self) -> Option<Rank> {
+        self.queue.get().and_then(|queue| queue()).map(Rank::Page)
+    }
+}
+
 /// What a look at the places gave.
 enum Look {
     /// The idle worker of the seat's own.
@@ -113,14 +142,19 @@ pub(super) enum Took {
 }
 
 /// A place for one worker, given back when it is dropped.
-pub(super) struct Place(Weak<Mutex<Places>>);
+pub(super) struct Place {
+    places: Weak<Mutex<Places>>,
+    owner: Arc<Owner>,
+}
 
 impl Drop for Place {
     fn drop(&mut self) {
         // The pool may have ended before its last worker.
-        if let Some(places) = self.0.upgrade() {
+        if let Some(places) = self.places.upgrade() {
+            let queued = self.owner.queued();
             let mut places = lock(&places);
             places.held -= 1;
+            places.queue(self.owner.number, queued);
             places.wake();
         }
     }
@@ -153,21 +187,37 @@ impl Places {
         Some(self.idle.remove(at).1)
     }
 
+    /// Has the request that `seat` is to make next wait from now on, by the
+    /// rank `queued`, unless it has none or one of the seat waits already.
+    fn queue(&mut self, seat: u64, queued: Option<Rank>) {
+        if let Some(rank) = queued
+            && !self.waiting.iter().any(|waiter| waiter.seat == seat)
+        {
+            self.wait(seat, rank, Arc::default());
+        }
+    }
+
+    /// Has the request of `seat` wait, after those of its rank.
+    fn wait(&mut self, seat: u64, rank: Rank, woken: Arc<Condvar>) {
+        let came = self.number();
+        self.waiting.push(Waiter {
+            seat,
+            rank,
+            came,
+            woken,
+        });
+    }
+
     /// Looks for a worker or a place for the request of `seat`, of the rank
     /// `rank` now, which may start a worker if `new`. It waits, to be told by
     /// `woken`, only after [`Look::Wait`].
     fn look(&mut self, seat: u64, rank: Rank, new: bool, woken: &Arc<Condvar>) -> Look {
         match self.waiting.iter_mut().find(|waiter| waiter.seat == seat) {
-            Some(waiter) => waiter.rank = rank,
-            None => {
-                let came = self.number();
-                self.waiting.push(Waiter {
-                    seat,
-                    rank,
-                    came,
-                    woken: Arc::clone(woken),
-                });
+            Some(waiter) => {
+                waiter.rank = rank;
+                waiter.woken = Arc::clone(woken);
             }
+            None => self.wait(seat, rank, Arc::clone(woken)),
         }
         let first = self.first().is_some_and(|waiter| waiter.seat == seat);
         let look = if !new && !self.idle.iter().any(|(of, _)| *of == seat) {
@@ -209,22 +259,36 @@ impl WorkerPool {
     /// run, by which its opens are ranked. Each call gives another seat.
     pub(crate) fn seat(&self, file: usize) -> Seat {
         Seat {
-            number: lock(&self.0).number(),
             places: Arc::clone(&self.0),
+            owner: Arc::new(Owner {
+                number: lock(&self.0).number(),
+                queue: OnceLock::new(),
+            }),
             file,
         }
     }
 }
 
 /// A handle's own part in the pool. The handle takes its idle worker out
-/// before it ends ([`Seat::end_idle`]).
+/// before it ends ([`Seat::end`]).
 pub struct Seat {
     places: Arc<Mutex<Places>>,
-    number: u64,
+    owner: Arc<Owner>,
     file: usize,
 }
 
 impl Seat {
+    /// Has `queue` find the first page in the handle's queue from now on.
+    pub(super) fn ask_queue(&self, queue: impl Fn() -> Option<usize> + Send + Sync + 'static) {
+        let _ = self.owner.queue.set(Box::new(queue));
+    }
+
+    /// `own`, the rank of the handle's request, or that of the first page in
+    /// its queue when that is before it, since the page waits behind it.
+    pub(super) fn rank(&self, own: Rank) -> Rank {
+        self.owner.queued().map_or(own, |queued| own.min(queued))
+    }
+
     /// The rank of an open of this seat's document.
     pub(super) fn open(&self) -> Rank {
         Rank::Open(self.file)
@@ -250,12 +314,12 @@ impl Seat {
             // Asked with the pool not locked, since both may take other locks.
             let now = rank();
             let mut places = lock(&self.places);
-            let look = places.look(self.number, now, new, &woken);
+            let look = places.look(self.owner.number, now, new, &woken);
             if matches!(look, Look::Wait) {
                 let waited = woken.wait_timeout(places, slice);
                 drop(waited.unwrap_or_else(PoisonError::into_inner));
                 if over() {
-                    lock(&self.places).leave(self.number);
+                    self.rest();
                     return Took::Nothing;
                 }
                 continue;
@@ -263,18 +327,49 @@ impl Seat {
             drop(places);
             return match look {
                 Look::Own(own) => Took::Own(Box::new(own)),
-                Look::Free => Took::Place(Place(Arc::downgrade(&self.places))),
-                Look::Other(other) => Took::Place(other.into_place()),
+                Look::Free => Took::Place(self.place()),
+                Look::Other(other) => {
+                    let mut place = other.into_place();
+                    place.owner = Arc::clone(&self.owner);
+                    Took::Place(place)
+                }
                 Look::Refused | Look::Wait => Took::Nothing,
             };
         }
     }
 
+    /// A place of this seat's, already counted.
+    fn place(&self) -> Place {
+        Place {
+            places: Arc::downgrade(&self.places),
+            owner: Arc::clone(&self.owner),
+        }
+    }
+
     /// Puts back `running`, this seat's, which is idle from now on.
     pub(super) fn put_back(&self, running: Running) {
+        let queued = self.owner.queued();
         let mut places = lock(&self.places);
-        places.idle.push((self.number, running));
+        places.idle.push((self.owner.number, running));
+        places.queue(self.owner.number, queued);
         places.wake();
+    }
+
+    /// Has the request `rank` that the handle is about to make wait from now
+    /// on, so that a worker it ends before it leaves its place to it.
+    pub(super) fn queue(&self, rank: Rank) {
+        lock(&self.places).queue(self.owner.number, Some(rank));
+    }
+
+    /// The handle has nothing to do, and no request of its waits.
+    pub(super) fn rest(&self) {
+        lock(&self.places).leave(self.owner.number);
+    }
+
+    /// The handle ends, and its idle worker with it.
+    pub(super) fn end(&self) {
+        self.end_idle(|_| false);
+        self.rest();
     }
 
     /// Ends this seat's idle worker, unless there is none or it is one to
@@ -282,9 +377,9 @@ impl Seat {
     pub(super) fn end_idle(&self, keep: impl Fn(&Running) -> bool) {
         let ended = {
             let mut places = lock(&self.places);
-            let own = places.idle.iter().find(|(of, _)| *of == self.number);
+            let own = places.idle.iter().find(|(of, _)| *of == self.owner.number);
             match own.is_some_and(|(_, running)| !keep(running)) {
-                true => places.own(self.number),
+                true => places.own(self.owner.number),
                 false => None,
             }
         };
@@ -302,7 +397,9 @@ impl Seat {
     /// Wakes this seat's request that waits, to look at whether it is over.
     pub(super) fn wake(&self) {
         let places = lock(&self.places);
-        if let Some(waiter) = (places.waiting.iter()).find(|waiter| waiter.seat == self.number) {
+        if let Some(waiter) =
+            (places.waiting.iter()).find(|waiter| waiter.seat == self.owner.number)
+        {
             waiter.woken.notify_one();
         }
     }

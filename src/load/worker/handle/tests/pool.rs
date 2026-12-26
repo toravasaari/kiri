@@ -235,6 +235,68 @@ fn a_request_that_holds_up_a_wanted_page_of_its_document_waits_by_that_page() {
     assert_eq!(run.started()[0], 1);
 }
 
+/// Four places at work, one of them on page 1 of the document `first`, which
+/// `stops` or is drawn, with the page wanted first behind it; a page wanted
+/// after that one waits, of the document `other`. The reply to page 1 holds up
+/// the thread of its handle, so that the other has all the time to look.
+fn a_page_queued_behind_one_that(stops: bool) {
+    let run = Run::new(Rules {
+        page: Duration::from_secs(60),
+        ..rules()
+    });
+    let mut busy = run.full();
+    busy.pop().unwrap().end();
+    let dir = Scratch::new("worker-pool-queued");
+    let script = script(&dir, &until_page_1_released(&dir));
+    let first = run.document_of(dir, 1, &script);
+    run.prefer(&[7, 6]);
+    let (stop, page) = (
+        Arc::new(AtomicBool::new(false)),
+        Page {
+            number: 1,
+            width: 1,
+            tallest: 100,
+        },
+    );
+    (first.handle()).page("p1".into(), page, Arc::clone(&stop), |_| {
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    first.until_sent(2);
+    let other = run.document(2, DRAW);
+    let after = other.ask(6, &Arc::default());
+    run.until_waiting(1);
+    let before = first.ask(7, &Arc::default());
+    match stops {
+        true => stop.store(true, Ordering::SeqCst),
+        false => release(&first),
+    }
+    assert!(came(&before).is_ok() && came(&after).is_ok());
+    let started = match stops {
+        // Its worker was ended, and it has the next one.
+        true => vec![1, 1, 2],
+        false => vec![1, 2],
+    };
+    assert_eq!(run.started(), started);
+}
+
+/// Page 1 as [`until_released`], and any other drawn at once.
+fn until_page_1_released(dir: &Path) -> String {
+    format!(
+        "if [ $a = 1 ]; then {}; else {DRAW}; fi",
+        until_released(dir)
+    )
+}
+
+#[test]
+fn a_page_queued_behind_one_that_is_drawn_keeps_its_worker_from_a_page_wanted_later() {
+    a_page_queued_behind_one_that(false);
+}
+
+#[test]
+fn a_page_queued_behind_one_that_is_stopped_has_the_place_before_a_page_wanted_later() {
+    a_page_queued_behind_one_that(true);
+}
+
 #[test]
 fn a_page_that_is_stopped_reloaded_or_whose_handle_ends_waits_no_longer() {
     let run = Run::new(Rules {

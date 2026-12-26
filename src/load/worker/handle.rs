@@ -348,6 +348,8 @@ impl Handle {
         };
         let lane = Lane::new(0, order);
         let (consumer, ender) = lane.consumer();
+        let (waits, first) = (lane.waits(), lane.order.clone());
+        seat.ask_queue(move || waits.first(&first.get()));
         let shared = Arc::new(Shared {
             spawn,
             rules,
@@ -366,9 +368,9 @@ impl Handle {
         let thread = std::thread::Builder::new()
             .name("worker handle".into())
             .spawn(move || {
-                consumer.run();
+                consumer.run(|| ending.seat.rest());
                 // Its worker ends with it.
-                ending.seat.end_idle(|_| false);
+                ending.seat.end();
             })?;
         Ok(Handle {
             lane,
@@ -776,6 +778,7 @@ impl Shared {
         // page started since then may have opened the file before it changed.
         let open = what == For::Open;
         let anew = state.reloaded && open;
+        self.seat.queue(self.rank(what));
         // One that ended while idle, killed by the system, say, would
         // tell its end against the next request.
         (self.seat).end_idle(|running| {
@@ -808,17 +811,13 @@ impl Shared {
     }
 
     /// The rank of a request for `what` among those that wait for a worker:
-    /// that of the page in the handle's queue that the loads want first, when
-    /// it is before its own, since that page waits behind this request.
+    /// that of the first page in the handle's queue, when it is before its own.
     fn rank(&self, what: For) -> Rank {
-        let first = self.order.get();
-        let own = match what {
+        self.seat.rank(match what {
             For::Open => self.seat.open(),
-            For::Page(key) => Rank::Page(rank(&first, key)),
+            For::Page(key) => Rank::Page(rank(&self.order.get(), key)),
             For::Outline => Rank::Outline,
-        };
-        let behind = self.waits.first(&first).map(Rank::Page);
-        behind.map_or(own, |behind| own.min(behind))
+        })
     }
 
     /// Whether the document's file is not the one whose pages the owner shows,

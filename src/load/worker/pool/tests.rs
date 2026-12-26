@@ -36,7 +36,7 @@ fn a_request_that_waits_is_woken_and_does_not_have_to_look_again() {
                         _ => seat.put_back(running),
                     }
                 }
-                seat.end_idle(|_| false);
+                seat.end();
             });
         }
     });

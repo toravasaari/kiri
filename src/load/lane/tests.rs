@@ -606,7 +606,7 @@ fn a_consumer_lives_on_an_empty_queue_takes_by_the_order_and_ends_when_told() {
     let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
     lane.order.set(first(&["hold", "near"]));
     let (consumer, ender) = lane.consumer();
-    let thread = std::thread::spawn(move || consumer.run());
+    let thread = std::thread::spawn(move || consumer.run(|| {}));
     std::thread::sleep(Duration::from_millis(100));
     assert!(!thread.is_finished(), "it waits while the queue is empty");
     let gate = Gate::default();
@@ -658,7 +658,7 @@ fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
     });
     lane.add(bad);
     lane.add(noting("good", 1, &noted).0);
-    let thread = std::thread::spawn(move || consumer.run());
+    let thread = std::thread::spawn(move || consumer.run(|| {}));
     for _ in 0..1000 {
         if !log(&noted).is_empty() || thread.is_finished() {
             break;

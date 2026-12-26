@@ -86,9 +86,16 @@ impl Lane {
 impl Consumer {
     /// Does the tasks as they come, a piece at a time as the lane does,
     /// until told to end; what waits then stays. A task whose piece panics
-    /// is dropped.
-    pub(crate) fn run(&self) {
-        while let Some((number, mut task)) = self.next() {
+    /// is dropped. `rests` is called, with the queue not locked, each time the
+    /// thread finds nothing to do and is about to wait.
+    pub(crate) fn run(&self, rests: impl Fn()) {
+        let next = || {
+            self.ready().or_else(|| {
+                rests();
+                self.next()
+            })
+        };
+        while let Some((number, mut task)) = next() {
             // A lane thread that meets a piece that panics ends, and `Counted`
             // lets the lane start another. This thread is the owner's and
             // must live: it drops the task whose piece panicked and goes on.
@@ -98,6 +105,16 @@ impl Consumer {
             if step == Step::More {
                 put_back(&self.shared, number, task);
             }
+        }
+    }
+
+    /// The task to do a piece of next if one waits now, and it was not told to
+    /// end.
+    fn ready(&self) -> Option<(u64, Task)> {
+        let mut waiting = lock(&self.shared);
+        match self.ended.load(Ordering::SeqCst) {
+            true => None,
+            false => take(&mut waiting.tasks, &self.order.get()),
         }
     }
 
