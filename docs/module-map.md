@@ -35,6 +35,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
 | [`grid.rs`](../src/typeset/grid.rs) | Rows of cells, as a table or a front matter's map has them, built from the document model for both layouts. |
+| [`hidden.rs`](../src/typeset/hidden.rs) | Which characters of a paragraph or a line of code turn the text or are replaced by a mark, and the notice a code block shows about them. |
 | [`input.rs`](../src/typeset/input.rs) | The table of input formats: what a file given on the command line is, and how it is parsed. |
 | [`inputs.rs`](../src/typeset/inputs.rs) | `Inputs`: the options that a layout takes besides the document, such as the images, the capabilities and the theme. Tests: `tests.rs`. |
 | [`laid.rs`](../src/typeset/laid.rs) | `Laid`, a layout and the questions that are asked of it. Tests: `tests.rs`. |

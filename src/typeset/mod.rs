@@ -19,6 +19,7 @@ pub mod driver;
 pub mod facts;
 pub mod fonts;
 pub mod grid;
+pub mod hidden;
 pub mod images;
 pub mod input;
 pub mod inputs;

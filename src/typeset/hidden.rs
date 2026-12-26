@@ -1,0 +1,723 @@
+//! Which characters of a paragraph or a line of code turn the text or are
+//! replaced by a mark, and the notice a code block shows about them.
+//!
+//! `marks` gives two lists of byte ranges of one text. `turned` is where a
+//! direction control turns the text: from the control to its pop character,
+//! or to the end of the text when none comes; the ranges do not overlap.
+//! `replaced` is each run of characters that a text shows differently, with
+//! its `Kind`: `Direction` for the direction controls, `Hidden` for tag
+//! characters, selectors and blanks of no width. A replaced range may lie in
+//! a turned one, and characters of one kind that touch are one range.
+//!
+//! The caller applies the two settings to these lists, and this module
+//! knows neither:
+//!
+//! | `hidden_characters` | `bidi` | `Hidden` ranges | `Direction` ranges |
+//! |---|---|---|---|
+//! | `mark` | `on` | a mark | written, so the text turns; `turned` is highlighted |
+//! | `mark` | `off` | a mark | a mark |
+//! | `keep` | `on` | written | written, so the text turns |
+//! | `keep` | `off` | written | left out |
+//!
+//! A run of hidden characters is one range, so it is one mark, and
+//! `Marks::hidden_characters` counts characters, not ranges. Blanks of no
+//! width (U+200B, U+FEFF and the like) are hidden in code only, so the
+//! `Place` says which of the two a text is, and inline code of a paragraph
+//! is given as byte ranges. A U+FEFF that starts the file is never hidden:
+//! `starts_file` says that the text is the start of the file.
+//!
+//! Cheap for text without these characters: `marks` returns an empty
+//! `Marks` without allocating.
+
+use std::ops::Range;
+
+/// Where a text is shown: running text, or code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// Running text, with the byte ranges of its inline code. Blanks of no
+    /// width are hidden only inside these ranges.
+    Text { code: &'a [Range<usize>] },
+    /// A code block, or one line of it.
+    Code,
+}
+
+/// What a replaced range is: a direction control, or a character that is
+/// hidden or shown as a mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A direction control (U+202A to U+202E, U+2066 to U+2069).
+    Direction,
+    /// A tag character outside a flag, a variation or ideographic selector
+    /// that is not allowed here, or a blank of no width in code.
+    Hidden,
+}
+
+/// A run of characters that a text shows differently, as byte offsets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub range: Range<usize>,
+    pub kind: Kind,
+}
+
+/// The marks of one text: the turned and the replaced ranges, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub turned: Vec<Range<usize>>,
+    pub replaced: Vec<Replaced>,
+    /// The number of `Hidden` characters in `replaced`.
+    pub hidden_characters: usize,
+}
+
+/// The marks of `text`, read as `place` says and with `starts_file` telling
+/// whether the text is the start of the file.
+pub fn marks(text: &str, place: Place<'_>, starts_file: bool) -> Marks {
+    if !text.chars().any(is_candidate) {
+        return Marks::default();
+    }
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let kinds = classify(&chars, place, starts_file);
+    let mut replaced: Vec<Replaced> = Vec::new();
+    let mut hidden_characters = 0;
+    for (index, kind) in kinds.iter().enumerate() {
+        let Some(kind) = *kind else { continue };
+        let (at, c) = chars[index];
+        let end = at + c.len_utf8();
+        if kind == Kind::Hidden {
+            hidden_characters += 1;
+        }
+        match replaced.last_mut() {
+            Some(last) if last.kind == kind && last.range.end == at => last.range.end = end,
+            _ => replaced.push(Replaced {
+                range: at..end,
+                kind,
+            }),
+        }
+    }
+    Marks {
+        turned: turned_ranges(&chars, text.len()),
+        replaced,
+        hidden_characters,
+    }
+}
+
+/// The notice lines of a code block's line `line` (counted from 1): one for
+/// the direction controls, then one for the hidden characters, when there
+/// are any.
+pub fn notices(marks: &Marks, line: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    if marks.replaced.iter().any(|r| r.kind == Kind::Direction) {
+        lines.push(format!("⚠ line {line}: characters that turn the text"));
+    }
+    let hidden = marks.hidden_characters;
+    if hidden > 0 {
+        let noun = if hidden == 1 {
+            "character"
+        } else {
+            "characters"
+        };
+        lines.push(format!("⚠ line {line}: {hidden} hidden {noun}"));
+    }
+    lines
+}
+
+const FLAG: char = '\u{1F3F4}';
+const CANCEL_TAG: char = '\u{E007F}';
+
+/// Whether `c` can be marked, or can decide whether a neighbour is marked.
+/// Other characters need no look at their neighbours.
+fn is_candidate(c: char) -> bool {
+    is_direction(c)
+        || is_tag(c)
+        || is_variation_selector(c)
+        || is_ideographic_selector(c)
+        || is_blank(c)
+}
+
+fn is_direction(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+fn is_tag(c: char) -> bool {
+    matches!(c, '\u{E0000}'..='\u{E007F}')
+}
+
+/// A tag character that a flag may use: a digit or a small letter.
+fn is_flag_tag(c: char) -> bool {
+    matches!(c, '\u{E0030}'..='\u{E0039}' | '\u{E0061}'..='\u{E007A}')
+}
+
+fn is_variation_selector(c: char) -> bool {
+    matches!(c, '\u{FE00}'..='\u{FE0F}')
+}
+
+fn is_ideographic_selector(c: char) -> bool {
+    matches!(c, '\u{E0100}'..='\u{E01EF}')
+}
+
+fn is_blank(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}' | '\u{2060}'
+            ..='\u{2064}'
+                | '\u{FEFF}'
+                | '\u{00AD}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{FFA0}'
+    )
+}
+
+/// Whether `c` is a CJK ideograph, the base an ideographic selector follows.
+fn is_cjk_ideograph(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{20000}'..='\u{2FA1F}'
+            | '\u{30000}'..='\u{323AF}'
+    )
+}
+
+/// The index of the cancel tag that ends a flag starting at `chars[start]`
+/// (U+1F3F4), when three to six flag tags come between them.
+fn flag_end(chars: &[(usize, char)], start: usize) -> Option<usize> {
+    let mut end = start + 1;
+    while chars.get(end).is_some_and(|&(_, c)| is_flag_tag(c)) {
+        end += 1;
+    }
+    let tags = end - (start + 1);
+    let closed = chars.get(end).is_some_and(|&(_, c)| c == CANCEL_TAG);
+    ((3..=6).contains(&tags) && closed).then_some(end)
+}
+
+/// The kind of each character, or `None` when it is shown as it is. A
+/// flag's characters are all `None`.
+fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec<Option<Kind>> {
+    let mut kinds = vec![None; chars.len()];
+    let mut index = 0;
+    while index < chars.len() {
+        let (at, c) = chars[index];
+        let kind = if is_direction(c) {
+            Some(Kind::Direction)
+        } else if c == FLAG {
+            if let Some(end) = flag_end(chars, index) {
+                index = end + 1;
+                continue;
+            }
+            None
+        } else if is_tag(c) {
+            Some(Kind::Hidden)
+        } else if is_variation_selector(c) {
+            let follows_selector = index > 0 && is_variation_selector(chars[index - 1].1);
+            follows_selector.then_some(Kind::Hidden)
+        } else if is_ideographic_selector(c) {
+            let follows_ideograph = index > 0 && is_cjk_ideograph(chars[index - 1].1);
+            (!follows_ideograph).then_some(Kind::Hidden)
+        } else if is_blank(c) {
+            let in_code = match place {
+                Place::Code => true,
+                Place::Text { code } => code.iter().any(|range| range.contains(&at)),
+            };
+            let file_start = starts_file && index == 0 && c == '\u{FEFF}';
+            (in_code && !file_start).then_some(Kind::Hidden)
+        } else {
+            None
+        };
+        kinds[index] = kind;
+        index += 1;
+    }
+    kinds
+}
+
+/// An entry of the stack: an embedding or an isolate that is not ended yet,
+/// with its level and the byte offset of its opening control.
+#[derive(Clone, Copy)]
+struct Opened {
+    level: u8,
+    isolate: bool,
+    start: usize,
+}
+
+/// The least even level above `level`: the level of a left-to-right embedding
+/// or isolate.
+fn even_above(level: u8) -> u8 {
+    (level + 2) & !1
+}
+
+/// The least odd level above `level`: the level of a right-to-left embedding
+/// or isolate.
+fn odd_above(level: u8) -> u8 {
+    (level + 1) | 1
+}
+
+/// The deepest level UAX #9 allows.
+const MAX_LEVEL: u8 = 125;
+
+/// The byte ranges that the direction controls turn, by the matching rules
+/// of UAX #9 (X1 to X8) without the paragraph's level: an embedding is ended
+/// by U+202C, an isolate by U+2069, and a U+202C inside an isolate does not
+/// end it. An opener that is not ended runs to `len`. A stray pop turns
+/// nothing. Openers beyond the deepest level are not on the stack; their
+/// ranges lie inside the one that holds them, so the merge does not see
+/// them. U+2068 (FSI) counts as a left-to-right isolate for the depth check;
+/// UAX #9 would read its first strong character.
+fn turned_ranges(chars: &[(usize, char)], len: usize) -> Vec<Range<usize>> {
+    let mut stack: Vec<Opened> = Vec::new();
+    let mut overflow_isolates = 0usize;
+    let mut overflow_embeddings = 0usize;
+    let mut valid_isolates = 0usize;
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for &(at, c) in chars {
+        let end = at + c.len_utf8();
+        let top = stack.last().map_or(0, |open| open.level);
+        let may_push = overflow_isolates == 0 && overflow_embeddings == 0;
+        match c {
+            '\u{202A}' | '\u{202B}' | '\u{202D}' | '\u{202E}' => {
+                let level = if matches!(c, '\u{202B}' | '\u{202E}') {
+                    odd_above(top)
+                } else {
+                    even_above(top)
+                };
+                if level <= MAX_LEVEL && may_push {
+                    stack.push(Opened {
+                        level,
+                        isolate: false,
+                        start: at,
+                    });
+                } else if overflow_isolates == 0 {
+                    overflow_embeddings += 1;
+                }
+            }
+            '\u{2066}'..='\u{2068}' => {
+                let level = if c == '\u{2067}' {
+                    odd_above(top)
+                } else {
+                    even_above(top)
+                };
+                if level <= MAX_LEVEL && may_push {
+                    valid_isolates += 1;
+                    stack.push(Opened {
+                        level,
+                        isolate: true,
+                        start: at,
+                    });
+                } else {
+                    overflow_isolates += 1;
+                }
+            }
+            '\u{2069}' => {
+                if overflow_isolates > 0 {
+                    overflow_isolates -= 1;
+                } else if valid_isolates > 0 {
+                    overflow_embeddings = 0;
+                    while let Some(open) = stack.pop() {
+                        spans.push(open.start..end);
+                        if open.isolate {
+                            break;
+                        }
+                    }
+                    valid_isolates -= 1;
+                }
+            }
+            '\u{202C}' => {
+                if overflow_isolates == 0 && overflow_embeddings > 0 {
+                    overflow_embeddings -= 1;
+                } else if overflow_isolates == 0 && stack.last().is_some_and(|open| !open.isolate) {
+                    spans.extend(stack.pop().map(|open| open.start..end));
+                }
+            }
+            _ => {}
+        }
+    }
+    spans.extend(stack.iter().map(|open| open.start..len));
+    spans.sort_by_key(|span| span.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for span in spans {
+        match merged.last_mut() {
+            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+            _ => merged.push(span),
+        }
+    }
+    merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::props_config;
+    use proptest::prelude::*;
+
+    const TEXT: Place<'static> = Place::Text { code: &[] };
+    const CODE: Place<'static> = Place::Code;
+    const CANCEL: char = '\u{E007F}';
+
+    /// `s` as tag characters: `g` becomes U+E0067, `0` becomes U+E0030.
+    fn tags(s: &str) -> String {
+        s.chars()
+            .map(|c| char::from_u32(0xE0000 + c as u32).unwrap())
+            .collect()
+    }
+
+    /// A flag made of U+1F3F4, the tags `s` and the cancel tag.
+    fn flag(s: &str) -> String {
+        format!("\u{1F3F4}{}{CANCEL}", tags(s))
+    }
+
+    fn turned<'a>(text: &'a str, place: Place<'_>) -> Vec<&'a str> {
+        marks(text, place, false)
+            .turned
+            .into_iter()
+            .map(|r| &text[r])
+            .collect()
+    }
+
+    fn replaced<'a>(text: &'a str, place: Place<'_>) -> Vec<(&'a str, Kind)> {
+        marks(text, place, false)
+            .replaced
+            .into_iter()
+            .map(|r| (&text[r.range], r.kind))
+            .collect()
+    }
+
+    #[test]
+    fn text_without_such_characters_gives_no_marks_and_no_allocation() {
+        let plain = "plain text, ünïcode 漢字 😀 e\u{301} \u{200D}\u{200E}\u{200F}\u{61C}";
+        for place in [TEXT, CODE] {
+            let m = marks(plain, place, false);
+            assert_eq!(m, Marks::default());
+            assert_eq!(m.turned.capacity(), 0);
+            assert_eq!(m.replaced.capacity(), 0);
+        }
+    }
+
+    #[test]
+    fn embeddings_and_overrides_turn_text_to_their_pop_character() {
+        for opener in ['\u{202A}', '\u{202B}', '\u{202D}', '\u{202E}'] {
+            let text = format!("a{opener}bc\u{202C}d");
+            assert_eq!(turned(&text, TEXT), [format!("{opener}bc\u{202C}")]);
+        }
+    }
+
+    #[test]
+    fn isolates_turn_text_to_their_pop_character() {
+        for opener in ['\u{2066}', '\u{2067}', '\u{2068}'] {
+            let text = format!("a{opener}bc\u{2069}d");
+            assert_eq!(turned(&text, TEXT), [format!("{opener}bc\u{2069}")]);
+        }
+    }
+
+    #[test]
+    fn every_direction_control_is_replaced_as_a_direction_control() {
+        let controls = [
+            '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+            '\u{2068}', '\u{2069}',
+        ];
+        for control in controls {
+            let text = format!("a{control}b");
+            assert_eq!(
+                replaced(&text, TEXT),
+                [(control.to_string().as_str(), Kind::Direction)]
+            );
+            assert_eq!(
+                replaced(&text, CODE),
+                [(control.to_string().as_str(), Kind::Direction)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_pop_character_does_not_end_an_isolate() {
+        let text = "\u{2066}\u{202C}x\u{2069}";
+        assert_eq!(turned(text, TEXT), [text]);
+    }
+
+    #[test]
+    fn a_pdi_does_not_end_an_embedding_without_an_isolate() {
+        let text = "\u{202B}\u{2069}x\u{202C}";
+        assert_eq!(turned(text, TEXT), [text]);
+    }
+
+    #[test]
+    fn a_pdi_ends_the_embeddings_inside_its_isolate_too() {
+        let text = "\u{2067}\u{202B}x\u{2069}y";
+        assert_eq!(turned(text, TEXT), ["\u{2067}\u{202B}x\u{2069}"]);
+    }
+
+    #[test]
+    fn an_unpaired_control_turns_text_to_the_end() {
+        assert_eq!(turned("a\u{202D}bc", TEXT), ["\u{202D}bc"]);
+        assert_eq!(turned("a\u{2066}b", CODE), ["\u{2066}b"]);
+    }
+
+    #[test]
+    fn a_stray_pop_character_is_replaced_but_turns_nothing() {
+        let text = "a\u{202C}b\u{2069}c";
+        assert!(turned(text, TEXT).is_empty());
+        assert_eq!(
+            replaced(text, TEXT),
+            [("\u{202C}", Kind::Direction), ("\u{2069}", Kind::Direction)]
+        );
+    }
+
+    #[test]
+    fn nested_turned_ranges_are_merged_into_one() {
+        let text = "\u{202A}\u{202B}x\u{202C}y\u{202C}z";
+        assert_eq!(turned(text, TEXT), ["\u{202A}\u{202B}x\u{202C}y\u{202C}"]);
+    }
+
+    #[test]
+    fn touching_controls_of_one_kind_are_one_replaced_range() {
+        let text = "a\u{202A}\u{202B}b";
+        assert_eq!(
+            replaced(text, TEXT),
+            [("\u{202A}\u{202B}", Kind::Direction)]
+        );
+        assert_eq!(turned(text, TEXT), ["\u{202A}\u{202B}b"]);
+    }
+
+    #[test]
+    fn a_deep_nesting_is_turned_in_order() {
+        let text = format!("{}x{}", "\u{202B}".repeat(200), "\u{202C}".repeat(200));
+        assert_eq!(turned(&text, TEXT), [text.as_str()]);
+        assert_eq!(replaced(&text, TEXT).len(), 2);
+    }
+
+    #[test]
+    fn a_tag_character_is_hidden_in_code_and_in_text() {
+        for place in [TEXT, CODE] {
+            assert_eq!(
+                replaced("a\u{E0001}b", place),
+                [("\u{E0001}", Kind::Hidden)]
+            );
+            assert_eq!(
+                replaced("a\u{E0041}b", place),
+                [("\u{E0041}", Kind::Hidden)]
+            );
+            assert_eq!(
+                replaced("a\u{E007F}b", place),
+                [("\u{E007F}", Kind::Hidden)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_of_tag_characters_is_one_hidden_range() {
+        let text = format!("a{}b", tags("gb"));
+        assert_eq!(replaced(&text, TEXT), [(tags("gb").as_str(), Kind::Hidden)]);
+    }
+
+    #[test]
+    fn a_flag_with_three_to_six_tags_is_not_hidden() {
+        let flags = [flag("gbeng"), flag("012"), flag("abcdef"), flag("gbsct")];
+        for text in flags {
+            assert!(replaced(&text, TEXT).is_empty(), "{text:?}");
+            assert!(replaced(&text, CODE).is_empty(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_flag_with_two_or_seven_tags_or_capitals_is_hidden_after_its_base() {
+        for s in ["gb", "abcdefg", "ABC"] {
+            let text = format!("\u{1F3F4}{}{CANCEL}", tags(s));
+            let hidden = format!("{}{CANCEL}", tags(s));
+            assert_eq!(
+                replaced(&text, TEXT),
+                [(hidden.as_str(), Kind::Hidden)],
+                "{s}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_variation_selector_is_hidden_from_the_second_in_a_row() {
+        assert!(replaced("\u{2764}\u{FE0F}", TEXT).is_empty());
+        assert_eq!(
+            replaced("\u{2764}\u{FE0F}\u{FE0F}", TEXT),
+            [("\u{FE0F}", Kind::Hidden)]
+        );
+        assert_eq!(
+            replaced("\u{2764}\u{FE0F}\u{FE0F}\u{FE0F}", CODE),
+            [("\u{FE0F}\u{FE0F}", Kind::Hidden)]
+        );
+        assert_eq!(
+            replaced("\u{FE00}\u{FE0E}", TEXT),
+            [("\u{FE0E}", Kind::Hidden)]
+        );
+    }
+
+    #[test]
+    fn an_ideographic_selector_after_an_ideograph_is_not_hidden() {
+        assert!(replaced("\u{6F22}\u{E0100}", TEXT).is_empty());
+        assert!(replaced("\u{20000}\u{E0100}", CODE).is_empty());
+        assert_eq!(replaced("a\u{E0100}", TEXT), [("\u{E0100}", Kind::Hidden)]);
+        assert_eq!(
+            replaced("\u{6F22}\u{E0100}\u{E0101}", TEXT),
+            [("\u{E0101}", Kind::Hidden)]
+        );
+        assert_eq!(replaced("\u{E01EF}", TEXT), [("\u{E01EF}", Kind::Hidden)]);
+    }
+
+    #[test]
+    fn selectors_outside_their_ranges_are_not_marked() {
+        assert!(replaced("a\u{E01F0}", TEXT).is_empty());
+        assert!(replaced("a\u{E0080}", TEXT).is_empty());
+    }
+
+    #[test]
+    fn a_blank_of_no_width_is_hidden_in_code_and_not_in_text() {
+        let blanks = [
+            '\u{200B}', '\u{2060}', '\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}', '\u{FEFF}',
+            '\u{00AD}', '\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}',
+        ];
+        for blank in blanks {
+            let text = format!("a{blank}b");
+            assert!(replaced(&text, TEXT).is_empty(), "{blank:?} in text");
+            assert_eq!(
+                replaced(&text, CODE),
+                [(blank.to_string().as_str(), Kind::Hidden)],
+                "{blank:?} in code"
+            );
+        }
+    }
+
+    #[test]
+    fn a_blank_in_inline_code_is_hidden_and_one_outside_it_is_not() {
+        // The first U+200B is the inline code `\u{200B}`; the second is text.
+        let text = "a \u{200B}b\u{200B}c";
+        let inline = Place::Text {
+            code: std::slice::from_ref(&(2..5)),
+        };
+        assert_eq!(replaced(text, inline), [("\u{200B}", Kind::Hidden)]);
+        assert_eq!(marks(text, inline, false).replaced[0].range, 2..5);
+    }
+
+    #[test]
+    fn a_byte_order_mark_that_starts_the_file_is_not_hidden() {
+        assert!(marks("\u{FEFF}x", CODE, true).replaced.is_empty());
+        assert_eq!(
+            marks("\u{FEFF}x", CODE, false).replaced,
+            [Replaced {
+                range: 0..3,
+                kind: Kind::Hidden
+            }]
+        );
+        assert_eq!(
+            marks("x\u{FEFF}", CODE, true).replaced,
+            [Replaced {
+                range: 1..4,
+                kind: Kind::Hidden
+            }]
+        );
+    }
+
+    #[test]
+    fn joiners_and_marks_of_writing_are_never_marked() {
+        for c in ['\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{61C}'] {
+            let text = format!("e{c}f");
+            assert!(replaced(&text, TEXT).is_empty(), "{c:?} in text");
+            assert!(replaced(&text, CODE).is_empty(), "{c:?} in code");
+        }
+    }
+
+    #[test]
+    fn the_notices_name_each_kind_once_with_its_line() {
+        let m = marks("a\u{202E}b\u{200B}\u{200B}c", CODE, false);
+        assert_eq!(
+            notices(&m, 3),
+            [
+                "⚠ line 3: characters that turn the text",
+                "⚠ line 3: 2 hidden characters"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_notice_counts_characters_and_a_single_one_is_singular() {
+        let m = marks(&format!("a{}b", tags("gbg")), CODE, false);
+        assert_eq!(notices(&m, 5), ["⚠ line 5: 3 hidden characters"]);
+        let m = marks("a\u{200B}", CODE, false);
+        assert_eq!(notices(&m, 2), ["⚠ line 2: 1 hidden character"]);
+    }
+
+    #[test]
+    fn a_text_without_marks_has_no_notice_and_a_stray_pop_has_the_direction_one() {
+        assert!(notices(&Marks::default(), 1).is_empty());
+        assert_eq!(
+            notices(&marks("a\u{202C}", TEXT, false), 1),
+            ["⚠ line 1: characters that turn the text"]
+        );
+    }
+
+    fn piece() -> impl Strategy<Value = String> {
+        prop_oneof![
+            3 => "[a-z ]{1,4}",
+            2 => Just("\u{202A}".to_owned()),
+            2 => Just("\u{202B}".to_owned()),
+            2 => Just("\u{202C}".to_owned()),
+            1 => Just("\u{202E}".to_owned()),
+            2 => Just("\u{2066}".to_owned()),
+            2 => Just("\u{2067}".to_owned()),
+            2 => Just("\u{2069}".to_owned()),
+            1 => Just("\u{1F3F4}".to_owned()),
+            1 => Just(tags("gbeng")),
+            1 => Just(tags("gb")),
+            1 => Just(CANCEL.to_string()),
+            2 => Just("\u{FE0F}".to_owned()),
+            1 => Just("\u{6F22}".to_owned()),
+            1 => Just("\u{E0100}".to_owned()),
+            1 => Just("\u{200B}".to_owned()),
+            1 => Just("\u{FEFF}".to_owned()),
+            1 => Just("é".to_owned()),
+            1 => Just("漢".to_owned()),
+            1 => "\\PC{1,2}",
+        ]
+    }
+
+    fn in_order(ranges: &[(usize, usize)], text: &str) -> bool {
+        ranges.iter().all(|&(s, e)| {
+            s < e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e)
+        })
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        #[test]
+        fn the_lists_are_in_order_on_character_boundaries_and_without_overlaps(
+            pieces in prop::collection::vec(piece(), 0..40),
+            code in any::<bool>(),
+            starts_file in any::<bool>(),
+        ) {
+            let text: String = pieces.concat();
+            let place = if code { CODE } else { TEXT };
+            let m = marks(&text, place, starts_file);
+
+            let turned: Vec<(usize, usize)> = m.turned.iter().map(|r| (r.start, r.end)).collect();
+            prop_assert!(in_order(&turned, &text));
+            for pair in turned.windows(2) {
+                prop_assert!(pair[0].1 < pair[1].0, "turned overlap: {turned:?}");
+            }
+
+            let replaced: Vec<(usize, usize)> =
+                m.replaced.iter().map(|r| (r.range.start, r.range.end)).collect();
+            prop_assert!(in_order(&replaced, &text));
+            for (pair, kinds) in replaced.windows(2).zip(m.replaced.windows(2)) {
+                prop_assert!(pair[0].1 <= pair[1].0, "replaced overlap: {replaced:?}");
+                prop_assert!(
+                    pair[0].1 < pair[1].0 || kinds[0].kind != kinds[1].kind,
+                    "touching ranges of one kind: {replaced:?}"
+                );
+            }
+
+            let hidden: usize = m
+                .replaced
+                .iter()
+                .filter(|r| r.kind == Kind::Hidden)
+                .map(|r| text[r.range.clone()].chars().count())
+                .sum();
+            prop_assert_eq!(m.hidden_characters, hidden);
+        }
+    }
+}
