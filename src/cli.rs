@@ -73,7 +73,7 @@ pub struct Cli {
     ///
     /// The report also shows which settings kiri uses. It is Markdown when
     /// written to a file.
-    #[arg(long, conflicts_with_all = ["files", "format", "list_emojis", "list_code_themes", "list_formats", "list_languages"])]
+    #[arg(long, conflicts_with_all = ["files", "format"])]
     pub doctor: bool,
 
     /// List the emoji shortcodes, such as :smile:
@@ -108,7 +108,7 @@ pub struct Cli {
     ///
     /// Install it for bash with eval "$(kiri --completions bash)" in
     /// ~/.bashrc, or save it as a file in the shell's completion directory.
-    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw", "list_emojis", "list_code_themes", "list_formats", "list_languages"])]
+    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw"])]
     pub completions: Option<Completions>,
 
     /// With --doctor: the report as Markdown, also in a terminal
