@@ -52,9 +52,11 @@ impl State {
             return;
         };
         match read {
-            Some(Bookmarks { entries, more }) => {
+            Some(Bookmarks { mut entries, more }) => {
                 let contents = &edition.contents;
-                let more = more && contents.entries().len() + entries.len() < MOST_ENTRIES;
+                let room = MOST_ENTRIES.saturating_sub(contents.entries().len());
+                let more = more && entries.len() < room;
+                entries.truncate(room);
                 edition.contents = contents.grown(entries, more);
             }
             None => edition.rest_lost = true,
@@ -76,3 +78,6 @@ impl State {
         self.outline_grew = true;
     }
 }
+
+#[cfg(test)]
+mod tests;
