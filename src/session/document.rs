@@ -647,14 +647,21 @@ impl DocumentState {
     /// The stops of the layout, in the order of the document: the links
     /// and the animations that no link has, which some line shows.
     pub(crate) fn stops(&self, layout: &Layout) -> Vec<Placed> {
+        let seen = layout.seen();
+        links::placed(self.unplaced_stops(layout), seen)
+    }
+
+    /// The stops of [`DocumentState::stops`], with the ones that no line shows
+    /// too, before the lines that show each are looked for.
+    fn unplaced_stops(&self, layout: &Layout) -> Vec<links::Stop> {
         let Some(edition) = &self.edition else {
             return Vec::new();
         };
         let seen = layout.seen();
-        let mut all = links::on_layout(edition, &self.animation, seen, layout.shown.links);
+        let mut all = links::of_document(edition, &self.animation, seen, layout.shown.links);
         // A PDF has no other stops than those of its pages' links.
         if layout.shown.pages.is_some() {
-            all.extend(links::placed(links::page_stops(seen), seen));
+            all.extend(links::page_stops(seen));
         }
         all
     }
@@ -664,8 +671,10 @@ impl DocumentState {
     pub(crate) fn link_on_screen(&self, layout: &Layout) -> Option<Placed> {
         let edition = self.edition.as_ref()?;
         self.links.selected.as_ref()?;
-        let all = self.stops(layout);
-        let found = self.links.selected(edition, &all)?;
+        // Only the selected stop's lines are looked for: this is asked at
+        // every frame, and a PDF may have thousands of links.
+        let all = self.unplaced_stops(layout);
+        let found = self.links.selected_of(edition, all, layout.seen())?;
         if !found.is_on(&layout.view.uncovered()) {
             return None;
         }
@@ -680,7 +689,7 @@ impl DocumentState {
             let at = layout.map;
             self.bands.shows(edition, at, line, &across.pixels)
         };
-        parts.iter().any(shown).then(|| found.clone())
+        parts.iter().any(shown).then_some(found)
     }
 }
 
