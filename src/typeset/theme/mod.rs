@@ -449,8 +449,8 @@ impl Default for Theme {
             error: RED,
             built_in: true,
             code_padding: true,
-            code_theme_dark: "base16-ocean.dark".into(),
-            code_theme_light: "InspiredGitHub".into(),
+            code_theme_dark: "OneHalfDark".into(),
+            code_theme_light: "OneHalfLight".into(),
             show_language_label: true,
             language_label: LabelColor::CodeBlock,
             alerts: AlertTheme::default(),
@@ -656,6 +656,13 @@ mod tests {
         assert_eq!(unknown, Theme::default());
         let theme = Theme::default().with_visible_greys(&palette, None);
         assert_eq!(theme, Theme::default());
+    }
+
+    #[test]
+    fn the_built_in_theme_takes_one_half_for_code() {
+        let theme = Theme::default();
+        assert_eq!(theme.code_theme_dark, "OneHalfDark");
+        assert_eq!(theme.code_theme_light, "OneHalfLight");
     }
 
     #[test]

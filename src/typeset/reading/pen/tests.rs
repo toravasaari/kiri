@@ -35,8 +35,9 @@ use crate::typeset::reading::text::Brush;
 use crate::typeset::style::ImageRow;
 use parley::PositionedLayoutItem;
 
-/// The theme the highlighting of these tests is in.
-const THEME: &str = "base16-ocean.dark";
+/// The theme the highlighting of these tests is in: the built-in theme's
+/// code theme for a dark page, which these tests draw on.
+const THEME: &str = "OneHalfDark";
 
 /// Rust of `count` lines in which a block comment and a string of several
 /// lines come and go, so that the state of the highlighting at a line
