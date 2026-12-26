@@ -21,7 +21,7 @@ use image::{RgbaImage, imageops};
 use crate::typeset::caps::Effort;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
-use crate::typeset::images::size::Size;
+use crate::typeset::images::size::{LinkFrameBox, Size};
 use crate::typeset::reading::animated::rectangle;
 
 /// What frames or a still are made from, as [`FramesJob::signature`] and
@@ -186,6 +186,8 @@ pub struct StillJob {
     /// their canvas in pixels.
     pub size: Size,
     pub at: (i64, i64),
+    /// The frames of the links on the picture of a page of a PDF.
+    pub links: Arc<[LinkFrameBox]>,
     /// The colour and the rows of the frame that marks the selected
     /// picture.
     pub selected: Option<([u8; 3], Range<u16>)>,
@@ -207,13 +209,14 @@ impl StillJob {
         let StillJob {
             size,
             at,
+            links,
             selected,
             cell,
             run,
             effort,
             ..
         } = self;
-        (2u8, size, at, selected, cell, run, effort).hash(&mut hasher);
+        (2u8, size, at, links, selected, cell, run, effort).hash(&mut hasher);
         Signature {
             hash: hasher.finish(),
             picture: Made::Raster(Arc::downgrade(&self.picture)),
@@ -353,11 +356,17 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
     }
 }
 
+/// The width in pixels of a frame's line on cells `cell_height` pixels high:
+/// a twentieth of the height, and at least a pixel.
+pub fn line_width(cell_height: u16) -> u32 {
+    ((u32::from(cell_height) + 10) / 20).max(1)
+}
+
 /// A frame of `rgb` along the edge of the cells of the canvas `pixels` in
-/// `rows`, as wide as a twentieth of the cell's height, and at least a
-/// pixel: the cells that a marked image is on, outlined.
+/// `rows`, as wide as [`line_width`]: the cells that a marked image is on,
+/// outlined.
 pub fn framed(pixels: &mut RgbaImage, cell_height: u16, (rgb, rows): ([u8; 3], Range<u16>)) {
-    let line = ((u32::from(cell_height) + 10) / 20).max(1);
+    let line = line_width(cell_height);
     let (width, height) = pixels.dimensions();
     let top = u32::from(rows.start) * u32::from(cell_height);
     let bottom = (u32::from(rows.end) * u32::from(cell_height)).min(height);
@@ -368,6 +377,16 @@ pub fn framed(pixels: &mut RgbaImage, cell_height: u16, (rgb, rows): ([u8; 3], R
         if x < line || y < top + line || x + line >= width || y + line >= bottom {
             *pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
         }
+    }
+}
+
+/// Draws `frames`, those of the links of a PDF's page, on the canvas
+/// `pixels` of its picture.
+pub fn frame_links(pixels: &mut RgbaImage, frames: &[LinkFrameBox]) {
+    for frame in frames {
+        let at = (i64::from(frame.at.0), i64::from(frame.at.1));
+        let bounds = (at.0, at.1, frame.size.0, frame.size.1);
+        rectangle(pixels, bounds, frame.colour, frame.line);
     }
 }
 

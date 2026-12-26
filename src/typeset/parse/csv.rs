@@ -207,7 +207,11 @@ fn document(source: &str, separator: Separator, found: Found) -> Document {
             grouped(left_out, '\u{a0}')
         )));
     }
-    let mut document = Document { blocks, places };
+    let mut document = Document {
+        blocks,
+        places,
+        outline: None,
+    };
     document.places.insert(vec![0], Place::file(source.len()));
     document
 }

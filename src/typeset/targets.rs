@@ -55,6 +55,9 @@ pub enum Goes {
     },
     /// An address with a scheme or a host: `https:`, `mailto:`, `//host`.
     Away,
+    /// The page of the same PDF that is numbered so, the first being 1. Only
+    /// a link of a PDF's page goes there: [`goes`] reads no address as it.
+    Page(usize),
 }
 
 /// Where a link to `url` goes: told by the address alone, without looking

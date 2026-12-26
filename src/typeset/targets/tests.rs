@@ -652,3 +652,15 @@ fn a_link_in_the_second_paragraph_of_a_cell_has_the_text_of_that_paragraph() {
     // 2 and 3, one for each paragraph, and the next cell the text 4.
     assert_eq!(links, [pair("[0]:3@0..1", "ub"), pair("[0]:4@0..1", "uc")]);
 }
+
+#[test]
+fn an_address_is_never_read_as_a_page_of_a_pdf() {
+    // A link of a PDF's page is shown as `#page=7`, and one written so in
+    // Markdown is still a place in its own file.
+    assert_eq!(
+        goes("#page=7"),
+        Goes::Here {
+            id: "page=7".to_owned()
+        }
+    );
+}

@@ -26,6 +26,7 @@ use image::{Rgba, RgbaImage, imageops};
 use super::engine::{PART_ROWS, Parts};
 use super::page::{Page, Shape};
 use super::pixels::Pixels;
+use crate::typeset::cells::cells_over;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::images::marks::{self, Mark};
@@ -235,15 +236,19 @@ impl Parts {
         if left >= right || top >= bottom {
             return None;
         }
-        let columns = left / cell_width..(right + cell_width - 1) / cell_width;
-        let rows = top / cell_height..(bottom + cell_height - 1) / cell_height;
+        let cells = |from: i64, to: i64, cell: u16, most: u32| {
+            let most = u16::try_from(most).unwrap_or(u16::MAX);
+            cells_over(from as u32..to as u32, u32::from(cell), most)
+        };
+        let columns = cells(left, right, self.cell.0, u32::from(self.columns_of(part)));
+        let rows = cells(top, bottom, self.cell.1, rows);
         Some(Rect {
-            x: (columns.start * cell_width) as u32,
-            y: (rows.start * cell_height) as u32,
-            width: ((columns.end - columns.start) * cell_width) as u32,
-            height: ((rows.end - rows.start) * cell_height) as u32,
-            columns: columns.start as u16..columns.end as u16,
-            rows: rows.start as u16..rows.end as u16,
+            x: u32::from(columns.start) * u32::from(self.cell.0),
+            y: u32::from(rows.start) * u32::from(self.cell.1),
+            width: u32::from(columns.end - columns.start) * u32::from(self.cell.0),
+            height: u32::from(rows.end - rows.start) * u32::from(self.cell.1),
+            columns,
+            rows,
         })
     }
 
@@ -315,23 +320,32 @@ pub(crate) fn rectangle(
     rgb: [u8; 3],
     line: u32,
 ) {
-    let colour = Rgba([rgb[0], rgb[1], rgb[2], 255]);
+    let colour = [rgb[0], rgb[1], rgb[2], 255];
+    let (width, height) = (i64::from(width), i64::from(height));
     let line = i64::from(line.max(1));
-    for dy in 0..i64::from(height) {
-        for dx in 0..i64::from(width) {
-            let edge = dx < line
-                || dy < line
-                || dx + line >= i64::from(width)
-                || dy + line >= i64::from(height);
-            let (px, py) = (x + dx, y + dy);
-            if edge
-                && px >= 0
-                && py >= 0
-                && (px as u32) < image.width()
-                && (py as u32) < image.height()
-            {
-                image.put_pixel(px as u32, py as u32, colour);
-            }
+    // The bands at the top, the bottom, the left and the right: only their
+    // pixels are walked, so that many large rectangles cost little.
+    let bands = [
+        (0..width, 0..line.min(height)),
+        (0..width, (height - line).max(0)..height),
+        (0..line.min(width), 0..height),
+        ((width - line).max(0)..width, 0..height),
+    ];
+    let (right, bottom) = (i64::from(image.width()), i64::from(image.height()));
+    let stride = image.width() as usize * 4;
+    let pixels: &mut [u8] = image;
+    for (columns, rows) in bands {
+        let from = (x + columns.start).max(0);
+        let to = (x + columns.end).min(right);
+        if from >= to {
+            continue;
+        }
+        // A row's part of the band is filled as one slice.
+        let row = from as usize * 4..to as usize * 4;
+        for py in (y + rows.start).max(0)..(y + rows.end).min(bottom) {
+            let start = py as usize * stride;
+            let part = &mut pixels[start + row.start..start + row.end];
+            part.as_chunks_mut::<4>().0.fill(colour);
         }
     }
 }
@@ -543,5 +557,36 @@ mod tests {
         assert_eq!(here.len(), 1);
         assert_eq!(parts.rect(1, &pic, here[0].1), None);
         assert!(parts.rect(0, &pic, pic.y).is_some());
+    }
+
+    #[test]
+    fn a_rectangle_paints_the_pixels_no_further_than_its_line_from_an_edge() {
+        let cases = [
+            ((1, 2, 7, 6), 1),
+            ((1, 2, 7, 6), 2),
+            // Thicker than half of it, and than all of it.
+            ((1, 1, 5, 8), 3),
+            ((2, 2, 4, 3), 9),
+            // Over each edge of the picture, and outside it.
+            ((-3, -2, 8, 7), 2),
+            ((6, 5, 9, 9), 2),
+            ((20, 20, 4, 4), 1),
+            ((3, 3, 0, 4), 1),
+            ((0, 0, 10, 9), 0),
+        ];
+        for ((x, y, width, height), line) in cases {
+            let mut image = RgbaImage::new(10, 9);
+            rectangle(&mut image, (x, y, width, height), [1, 2, 3], line);
+            let line = i64::from(line.max(1));
+            for (px, py, pixel) in image.enumerate_pixels() {
+                let (dx, dy) = (i64::from(px) - x, i64::from(py) - y);
+                let (w, h) = (i64::from(width), i64::from(height));
+                let inside = (0..w).contains(&dx) && (0..h).contains(&dy);
+                let edge = dx < line || dy < line || dx + line >= w || dy + line >= h;
+                let painted = pixel.0 == [1, 2, 3, 255];
+                let case = (x, y, width, height, line);
+                assert_eq!(painted, inside && edge, "{case:?} at {px},{py}");
+            }
+        }
     }
 }

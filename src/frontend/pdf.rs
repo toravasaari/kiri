@@ -15,20 +15,22 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::images::{ImageError, ImageKey};
 use crate::load::jobs::{Answer, Ask};
 use crate::load::worker::failure::{Failure as WorkerFailure, by_signal};
-use crate::load::worker::handle::Pages;
+use crate::load::worker::handle::{Pages, Slice};
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::session::plan;
 use crate::session::settings::Paging;
 use crate::term::progress::{DELAY, while_waiting};
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::model::{Block, Document, PdfPage};
 
 use super::loads::{CANNOT_SHOW_IMAGES, Guard};
@@ -132,6 +134,64 @@ pub(super) fn open(
     }
 }
 
+/// How long the worker reads the first slice of the outline, about. An
+/// outline of thousands of entries is read in this.
+const FIRST_SLICE: Duration = Duration::from_millis(200);
+
+/// How long the first view waits for the first slice of the outline: the
+/// slice, and what an entry may take past it.
+const OUTLINE_WAIT: Duration = Duration::from_millis(300);
+
+/// An outline of which nothing is read.
+const UNREAD: Bookmarks = Bookmarks {
+    entries: Vec::new(),
+    more: true,
+};
+
+/// The first slice of the outline of the PDF that `worker` has opened, for
+/// the first view in the pager, which waits for it. One that does not come in
+/// time is an outline of which nothing is read yet: the contents bar does not
+/// open by itself for it, so that the pages do not become narrower just after
+/// they are shown.
+pub(super) fn first_outline(worker: &Share) -> Bookmarks {
+    let (sender, receiver) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let slice = Slice {
+        from: 0,
+        most: FIRST_SLICE,
+    };
+    worker.outline(outline_key(), slice, Arc::clone(&stop), move |read| {
+        drop(sender.send(read));
+    });
+    match receiver.recv_timeout(OUTLINE_WAIT) {
+        Ok(read) => first_of(read),
+        Err(_) => {
+            // The pages may take the worker from it then.
+            stop.store(true, Ordering::SeqCst);
+            UNREAD
+        }
+    }
+}
+
+/// The outline whose first slice came to `read`. One that failed is taken for
+/// a document without an outline: the same slice would end the next worker
+/// too. One that was stopped has failed at nothing, and can be read yet.
+fn first_of(read: Result<Bookmarks, WorkerFailure>) -> Bookmarks {
+    read.unwrap_or_else(|why| match why {
+        WorkerFailure::Stopped => UNREAD,
+        _ => Bookmarks::default(),
+    })
+}
+
+/// The key of the work that reads a slice of the outline of the PDF, of which
+/// a session has one.
+pub(super) fn outline_key() -> ImageKey {
+    ImageKey::Answer {
+        document: 0,
+        name: "outline".to_owned(),
+    }
+}
+
 /// Waits for the open `receiver` brings, and tells with a line on standard
 /// error, a terminal, that it waits once it has gone on for a moment, as any
 /// wait of kiri's does ([`while_waiting`]). A signal that `guard` catches
@@ -209,28 +269,71 @@ pub(super) fn pages_document(pages: &Pages) -> Result<Document, String> {
     Ok(Document::new(blocks.collect()))
 }
 
+/// What the open of a PDF read again came to: its pages and the first slice
+/// of its outline, or why they cannot be had.
+pub(super) type Reopened = Result<(Pages, Bookmarks), String>;
+
 /// What a reread of a PDF asks of its worker: the open of the document as it
-/// is now, which the answer holds, as `Result<Pages, String>`: the pages, or
-/// why they cannot be had. The work ends early when `stop` is set.
+/// is now, which the answer holds, as [`Reopened`]. The outline comes with
+/// the pages, so that the contents bar does not go and come back; the pages
+/// shown before stay meanwhile, so the wait for it has no limit but the
+/// handle's. The work ends early when `stop` is set.
 pub(super) fn reopening(worker: Share) -> Ask {
     Ask::new(move |stop| {
-        let (sender, receiver) = mpsc::channel();
-        worker.open(move |pages| {
-            let _ = sender.send(pages);
-        });
-        loop {
-            match receiver.recv_timeout(STEP) {
-                Ok(pages) => {
-                    let opened: Result<Pages, String> = pages.map_err(|why| open_failure(&why));
-                    return Ok(Answer::new(opened));
-                }
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) if stop.load(Ordering::SeqCst) => break,
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-        }
-        Err(ImageError::Corrupt("the open was stopped".to_owned()))
+        let ((sender, pages), (tell, outline)) = (mpsc::channel(), mpsc::channel());
+        worker.open_with_outline(
+            FIRST_SLICE,
+            move |opened| drop(sender.send(opened)),
+            move |read| drop(tell.send(read)),
+        );
+        let stopped = || ImageError::Corrupt("the open was stopped".to_owned());
+        let opened = heard(&pages, stop).ok_or_else(stopped)?;
+        let read = heard(&outline, stop).ok_or_else(stopped)?;
+        let reopened: Reopened =
+            (opened.map_err(|why| open_failure(&why))).map(|pages| (pages, first_of(read)));
+        Ok(Answer::new(reopened))
     })
+}
+
+/// How long the worker reads a later slice of the outline, about: the pages
+/// that the view wants wait for no more than this.
+const LATER_SLICE: Duration = Duration::from_millis(500);
+
+/// The work that reads a slice of the outline from its entry `from`, which
+/// the answer holds, as [`Bookmarks`]. It ends early when `stop` is set.
+pub(super) fn reading_outline(worker: Share, from: usize) -> Ask {
+    Ask::new(move |stop| {
+        let (sender, receiver) = mpsc::channel();
+        let slice = Slice {
+            from,
+            most: LATER_SLICE,
+        };
+        let given_up = Arc::new(AtomicBool::new(false));
+        let stops = Arc::clone(&given_up);
+        worker.outline(outline_key(), slice, stops, move |read| {
+            drop(sender.send(read));
+        });
+        let read = heard(&receiver, stop);
+        // The worker is not asked for it any more, if it has not been yet.
+        given_up.store(true, Ordering::SeqCst);
+        match read {
+            Some(Ok(read)) => Ok(Answer::new(read)),
+            Some(Err(why)) => Err(ImageError::Corrupt(why.to_string())),
+            None => Err(ImageError::Corrupt("the outline was stopped".to_owned())),
+        }
+    })
+}
+
+/// What `receiver` brings; `None` when nothing comes, or `stop` is set first.
+fn heard<T>(receiver: &Receiver<T>, stop: &AtomicBool) -> Option<T> {
+    loop {
+        match receiver.recv_timeout(STEP) {
+            Ok(came) => return Some(came),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) if stop.load(Ordering::SeqCst) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 /// The key of the work that opens the PDF of the document numbered

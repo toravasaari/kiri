@@ -11,6 +11,7 @@ use std::time::Duration;
 use crate::term::Mode;
 use crate::typeset::caps::Depth;
 use crate::typeset::diagnostic::{Code, Diagnostic};
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::theme::{Paper, Theme};
@@ -100,7 +101,8 @@ fn a_setting_is_named_after_its_key() {
         };
         let name = key
             .replace("diagrams.", "diagram_")
-            .replace("markdown.", "markdown_");
+            .replace("markdown.", "markdown_")
+            .replace("pdf.", "pdf_");
         assert_eq!(entry.field, name, "{key}");
     }
 }
@@ -2645,6 +2647,63 @@ fn the_tags_with_no_effect_are_dim_unless_the_file_says_otherwise() {
 }
 
 #[test]
+fn the_pdf_links_key_takes_off_document_or_all() {
+    check_key(
+        |config| config.pdf.links,
+        &[
+            ("[pdf]\nlinks = \"off\"\n", LinkMarks::Off),
+            ("[pdf]\nlinks = \"document\"\n", LinkMarks::Document),
+            ("[pdf]\nlinks = \"all\"\n", LinkMarks::All),
+        ],
+        &["[pdf]\nlinks = \"frames\"\n", "[pdf]\nlinks = true\n"],
+    );
+    let parsed = |text| parse(text, Path::new("/c"), &Environment::default());
+    assert!(parsed("[pdf]\nlnks = \"all\"\n").is_err());
+}
+
+#[test]
+fn the_pdf_links_are_document_unless_the_file_or_a_flag_says_otherwise() {
+    let env = Environment::default();
+    let choices = choose(&Options::default(), &env, &Config::default());
+    assert_eq!(
+        choices.pdf_links,
+        Setting::new(LinkMarks::Document, Origin::Default)
+    );
+    let config = parse(
+        "[pdf]\nlinks = \"all\"\n",
+        Path::new("/c"),
+        &Environment::default(),
+    )
+    .unwrap();
+    let choices = choose(&Options::default(), &env, &config);
+    assert_eq!(
+        choices.pdf_links,
+        Setting::new(LinkMarks::All, Origin::File)
+    );
+    let options = Options {
+        pdf_links: Some(Setting::new(LinkMarks::Off, Origin::Flag("--pdf-links"))),
+        ..Options::default()
+    };
+    let choices = choose(&options, &env, &config);
+    assert_eq!(choices.pdf_links.value, LinkMarks::Off);
+    let settings = choices.with_theme(Theme::default());
+    assert_eq!(settings.pdf_links, LinkMarks::Off);
+}
+
+#[test]
+fn the_pdf_links_setting_has_a_flag_and_a_variable_and_changes_pixels() {
+    let entry = SETTINGS
+        .iter()
+        .find(|entry| entry.field == "pdf_links")
+        .unwrap();
+    assert_eq!(entry.key, Some("pdf.links"));
+    assert_eq!(entry.flag, Some("--pdf-links"));
+    assert_eq!(entry.env.name(), Some("KIRI_PDF_LINKS"));
+    assert_eq!(entry.scope, Scope::General);
+    assert_eq!(entry.medium, Medium::Pixels);
+}
+
+#[test]
 fn the_markdown_keys_are_file_only_and_change_the_document_in_both_media() {
     for field in ["markdown_html", "markdown_html_tags"] {
         let entry = SETTINGS.iter().find(|entry| entry.field == field).unwrap();
@@ -3061,6 +3120,7 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
         ("diagrams.background_panel", "on", None),
         ("markdown.html", "github", None),
         ("markdown.html_tags", "dim", None),
+        ("pdf.links", "document", None),
     ];
     assert_eq!(shown, expected);
     assert!(rows.iter().all(|row| row.origin == Origin::Default));

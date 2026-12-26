@@ -23,10 +23,15 @@ use crate::typeset::caps::{Capabilities, PanePlace};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::Comparison;
 use crate::typeset::driver::{Content, Stream, content};
+use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkMarks;
+use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::NearPages;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
-use crate::typeset::model::Document;
+use crate::typeset::model::{Block, Document, PdfPage};
+use crate::typeset::position::Pos;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
@@ -42,6 +47,8 @@ fn run(now: Instant) -> Run {
         carrier: Carrier::none(),
         started: now,
         fine_images: true,
+        pdf: false,
+        link_marks: LinkMarks::Document,
     }
 }
 
@@ -722,6 +729,8 @@ fn m_on_a_terminal_without_images_only_says_why() {
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
         fine_images: false,
+        pdf: false,
+        link_marks: LinkMarks::Document,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {
@@ -741,6 +750,53 @@ fn w_flips_wide_blocks_and_lays_out_again() {
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
         assert_eq!(kinds(&typed(pager, "W", now)), ["flip wide", "relayout"]);
+    });
+}
+
+/// [`run`] of a run that shows a PDF, with the links marked as `link_marks`.
+fn pdf_run(link_marks: LinkMarks, now: Instant) -> Run {
+    Run {
+        pdf: true,
+        link_marks,
+        ..run(now)
+    }
+}
+
+#[test]
+fn a_changes_the_marks_of_the_links_of_a_pdf_says_so_and_lays_out_again() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let run = pdf_run(LinkMarks::Document, now);
+    with_pager(30, 5, &mut state, run, now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(
+            kinds(&typed(pager, "A", now)),
+            ["set link marks", "relayout"]
+        );
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: all"));
+        assert!(pager.state.told.as_ref().unwrap().fades.is_some());
+        // The next round has the marks the effect set.
+        pager.run.link_marks = LinkMarks::All;
+        assert_eq!(
+            kinds(&typed(pager, "A", now)),
+            ["set link marks", "relayout"]
+        );
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: off"));
+        pager.run.link_marks = LinkMarks::Off;
+        typed(pager, "A", now);
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: document"));
+    });
+}
+
+#[test]
+fn a_says_no_pdf_here_and_changes_nothing_without_a_pdf_in_the_run() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // Only the watches are polled, as after any key that changes nothing.
+        assert_eq!(kinds(&typed(pager, "A", now)), ["poll watches"]);
+        assert_eq!(told_of(pager).as_deref(), Some("no PDF here"));
     });
 }
 
@@ -929,6 +985,8 @@ fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
         fine_images: false,
+        pdf: false,
+        link_marks: LinkMarks::Document,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {
@@ -1932,9 +1990,7 @@ fn t_at_the_end_of_a_document_selects_the_entry_the_mark_shows() {
         typed(pager, "G", now);
         typed(pager, "t", now);
         let contents = &pager.state.document().edition.as_ref().unwrap().contents;
-        let mark = pager
-            .state
-            .current_entry(contents, pager.layout.map, pager.layout.view);
+        let mark = pager.state.current_entry(contents, pager.layout);
         assert_eq!(mark, Some(1), "the mark is on Bbb at the end");
         assert_eq!(pager.state.sidebar.selected, mark, "t selects the mark");
     });
@@ -2861,4 +2917,85 @@ fn a_still_that_came_while_a_picture_waits_for_it_draws_the_frame_again() {
         assert!(!drawn_after(false));
         assert!(drawn_after(true));
     });
+}
+
+/// A document of five pages of 600 by 849 points, 57 rows each in 80
+/// columns, the third with a link on its row 32, laid out with the pages
+/// `near` as their rows and the others as stand-ins of 10 rows each.
+fn linked_pages(near: Option<NearPages>) -> (Document, Inputs) {
+    let page = |number| PdfPage::new(number, 600.0, 849.0);
+    let document = Document::new((1..=5).map(|n| Block::PdfPage(page(n))).collect());
+    let mut inputs = Inputs {
+        near_pages: near,
+        ..Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        })
+    };
+    let link = PageLink {
+        pieces: vec![Piece {
+            left: 75.0,
+            top: 480.0,
+            right: 150.0,
+            bottom: 498.0,
+        }],
+        target: LinkTarget::Page(1),
+        spot: 0,
+        frame: None,
+    };
+    let key = ImageKey::page(&page(3), inputs.page_room());
+    inputs.images.set_page_links(&key, vec![link]);
+    (document, inputs)
+}
+
+#[test]
+fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let near = NearPages {
+        pages: 1..=1,
+        rows: 10,
+    };
+    let (document, inputs) = linked_pages(Some(near));
+    let session = Session::new(["a.pdf"]);
+    let content_of = Content::Document(&document);
+    let edition = Edition::new(content_of, &session, session.base().id(), None);
+    state.document_mut().edition = Some(edition);
+    let Stream { lines, blocks } = content(content_of, &inputs);
+    let map = Map::new(&lines, &blocks);
+    let shown = Shown::new(content_of, true).with_pages(&inputs);
+    let range = Pos::link_range(0, &[2], 0);
+    let rows = 23;
+    with_shown(
+        (&lines, &map),
+        shown,
+        rows,
+        (&mut state, run(now), now),
+        |pager| {
+            // The rows of the lines as they are, a stand-in as tall as what
+            // it stands for.
+            let heights = |lines: &[Line]| -> Vec<usize> {
+                lines.iter().map(|line| usize::from(line.rows())).collect()
+            };
+            *pager.layout.view = View::new(heights(pager.layout.lines), rows);
+            pager.state.document_mut().show_stop(&range, pager.layout);
+            pager.state.document_mut().keep_place(pager.layout, false);
+            // The layout that follows has the page as its rows.
+            let (_, inputs) = linked_pages(None);
+            let Stream { lines, blocks } = content(content_of, &inputs);
+            let map = Map::new(&lines, &blocks);
+            let next = &mut pager.state.document_mut().next;
+            next.scale_place(content_of, &inputs, 0);
+            let view = pager.state.view_for(
+                Some(pager.layout.view.clone()),
+                (heights(&lines), (&lines, &map), (rows, true)),
+                (false, now),
+                (Vec::new(), None),
+            );
+            let top = &lines[view.top()];
+            assert_eq!(map.first_on(view.top()), Some(&Pos::block(0, &[2])));
+            let rows: Vec<u16> = top.page_links().iter().map(|link| link.row).collect();
+            assert_eq!(rows, [32], "the top line is row {}", view.top());
+        },
+    );
 }

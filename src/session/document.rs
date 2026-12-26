@@ -280,8 +280,30 @@ impl BarPlace {
     /// the last jump, which makes the heading it reached the current one
     /// while the view stays, and the reader's scroll of the list.
     pub(crate) fn moved(&mut self, top: usize) {
-        self.reached = self.reached_at(top);
+        self.keep_reached(top);
         self.scrolled = self.scrolled_at(top);
+    }
+
+    /// Keeps the last jump only while the view's top, now on the line `top`,
+    /// is where it left it.
+    pub(crate) fn keep_reached(&mut self, top: usize) {
+        self.reached = self.reached_at(top);
+    }
+
+    /// Notes that the view of a new layout, put at the reader's place in the
+    /// pages of a PDF, has its top on the line `top`: that is no move, so the
+    /// entry the last jump reached stays the current one. What moves the view
+    /// ends the jump before that ([`BarPlace::keep_reached`],
+    /// [`BarPlace::leave_reached`]).
+    pub(crate) fn note_place_top(&mut self, top: usize) {
+        if let Some(reached) = &mut self.reached {
+            reached.top = top;
+        }
+    }
+
+    /// Forgets the last jump: the view is going elsewhere, in the next layout.
+    pub(crate) fn leave_reached(&mut self) {
+        self.reached = None;
     }
 
     /// Notes a jump to the heading `entry`, which left the view's top on the
@@ -317,6 +339,14 @@ impl BarPlace {
             went,
             link,
         });
+    }
+
+    /// Drops the link that was selected from the kept view, so that Esc
+    /// puts the view back with none selected.
+    pub(crate) fn forget_link(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.link = None;
+        }
     }
 
     /// Takes the kept view back, and with it the last jump that it kept,
@@ -617,10 +647,23 @@ impl DocumentState {
     /// The stops of the layout, in the order of the document: the links
     /// and the animations that no link has, which some line shows.
     pub(crate) fn stops(&self, layout: &Layout) -> Vec<Placed> {
+        let seen = layout.seen();
+        links::placed(self.unplaced_stops(layout), seen)
+    }
+
+    /// The stops of [`DocumentState::stops`], with the ones that no line shows
+    /// too, before the lines that show each are looked for.
+    fn unplaced_stops(&self, layout: &Layout) -> Vec<links::Stop> {
         let Some(edition) = &self.edition else {
             return Vec::new();
         };
-        links::on_layout(edition, &self.animation, layout.seen(), layout.shown.links)
+        let seen = layout.seen();
+        let mut all = links::of_document(edition, &self.animation, seen, layout.shown.links);
+        // A PDF has no other stops than those of its pages' links.
+        if layout.shown.pages.is_some() {
+            all.extend(links::page_stops(seen));
+        }
+        all
     }
 
     /// The selected stop, when it is on the screen. A link without an
@@ -628,8 +671,10 @@ impl DocumentState {
     pub(crate) fn link_on_screen(&self, layout: &Layout) -> Option<Placed> {
         let edition = self.edition.as_ref()?;
         self.links.selected.as_ref()?;
-        let all = self.stops(layout);
-        let found = self.links.selected(edition, &all)?;
+        // Only the selected stop's lines are looked for: this is asked at
+        // every frame, and a PDF may have thousands of links.
+        let all = self.unplaced_stops(layout);
+        let found = self.links.selected_of(edition, all, layout.seen())?;
         if !found.is_on(&layout.view.uncovered()) {
             return None;
         }
@@ -644,7 +689,7 @@ impl DocumentState {
             let at = layout.map;
             self.bands.shows(edition, at, line, &across.pixels)
         };
-        parts.iter().any(shown).then(|| found.clone())
+        parts.iter().any(shown).then_some(found)
     }
 }
 

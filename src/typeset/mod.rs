@@ -8,6 +8,7 @@ pub mod align;
 pub mod anchors;
 pub mod block;
 pub mod caps;
+pub mod cells;
 pub mod color;
 pub mod compare;
 pub mod contents;

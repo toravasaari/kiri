@@ -32,6 +32,7 @@ pub(crate) mod layers;
 pub(crate) mod links;
 pub mod loading;
 pub mod look;
+pub(crate) mod outline;
 pub(crate) mod pages;
 pub(crate) mod panels;
 pub mod plan;

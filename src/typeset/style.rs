@@ -10,7 +10,8 @@ use crate::typeset::block::BlockId;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::{Fit, Placement};
+use crate::typeset::images::page_links::LinkTarget;
+use crate::typeset::images::size::{Fit, LinkPlace, Placement};
 use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
@@ -445,6 +446,9 @@ pub struct ImageRow {
     pub overlay: Option<Rc<Overlay>>,
     /// The hyperlinks over the cells of the row, as the page has them.
     pub links: Vec<RowLink>,
+    /// For a page of a PDF, the place of its selected link, when the row has
+    /// some of the box round it. The state engine puts it in, never a layout.
+    pub selected: Option<Rc<LinkPlace>>,
 }
 
 /// What a line says about a block's image that is loading: which image,
@@ -472,6 +476,33 @@ pub struct Band {
     /// blank line after it; otherwise a little below the line's top, as on
     /// the blank line after a block.
     pub low: bool,
+}
+
+/// A link of a PDF's page on a row of the page: the line of that row carries
+/// it, or the blank line that stands in for the rows of a far page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineLink {
+    /// Which stop of the page's links it is of: the number, from 0 in the
+    /// order of the file, of the first of the links that are one with it
+    /// (`page_links::joined`).
+    pub number: usize,
+    /// The row of the page it is on.
+    pub row: u16,
+    /// The columns of the page's picture that it claims on that row.
+    pub columns: Range<u16>,
+    /// Whether its text is over the middles of those columns: otherwise they
+    /// are its only for the middle of its text.
+    pub over: bool,
+    /// Where the link goes and where it is on the picture, which all of its
+    /// claims share: an address may be long, and a page has many claims.
+    pub link: Rc<DrawnLink>,
+}
+
+/// A link of a PDF's page as a layout has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawnLink {
+    pub target: LinkTarget,
+    pub place: LinkPlace,
 }
 
 /// One output line. Text of a size other than the normal one is drawn with
@@ -520,10 +551,22 @@ pub struct Line {
     /// that are not laid out, as a far page of a PDF does: blank, never
     /// drawn, and at most as tall as the window. Zero for any other line.
     pub stand_in: u8,
+    /// What the line shows besides its spans and its image, which few lines
+    /// do.
+    pub aside: Option<Box<Aside>>,
+}
+
+/// What a line shows besides its spans and its image. No line has both: the
+/// two share one field, so that a line stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Aside {
     /// For a line of code that is empty, the line break that follows it, so
     /// that a range of that break is shown on the line. It shows no bytes of
     /// the spans.
-    pub line_break: Option<Box<Origin>>,
+    LineBreak(Origin),
+    /// The links of a PDF's page on the rows that the line shows or stands
+    /// for, in the order of the rows.
+    PageLinks(Vec<LineLink>),
 }
 
 /// A stretch of a large block whose lines are only measured: what of the
@@ -618,6 +661,14 @@ impl Measured {
 }
 
 impl Line {
+    /// The links of a PDF's page that the line carries.
+    pub fn page_links(&self) -> &[LineLink] {
+        match self.aside.as_deref() {
+            Some(Aside::PageLinks(links)) => links,
+            _ => &[],
+        }
+    }
+
     pub fn new(spans: Vec<Span>) -> Self {
         Self {
             lead: Vec::new(),
@@ -632,7 +683,7 @@ impl Line {
             band: None,
             measured: None,
             stand_in: 0,
-            line_break: None,
+            aside: None,
         }
     }
 
@@ -666,6 +717,7 @@ impl Line {
                 page: None,
                 overlay: None,
                 links: Vec::new(),
+                selected: None,
             })),
             ..Self::blank()
         }

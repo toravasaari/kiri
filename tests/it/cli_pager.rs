@@ -1564,6 +1564,32 @@ fn the_pages_of_a_pdf_are_drawn_by_the_worker_and_sent_to_the_terminal() {
     assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
 }
 
+/// The links of a printed page of a PDF are the terminal's hyperlinks: the
+/// print loads its pages on its own, without the pager.
+#[cfg(feature = "pdf")]
+#[test]
+fn the_links_of_a_printed_pdf_are_hyperlinks() {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(
+            fixtures().join("pdf/bad-links.pdf"),
+            dir.join("bad-links.pdf"),
+        )
+        .unwrap();
+    };
+    let args = ["--mode", "kitty", "--paging", "never", "bad-links.pdf"];
+    let (status, seen, stderr) = in_terminal_seeing(
+        "print-pdf-links",
+        prepare,
+        &args,
+        40,
+        None,
+        Setup::default(),
+        |_, _, _| {},
+    );
+    assert!(status.success(), "{seen:?} {stderr}");
+    assert!(seen.contains("\x1b]8;;#page=1\x1b\\"), "{seen:?}");
+}
+
 /// Runs `kiri --mode kitty -p name` on a copy of the PDF `name` of the
 /// fixtures, calling `act` at the first quiet moment after a picture is sent
 /// and then pressing `keys` and `q` at each quiet moment, and returns what it came to.

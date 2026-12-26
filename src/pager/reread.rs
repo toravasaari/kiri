@@ -19,6 +19,9 @@
 //! old document out again. A reread asked for while one waits, its answer come
 //! or not, asks the files again, and the files answer the newer only; one that
 //! opens another view or quits is let go.
+//!
+//! The same poll asks the files for the rest of a PDF's outline, a slice at a
+//! time, and gives the state what came (`session/outline.rs`).
 
 use std::collections::HashMap;
 use std::io;
@@ -36,15 +39,21 @@ use crate::typeset::images::{ImageKey, Placeholder};
 
 impl Origin<'_, '_> {
     /// Asks the files whether the answer of the reread that waits came, if
-    /// one waits: called at each poll of the loads.
-    pub(super) fn poll_answer(&mut self, state: &mut State) {
-        if state.rereading != Waiting::Asked {
+    /// one waits, and for the outline of a PDF: called at each poll of the
+    /// loads.
+    pub(super) fn poll_answer(&mut self, pager: &mut Pager) {
+        let state = &mut *pager.state;
+        let Some(files) = self.files.as_deref_mut() else {
             return;
-        }
-        if let Some(files) = self.files.as_deref_mut()
-            && files.answer_came(self.loads)
-        {
+        };
+        if state.rereading == Waiting::Asked && files.answer_came(self.loads) {
             state.rereading = Waiting::Came;
+        }
+        if let Some(read) = files.outline_came(self.loads) {
+            state.outline_came(read);
+        }
+        if let Some(from) = state.outline_wanted(pager.layout.status.width) {
+            files.read_outline(from, self.loads);
         }
     }
 }

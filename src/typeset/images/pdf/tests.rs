@@ -9,7 +9,7 @@ const TALL: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/tall.pdf");
 
 /// A document of one page with the media box `media_box` and `more` in
 /// its page's dictionary, its text "Hi kiri" in Helvetica.
-fn one_page(media_box: &str, more: &str) -> Vec<u8> {
+pub(super) fn one_page(media_box: &str, more: &str) -> Vec<u8> {
     let content = "BT /F1 18 Tf 20 40 Td (Hi kiri) Tj ET";
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -29,7 +29,7 @@ fn one_page(media_box: &str, more: &str) -> Vec<u8> {
 
 /// The bytes of a document of `objects`, numbered from 1, the first of them
 /// its catalog.
-fn pdf_of(objects: &[String]) -> Vec<u8> {
+pub(super) fn pdf_of(objects: &[String]) -> Vec<u8> {
     let mut out = String::from("%PDF-1.7\n");
     let mut offsets = Vec::new();
     for (number, body) in objects.iter().enumerate() {
@@ -50,7 +50,7 @@ fn no_fonts() -> Arc<Fonts> {
     Arc::new(Fonts::none())
 }
 
-fn opened(bytes: &[u8]) -> Pdf {
+pub(super) fn opened(bytes: &[u8]) -> Pdf {
     Pdf::open(bytes.to_vec(), no_fonts()).unwrap()
 }
 

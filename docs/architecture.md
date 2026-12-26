@@ -196,19 +196,22 @@ the links and embeds as ranges, with where each link goes by its address
 made as GitHub makes it (`src/typeset/anchors.rs`), and each `<h1>` to `<h6>`
 inside a block of HTML (by its `id`, else as a Markdown heading), and each `<a
 id>` and `<a name>` of HTML. The contents, the headings as a flat list of
-level, text and id (and, when several files are shown, each file above its
-headings), are made from those named places in `src/typeset/contents.rs`,
-which also finds which entry a line of a layout is in. The contents bar at the
-window's left (`src/session/sidebar.rs`) draws that list as a second area of
-lines, one row for each heading. With the focus in the bar (`t`), the arrow
-keys, `j` `k` `h` `l`, `g` `G` and Enter move the selection, fold and open
-entries and jump to the heading, as a link to it does, so Backspace comes
-back. A click in the document and a search give the focus back to the
-document, as a view opened over the window does. `Document::hashes()` gives
-the hash of every block and list item by path, for finding out what changed
-between two versions. The search looks in this text, and `Laid`
-(`src/typeset/laid.rs`, from `src/typeset/locate.rs`) finds where a range of
-it is shown, or why it is not.
+level, text and where Enter goes (and, when several files are shown, each file
+above its headings), are made from those named places in
+`src/typeset/contents.rs`, which also finds which entry a line of a layout is
+in; it also lists entries given to it, each with a level, a page and whether
+it starts folded. That is how the bookmarks of a PDF are listed: the pager
+reads them a slice at a time while the bar shows them
+(`src/session/outline.rs`). The contents bar at the window's left
+(`src/session/sidebar.rs`) draws that list as a second area of lines, one row
+for each heading. With the focus in the bar (`t`), the arrow keys, `j` `k` `h`
+`l`, `g` `G` and Enter move the selection, fold and open entries and jump to
+the heading, as a link to it does, so Backspace comes back. A click in the
+document and a search give the focus back to the document, as a view opened
+over the window does. `Document::hashes()` gives the hash of every block and
+list item by path, for finding out what changed between two versions. The
+search looks in this text, and `Laid` (`src/typeset/laid.rs`, from
+`src/typeset/locate.rs`) finds where a range of it is shown, or why it is not.
 
 The pager shows the same styled lines on the terminal's alternate screen.
 `src/session/view.rs` chooses the lines that fit in the window, a scaled
@@ -704,45 +707,64 @@ scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
 links of the document, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
 the order of the document, and the status line shows where a link goes. Two
-rules are kept there, as they are how a terminal shows links: a link without
-an address is no stop, and links of one address that touch are one stop. A
-stop is shown where the layout places it (`Map::drawn`), which is the same for
-a link that wraps, so there is no `Rc` to identify it by, and a stop no line
-shows, such as a link in a heading drawn as an image, is not there to select.
-A link in a part the layout has not laid out yet is a stop without a line, in
-its place in the order, until it is laid out (an animation there is not, as it
-takes its key from its lines). The selected stop is a range kept with its
-version, so it stays the same after a reload, a resize or `M`; it is drawn in
-reverse video in text and with a frame in a page by the layout, as a
-highlight. Tab also reaches a stop in a band scrolled out of view, and scrolls
-the band to it as a search match does (`Reveal`, `src/session/reveal.rs`).
-Enter on a link that goes to a place in a file shown, a heading or a marked
-place in the same file or a file given too, jumps there with the place on the
-top line (`src/session/follow.rs` works out where from the link and the paths
-of the files, and asks no file system), and Backspace goes back to the place
-the jump left. Enter on a link to a Markdown file that is not shown opens it
-over the view, a new view with its own state, at the anchor of the link;
-Backspace goes back to the view below, to the place the link was followed
-from, and a link to a file that cannot be read shows the reason on the status
-line and opens nothing. While more than one view is open the status line shows
-their names as a path (bare file names, the base's by the file the link was
-followed in), and a click on a name below the last goes back to that view, to
-the place Backspace pressed again and again would come to; the status line
-gives the cells of each name, and the `…` of a cut path stands for the topmost
-view it hides. Those places are in the history (`src/session/history.rs`),
-each the view's own `Anchor` and the view it is of, moved over a reload by
-`Align`; in a PDF it is the reader's place in its pages instead, which
-survives a zoom. Enter on any other link copies its URL with OSC 52
-(`src/present/clipboard.rs`), wrapped in tmux's passthrough where the images
-are. `Reading` also holds a cache of the pictures scaled for the layout, by
-image, its pixels and size, so that a layout scales only what is new. It holds
-what the pages laid out use; a page let go as the layout goes on frees what no
-other page uses, and the end of the layout lets go of the rest. It holds, too,
-a cache of the glyphs drawn (`src/typeset/reading/glyph_cache.rs`): the
-coverage of each monochrome glyph by font, glyph, size, slant, variation and
-place rounded to a sixteenth of a pixel, which every part drawn lays on its
-canvas in the colour of the text; it is bounded by bytes and starts over when
-full.
+rules are kept there, as they are how a terminal shows links: a link without an
+address is no stop, and links of one address that touch are one stop. The links
+of a PDF's pages are stops too: they are taken from the layout's `Map`, as they
+come with the pages' pictures, and one inside the PDF goes to the top of its
+page. The store keeps 64 MB of them (`src/typeset/images/store/links.rs`):
+past it, those of the pages that have no picture and no stand-in of one are
+dropped, the least recently drawn first, and come again when the page is
+drawn; a page with a picture keeps them even past it. A reload clears the
+selection there. Links of a page that follow one
+another in the file and go to the same destination, by its name or by its page
+and where on it, are one stop while each goes on from the one before, as an
+address broken over several lines does: next to it on the same line, or on the
+next line back at the margin, and once it has wrapped, at that margin however
+far the line reaches (`src/typeset/images/page_links.rs`). The frames of a
+page's links are in the placement of its picture, in pixels, and the encoder
+paints them as it makes the picture, so the kept picture stays without them.
+The box of the selected one is not painted into the page:
+`src/session/frame.rs` puts its place on the rows it touches
+(`ImageRow::selected`), and the encoder cuts those cells from the picture,
+draws the box on them (`src/present/encoder/selected.rs`) and lays them over
+the page as an inset, as it does a picture that plays, so that moving the
+selection sends those cells alone. A stop is shown where the layout places it
+(`Map::drawn`), which is the same for a link that wraps, so there is no `Rc` to
+identify it by, and a stop no line shows, such as a link in a heading drawn as
+an image, is not there to select. A link in a part the layout has not laid out
+yet is a stop without a line, in its place in the order, until it is laid out
+(an animation there is not, as it takes its key from its lines). The selected
+stop is a range kept with its version, so it stays the same after a reload, a
+resize or `M`; it is drawn in reverse video in text and with a frame in a page
+by the layout, as a highlight. Tab also reaches a stop in a band scrolled out
+of view, and scrolls the band to it as a search match does (`Reveal`,
+`src/session/reveal.rs`). Enter on a link that goes to a place in a file
+shown, a heading or a marked place in the same file or a file given too, jumps
+there with the place on the top line (`src/session/follow.rs` works out where
+from the link and the paths of the files, and asks no file system), and
+Backspace goes back to the place the jump left. Enter on a link to a Markdown
+file that is not shown opens it over the view, a new view with its own state,
+at the anchor of the link; Backspace goes back to the view below, to the place
+the link was followed from, and a link to a file that cannot be read shows the
+reason on the status line and opens nothing. While more than one view is open
+the status line shows their names as a path (bare file names, the base's by
+the file the link was followed in), and a click on a name below the last goes
+back to that view, to the place Backspace pressed again and again would come
+to; the status line gives the cells of each name, and the `…` of a cut path
+stands for the topmost view it hides. Those places are in the history
+(`src/session/history.rs`), each the view's own `Anchor` and the view it is
+of, moved over a reload by `Align`; in a PDF it is the reader's place in its
+pages instead, which survives a zoom. Enter on any other link copies its URL
+with OSC 52 (`src/present/clipboard.rs`), wrapped in tmux's passthrough where
+the images are. `Reading` also holds a cache of the pictures scaled for the
+layout, by image, its pixels and size, so that a layout scales only what is
+new. It holds what the pages laid out use; a page let go as the layout goes on
+frees what no other page uses, and the end of the layout lets go of the rest.
+It holds, too, a cache of the glyphs drawn
+(`src/typeset/reading/glyph_cache.rs`): the coverage of each monochrome glyph
+by font, glyph, size, slant, variation and place rounded to a sixteenth of a
+pixel, which every part drawn lays on its canvas in the colour of the text; it
+is bounded by bytes and starts over when full.
 
 ## Diagrams
 

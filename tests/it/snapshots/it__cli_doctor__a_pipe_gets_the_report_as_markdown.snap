@@ -63,6 +63,7 @@ kiri [version]: terminal features and settings.
 | `diagrams.background_panel` | on | default |
 | `markdown.html` | github | default |
 | `markdown.html_tags` | dim | default |
+| `pdf.links` | document | default |
 
 ## Files
 

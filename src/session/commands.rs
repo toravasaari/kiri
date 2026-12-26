@@ -106,6 +106,9 @@ pub(crate) enum Action {
     Zoom(ZoomTo),
     /// Turns the page's background colour on or off.
     Background,
+    /// Changes how the links of a PDF are marked, for this run: off, the
+    /// frames the PDF asks for, or a thin frame on every link.
+    PdfLinks,
     Help,
     Quit,
     /// The left button pressed at column `column` of row `row` of the
@@ -219,8 +222,8 @@ pub const WHEEL: usize = 3;
 pub const COMMANDS: &[Command] = {
     use Action::{
         Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, GoTo,
-        Help, Move, Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload,
-        Search, SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
+        Help, Move, Next, NextFile, Pause, PdfLinks, Previous, PreviousFile, Quit, Reading, Redraw,
+        Reload, Search, SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
     };
     use Key::{Char, Ctrl};
     use Motion::*;
@@ -401,6 +404,14 @@ pub const COMMANDS: &[Command] = {
             SelectLink { back: false },
         ),
         Command::also(Links, &[Key::BackTab], SelectLink { back: true }),
+        Command::new(
+            Links,
+            &[Char('A')],
+            "A",
+            "PDF links: off, document, all",
+            PdfLinks,
+        )
+        .setting(&["pdf.links"]),
         Command::new(
             Links,
             &[Key::Backspace, Key::AltLeft, Key::MouseBack],
@@ -763,6 +774,12 @@ mod tests {
         assert_eq!(action(Key::Char('p')), Some(Action::Pause));
         assert_eq!(action(COMMAND), None);
         assert_eq!(action(Key::Command('x')), None);
+    }
+
+    #[test]
+    fn a_sends_the_action_that_marks_the_links_of_a_pdf() {
+        assert_eq!(action(Key::Char('A')), Some(Action::PdfLinks));
+        assert_eq!(hint(Action::PdfLinks), "A");
     }
 
     #[test]

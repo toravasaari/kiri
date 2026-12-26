@@ -3,7 +3,10 @@
 //!
 //! `Pdf` is a document opened from its bytes, which may be a file mapped into
 //! memory, and `Pdf::size` and `Pdf::draw` give a page's size in points and
-//! its pixels, as `svg.rs` does for an SVG. hayro cannot be stopped once it
+//! its pixels, as `svg.rs` does for an SVG. `Pdf::links` gives the links of a
+//! page (`pdf/links.rs`), with the pages they go to (`pdf/destinations.rs`),
+//! and `Pdf::outline` its bookmarks (`pdf/outline.rs`).
+//! hayro cannot be stopped once it
 //! has started, so kiri calls this only in its worker (`src/load/worker/`),
 //! where the worker's limits bound what a page costs. hayro may panic on a
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
@@ -11,6 +14,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use hayro::hayro_interpret::font::{FontData, FontQuery, Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::{BfString, CidFamily};
@@ -28,9 +32,19 @@ use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 use skrifa::Font;
 
+use super::bookmarks::Bookmarks;
+use super::page_links::PageLink;
 use super::size::drawn_height;
 use crate::base::lock::lock;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
+
+mod destinations;
+mod links;
+mod outline;
+mod text;
+
+use destinations::Destinations;
+use outline::Walk;
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
@@ -55,6 +69,10 @@ pub(crate) struct Pdf {
     settings: InterpreterSettings,
     /// What `settings` had no font for since a page was last drawn.
     missed: Missed,
+    /// Where its links and its outline go, read once for the document.
+    destinations: Destinations,
+    /// How far its outline has been read.
+    walk: Walk,
 }
 
 /// A Latin font that stands in for one of `region`.
@@ -85,6 +103,8 @@ impl Pdf {
                     pdf,
                     settings,
                     missed,
+                    destinations: Destinations::default(),
+                    walk: Walk::default(),
                 })
             }
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
@@ -137,6 +157,26 @@ impl Pdf {
             true => BTreeSet::new(),
             false => shown_of_missed(&self.pdf.pages()[index], &self.settings, &self.missed),
         }
+    }
+
+    /// The links of page `index`, the first being 0: where each is on the
+    /// page as [`Pdf::draw`] draws it, and where it goes. There may be
+    /// fewer than the page has, when it has more than kiri reads. hayro may
+    /// panic. There must be such a page.
+    pub(crate) fn links(&self, index: usize) -> Vec<PageLink> {
+        links::links(&self.pdf, &self.pdf.pages()[index], &self.destinations)
+    }
+
+    /// Reads entries of the outline into `read`, from the one numbered
+    /// `from`, the first being 0, for `most` or a little longer: an entry
+    /// begun is read to its end, and the first that goes to a page by a name
+    /// reads the names of the document. Reading on from where the last
+    /// slice ended costs nothing more. hayro may panic; `read` then has the
+    /// entries before that.
+    pub(crate) fn outline(&mut self, from: usize, most: Duration, read: &mut Bookmarks) {
+        let until = Instant::now() + most;
+        let walk = &mut self.walk;
+        walk.read(&self.pdf, &self.destinations, from, until, read);
     }
 }
 

@@ -877,7 +877,7 @@ fn checked(held: bool) -> Vec<u8> {
 }
 
 /// kitty's answer to a check of the image `id`, `ENOENT` unless `held`.
-fn answer(id: u32, held: bool) -> Vec<u8> {
+pub(super) fn answer(id: u32, held: bool) -> Vec<u8> {
     let message = match held {
         true => "OK".to_owned(),
         false => format!("ENOENT:Put command refers to non-existent image with id: {id}"),

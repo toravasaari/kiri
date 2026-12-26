@@ -24,6 +24,7 @@ use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
 use kiri::typeset::caps::Depth;
+use kiri::typeset::images::page_links::LinkMarks;
 use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
@@ -162,6 +163,9 @@ pub struct Cli {
 
     #[arg(help = help_text("--toc"), long_help = long_help_text("--toc"), long, value_parser = named::<Toc>(), value_name = "WHEN")]
     pub toc: Option<Toc>,
+
+    #[arg(help = help_text("--pdf-links"), long_help = long_help_text("--pdf-links"), long, value_parser = named::<LinkMarks>(), value_name = "HOW")]
+    pub pdf_links: Option<LinkMarks>,
 
     #[arg(help = help_text("--initial-load"), long_help = long_help_text("--initial-load"), long, value_parser = named::<InitialLoad>(), value_name = "HOW")]
     pub initial_load: Option<InitialLoad>,
@@ -365,6 +369,7 @@ pub fn options(cli: &Cli) -> Options {
         follow: follow(cli),
         follow_jump: flag(cli.follow_jump, "--follow-jump"),
         toc: flag(cli.toc, "--toc"),
+        pdf_links: flag(cli.pdf_links, "--pdf-links"),
         initial_load: flag(cli.initial_load, "--initial-load"),
         passthrough: flag(cli.passthrough, "--passthrough"),
         front_matter: flag(cli.front_matter, "--front-matter"),

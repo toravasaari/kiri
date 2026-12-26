@@ -23,6 +23,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::typeset::caps::Capabilities;
+use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::color::Color;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{PlacedKey, ReadingKey};
@@ -137,22 +138,18 @@ impl Parts {
     /// earlier one.
     pub fn row_links(&self, address: usize, band: Option<(u32, u32)>, row: u16) -> Vec<RowLink> {
         let (cell_width, cell_height) = (f32::from(self.cell.0), f32::from(self.cell.1));
-        let middle = (f32::from(row) + 0.5) * cell_height;
         let shown = band.and_then(|(number, offset)| {
             let band = self.page.bands.get(number as usize)?;
             Some((number as usize, band.x, band.visible, offset as f32))
         });
-        // The cell each link claims: for those over its centre, a link
-        // number to beat another's, and 0 for those it has only for its
-        // middle.
         let columns = match band {
             Some(_) => self.columns,
             None => self.columns_of(u32::from(row / PART_ROWS)),
         };
-        let mut claims: Vec<(u16, bool, usize)> = Vec::new();
+        let mut claims = Vec::new();
         for &(number, at) in self.link_candidates(shown.map(|(band, ..)| band), row) {
             let piece = &self.page.links()[number].pieces[at];
-            if !(piece.y..piece.y + piece.height).contains(&middle) {
+            if !piece_on_row(piece.y, piece.height, row, cell_height, false) {
                 continue;
             }
             // Where it is in the page's pixels, cut to what the band
@@ -162,40 +159,19 @@ impl Parts {
                 left = (x + left - offset).max(x);
                 right = (x + right - offset).min(x + visible);
             }
-            if right <= left {
-                continue;
-            }
-            let first = (left / cell_width - 0.5).ceil().max(0.0) as u16;
-            let last = (right / cell_width - 0.5).ceil().max(0.0) as u16;
-            let over: Vec<u16> = (first..last).collect();
-            if over.is_empty() {
-                let at = ((left + right) / 2.0 / cell_width).floor() as u16;
-                claims.push((at, false, number));
-            }
-            claims.extend(over.into_iter().map(|at| (at, true, number)));
+            claims.extend(
+                columns_of_piece(left, right, cell_width)
+                    .into_iter()
+                    .map(|(at, over)| (at..at.saturating_add(1), over, number)),
+            );
         }
-        // A cell goes to the link over its centre, and then to the earlier.
-        let mut owners: Vec<(u16, usize)> = Vec::new();
-        claims.sort_by_key(|&(at, over, number)| (at, !over, number));
-        for (at, _, number) in claims {
-            if at < columns && owners.last().is_none_or(|&(last, _)| last != at) {
-                owners.push((at, number));
-            }
-        }
-        let mut found: Vec<RowLink> = Vec::new();
-        for (at, number) in owners {
-            match found.last_mut() {
-                Some(last) if last.link.1 == number && last.columns.end == at => {
-                    last.columns.end = at + 1;
-                }
-                _ => found.push(RowLink {
-                    columns: at..at + 1,
-                    url: Rc::clone(&self.page.links()[number].url),
-                    link: (address, number),
-                }),
-            }
-        }
-        found
+        (owned_runs(claims, columns).into_iter())
+            .map(|(columns, number)| RowLink {
+                columns,
+                url: Rc::clone(&self.page.links()[number].url),
+                link: (address, number),
+            })
+            .collect()
     }
 
     /// The page's size in cells and the size of a cell, in pixels.

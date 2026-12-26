@@ -9,7 +9,8 @@
 //! adapter writes the row.
 //!
 //! The animations' frames are in `frames.rs`, reading mode's pages and bands
-//! in `pages.rs`, the held terminal's life (delete, answered, lost, send
+//! in `pages.rs`, the box of a selected link of a PDF's page in `selected.rs`,
+//! the held terminal's life (delete, answered, lost, send
 //! again) in `held.rs`, the scaled picture with its bytes in `scaled.rs`, and
 //! the stills prepared off the loop in `stills.rs`.
 
@@ -30,9 +31,11 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::{Signature, StillJob, framed, on_canvas};
+use crate::typeset::images::build::{
+    Signature, StillJob, frame_links, framed, line_width, on_canvas,
+};
 use crate::typeset::images::marks::State;
-use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
+use crate::typeset::images::size::{LinkFrameBox, Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
 use crate::typeset::placements::walk;
 use crate::typeset::reading::animated::{Pic, Rect};
@@ -44,6 +47,7 @@ mod held;
 mod inline;
 mod pages;
 mod scaled;
+mod selected;
 mod stills;
 use crate::present::ledger::{Held, Kept, Ledger, Moves};
 #[cfg(test)]
@@ -380,15 +384,7 @@ impl Encoder {
                     }
                     _ => self.driven_id(placement, &picture, Some(&rect), images, caps, out)?,
                 };
-                let (columns, rows) = (rect.columns, rect.rows);
-                Ok((
-                    id,
-                    Some(Inset {
-                        image: inset,
-                        columns,
-                        rows,
-                    }),
-                ))
+                Ok((id, Some(inset_at(inset, rect.columns, rect.rows))))
             }
             (Some((picture, index)), Playback::Redraw) => {
                 self.redrew = true;
@@ -504,13 +500,7 @@ impl Encoder {
                 self.sending.effort,
             )?,
         };
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         // The same pixels under another placement are held, or under one the
         // last layout placed, which the terminal still holds: not sent again.
         // Asked before `put_still` holds the new still as sent.
@@ -554,12 +544,9 @@ impl Encoder {
 
     /// [`Encoder::held`] for the `cell` and `states` worked out.
     fn held_with(&self, placement: &Placement, cell: (u16, u16), states: u64) -> Option<Identity> {
-        let old = self
-            .ledger
-            .still(placement)
-            .filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        old.filter(current).map(|held| held.id)
+        (self.ledger.still(placement))
+            .filter(|held| held.serves(cell, states))
+            .map(|held| held.id)
     }
 
     /// Walks the `lines`, of which the range `visible` is on the screen,
@@ -725,11 +712,6 @@ fn selected_number(placement: &Placement, here: &[(Pic, f32)]) -> Option<usize> 
     here.iter().position(|(pic, _)| &pic.key == picture)
 }
 
-/// The thickness of a frame round an image on cells of `cell` pixels.
-fn line_of(cell: (u16, u16)) -> u32 {
-    ((u32::from(cell.1) + 10) / 20).max(1)
-}
-
 /// The pages of reading mode, by their id, and what is drawn over parts of
 /// them, by the hash in their keys.
 type Pages = HashMap<u64, Rc<Parts>>;
@@ -809,6 +791,15 @@ fn cells_of(rect: &Rect) -> Cells {
     }
 }
 
+/// The image `image` as an inset over the cells of `columns` and `rows`.
+fn inset_at(image: Identity, columns: Range<u16>, rows: Range<u16>) -> Inset {
+    Inset {
+        image,
+        columns,
+        rows,
+    }
+}
+
 /// The error of a picture whose frames cannot be drawn.
 fn no_frames(picture: &ImageKey) -> io::Error {
     io::Error::new(
@@ -842,20 +833,35 @@ fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaIma
     on_canvas(&image, canvas(size, cell), at)
 }
 
-/// What a still's pixels come to when they are done: the selection frame
-/// `frame` round them when there is one, and the identity they are sent
-/// under, from `run` too. The loop ends [`Scaled::new`] with it, and
-/// [`still`] makes the lane's stills with it.
-fn seal(
+/// A still's picture as it is sent: `pixels`, laid on the canvas of its
+/// cells, with the frames `links` of a PDF page's links on it and, when there
+/// is one, the selection frame `frame` round it, in cells `cell_height` pixels
+/// high.
+fn as_sent(
     mut pixels: RgbaImage,
+    cell_height: u16,
+    links: &[LinkFrameBox],
+    frame: Option<([u8; 3], Range<u16>)>,
+) -> RgbaImage {
+    frame_links(&mut pixels, links);
+    if let Some(frame) = frame {
+        framed(&mut pixels, cell_height, frame);
+    }
+    pixels
+}
+
+/// What a still's pixels come to when they are done: [`as_sent`], and the
+/// identity they are sent under, from `run` too. The loop ends
+/// [`Scaled::new`] with it, and [`still`] makes the lane's stills with it.
+fn seal(
+    pixels: RgbaImage,
     size: Size,
     cell: (u16, u16),
+    links: &[LinkFrameBox],
     frame: Option<([u8; 3], Range<u16>)>,
     run: Option<u64>,
 ) -> (RgbaImage, Identity) {
-    if let Some(frame) = frame {
-        framed(&mut pixels, cell.1, frame);
-    }
+    let pixels = as_sent(pixels, cell.1, links, frame);
     let cells = Cells::of(size);
     let (width, height) = pixels.dimensions();
     // The terminal scales an image whose pixels are not its cells'.
@@ -884,6 +890,7 @@ pub(crate) fn still(job: &StillJob, stop: &AtomicBool) -> Option<(RgbaImage, Ide
         pixels,
         job.size,
         job.cell,
+        &job.links,
         job.selected.clone(),
         job.run,
     ))

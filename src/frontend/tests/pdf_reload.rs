@@ -9,8 +9,9 @@ use std::time::Duration;
 use super::pdf::{drawn_in, drawn_width, drawn_width_in};
 use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
-use crate::frontend::sim::{Sim, drawing, pages_answer};
+use crate::frontend::sim::{NO_OUTLINE, Sim, drawing, pages_answer, requests};
 use crate::images::{ImageError, Source};
+use crate::present::seen::Seen;
 use crate::session::settings::InitialLoad;
 use crate::testing::Scratch;
 use crate::typeset::images::ImageKey;
@@ -26,7 +27,8 @@ fn reopening(dir: &Scratch, later: &str) -> String {
     let counter = format!("{}/opens", dir.display());
     format!(
         "n=$(cat '{counter}' 2>/dev/null || echo 0); echo $((n + 1)) > '{counter}'; \
-         if [ $n = 0 ]; then {first}; else {later}; fi; cat > /dev/null",
+         if [ $n = 0 ]; then {first}; else {later}; fi; {requests}",
+        requests = requests(NO_OUTLINE, ":"),
         first = pages_answer(&FIRST),
     )
 }
@@ -241,10 +243,16 @@ fn a_page_that_loads_when_the_pdf_is_read_again_is_asked_for_once_after_it() {
     assert_eq!((asked(1), asked(2)), (1, 1), "{:?}", ran.requested);
 }
 
-/// The last screen of the PDF whose pages the workers draw, the first one
-/// started doing `first` and each later one `later`, once `keys` were typed,
+/// The last screen of [`frames_by`].
+fn drawn_by(name: &str, workers: &[String; 2], keys: &[&'static str]) -> String {
+    let frames = frames_by(name, workers, keys);
+    frames.last().expect("a frame").text()
+}
+
+/// The screens of the PDF whose pages the workers draw, the first one
+/// started doing `first` and each later one `later`, as `keys` are typed,
 /// half a second apart.
-fn drawn_by(name: &str, [first, later]: &[String; 2], keys: &[&'static str]) -> String {
+fn frames_by(name: &str, [first, later]: &[String; 2], keys: &[&'static str]) -> Vec<Seen> {
     let dir = Scratch::new(name);
     let counter = format!("{}/runs", dir.display());
     let worker = format!(
@@ -263,7 +271,7 @@ fn drawn_by(name: &str, [first, later]: &[String; 2], keys: &[&'static str]) -> 
     }
     let ran = sim.kiri(&["three-pages.pdf"]);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    ran.shown().last().expect("a frame").text()
+    ran.shown().to_vec()
 }
 
 /// Three pages small enough that all are drawn at once.
@@ -288,6 +296,29 @@ fn the_pages_of_a_new_version_that_is_shown_are_drawn() {
     let screen = drawn_by("pdf-reload-drawn", &workers, &["r", "z"]);
     assert!(screen.contains("1/2"), "{screen}");
     assert!(!screen.contains(CHANGED), "{screen}");
+}
+
+#[test]
+fn a_new_version_with_no_link_on_a_page_shows_none_of_the_old_ones() {
+    // The first version has a link over the whole of page 1.
+    let line = "- 1 0 0 600 60 address https://kiri.example/";
+    let linked = format!(
+        "if [ $number = 1 ]; then printf 'LINKS {} 1\\n{line}\\n'; fi",
+        line.len() + 1
+    );
+    let workers = [drawing(&SMALL, &linked), drawing(&SMALL, "")];
+    let frames = frames_by("pdf-reload-links", &workers, &["r"]);
+    let has_link = |seen: &Seen| {
+        let mut cells = seen.rows.iter().flat_map(|row| &row.cells);
+        cells.any(|cell| cell.style.link.is_some())
+    };
+    assert!(frames.iter().any(has_link), "the old version has its link");
+    // From the frame that shows the new version on, also before its pages
+    // have come.
+    let reloaded = (frames.iter())
+        .position(|seen| seen.text().contains("reloaded"))
+        .expect("a reload");
+    assert!(!frames[reloaded..].iter().any(has_link));
 }
 
 #[test]

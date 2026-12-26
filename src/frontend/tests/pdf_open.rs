@@ -5,7 +5,7 @@
 
 use super::{on_kitty, paged};
 use crate::frontend::Failure;
-use crate::frontend::sim::Sim;
+use crate::frontend::sim::{NO_OUTLINE, Sim, requests};
 use crate::session::settings::InitialLoad;
 
 /// The fixture of three pages, which the fake workers stand in for.
@@ -53,8 +53,9 @@ fn a_pdf_with_no_pages_is_told() {
 fn a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing() {
     let pages = 20_000;
     let worker = format!(
-        "printf 'PAGES {} {pages}\\n'; yes '200 20' | head -n {pages}; cat > /dev/null",
+        "printf 'PAGES {} {pages}\\n'; yes '200 20' | head -n {pages}; {}",
         pages * "200 20\n".len(),
+        requests(NO_OUTLINE, ":"),
     );
     let ran = opened_by(&worker)
         .keys(1000, "G")

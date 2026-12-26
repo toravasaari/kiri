@@ -968,6 +968,15 @@ def title_page(document, number, pages):
             b"/A << /S /URI /URI (%s) >> >>" % link.encode()
         )
     )
+    # A link with a frame of its own: a red one, a point wide, to page 2.
+    content += text(MARGIN, 179, 11, "This sentence links to page 2 and has a red frame of its own.")
+    content += text(MARGIN, 163, 11, "Press A to change the frames: none, the PDF's own, or kiri's on every link.")
+    annotations.append(
+        document.add(
+            b"<< /Type /Annot /Subtype /Link /Rect [40 176 420 190] /Border [0 0 1] /C [1 0 0] "
+            b"/Dest [%d 0 R /Fit] >>" % pages[1]
+        )
+    )
     refs = b" ".join(b"%d 0 R" % at for at in annotations)
     courier = document.add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")
     document.page(number, A4, content, {b"M": courier}, extra=b"/Annots [%s]" % refs)

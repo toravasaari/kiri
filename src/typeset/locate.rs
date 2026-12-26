@@ -53,7 +53,7 @@ use crate::typeset::reading::animated;
 use crate::typeset::reading::engine::{self, Parts};
 use crate::typeset::reading::page::ItemRef;
 use crate::typeset::reading::places::{Centre, Found};
-use crate::typeset::style::{Line, Measured, Origin, Span};
+use crate::typeset::style::{Aside, Line, Measured, Origin, Span};
 use crate::typeset::wrap;
 
 #[cfg(test)]
@@ -345,6 +345,9 @@ enum At {
     Line { line: usize, at: usize },
     /// On the image row that is this line of the cell layout.
     Row(usize),
+    /// A link of a PDF's page, on the rows that this line of the cell
+    /// layout shows or stands in for.
+    PageLink { line: usize },
     /// On lines of the cell layout that are only measured, of this
     /// stretch: the lines of `rows`, which hold nothing of the text.
     Measured(Rc<Measured>),
@@ -667,7 +670,10 @@ impl Map {
                 self.points
                     .push((Pos::block(info.file(), info.path()), index));
             }
-            if let Some(origin) = &line.line_break {
+            // The links of a page are not what the line shows: its place is
+            // the page's.
+            Self::add_page_links(&mut self.texts, info, line, index);
+            if let Some(Aside::LineBreak(origin)) = line.aside.as_deref() {
                 let (text, byte) = (origin.text as usize, origin.doc.start as usize);
                 let at = Pos::text(info.file(), info.path(), text, byte);
                 self.points.push((at, index));
@@ -980,6 +986,7 @@ impl Map {
                 At::Line { line, .. } | At::Row(line) if drawn || !picture => {
                     hits.push(Hit::line(*line))
                 }
+                At::PageLink { line } => hits.push(Hit::line(*line)),
                 At::Measured(measured) => hits.push(Hit {
                     rows: Self::measured_rows(shown, measured, range),
                     band: None,
@@ -1179,7 +1186,8 @@ impl Map {
         let laid = lines.get(line)?;
         let columns = column.checked_sub(wrap::width(&laid.lead))?;
         let Some((parts, row, offset)) = self.page_row(laid, line) else {
-            return self.hit(lines, line, column);
+            let linked = self.page_link_hit(laid, columns);
+            return linked.or_else(|| self.hit(lines, line, column));
         };
         let found = parts.link_in_cell(u16::try_from(columns).ok()?, row, offset);
         match found {
@@ -1313,7 +1321,8 @@ impl Map {
                 } => (candidates.iter())
                     .find(|key| animated::hole_id(key, *size) == *id)
                     .cloned(),
-                At::Drawn { hole: None, .. }
+                At::PageLink { .. }
+                | At::Drawn { hole: None, .. }
                 | At::Item { .. }
                 | At::Measured(_)
                 | At::Kept { .. } => None,
@@ -1629,6 +1638,7 @@ fn page_at(pages: &[Page], first: usize) -> Option<&Page> {
 }
 
 pub mod page;
+mod page_links;
 
 #[cfg(test)]
 mod tests;

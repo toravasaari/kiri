@@ -12,10 +12,15 @@
 use std::io;
 use std::process::ExitCode;
 use std::thread::JoinHandle;
+#[cfg(not(feature = "pdf"))]
+use std::time::Duration;
 
 use limits::Limits;
 use protocol::{Answer, PROTOCOL, write_answer};
 use serve::serve;
+
+#[cfg(not(feature = "pdf"))]
+use crate::typeset::images::bookmarks::Bookmarks;
 
 pub mod client;
 pub(crate) mod failure;
@@ -177,6 +182,10 @@ impl serve::Work for Unbuilt {
     }
 
     fn page(&mut self, _: usize, _: u32) -> Result<protocol::Drawn, String> {
+        Err("no document is open".into())
+    }
+
+    fn outline(&mut self, _: usize, _: Duration) -> Result<Bookmarks, String> {
         Err("no document is open".into())
     }
 }

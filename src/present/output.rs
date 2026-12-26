@@ -845,14 +845,24 @@ impl Writer<'_> {
             row,
             page,
             overlay,
+            selected,
             ..
         } = image;
         if let Some(page) = page {
             (self.encoder).page(&placement.key, page, overlay.as_ref());
         }
         let (images, caps) = (self.images, self.caps);
-        let (id, inset) =
-            self.sending_apart(|encoder, out| encoder.part_id(placement, images, caps, out))?;
+        let (id, inset) = self.sending_apart(|encoder, out| {
+            let (id, inset) = encoder.part_id(placement, images, caps, out)?;
+            // A page of a PDF, which has the box, has no picture that plays.
+            match selected {
+                Some(link) => {
+                    let selected = encoder.selected_inset(placement, link, images, caps, out)?;
+                    Ok((id, selected.or(inset)))
+                }
+                None => Ok((id, inset)),
+            }
+        })?;
         Ok((id, *row, inset))
     }
 
@@ -1130,8 +1140,9 @@ impl Writer<'_> {
         self.encoder.held_part()?.nudge(out)
     }
 
-    /// Sends image `id` again, as kitty answered it does not hold it.
-    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
+    /// Sends image `id` again, as kitty answered it does not hold it; whether
+    /// the frame has to be drawn again for that ([`Encoder::send_again`]).
+    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<bool> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 

@@ -7,8 +7,10 @@ use super::pdf_zoom::{said, text};
 use super::sidebar::status_of;
 use super::*;
 use crate::images::{Loads, Source};
+use crate::load::jobs::Loaded;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
+use crate::typeset::images::page_links::PageLink;
 use crate::typeset::model::{Block, PdfPage};
 
 /// The page and its row on the first row of the frame `seen`, as `p2 r0`.
@@ -47,6 +49,33 @@ pub(super) fn arriving(terminal: &mut Fake, asked: &Expecting) {
             }
         }
     }));
+}
+
+/// Has each page that is asked for come at the next read, as [`arriving`]
+/// does, with the links that `links` gives for its number.
+pub(super) fn arriving_with(
+    terminal: &mut Fake,
+    asked: &Expecting,
+    mut links: impl FnMut(usize) -> Vec<PageLink> + 'static,
+) {
+    let asked = asked.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (key, arrival) in asked.0.borrow_mut().drain(..) {
+            if !arrival.stopped() {
+                let links = links(super::pdf_ahead::number(&key));
+                let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                arrival.come_as(Ok(Loaded::Page { picture, links }));
+            }
+        }
+    }));
+}
+
+/// The pages at the top of the window in turn, as `p1 r0`, each once while
+/// it stays.
+pub(super) fn tops(seen: &[Seen]) -> Vec<String> {
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    tops
 }
 
 /// What a run came to: each once in order, what the status line said of the

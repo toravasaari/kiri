@@ -58,8 +58,34 @@ pub(crate) struct Held {
     /// after it may have lost it, until it is sent again.
     pub(crate) sent: bool,
     /// The states of the animated pictures in it that its pixels were drawn
-    /// with, hashed: another state is another image.
+    /// with, or the place of the selected link, hashed: another state is
+    /// another image.
     pub(crate) states: u64,
+}
+
+impl Held {
+    /// The image `id`, scaled to cells of `cell` pixels and drawn with
+    /// `states` now, and sent, or about to be.
+    pub(crate) fn now(id: Identity, cell: (u16, u16), states: u64) -> Self {
+        Self {
+            id,
+            cell,
+            checked: true,
+            sent: true,
+            states,
+        }
+    }
+
+    /// Whether it is of the pixels as they are now, for cells of `cell`
+    /// pixels drawn with `states`; whether it is sent is not asked.
+    pub(crate) fn is_of(&self, cell: (u16, u16), states: u64) -> bool {
+        self.cell == cell && self.checked && self.states == states
+    }
+
+    /// [`Held::is_of`] for an image that was sent, which is shown as it is.
+    pub(crate) fn serves(&self, cell: (u16, u16), states: u64) -> bool {
+        self.sent && self.is_of(cell, states)
+    }
 }
 
 /// The images the terminal holds, by where and how large they are shown.
@@ -72,6 +98,9 @@ pub(crate) struct Ledger {
     /// with a picture's frames, under [`DRIVEN`]. For a picture in a part of
     /// a page they are its inset, and the part itself is a still.
     frames: HashMap<(Placement, ImageKey, usize), Held>,
+    /// The insets of the box of a selected link, by the placement of the page
+    /// of a PDF it is on: one for each, the last one selected there.
+    selected: HashMap<Placement, Held>,
     /// Images the terminal holds that no placement has any more, to be
     /// deleted once the frame being drawn has taken back those it shows.
     unused: Vec<Identity>,
@@ -168,7 +197,8 @@ impl Ledger {
     /// near, the ones asked for longest ago first, and then, only if the
     /// near ones alone are over, those near, again the oldest first. Never
     /// one in view, never one the last frame asked for, and none that no
-    /// still or frame holds. What waits to be deleted is not counted.
+    /// still, frame or box of a selected link holds. What waits to be
+    /// deleted is not counted.
     pub(crate) fn over(&self, budget: usize, extra: usize, marks: &Kept) -> Vec<Identity> {
         let waiting = |id: &Identity| self.unused.contains(id);
         let total = extra
@@ -194,16 +224,17 @@ impl Ledger {
         budget::over(total as u64, budget as u64, candidates)
     }
 
-    /// Lets go of `ids`: no still or frame holds them any more, and they
+    /// Lets go of `ids`: no still, frame or box holds them any more, and they
     /// go to the unused, to be deleted from the terminal.
     pub(crate) fn let_go(&mut self, ids: &[Identity]) {
         self.stills.retain(|_, held| !ids.contains(&held.id));
         self.frames.retain(|_, held| !ids.contains(&held.id));
+        self.selected.retain(|_, held| !ids.contains(&held.id));
         self.unuse(ids);
     }
 
     /// The terminal deleted `id`: its size and age are forgotten, unless
-    /// a still or a frame holds it, or it waits to be deleted or is
+    /// a still, a frame or a box holds it, or it waits to be deleted or is
     /// replaced through tmux, in which case the terminal still has it.
     pub(crate) fn forget(&mut self, id: Identity) {
         let waiting = self.unused.contains(&id) || self.replaced.iter().any(|&(old, _)| old == id);
@@ -212,10 +243,10 @@ impl Ledger {
         }
     }
 
-    /// Every image the terminal may hold for `placement`: its still, and
-    /// its frames, such as those of an animation kiri plays or the inset
-    /// of a picture in a part of a page. Whether they were sent or are
-    /// current does not matter.
+    /// Every image the terminal may hold for `placement`: its still, its
+    /// frames, such as those of an animation kiri plays or the inset
+    /// of a picture in a part of a page, and the box of a selected
+    /// link. Whether they were sent or are current does not matter.
     pub(crate) fn ids_of<'a>(
         &'a self,
         placement: &'a Placement,
@@ -226,6 +257,7 @@ impl Ledger {
         self.still(placement)
             .into_iter()
             .chain(frames)
+            .chain(self.selected(placement))
             .map(|held| held.id)
     }
 
@@ -303,6 +335,17 @@ impl Ledger {
         self.frames.insert(at, held)
     }
 
+    /// The inset held for the box of the selected link on `placement`.
+    pub(crate) fn selected(&self, placement: &Placement) -> Option<&Held> {
+        self.selected.get(placement)
+    }
+
+    /// Holds `held` as that inset, giving back what it held before.
+    pub(crate) fn put_selected(&mut self, placement: Placement, held: Held) -> Option<Held> {
+        self.shown_again(held.id);
+        self.selected.insert(placement, held)
+    }
+
     /// The ids sent with `picture`'s frames, each once, in the order of
     /// the ids, so that what is written does not depend on the map.
     pub(crate) fn driven(&self, picture: &ImageKey) -> Vec<Identity> {
@@ -316,23 +359,37 @@ impl Ledger {
         ids
     }
 
-    /// Whether some still or frame has `id`.
+    /// Everything held for a placement.
+    fn all(&self) -> impl Iterator<Item = &Held> {
+        (self.stills.values())
+            .chain(self.frames.values())
+            .chain(self.selected.values())
+    }
+
+    /// [`Ledger::all`], to change.
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut Held> {
+        (self.stills.values_mut())
+            .chain(self.frames.values_mut())
+            .chain(self.selected.values_mut())
+    }
+
+    /// Whether some still, frame or box has `id`.
     pub(crate) fn holds(&self, id: Identity) -> bool {
-        (self.stills.values().chain(self.frames.values())).any(|held| held.id == id)
+        self.all().any(|held| held.id == id)
     }
 
-    /// Whether some still or frame has `id` and it was sent.
+    /// Whether some still, frame or box has `id` and it was sent.
     pub(crate) fn holds_sent(&self, id: Identity) -> bool {
-        (self.stills.values().chain(self.frames.values())).any(|held| held.id == id && held.sent)
+        self.all().any(|held| held.id == id && held.sent)
     }
 
-    /// Every still and every frame kiri plays with `id` is sent. The parts
+    /// Every still, box and frame kiri plays with `id` is sent. The parts
     /// sent with a picture's frames, under [`DRIVEN`], are not: what was
     /// sent is one image, and they are set sent by the encoder when it
     /// puts them here, before their frames are written. A write that fails
     /// on the way is undone by [`Ledger::lost`].
     pub(crate) fn mark_sent(&mut self, id: Identity) {
-        let stills = self.stills.values_mut();
+        let stills = (self.stills.values_mut()).chain(self.selected.values_mut());
         let frames = (self.frames.iter_mut())
             .filter(|((_, _, index), _)| *index != DRIVEN)
             .map(|(_, held)| held);
@@ -341,8 +398,8 @@ impl Ledger {
         }
     }
 
-    /// Keeps the stills, frames and bands of the placements `moves` moves
-    /// into and of `bands` at `cell`, those of a part of a page laid out
+    /// Keeps the stills, frames, boxes and bands of the placements `moves`
+    /// moves into and of `bands` at `cell`, those of a part of a page laid out
     /// again under the part's new placement; the ids nothing holds any more
     /// go to the unused, and so do the images replaced: a fallback, as the
     /// answer that would release them may never come, and the next frame
@@ -381,6 +438,8 @@ impl Ledger {
         self.frames.retain(|(placement, _, _), held| {
             keep(held, held.cell == cell && placed.contains(placement))
         });
+        self.selected
+            .retain(|placement, held| keep(held, held.cell == cell && placed.contains(placement)));
         self.unuse(&gone);
         for (id, states) in idle {
             if self.unused.contains(&id) {
@@ -391,7 +450,7 @@ impl Ledger {
     }
 
     /// The ids [`Ledger::keep`] let go, which the terminal is to delete:
-    /// not one that a still or a frame holds again, as one the frame drawn
+    /// not one that a still, a frame or a box holds again, as one the frame drawn
     /// since has sent.
     pub(crate) fn take_unused(&mut self) -> Vec<Identity> {
         self.idle.clear();
@@ -431,6 +490,7 @@ impl Ledger {
         self.unused.extend(self.bands.drain().map(|(_, id)| id));
         self.images.clear();
         let frames = self.frames.drain().map(|(_, held)| held);
+        let frames = frames.chain(self.selected.drain().map(|(_, held)| held));
         for held in self.stills.drain().map(|(_, held)| held).chain(frames) {
             if !self.unused.contains(&held.id) {
                 self.unused.push(held.id);
@@ -442,7 +502,7 @@ impl Ledger {
     /// The pixels of the images may have changed: each is scaled again
     /// when it is next shown.
     pub(crate) fn changed(&mut self) {
-        for held in self.stills.values_mut().chain(self.frames.values_mut()) {
+        for held in self.all_mut() {
             held.checked = false;
         }
     }
@@ -451,7 +511,7 @@ impl Ledger {
     /// again when it is next shown. The next frame is drawn whole, so the
     /// images replaced go then; an answer for them may never come.
     pub(crate) fn lost(&mut self) {
-        for held in self.stills.values_mut().chain(self.frames.values_mut()) {
+        for held in self.all_mut() {
             held.sent = false;
         }
         self.idle.clear();
@@ -463,20 +523,18 @@ impl Ledger {
     /// go with the next frame, as with [`Ledger::lost`].
     fn lost_some(&mut self, ids: &[Identity]) {
         self.release();
-        let held = self.stills.values_mut().chain(self.frames.values_mut());
-        for held in held.filter(|held| ids.contains(&held.id)) {
+        for held in self.all_mut().filter(|held| ids.contains(&held.id)) {
             held.sent = false;
         }
         self.idle.retain(|id, _| !ids.contains(id));
         self.again.retain(|id, _| !ids.contains(id));
     }
 
-    /// The terminal may have lost the image `id`: each still and frame
+    /// The terminal may have lost the image `id`: each still, frame and box
     /// with it is sent again when it is next shown. Unlike
     /// [`Ledger::lost_some`], its tries so far still count.
     pub(crate) fn unsent(&mut self, id: Identity) {
-        let held = self.stills.values_mut().chain(self.frames.values_mut());
-        for held in held.filter(|held| held.id == id) {
+        for held in self.all_mut().filter(|held| held.id == id) {
             held.sent = false;
         }
         self.idle.remove(&id);

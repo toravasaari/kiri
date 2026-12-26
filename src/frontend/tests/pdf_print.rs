@@ -13,6 +13,7 @@ use crate::frontend::sim::{Ran, Sim, by_page, drawing, opening, plain};
 use crate::images::{ImageError, Source};
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{PageRoom, page_rows};
 
 /// The fixture of three pages, which the fake workers stand in for.
@@ -388,4 +389,31 @@ fn two_failed_pages_in_a_row_each_stand_apart() {
 #[track_caller]
 fn ended_well(ran: &Ran) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+}
+
+#[test]
+fn printed_pages_have_the_frames_of_the_setting() {
+    // One link, with a frame of the PDF's own and without one.
+    let printed = |marks: LinkMarks, line: &str| {
+        let script = drawing(&SIZES, &by_page([line, "", ""]));
+        let ran = on_kitty(10)
+            .settings(move |settings| {
+                settings.paging = Paging::Never;
+                settings.pdf_links = marks;
+            })
+            .file_of("three-pages.pdf", THREE_PAGES)
+            .worker(&script)
+            .pages_from_the_worker()
+            .kiri(&["three-pages.pdf"]);
+        fine(&ran);
+        ran.out
+    };
+    let framed = r"LINKS 32 1\n3:ff0000 1 10 10 90 30 page 2 0\n";
+    let bare = r"LINKS 25 1\n- 1 10 10 90 30 page 2 0\n";
+    let off = printed(LinkMarks::Off, framed);
+    assert_eq!(off, printed(LinkMarks::Off, bare));
+    assert_eq!(off, printed(LinkMarks::Document, bare));
+    assert_ne!(off, printed(LinkMarks::Document, framed));
+    assert_ne!(off, printed(LinkMarks::All, framed));
+    assert_ne!(off, printed(LinkMarks::All, bare));
 }

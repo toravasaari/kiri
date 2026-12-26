@@ -38,6 +38,7 @@ use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::model::Hashes;
 
 /// What the pager knows of the run that does not change while it shows a
@@ -63,6 +64,10 @@ pub(crate) struct Run {
     /// Whether the pictures are fine enough for reading mode, which needs
     /// them.
     pub(crate) fine_images: bool,
+    /// Whether the run shows a PDF, which `A` marks the links of.
+    pub(crate) pdf: bool,
+    /// How the links of a PDF are marked now, which `A` changes.
+    pub(crate) link_marks: LinkMarks,
 }
 
 impl Run {
@@ -269,6 +274,8 @@ pub(crate) enum Effect {
     /// the window changed, the focus came back, or the reader pressed
     /// Ctrl+L. A place that tmux does not tell stays as it was.
     AskPlace,
+    /// Sets how the links of a PDF are marked, from the run on.
+    SetLinkMarks(LinkMarks),
     /// Turn reading mode on or off.
     SwapReading,
     /// Switch wide blocks between wrapping and scrolling, in reading mode
@@ -312,6 +319,7 @@ impl Effect {
                 | Self::FlipWide
                 | Self::SetSnap(_)
                 | Self::SetZoom(_)
+                | Self::SetLinkMarks(_)
                 | Self::SetBackground(_)
                 | Self::Reload { .. }
                 | Self::Widths
@@ -348,6 +356,7 @@ impl Effect {
             Effect::FlipWide => "flip wide",
             Effect::SetSnap(_) => "set snap",
             Effect::SetZoom(_) => "set zoom",
+            Effect::SetLinkMarks(_) => "set link marks",
             Effect::SetBackground(_) => "set background",
             Effect::Reload { .. } => "reload",
             Effect::Widths => "widths",
@@ -388,9 +397,11 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             if !commands.is_empty() {
                 effects.push(Effect::Animate(commands));
             }
-            effects.extend(match came {
-                true => loaded(pager),
-                false => vec![Effect::PollWindow],
+            let grew = std::mem::take(&mut pager.state.outline_grew);
+            effects.extend(match (came, grew) {
+                (true, _) => loaded(pager),
+                (false, true) => outline_grew(pager),
+                (false, false) => vec![Effect::PollWindow],
             });
             effects
         }
@@ -402,6 +413,19 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
+}
+
+/// More of the outline came: the bar that it opens takes its columns from
+/// the document, which is laid out anew; a bar that is there shows it in the
+/// next frame.
+fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
+    let status = &pager.layout.status;
+    if pager.state.bar_columns(status.width) != status.contents {
+        return finish(pager, vec![Effect::Relayout { reuse: false }]);
+    }
+    pager.state.settle_bar(pager.layout);
+    pager.pending.again = true;
+    vec![Effect::PollWindow]
 }
 
 /// The first turn of a layout: the frame is drawn.
@@ -812,6 +836,12 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             changes,
             hashes,
         } => {
+            // A page of the same size counts as unchanged in a PDF, and the
+            // link of the same number on it may be another one.
+            if pager.layout.shown.pages.is_some() {
+                pager.state.document_mut().links.clear();
+                pager.state.document_mut().bar.forget_link();
+            }
             pager.state.document_mut().next.changes = changes;
             pager.state.document_mut().next.hashes = Some(hashes);
             pager.state.document_mut().warn(warnings, now);

@@ -4,6 +4,7 @@
 //! The pieces are `Layout`, `Status` and the `Frame` they make, with the frame
 //! of the help panel round the lines the loop laid out for it.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use unicode_width::UnicodeWidthStr;
@@ -15,7 +16,7 @@ use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
-use crate::session::links::Kind;
+use crate::session::links::{self, Kind};
 use crate::session::pages::{drawn_pdf, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
@@ -26,12 +27,14 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::PageRoom;
+use crate::typeset::images::page_links::MOST_PIECES;
+use crate::typeset::images::size::{PageRoom, Shows};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
 use crate::typeset::model::PdfPage;
-use crate::typeset::style::{self, Line, Span, Style};
+use crate::typeset::position::Within;
+use crate::typeset::style::{self, DrawnLink, Line, Span, Style};
 use crate::typeset::wrap;
 
 /// The look of the chrome: the status line, the contents bar and the
@@ -614,6 +617,44 @@ fn painted_range(lines: &[Line], visible: std::ops::Range<usize>) -> std::ops::R
     visible.start.saturating_sub(rows)..(visible.end + rows).min(lines.len())
 }
 
+/// Puts the place of the selected stop `at`, when it is a link of a PDF's page
+/// in the layout `lines`, on the rows of the page among `painted` that its box
+/// touches. They are more than those that carry the link: the box reaches past
+/// it. A page whose picture is not there has no box.
+fn box_page_link(lines: &[Line], at: &links::Placed, painted: &mut [Line]) {
+    let Within::Link { number, .. } = at.stop.range.start.within else {
+        return;
+    };
+    let shown = at.lines.clone().and_then(|shown| lines.get(shown));
+    let shown = shown.unwrap_or_default();
+    let page = shown.iter().find_map(|line| line.image.as_ref());
+    let Some(page) = page.filter(|page| page.placement.shows == Shows::Image) else {
+        return;
+    };
+    // The links that are one stop carry one number, and each has its claims on
+    // several rows: a link is taken once.
+    let mut links: Vec<&Rc<DrawnLink>> = Vec::new();
+    for claim in shown.iter().flat_map(|line| line.page_links()) {
+        let taken = |link: &&Rc<DrawnLink>| Rc::ptr_eq(link, &claim.link);
+        if claim.number == number && links.len() < MOST_PIECES && !links.iter().any(taken) {
+            links.push(&claim.link);
+        }
+    }
+    let Some((first, rest)) = links.split_first() else {
+        return;
+    };
+    let mut place = first.place.clone();
+    for link in rest {
+        place.join(&link.place);
+    }
+    let place = Rc::new(place);
+    for image in painted.iter_mut().filter_map(|line| line.image.as_mut()) {
+        if image.placement == page.placement && place.rows.contains(&image.row) {
+            image.selected = Some(Rc::clone(&place));
+        }
+    }
+}
+
 impl Layout<'_> {
     /// The window in cells: the status line's width, and the view's rows
     /// with the status line's.
@@ -672,6 +713,10 @@ impl Layout<'_> {
                     state
                         .document()
                         .marked(self, wide.clone(), (now, fade), selected);
+                // One of a PDF's page has a box, which the encoder draws.
+                if let Some(at) = &link {
+                    box_page_link(self.lines, at, &mut painted);
+                }
                 // A selected animation has a frame round it.
                 if let Some(Kind::Picture { key, .. }) = link.as_ref().map(|at| &at.stop.kind) {
                     let color = selected_frame(self.marks);
@@ -732,7 +777,7 @@ impl Layout<'_> {
             return Vec::new();
         };
         let contents = &edition.contents;
-        let current = state.current_entry(contents, self.map, self.view);
+        let current = state.current_entry(contents, self);
         let size = (columns, self.view.rows());
         // While the border is dragged it is drawn in the focus's colour.
         let dragged = state

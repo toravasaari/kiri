@@ -1,5 +1,6 @@
 //! The worker's work on a PDF: the document opened from its file, mapped
-//! into memory, or from the bytes of an open, and its pages drawn.
+//! into memory, or from the bytes of an open, and its pages drawn, with
+//! their links.
 //!
 //! The drawing is `typeset::images::pdf`'s, by hayro; this file opens and
 //! maps the file. It is built with the feature `pdf`; a kiri built without
@@ -9,12 +10,15 @@ use std::any::Any;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::sync::Arc;
+use std::time::Duration;
 
 use image::RgbaImage;
 
 use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::fonts::{Fonts, Region};
+use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::page_links::PageLink;
 use crate::typeset::images::pdf::{A4, Pdf};
 
 /// The work of a worker that draws PDF pages: the document open, if one is.
@@ -34,6 +38,16 @@ impl Drawing {
             fonts,
             pdf: None,
             file: None,
+        }
+    }
+
+    /// An error when the file is no longer as it was opened. A file written
+    /// while it was read may have given hayro other bytes, and what they
+    /// gave is not of the document opened.
+    fn unchanged(&self) -> Result<(), String> {
+        match &self.file {
+            Some((file, opened)) if identity(file)? != *opened => Err(FILE_CHANGED.into()),
+            _ => Ok(()),
         }
     }
 }
@@ -76,28 +90,49 @@ impl Work for Drawing {
 
     fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
-        let page = drawn(|| pdf.draw(index, width), || pdf.left_out(index));
-        // A file written while it was drawn may have given hayro other
-        // bytes, which are not the page of the document opened.
-        if let Some((file, opened)) = &self.file
-            && identity(file)? != *opened
-        {
-            return Err(FILE_CHANGED.into());
-        }
+        let page = drawn(
+            || pdf.draw(index, width),
+            || pdf.left_out(index),
+            || pdf.links(index),
+        );
+        self.unchanged()?;
         page
+    }
+
+    fn outline(&mut self, from: usize, most: Duration) -> Result<Bookmarks, String> {
+        let pdf = self.pdf.as_mut().ok_or("no document is open")?;
+        let bookmarks = kept(|read| pdf.outline(from, most, read));
+        self.unchanged()?;
+        Ok(bookmarks)
     }
 }
 
-/// The page `draw` gives, with the regions `look` finds text left out of.
-/// Each is caught apart: a panic of hayro in the look, which reads the page
-/// again, loses no page that drew, and notes nothing.
+/// The entries that `read` gives. A panic of hayro ends the outline there:
+/// the entries before it are kept.
+fn kept(read: impl FnOnce(&mut Bookmarks)) -> Bookmarks {
+    let mut bookmarks = Bookmarks::default();
+    // The panic says nothing that is shown: the entries before it are.
+    let _ = caught(|| read(&mut bookmarks));
+    bookmarks
+}
+
+/// The page `draw` gives, with the regions `look` finds text left out of
+/// and the links `links` finds. Each is caught apart: a panic of hayro in the
+/// look, which reads the page again, or in the links loses no page that drew,
+/// and notes nothing.
 fn drawn(
     draw: impl FnOnce() -> Result<RgbaImage, String>,
     look: impl FnOnce() -> BTreeSet<Region>,
+    links: impl FnOnce() -> Vec<PageLink>,
 ) -> Result<Drawn, String> {
     let image = caught(draw)??;
     let missing = caught(look).unwrap_or_default();
-    Ok(Drawn { image, missing })
+    let links = caught(links).unwrap_or_default();
+    Ok(Drawn {
+        image,
+        missing,
+        links,
+    })
 }
 
 /// Whether a document of `count` pages is one kiri opens: the error says

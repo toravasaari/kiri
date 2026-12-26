@@ -53,6 +53,14 @@ impl Work for Panicking {
     fn page(&mut self, _: usize, _: u32) -> Result<protocol::Drawn, String> {
         panic!("a work that panics")
     }
+
+    fn outline(
+        &mut self,
+        _: usize,
+        _: std::time::Duration,
+    ) -> Result<crate::typeset::images::bookmarks::Bookmarks, String> {
+        panic!("a work that panics")
+    }
 }
 
 /// Limits that limit nothing.

@@ -20,6 +20,7 @@ use crate::session::settings::{
     Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, Toc,
 };
 use crate::typeset::caps::Depth;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::ZOOM_RANGE;
@@ -227,6 +228,11 @@ impl Named for HtmlLevel {
 impl Named for HtmlTags {
     const ALL: &'static [Self] = &[Self::Dim, Self::Hide];
     const NAMES: &'static [&'static str] = &["dim", "hide"];
+}
+
+impl Named for LinkMarks {
+    const ALL: &'static [Self] = &[Self::Off, Self::Document, Self::All];
+    const NAMES: &'static [&'static str] = &LinkMarks::NAMES;
 }
 
 impl Named for Headings {
@@ -441,6 +447,7 @@ named_values!(
     Wide,
     HtmlLevel,
     HtmlTags,
+    LinkMarks,
     crate::term::Mode,
 );
 

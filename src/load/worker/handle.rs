@@ -9,6 +9,11 @@
 //! of it, an answer or why not, even when the request was dropped or its
 //! work panicked.
 //!
+//! An open may bring the first slice of the document's outline with it
+//! ([`Handle::open_with_outline`]); later ones are asked as pages are, behind
+//! those the view wants. A slice that ends its worker counts as a page that
+//! does, and is not asked again.
+//!
 //! The handle keeps the regions whose text its pages lack for want of a font,
 //! for a warning about the document.
 //!
@@ -40,7 +45,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use image::RgbaImage;
 use rustix::process::Pid;
 
 use super::client::{hear, tell};
@@ -55,6 +59,8 @@ use crate::load::lane::{Lane, Step, Task};
 use crate::load::order::Order;
 use crate::typeset::fonts::Region;
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::page_links::LinkTarget;
 
 /// How long a worker whose output has closed is given to end by itself, so
 /// that the signal that ended it can be read.
@@ -83,6 +89,12 @@ pub(crate) struct Rules {
     pub open: Duration,
     /// The most time on the clock a page may take.
     pub page: Duration,
+    /// The most time on the clock a slice of the outline may take. The worker
+    /// ends one by itself in half a second and reads the names of the
+    /// document's destinations in at most two more, so one that takes longer
+    /// is in a call into hayro that has no end in sight, and the pages wait
+    /// behind it.
+    pub outline: Duration,
     /// How long a page that is no longer wanted is waited for when a wanted
     /// one waits behind it. Ending it early costs the next one a new worker,
     /// about 3 ms to start, and its open, 0.15 ms in the median of 501
@@ -99,11 +111,13 @@ pub(crate) struct Rules {
 
 impl Rules {
     /// The rules for a worker of `limits`: 10 s for an open, 30 s for a
-    /// page, 1 s for an unwanted page, and the mark at half its heap limit.
+    /// page, 3 s for a slice of the outline, 1 s for an unwanted page, and
+    /// the mark at half its heap limit.
     pub(crate) fn of(limits: Limits) -> Rules {
         Rules {
             open: Duration::from_secs(10),
             page: Duration::from_secs(30),
+            outline: Duration::from_secs(3),
             unwanted: Duration::from_secs(1),
             mark: limits.heap / MARK,
         }
@@ -119,6 +133,15 @@ pub(crate) struct Page {
     pub width: u32,
     /// The most pixels tall it may be.
     pub tallest: u32,
+}
+
+/// A slice of the outline to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Slice {
+    /// The entry it starts from, the first being 0.
+    pub from: usize,
+    /// How long the worker reads, about.
+    pub most: Duration,
 }
 
 /// The pages of a document, as the open of its worker answered.
@@ -219,7 +242,7 @@ impl State {
     }
 
     /// Notes what came of a page.
-    fn note_page(&mut self, page: &Result<RgbaImage, Failure>) {
+    fn note_page(&mut self, page: &Result<Drawn, Failure>) {
         match page {
             Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
             Err(why) => self.note_failure(why),
@@ -248,12 +271,13 @@ impl State {
     }
 }
 
-/// What a worker is wanted for.
+/// What a worker is wanted for. The first slice of the outline has none of
+/// these: it is read by the worker that the open just before it left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum For {
     /// To tell the pages of the document.
     Open,
-    /// To draw a page.
+    /// To draw a page, or to read a later slice of the outline.
     Page,
 }
 
@@ -346,6 +370,48 @@ impl Handle {
         self.lane.add(task.ahead());
     }
 
+    /// [`Handle::open`], and then the first slice of the outline from the
+    /// worker that opened the document, read for `most`. The two are one
+    /// request to the handle: nothing comes between them that could end that
+    /// worker, whose pages the owner does not show yet. `outline` is told
+    /// after `reply`, also when the open failed.
+    pub(crate) fn open_with_outline(
+        &self,
+        most: Duration,
+        reply: impl FnOnce(Result<Pages, Failure>) + Send + 'static,
+        outline: impl FnOnce(Result<Bookmarks, Failure>) + Send + 'static,
+    ) {
+        let key = ImageKey::from(String::new());
+        let stop = Arc::default();
+        let mut reply = self.reply(&stop, reply);
+        let task = self.asking(key, stop, outline, move |shared, _| {
+            let opened = shared.opened();
+            let failed = opened.as_ref().err().cloned();
+            reply.send(opened);
+            match failed {
+                Some(why) => Err(why),
+                None => shared.first_outline(most),
+            }
+        });
+        self.lane.add(task.ahead());
+    }
+
+    /// Asks for `slice` of the outline, unless `stop` is set before it is
+    /// done. `key` has no place in the order of the loads, so the pages that
+    /// the view wants go first. `reply` is told as that of [`Handle::page`].
+    pub(crate) fn outline(
+        &self,
+        key: ImageKey,
+        slice: Slice,
+        stop: Arc<AtomicBool>,
+        reply: impl FnOnce(Result<Bookmarks, Failure>) + Send + 'static,
+    ) {
+        let task = self.asking(key, stop, reply, move |shared, stop| {
+            shared.outline(slice, stop)
+        });
+        self.lane.add(task);
+    }
+
     /// Asks for `page`, the picture `key`, unless `stop` is set before it
     /// is done. `reply` is told once, on the handle's thread, and must not
     /// ask this handle anything: the page, or why there is none, which is
@@ -357,7 +423,7 @@ impl Handle {
         key: ImageKey,
         page: Page,
         stop: Arc<AtomicBool>,
-        reply: impl FnOnce(Result<RgbaImage, Failure>) + Send + 'static,
+        reply: impl FnOnce(Result<Drawn, Failure>) + Send + 'static,
     ) {
         let task = self.asking(key, stop, reply, move |shared, stop| {
             shared.page(page, stop)
@@ -417,11 +483,7 @@ impl Handle {
         reply: impl FnOnce(Result<T, Failure>) + Send + 'static,
         work: impl FnOnce(&Shared, &AtomicBool) -> Result<T, Failure> + Send + 'static,
     ) -> Task {
-        let mut reply = Reply {
-            reply: Some(Box::new(reply)),
-            stop: Arc::clone(&stop),
-            closing: Arc::clone(&self.shared.closing),
-        };
+        let mut reply = self.reply(&stop, reply);
         let shared = Arc::downgrade(&self.shared);
         let (flag, mut work) = (Arc::clone(&stop), Some(work));
         Task::new(key, stop, move || {
@@ -431,6 +493,19 @@ impl Handle {
             }
             Step::Done
         })
+    }
+
+    /// `reply` to a request that `stop` stops, to be told once.
+    fn reply<T>(
+        &self,
+        stop: &Arc<AtomicBool>,
+        reply: impl FnOnce(Result<T, Failure>) + Send + 'static,
+    ) -> Reply<T> {
+        Reply {
+            reply: Some(Box::new(reply)),
+            stop: Arc::clone(stop),
+            closing: Arc::clone(&self.shared.closing),
+        }
     }
 }
 
@@ -518,8 +593,69 @@ impl Shared {
         opened
     }
 
+    /// The first slice of the outline, read for `most` by the worker that has
+    /// just opened the document.
+    fn first_outline(&self, most: Duration) -> Result<Bookmarks, Failure> {
+        let mut state = lock(&self.state);
+        // The open left it, and only this thread takes it.
+        let running = state.worker.take().ok_or(Failure::NotTried)?;
+        self.read_outline(&mut state, running, Slice { from: 0, most }, None)
+    }
+
+    /// `slice` of the outline, unless `stop` is set and the rules give it up.
+    fn outline(&self, slice: Slice, stop: &AtomicBool) -> Result<Bookmarks, Failure> {
+        let mut state = lock(&self.state);
+        match self.worker(&mut state, For::Page) {
+            Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
+            Err(why) => {
+                state.note_failure(&why);
+                Err(why)
+            }
+        }
+    }
+
+    /// `slice` of the outline as `running` reads it. The worker is put back
+    /// into `state` when it lives, and what came of the slice is noted there.
+    /// There is no second try: a slice that ended a worker would end the
+    /// next one.
+    fn read_outline(
+        &self,
+        state: &mut State,
+        running: Running,
+        Slice { from, most }: Slice,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Bookmarks, Failure> {
+        let request = Request::Outline { from, most };
+        // A slice has no page, so nothing is too tall for it.
+        let (bytes, expect) = (request.to_bytes(), request.expect(0));
+        let asked = self.request(running, &bytes, expect, self.rules.outline, stop);
+        let read = asked.and_then(|(running, answer)| match answer {
+            Answer::Outline(mut read) => {
+                // An entry of a page the document does not have goes nowhere.
+                let pages = running.pages.sizes.len();
+                for entry in &mut read.entries {
+                    entry.page = entry.page.filter(|&page| page < pages);
+                }
+                state.worker = Some(running);
+                Ok(read)
+            }
+            Answer::Error(line) => {
+                state.worker = Some(running);
+                Err(failure(How::Answered(line)))
+            }
+            // The answer is refused as soon as its header is in.
+            Answer::Pages { .. } | Answer::Page(_) => Err(failure(How::Refused(
+                "no outline in answer to an outline".into(),
+            ))),
+        });
+        if let Err(why) = &read {
+            state.note_failure(why);
+        }
+        read
+    }
+
     /// `page` drawn, unless `stop` is set and the rules give it up.
-    fn page(&self, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+    fn page(&self, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let mut state = lock(&self.state);
         let drawn = self.draw(&mut state, page, stop);
         state.note_page(&drawn);
@@ -527,7 +663,7 @@ impl Shared {
     }
 
     /// [`Shared::page`], with what came of it not yet noted.
-    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let request = Request::Page {
             page: page.number,
             width: page.width,
@@ -538,23 +674,29 @@ impl Shared {
             let running = self.worker(state, For::Page)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
-                Ok((mut running, Answer::Page(Drawn { image, missing }))) => {
-                    lock(&self.missing).extend(missing);
+                Ok((mut running, Answer::Page(mut page))) => {
+                    // The regions are the handle's to keep; the links go with
+                    // the picture.
+                    lock(&self.missing).extend(std::mem::take(&mut page.missing));
+                    // A link to a page the document does not have is none.
+                    let pages = running.pages.sizes.len();
+                    (page.links)
+                        .retain(|link| !matches!(link.target, LinkTarget::Page(to) if to > pages));
                     running.drew = true;
-                    running.drawn = running.drawn.saturating_add(image.as_raw().len());
+                    running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
                     // Past the mark, the next request starts a new worker.
                     if running.drawn < self.rules.mark {
                         state.worker = Some(running);
                     }
-                    return Ok(image);
+                    return Ok(page);
                 }
                 Ok((running, Answer::Error(line))) => {
                     state.worker = Some(running);
                     return Err(failure(How::Answered(line)));
                 }
                 // The answer is refused as soon as its header is in.
-                Ok((_, Answer::Pages { .. })) => {
-                    return Err(failure(How::Refused("pages in answer to a page".into())));
+                Ok((_, Answer::Pages { .. } | Answer::Outline(_))) => {
+                    return Err(failure(How::Refused("no page in answer to a page".into())));
                 }
                 // Once more, in a new worker, whose failure is final, when
                 // the worker had drawn pages before: what they left in the
@@ -639,7 +781,9 @@ impl Shared {
                 Ok(running)
             }
             Answer::Error(line) => Err(failure(How::Answered(line))),
-            Answer::Page(_) => Err(failure(How::Refused("a page in answer to an open".into()))),
+            Answer::Page(_) | Answer::Outline(_) => Err(failure(How::Refused(
+                "no pages in answer to an open".into(),
+            ))),
         }
     }
 

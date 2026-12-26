@@ -751,3 +751,36 @@ fn a_page_prepared_off_the_loop_has_a_clear_strip_and_the_loops_identity() {
         .unwrap();
     assert_eq!(id, loop_id, "the still is the one the loop draws");
 }
+
+#[test]
+fn a_page_with_links_has_their_frames_the_same_off_the_loop_and_on_it() {
+    use crate::typeset::images::size::LinkFrameBox;
+    let (images, plain, _, _) = page_shown();
+    let frame = LinkFrameBox {
+        at: (100, 40),
+        size: (100, 24),
+        line: 2,
+        colour: [200, 0, 0],
+    };
+    let placement = Placement {
+        link_frames: [frame].into(),
+        ..plain.clone()
+    };
+    let lines = lines_of(&placement);
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let (_, job) = &jobs[0];
+    let (canvas, id) = super::super::still(job, &AtomicBool::new(false)).expect("no stop");
+    assert_eq!(canvas.get_pixel(100, 40).0, [200, 0, 0, 255]);
+    assert_eq!(canvas.get_pixel(199, 63).0, [200, 0, 0, 255]);
+    assert_eq!(canvas.get_pixel(150, 52).0, [9, 9, 9, 255], "inside");
+    let mut fresh = Encoder::with(Sending::default(), &caps);
+    let mut on_loop = |placement: &Placement| {
+        fresh
+            .id(placement, &images, &caps, &mut Vec::new())
+            .unwrap()
+    };
+    assert_eq!(on_loop(&placement), id, "both ways give one picture");
+    assert_ne!(on_loop(&plain), id);
+}

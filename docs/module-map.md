@@ -25,9 +25,10 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`anchors.rs`](../src/typeset/anchors.rs) | The ids of headings, as GitHub makes them, so that `[a](#installation)` goes where it does there. |
 | [`block.rs`](../src/typeset/block.rs) | The table of the blocks of the shown documents, which gives each laid-out line the block it comes from. |
 | [`caps.rs`](../src/typeset/caps.rs) | What the output terminal can do, as plain data: the renderer and the pager take it as input, and `term` finds it out. |
+| [`cells.rs`](../src/typeset/cells.rs) | Which cells pixels cover: the rules by which links, in reading mode and on a PDF's pages, and the pictures that play in reading mode find theirs. Tests: `props.rs`, `tests.rs`. |
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
-| [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings as a flat list, and the heading the reader is in. Tests: `tests.rs`. |
+| [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings, or entries given as a list, as a flat list, and the entry the reader is in. Tests: `tests.rs`. |
 | [`diagnostic.rs`](../src/typeset/diagnostic.rs) | Diagnostics: what kiri found wrong while it read, loaded or drew a document, and shows the reader without stopping. |
 | [`driver.rs`](../src/typeset/driver.rs) | The driver of the layout: it walks what is to be laid out, one document or several files, and gives back the lines and the table of their blocks. Tests: `tests.rs`. |
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
@@ -84,6 +85,7 @@ The pure parts of loading images, with the store of what was loaded.
 | File | What it does |
 |---|---|
 | [`animation.rs`](../src/typeset/images/animation.rs) | The frames of an animated GIF, WebP or APNG, composed to full frames. Tests: `tests.rs`. |
+| [`bookmarks.rs`](../src/typeset/images/bookmarks.rs) | The outline of a PDF, its bookmarks, as it is read a slice at a time. |
 | [`build.rs`](../src/typeset/images/build.rs) | Pictures laid on the canvas of their cells, and the frames of an animated picture built off the loop. Tests: `tests.rs`. |
 | [`decode.rs`](../src/typeset/images/decode.rs) | Decoding image files, raster and SVG, each within a size limit. Tests: `tests.rs`. |
 | [`drawn.rs`](../src/typeset/images/drawn.rs) | Diagrams made into images as their renderer drew them. Tests: `tests.rs`. |
@@ -92,13 +94,29 @@ The pure parts of loading images, with the store of what was loaded.
 | [`key.rs`](../src/typeset/images/key.rs) | `ImageKey`, `ReadingKey` and `PlacedKey`: the key into `Images`, the key of a part of a reading mode page, and the key of what a placement shows. |
 | [`marks.rs`](../src/typeset/images/marks.rs) | The marks drawn into an animated picture: a play button over its first frame when stopped, and a replay icon in the corner of its last frame once it has played. Tests: `tests.rs`. |
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
+| [`page_links.rs`](../src/typeset/images/page_links.rs) | The links of a PDF's page: where each is on the page, where it goes, and the frame the PDF asks for around it. Tests: `props.rs`. |
 | [`pdf.rs`](../src/typeset/images/pdf.rs) | PDF pages: a document opened from its bytes, the size of each page, and a page drawn at the width it is shown, by hayro. Tests: `tests.rs`. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |
 | [`size.rs`](../src/typeset/images/size.rs) | How large an image is shown, in pixels and in terminal cells. Tests: `props.rs`, `tests.rs`. |
-| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. Tests: `tests.rs`. |
+| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. Tests: `props.rs`, `tests.rs`. |
 | [`svg.rs`](../src/typeset/images/svg.rs) | SVG images: parsing, and drawing at the size they are shown. |
 | [`url.rs`](../src/typeset/images/url.rs) | What an image URL means: the bytes in a `data:` URL, the local file that a `file:` URL or a path names, and its scheme. |
 | [`warnings.rs`](../src/typeset/images/warnings.rs) | The warnings about images and diagrams that did not load: the `Diagnostic`s made from an `ImageKey` and an `ImageError`. |
+
+### `src/typeset/images/pdf/`
+
+| File | What it does |
+|---|---|
+| [`destinations.rs`](../src/typeset/images/pdf/destinations.rs) | Where a link or a bookmark of a PDF goes: a page of the document, found from a destination or its name, or an address. Tests: `tests.rs`. |
+| [`links.rs`](../src/typeset/images/pdf/links.rs) | The links of a PDF's page, read from its annotations: the parts of the page as drawn that each covers, where it goes, and the frame it asks for. Tests: `tests.rs`. |
+| [`outline.rs`](../src/typeset/images/pdf/outline.rs) | The outline of a PDF, its bookmarks, read a slice at a time. Tests: `tests.rs`. |
+| [`text.rs`](../src/typeset/images/pdf/text.rs) | The text strings of a PDF as text: UTF-16, UTF-8 or the encoding PDF has of its own. Tests: `tests.rs`. |
+
+### `src/typeset/images/store/`
+
+| File | What it does |
+|---|---|
+| [`links.rs`](../src/typeset/images/store/links.rs) | The links of the drawn pages of PDFs that the store keeps, by document and page number, within a limit. |
 
 ### [`src/typeset/layout/`](../src/typeset/layout/mod.rs)
 
@@ -119,7 +137,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
-| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. |
+| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. Tests: `tests.rs`. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
 | [`script.rs`](../src/typeset/layout/script.rs) | Unicode's superscript and subscript characters, for `<sup>` and `<sub>` where text cannot be drawn smaller. |
@@ -136,6 +154,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | File | What it does |
 |---|---|
 | [`page.rs`](../src/typeset/locate/page.rs) | What is kept of a page of reading mode that is let go far from the view: a record of what its rows show, and the lines that stand in their place. Tests: `tests.rs`. |
+| [`page_links.rs`](../src/typeset/locate/page_links.rs) | The links of a PDF's page in the map: each is a stretch of its own of the page's block, on the lines that carry it. |
 
 ### [`src/typeset/parse/`](../src/typeset/parse/mod.rs)
 
@@ -270,6 +289,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 | [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. Tests: `tests.rs`. |
 | [`pages.rs`](../src/present/encoder/pages.rs) | The pages of reading mode as the encoder sends them: a part of a page as an image, the overlay drawn over it and the bands of a picture that is loading. |
 | [`scaled.rs`](../src/present/encoder/scaled.rs) | An image scaled to the cells it covers, as the encoder sends it: its id, its pixels, and for an animation the frames and how long each stays. |
+| [`selected.rs`](../src/present/encoder/selected.rs) | The box of the selected link on a page of a PDF: an inset over the cells of the page's picture that the box touches. Tests: `tests.rs`. |
 | [`stills.rs`](../src/present/encoder/stills.rs) | The stills prepared off the loop, as the encoder lists, takes and lets go of them: a draw sends a placement's still as it was prepared. Tests: `tests.rs`. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
@@ -332,6 +352,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
+| [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
@@ -340,7 +361,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
 | [`settings_change.rs`](../src/session/settings_change.rs) | What the pager does with the settings that a changed configuration file chooses otherwise than those in effect, by what a change of each needs. |
-| [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_scrollbar.rs`. |
+| [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_folds.rs`, `tests_scrollbar.rs`, `tests_unread.rs`. |
 | [`sources.rs`](../src/session/sources.rs) | The session: what the state engine knows of what the reader is looking at. Tests: `tests.rs`. |
 | [`state.rs`](../src/session/state.rs) | What the reader does in the pager besides scrolling, which stays when the window changes size: the state, and its answers to keys and to the passing of time. |
 | [`status.rs`](../src/session/status.rs) | The status line at the bottom of the pager. Tests: `tests.rs`. |
@@ -465,7 +486,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`failure.rs`](../src/load/worker/failure.rs) | Why a request to kiri's worker came to nothing, as the pager shows it: one function turns how the worker ended or what it answered into a reason. Tests: `tests.rs`. |
 | [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
-| [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn. Tests: `tests.rs`. |
+| [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn, with their links. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
@@ -478,7 +499,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | File | What it does |
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images and of the pictures built off the loop: what the loop does with the animations the state engine decided on. |
-| [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop notifies the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
+| [`away.rs`](../src/pager/away.rs) | The pager's side of images the terminal lost, as when tmux hid the pane: the loop notifies the encoder's ledger and draws again when something was. |
 | [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |

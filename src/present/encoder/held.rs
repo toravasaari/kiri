@@ -82,7 +82,8 @@ impl Encoder {
     /// Sends image `id` again, from `images`, on a terminal with `caps`,
     /// as the terminal answered it does not hold it: a transmission only,
     /// as its placeholders are on the screen. A frame or an inset is sent
-    /// by the next draw that shows it. Nothing when no placement shows the
+    /// by the next draw that shows it: whether one is needed for that, as
+    /// the frame may not have changed. Nothing when no placement shows the
     /// image any more, or after [`AGAIN`] tries.
     pub fn send_again(
         &mut self,
@@ -90,18 +91,19 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         if !self.ledger.may_try_again(id) {
-            return Ok(());
+            return Ok(false);
         }
         let cell = cell_size(caps);
         let placement = self.ledger.placement_of(id, cell);
         if placement.is_none() && self.ledger.holds(id) {
             // A frame, or an inset: the next draw that shows it sends it.
-            if self.ledger.try_again(id) {
+            let again = self.ledger.try_again(id);
+            if again {
                 self.ledger.unsent(id);
             }
-            return Ok(());
+            return Ok(again);
         }
         // Pixels that are gone, or that changed since, are no longer the
         // image's: the next frame sends what it shows.
@@ -118,18 +120,19 @@ impl Encoder {
             .ok()
         });
         let Some(scaled) = scaled.filter(|scaled| scaled.id == id) else {
-            return Ok(());
+            return Ok(false);
         };
         if !self.ledger.try_again(id) {
-            return Ok(());
+            return Ok(false);
         }
         let maker = self.adapter.preparing_still();
         let scaled = scaled.prepared(maker.as_deref(), self.sending.effort)?;
         self.sending(&scaled, caps);
-        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)
+        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)?;
+        Ok(false)
     }
 
-    /// Sends `scaled` to `out` and marks every still and frame with its id
+    /// Sends `scaled` to `out` and marks every still, frame and box with its id
     /// as sent: another placement of the same image has it sent too.
     pub(super) fn send_marked(
         &mut self,

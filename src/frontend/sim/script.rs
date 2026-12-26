@@ -9,7 +9,7 @@ use super::world::{Act, Disk, Mangle, SimRunner, Stored, World};
 use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
 use crate::frontend::Platform;
 use crate::frontend::adjusted::Adjusted;
-use crate::frontend::loads::PlatformFiles;
+use crate::frontend::loads::{OutlineAsked, PlatformFiles};
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
@@ -85,6 +85,8 @@ pub(crate) struct Sim {
     pub(super) open_within: Option<Duration>,
     /// Whether the pages of a PDF are asked of its worker.
     pub(super) pages_by_worker: bool,
+    /// How long a later slice of the outline of a PDF takes.
+    pub(super) slices_take: Duration,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
     /// Why the settings file failed to load, when it did: kiri then runs
@@ -139,6 +141,7 @@ impl Sim {
             worker: None,
             open_within: None,
             pages_by_worker: false,
+            slices_take: Duration::ZERO,
             changes: Vec::new(),
             settings_failure: None,
             reading_named: false,
@@ -342,6 +345,14 @@ impl Sim {
         self
     }
 
+    /// A slice of the outline of a PDF that the pager asks for, one after the
+    /// first, comes `after` it was asked for, on the virtual clock: it is
+    /// under way until then.
+    pub(crate) fn slices_take(mut self, after: Duration) -> Self {
+        self.slices_take = after;
+        self
+    }
+
     /// The open of a PDF may take `within` on the clock, as the handle's
     /// rules say, before its worker is given up.
     pub(crate) fn opens_within(mut self, within: Duration) -> Self {
@@ -492,6 +503,7 @@ impl Sim {
             pdf: None,
             opening: None,
             opened: None,
+            outline: OutlineAsked::default(),
         };
         with(&mut files, &self.caps)
     }
@@ -566,6 +578,7 @@ impl Sim {
             worker,
             open_within,
             pages_by_worker,
+            slices_take,
             changes,
             settings_failure,
             reading_named,
@@ -580,6 +593,7 @@ impl Sim {
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
         world.pages_by_worker.set(pages_by_worker);
+        world.slices_take.set(slices_take);
         for (key, after, image) in loads {
             world.will_load(key, after, image);
         }
@@ -803,9 +817,40 @@ pub(crate) fn three_pages() -> String {
 }
 
 /// The script of a fake worker that answers any open with pages of `sizes`
-/// in points and then waits for its input to end.
+/// in points, has no outline, and then waits for its input to end.
 pub(crate) fn opening(sizes: &[(f32, f32)]) -> String {
-    format!("{}; cat > /dev/null", pages_answer(sizes))
+    format!("{}; {}", pages_answer(sizes), requests(NO_OUTLINE, ":"))
+}
+
+/// The shell command that answers a slice of an outline of no entries.
+pub(crate) const NO_OUTLINE: &str = "printf 'OUTLINE 0 0 whole\\n'";
+
+/// The shell loop that takes a fake worker's requests, after the answer to
+/// its open, until its input ends: it does `outline` for a slice of the
+/// outline, from the entry `$number`, and `page` for the page `$number`,
+/// `$width` pixels wide.
+pub(crate) fn requests(outline: &str, page: &str) -> String {
+    format!(
+        r#"while read -r request number width; do
+             case $request in
+               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
+               outline) {outline} ;;
+               page) {page} ;;
+             esac
+           done"#
+    )
+}
+
+/// The shell command that answers a slice of an outline with `entries`, each
+/// its level, `folded` or `open`, its page from 1 or `-`, and its title, and
+/// then whether it is `whole` or there is `more`.
+pub(crate) fn outline_answer(entries: &[&str], rest: &str) -> String {
+    let lines: String = entries.iter().map(|entry| format!("{entry}\\n")).collect();
+    let length: usize = entries.iter().map(|entry| entry.len() + 1).sum();
+    format!(
+        "printf 'OUTLINE {length} {} {rest}\\n{lines}'",
+        entries.len()
+    )
 }
 
 /// The shell command that writes the answer to an open of pages of `sizes`.
@@ -819,20 +864,13 @@ pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
 /// answers each page it is asked for with a black picture, after the shell
 /// commands `note`, which have the page's number in `$number`.
 pub(crate) fn drawing(sizes: &[(f32, f32)], note: &str) -> String {
-    format!(
-        r#"{}
-           while read -r request number width; do
-             case $request in
-               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
-               page)
-                 {note}
-                 bytes=$((4*width))
-                 printf 'RGBA %d %d 1\n' $bytes $width
-                 head -c $bytes /dev/zero ;;
-             esac
-           done"#,
-        pages_answer(sizes)
-    )
+    let page = format!(
+        r#"{note}
+           bytes=$((4*width))
+           printf 'RGBA %d %d 1\n' $bytes $width
+           head -c $bytes /dev/zero"#
+    );
+    format!("{}\n{}", pages_answer(sizes), requests(NO_OUTLINE, &page))
 }
 
 /// The shell command of [`drawing`] that writes, before page 1, 2 or 3, the

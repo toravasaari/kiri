@@ -9,7 +9,7 @@ use crate::typeset::grid::{Cell, Grid};
 use crate::typeset::model::Alignment;
 use crate::typeset::size::TextSize;
 use crate::typeset::source_lines::draws_nothing;
-use crate::typeset::style::{self, Line, Origin, Origins, Spaces, Span, Style, push};
+use crate::typeset::style::{self, Aside, Line, Origin, Origins, Spaces, Span, Style, push};
 use crate::typeset::wrap::{keeps_together, plain_rows, split, width, words, wrap};
 
 /// The leaf of a text layout cell: what a cell holds when it is not a
@@ -1032,7 +1032,7 @@ fn mark_blank(row: &[Cell<Content>], lines: &mut [Line]) {
         return;
     }
     if let (Some(line), Some(origin)) = (lines.first_mut(), origins().next()) {
-        line.line_break = Some(Box::new(origin.clone()));
+        line.aside = Some(Box::new(Aside::LineBreak(origin.clone())));
     }
 }
 

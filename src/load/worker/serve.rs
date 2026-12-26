@@ -6,13 +6,15 @@
 //! the limits again, through a closure the caller gives.
 
 use std::io::{BufRead, Write};
+use std::time::Duration;
 
 use super::protocol::{
     Answer, Drawn, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
 };
+use crate::typeset::images::bookmarks::Bookmarks;
 
-/// What the worker does for its requests: opens a document and draws its
-/// pages.
+/// What the worker does for its requests: opens a document, draws its pages
+/// and reads its outline.
 pub trait Work {
     /// Opens the document in `from`, in place of any open before, or says
     /// why it cannot be opened.
@@ -22,6 +24,11 @@ pub trait Work {
     /// pixels wide, or why it cannot be drawn. The loop asks only for pages
     /// the document has.
     fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String>;
+
+    /// The entries of the open document's outline from the one numbered
+    /// `from`, the first being 0, as many as come in `most`, or why they
+    /// cannot be read. The loop asks only when a document is open.
+    fn outline(&mut self, from: usize, most: Duration) -> Result<Bookmarks, String>;
 }
 
 /// A document opened.
@@ -83,12 +90,17 @@ pub fn serve(
                     Answer::Error(why)
                 }
             },
+            Request::Page { .. } | Request::Outline { .. } if pages.is_none() => {
+                Answer::Error("no document is open".into())
+            }
+            Request::Outline { from, most } => {
+                (work.outline(from, most)).map_or_else(Answer::Error, Answer::Outline)
+            }
             Request::Page { page, width } => match pages {
-                None => Answer::Error("no document is open".into()),
                 Some(count) if page > count => Answer::Error(format!(
                     "there is no page {page}: the document has {count} pages"
                 )),
-                Some(_) => work
+                _ => work
                     .page(page - 1, width)
                     .map_or_else(Answer::Error, Answer::Page),
             },

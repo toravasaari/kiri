@@ -156,6 +156,8 @@ pub(super) struct World {
     pub(super) breaking: RefCell<HashMap<ImageKey, ImageError>>,
     /// Whether the pages of a PDF are asked of its worker.
     pub(super) pages_by_worker: Cell<bool>,
+    /// How long a slice of the outline that the pager asks for is on its way.
+    pub(super) slices_take: Cell<Duration>,
     /// What was written to the terminal and to standard error, in order:
     /// the screen and standard output are one stream, as they are on a
     /// terminal.
@@ -227,6 +229,7 @@ impl World {
             measuring: RefCell::new(HashMap::new()),
             breaking: RefCell::new(HashMap::new()),
             pages_by_worker: Cell::new(false),
+            slices_take: Cell::new(Duration::ZERO),
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
@@ -384,9 +387,15 @@ impl Runner for SimRunner {
     fn run(&mut self, jobs: Vec<Queued>, done: &std::sync::mpsc::Sender<Done>) {
         for queued in jobs {
             // Work that is no image runs here and now, on the real clock, as
-            // the fake worker of a PDF answers it; its answer comes at once.
+            // the fake worker of a PDF answers it; its answer comes at once,
+            // or for a slice of the outline as late as the script says.
             if queued.asks() {
-                let (at, arrival) = (self.world.elapsed.get(), queued.arrival(done));
+                let takes = match *queued.key() == crate::frontend::pdf::outline_key() {
+                    true => self.world.slices_take.get(),
+                    false => Duration::ZERO,
+                };
+                let at = self.world.elapsed.get() + takes;
+                let arrival = queued.arrival(done);
                 let image = queued.asked();
                 (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
                 continue;

@@ -43,6 +43,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{PageRoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::model::PdfPage;
@@ -86,6 +87,9 @@ pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
 
+/// Told by `A` when no PDF is in the run.
+pub const NO_PDF_HERE: &str = "no PDF here";
+
 /// Where a reread that the files answer later stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Waiting {
@@ -123,6 +127,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// Whether more of the outline of a PDF came since the step last looked.
+    pub(crate) outline_grew: bool,
     /// Following the documents as they change.
     pub(crate) follow: Follow,
     /// What the looks at the session's watches have seen.
@@ -336,6 +342,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             rereading: Waiting::No,
+            outline_grew: false,
             follow: Follow::default(),
             polls: Polls::default(),
             focus: Focus::Unknown,
@@ -686,6 +693,7 @@ impl State {
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
+            Some(Action::PdfLinks) => return self.cycle_pdf_links(run, now),
             Some(Action::Sideways(step)) => self.sideways(step, layout),
             Some(Action::SelectLink { back }) => self.select_link(layout, back),
             Some(Action::Back) => return self.back(layout),
@@ -735,6 +743,7 @@ impl State {
                         Vec::new()
                     }
                     follow::Follow::Open { path, id } => self.open((path, id), from, layout, now),
+                    follow::Follow::Page(page) => self.jump_to_page(page, layout),
                 }
             }
         })
@@ -1094,6 +1103,7 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
+                    doc.bar.leave_reached();
                     vec![Effect::Relayout { reuse: false }]
                 })
             }
@@ -1123,13 +1133,7 @@ impl State {
         doc.links.select_next(edition, &all, visible, back);
         let range = (doc.links.selected(edition, &all)).map(|at| at.stop.range.clone());
         if let Some(range) = range {
-            let seen = Seen {
-                map: layout.map,
-                lines: layout.lines,
-            };
-            let bands = (&mut doc.bands, edition);
-            let shown = reveal(&range, Show::Whole, seen, layout.view, bands);
-            doc.bands_moved |= shown == Ok(true);
+            doc.show_stop(&range, layout);
         }
     }
 
@@ -1387,6 +1391,25 @@ impl State {
         ]
     }
 
+    /// Answers `A`: the next way of marking the links of a PDF, for this run,
+    /// with a word for a moment; or that no PDF is in the run.
+    fn cycle_pdf_links(&mut self, run: &Run, now: Instant) -> Vec<Effect> {
+        if !run.pdf {
+            self.told = Some(Told::new(NO_PDF_HERE));
+            return Vec::new();
+        }
+        let next = match run.link_marks {
+            LinkMarks::Off => LinkMarks::Document,
+            LinkMarks::Document => LinkMarks::All,
+            LinkMarks::All => LinkMarks::Off,
+        };
+        self.told = Some(Told::fading(format!("PDF links: {}", next.name()), now));
+        vec![
+            Effect::SetLinkMarks(next),
+            Effect::Relayout { reuse: false },
+        ]
+    }
+
     /// Answers `F`: the next way of following the document, or nothing to
     /// follow when there is no file to read again.
     fn cycle_follow(&mut self, run: &Run) {
@@ -1575,10 +1598,10 @@ impl State {
                 // A click on the contents bar is its own; the sideways wheel
                 // does nothing there. A pointer in no area goes to the
                 // document, with the window's cell.
-                if let (Action::Click { .. }, Some(under)) = (action, under) {
-                    self.click_bar(under, layout);
-                }
-                return Ok(Vec::new());
+                return Ok(match (action, under) {
+                    (Action::Click { .. }, Some(under)) => self.click_bar(under, layout),
+                    _ => Vec::new(),
+                });
             }
             Action::Click { column, row } => {
                 // A click in the document chooses it; a view kept for Escape
@@ -1784,6 +1807,9 @@ impl State {
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
         doc.bar.note_view_top(top);
+        if layout.shown.pages.is_some() {
+            doc.bar.note_place_top(top);
+        }
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());
@@ -1840,7 +1866,7 @@ impl State {
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
-        self.sidebar.folds.keep(&new.names, &new.contents);
+        self.sidebar.folds.follow(&new.names, &new.contents);
         doc!(self).edition = Some(new);
     }
 

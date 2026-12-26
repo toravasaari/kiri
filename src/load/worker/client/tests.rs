@@ -73,7 +73,7 @@ fn a_worker_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
 
 #[test]
 fn an_answer_of_an_unknown_kind_is_skipped() {
-    let mut worker = fake(r"read l; printf 'LINKS 6 7\nab\ncd\nERROR 2\nno'; exec sleep 60");
+    let mut worker = fake(r"read l; printf 'MARKS 6 7\nab\ncd\nERROR 2\nno'; exec sleep 60");
     let answer = ask(&mut worker, &PAGE, 10, LONG).unwrap();
     assert_eq!(answer, Answer::Error("no".into()));
 }

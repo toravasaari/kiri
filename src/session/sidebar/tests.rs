@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::contents::Given;
 use crate::typeset::parse::parse;
 use crate::typeset::targets::targets;
 
@@ -106,7 +107,7 @@ fn folds_answer_by_file_name_and_id_and_a_file_entry_has_no_id() {
     let contents = contents_of("# One\n\n## Two\n\n## Three\n");
     let entries = contents.entries();
     let file = Entry {
-        id: None,
+        key: None,
         level: 0,
         ..entries[0].clone()
     };
@@ -139,6 +140,66 @@ fn folds_answer_by_file_name_and_id_and_a_file_entry_has_no_id() {
 }
 
 #[test]
+fn an_entry_that_starts_folded_is_folded_once_and_stays_as_the_reader_left_it() {
+    let given = |level, text: &str, folded| Given {
+        level,
+        text: text.to_owned(),
+        page: Some(0),
+        folded,
+    };
+    let contents = Contents::listed(
+        [
+            given(1, "Closed", true),
+            given(2, "Under", false),
+            given(1, "Open", false),
+            given(2, "Under", false),
+        ],
+        false,
+    );
+    let names = a_md();
+    let mut folds = Folds::default();
+    let folded = |folds: &Folds| -> Vec<bool> {
+        let entries = contents.entries().iter();
+        entries.map(|e| folds.is_folded("a.md", e)).collect()
+    };
+    folds.follow(&names, &contents);
+    assert_eq!(folded(&folds), [true, false, false, false]);
+    // Opened by the reader, it is not closed again, as at a reload.
+    folds.fold("a.md", &contents.entries()[0], false);
+    folds.follow(&names, &contents);
+    assert_eq!(folded(&folds), [false, false, false, false]);
+}
+
+#[test]
+fn the_indent_of_deep_entries_stops_growing() {
+    let contents = Contents::listed(
+        (1..=20).map(|level| Given {
+            level,
+            text: "x".to_owned(),
+            page: Some(0),
+            folded: false,
+        }),
+        false,
+    );
+    let lines = rows(
+        &contents,
+        (&Folds::default(), &a_md()),
+        (None, None),
+        (60, 20),
+        (&looks(), 0),
+    );
+    // The edge cell, the indent, the glyph and its space.
+    // Counted in characters: the glyphs take more than a byte.
+    let column = |row: usize| text_of(&lines[row]).chars().position(|c| c == 'x').unwrap();
+    let indents: Vec<usize> = (0..20).map(|row| column(row) - column(0)).collect();
+    assert_eq!(indents[..7], [0, 2, 4, 6, 8, 10, 12]);
+    assert!(
+        indents[7..].iter().all(|&indent| indent == 12),
+        "{indents:?}"
+    );
+}
+
+#[test]
 fn the_folds_of_headings_that_are_gone_are_dropped() {
     let before = contents_of("# One\n\n## Two\n\n## Three\n");
     let mut folds = Folds::default();
@@ -146,7 +207,7 @@ fn the_folds_of_headings_that_are_gone_are_dropped() {
         folds.fold("a.md", entry, true);
     }
     let after = contents_of("# One\n\n## Three\n\n## Four\n");
-    folds.keep(&["a.md".to_owned()], &after);
+    folds.follow(&["a.md".to_owned()], &after);
     let folded: Vec<bool> = after
         .entries()
         .iter()
@@ -177,7 +238,7 @@ fn looks() -> Looks {
     Looks::plain(Style::default(), muted(), mark())
 }
 
-fn text_of(line: &Line) -> String {
+pub(super) fn text_of(line: &Line) -> String {
     line.spans.iter().map(|span| span.text.as_str()).collect()
 }
 
@@ -468,6 +529,25 @@ fn a_file_is_listed_above_its_headings_which_are_one_level_in() {
     );
 }
 
+#[test]
+fn the_sixth_level_under_a_file_is_indented_twelve_cells() {
+    let document = parse("# a\n\n## b\n\n### c\n\n#### d\n\n##### e\n\n###### f\n");
+    let found = targets([&document]);
+    let contents = crate::typeset::contents::contents([(Some("one.md"), &document)], &found);
+    let lines = rows(
+        &contents,
+        (&Folds::default(), &["one.md".to_owned()]),
+        (None, None),
+        (30, 7),
+        (&looks(), 0),
+    );
+    // The edge cell, the indent, the glyph and its space.
+    assert_eq!(
+        text_of(&lines[6]).trim_end(),
+        format!("{}f", " ".repeat(15))
+    );
+}
+
 /// A state that shows `document` as the base, in `session`.
 fn showing(
     session: &crate::session::sources::Session,
@@ -556,7 +636,7 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
         .entries()
         .to_vec();
     let of = |file: usize, id: &str| {
-        let found = (entries.iter()).find(|e| e.file == file && e.id.as_deref() == Some(id));
+        let found = (entries.iter()).find(|e| e.file == file && e.key.as_deref() == Some(id));
         found.expect("an entry").clone()
     };
     for (name, file) in [("a.md", 0), ("b.md", 1)] {
@@ -600,7 +680,7 @@ fn two_files_with_the_same_heading_id_fold_independently() {
         found.expect("an entry").clone()
     };
     let (a, b) = (intro(0), intro(1));
-    assert_eq!(a.id, b.id);
+    assert_eq!(a.key, b.key);
     state.sidebar.folds.fold("a.md", &a, true);
     assert!(state.sidebar.folds.is_folded("a.md", &a));
     assert!(!state.sidebar.folds.is_folded("b.md", &b));

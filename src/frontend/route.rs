@@ -363,6 +363,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         table_rows: settings.table_rows,
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,
+        link_marks: settings.pdf_links,
         reading: plan::reading(context.reading, &caps).then(|| context.reading_mode()),
         zoom: context.zoom,
         fonts: Some(std::sync::Arc::clone(&context.fonts)),

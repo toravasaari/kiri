@@ -16,6 +16,7 @@ use crate::session::animation::Animator;
 use crate::session::edition::{Edition, Held};
 use crate::session::reveal::Seen;
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::locate::Hidden;
 use crate::typeset::position::Pos;
 use crate::typeset::targets::{Goes, Targets};
@@ -100,15 +101,47 @@ pub(crate) fn stops(
     found
 }
 
+/// The links of the PDF's pages that the lines of `seen` carry, as stops in
+/// the order of the document. The links of a page are no targets of an
+/// [`Edition`]: they come with the page's picture, and are known only from
+/// the layout that has them.
+pub(crate) fn page_stops(seen: Seen) -> Vec<Stop> {
+    (seen.map.page_links(seen.lines))
+        .map(|(range, target)| {
+            let (goes, title) = match target {
+                LinkTarget::Page(page) => (Goes::Page(*page), Some(format!("page {page}"))),
+                LinkTarget::Address(_) => (Goes::Away, None),
+            };
+            let url = target.url();
+            Stop {
+                range,
+                kind: Kind::Link { url, title, goes },
+            }
+        })
+        .collect()
+}
+
 /// The stops of the document `edition` is of that the lines of `seen` show:
 /// the links, unless `links` says the lines have none to select, and the
 /// animations that `animator` knows and no link has.
+#[cfg(test)]
 pub(crate) fn on_layout(
     edition: &Edition,
     animator: &Animator,
     seen: Seen,
     links: bool,
 ) -> Vec<Placed> {
+    placed(of_document(edition, animator, seen, links), seen)
+}
+
+/// The stops of [`on_layout`] before the lines that show each are looked
+/// for, which takes time of its own for every stop.
+pub(crate) fn of_document(
+    edition: &Edition,
+    animator: &Animator,
+    seen: Seen,
+    links: bool,
+) -> Vec<Stop> {
     let candidates = animator.keys();
     let pictures = |range: &Range<Pos>| {
         let key = seen.map.picture(seen.lines, range, &candidates)?;
@@ -119,7 +152,7 @@ pub(crate) fn on_layout(
     // cells, so it is a stop.
     let links =
         |range: &Range<Pos>| links && (seen.map.not_laid_out(range) || seen.map.holds_cells(range));
-    placed(stops(&edition.targets, links, pictures), seen)
+    stops(&edition.targets, links, pictures)
 }
 
 /// A stop and the lines that show it, from the first to the last.
@@ -142,15 +175,21 @@ impl Placed {
 /// and those it has not laid out, with none.
 pub(crate) fn placed(stops: Vec<Stop>, seen: Seen) -> Vec<Placed> {
     (stops.into_iter())
-        .filter_map(|stop| match seen.shown(&stop.range) {
-            Ok((_, lines)) => (!lines.is_empty()).then_some(Placed {
-                stop,
-                lines: Some(lines),
-            }),
-            Err(Hidden::NotLaidOut) => Some(Placed { stop, lines: None }),
-            Err(_) => None,
-        })
+        .filter_map(|stop| place(stop, seen))
         .collect()
+}
+
+/// `stop` with the lines of `seen` that show it, or with none while they are
+/// not laid out; `None` when no line shows it.
+fn place(stop: Stop, seen: Seen) -> Option<Placed> {
+    match seen.shown(&stop.range) {
+        Ok((_, lines)) => (!lines.is_empty()).then_some(Placed {
+            stop,
+            lines: Some(lines),
+        }),
+        Err(Hidden::NotLaidOut) => Some(Placed { stop, lines: None }),
+        Err(_) => None,
+    }
 }
 
 /// Which stop is selected.
@@ -239,18 +278,38 @@ impl Links {
     /// holds its start.
     fn position(&self, edition: &Edition, all: &[Placed]) -> Option<usize> {
         let range = self.selected.as_ref()?.get(edition)?;
-        (all.iter().position(|placed| placed.stop.range == *range)).or_else(|| {
-            let holds = |placed: &Placed| {
-                placed.stop.range.start <= range.start && range.start < placed.stop.range.end
-            };
-            all.iter().position(holds)
-        })
+        chosen(range, all, |placed| &placed.stop)
+            .next()
+            .map(|(at, _)| at)
+    }
+
+    /// [`Links::selected`] among `stops` with their lines looked for, where
+    /// only the selected one's are looked for.
+    pub fn selected_of(&self, edition: &Edition, stops: Vec<Stop>, seen: Seen) -> Option<Placed> {
+        let range = self.selected.as_ref()?.get(edition)?;
+        chosen(range, &stops, |stop| stop).find_map(|(_, stop)| place(stop.clone(), seen))
     }
 
     /// The selected stop among `all`, when it is one.
     pub fn selected<'a>(&self, edition: &Edition, all: &'a [Placed]) -> Option<&'a Placed> {
         self.position(edition, all).map(|at| &all[at])
     }
+}
+
+/// The items whose stop is the one selected as `range`, each with its place
+/// in `items`: first those of exactly that range, then those whose range
+/// holds its start.
+fn chosen<'a, T>(
+    range: &'a Range<Pos>,
+    items: &'a [T],
+    stop: impl Fn(&T) -> &Stop + Copy + 'a,
+) -> impl Iterator<Item = (usize, &'a T)> + 'a {
+    let exact = (items.iter().enumerate()).filter(move |(_, item)| stop(item).range == *range);
+    let holding = (items.iter().enumerate()).filter(move |(_, item)| {
+        let held = &stop(item).range;
+        held.start <= range.start && range.start < held.end
+    });
+    exact.chain(holding)
 }
 
 #[cfg(test)]

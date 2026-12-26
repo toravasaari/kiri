@@ -4,6 +4,7 @@ use image::RgbaImage;
 
 use super::*;
 use crate::typeset::diagnostic::Code;
+use crate::typeset::images::page_links::{LinkTarget, Piece};
 
 /// The text of each of `diagnostics`, as standard error tells them.
 fn texts(diagnostics: Vec<Diagnostic>) -> Vec<String> {
@@ -692,4 +693,162 @@ fn a_sized_key_is_taken_aside_restored_and_forgotten_as_an_evicted_one() {
     assert!(!images.is_evicted(&key("b.png", 3)));
     assert_eq!(images.extent(&key("b.png", 3)), None);
     assert_eq!(images.order, [key("d.png", 0)]);
+}
+
+/// The links of a test: one to page `to`.
+fn links_to(to: usize) -> Vec<PageLink> {
+    vec![PageLink {
+        pieces: vec![Piece {
+            left: 1.0,
+            top: 2.0,
+            right: 3.0,
+            bottom: 4.0,
+        }],
+        target: LinkTarget::Page(to),
+        spot: 0,
+        frame: None,
+    }]
+}
+
+/// The key of page `number` of the document numbered `document`, `width`
+/// pixels wide.
+fn page_key(document: usize, number: usize, width: u32) -> ImageKey {
+    ImageKey::Page {
+        document,
+        number,
+        width,
+    }
+}
+
+#[test]
+fn the_links_of_a_page_stay_when_its_pictures_go() {
+    let mut images = Images::new();
+    let (narrow, wide) = (page_key(0, 3, 100), page_key(0, 3, 200));
+    images.insert(narrow.clone(), raster(100, 50));
+    images.set_page_links(&narrow, links_to(7));
+    assert_eq!(images.page_links(0, 3), links_to(7));
+    images.evict(&narrow);
+    assert_eq!(images.page_links(0, 3), links_to(7), "evicted");
+    images.insert(wide.clone(), raster(200, 100));
+    images.remove(&narrow);
+    assert_eq!(images.page_links(0, 3), links_to(7), "another width");
+    images.remove_all(&HashSet::from([wide.clone()]));
+    assert_eq!(images.page_links(0, 3), links_to(7), "all removed");
+    // A picture of the page drawn again has its links anew.
+    images.set_page_links(&wide, Vec::new());
+    assert_eq!(images.page_links(0, 3), []);
+}
+
+#[test]
+fn the_links_of_a_document_go_with_it_and_come_back_with_it() {
+    let mut images = Images::new();
+    for (document, to) in [(0, 2), (3, 5)] {
+        images.set_page_links(&page_key(document, 1, 10), links_to(to));
+    }
+    let taken = images.take_besides(&[0]);
+    assert_eq!(images.page_links(0, 1), links_to(2));
+    assert_eq!(images.page_links(3, 1), []);
+    images.restore(taken);
+    assert_eq!(images.page_links(3, 1), links_to(5));
+    images.forget(3);
+    assert_eq!(images.page_links(3, 1), []);
+    assert_eq!(images.page_links(0, 1), links_to(2), "another document");
+}
+
+#[test]
+fn the_links_of_what_is_taken_in_come_with_it() {
+    let mut images = Images::new();
+    let mut other = Images::new();
+    let key = page_key(0, 1, 10);
+    other.insert(key.clone(), raster(10, 10));
+    other.set_page_links(&key, links_to(2));
+    images.extend(other);
+    assert_eq!(images.page_links(0, 1), links_to(2));
+}
+
+#[test]
+fn an_image_that_is_no_page_has_no_links() {
+    let mut images = Images::new();
+    images.set_page_links(&ImageKey::from("a.png"), links_to(2));
+    assert_eq!(images.page_links(0, 0), []);
+}
+
+/// The bytes that the links of `links_to` are counted as.
+fn bytes_of_links() -> u64 {
+    (size_of::<PageLink>() + size_of::<Piece>()) as u64
+}
+
+/// Draws page `number` with a link to it and lets go of its picture.
+fn drawn_and_let_go(images: &mut Images, number: usize) {
+    let key = page_key(0, number, 100);
+    images.set_page_links(&key, links_to(number));
+    images.insert(key.clone(), raster(100, 50));
+    images.evict(&key);
+}
+
+/// Which of the pages 1 to `pages` have links.
+fn with_links(images: &Images, pages: usize) -> Vec<usize> {
+    (1..=pages)
+        .filter(|&number| !images.page_links(0, number).is_empty())
+        .collect()
+}
+
+#[test]
+fn past_the_limit_the_links_of_the_least_recently_drawn_pages_are_dropped() {
+    let mut images = Images::new();
+    images.set_link_limit(2 * bytes_of_links());
+    drawn_and_let_go(&mut images, 1);
+    drawn_and_let_go(&mut images, 2);
+    assert_eq!(with_links(&images, 4), [1, 2]);
+    // Drawn again, page 1 is the newer of the two.
+    drawn_and_let_go(&mut images, 1);
+    drawn_and_let_go(&mut images, 3);
+    assert_eq!(with_links(&images, 4), [1, 3]);
+    drawn_and_let_go(&mut images, 4);
+    assert_eq!(with_links(&images, 4), [3, 4]);
+    // A page whose links were dropped has them again once it is drawn.
+    drawn_and_let_go(&mut images, 2);
+    assert_eq!(images.page_links(0, 2), links_to(2));
+}
+
+#[test]
+fn a_page_with_a_picture_or_a_stand_in_keeps_its_links_past_the_limit() {
+    let mut images = Images::new();
+    images.set_link_limit(0);
+    let held = page_key(0, 1, 100);
+    images.set_page_links(&held, links_to(1));
+    images.insert(held.clone(), raster(100, 50));
+    // Page 2 shows its picture of the width before while the new one loads.
+    drawn_and_let_go(&mut images, 2);
+    images.wait(
+        page_key(0, 2, 200),
+        Placeholder::Old(raster(100, 50).unwrap()),
+    );
+    drawn_and_let_go(&mut images, 3);
+    // Page 4 is being kept now, before its picture goes in.
+    images.set_page_links(&page_key(0, 4, 100), links_to(4));
+    assert_eq!(with_links(&images, 4), [1, 2, 4]);
+}
+
+#[test]
+fn links_count_as_what_their_vectors_and_addresses_hold() {
+    let piece = Piece {
+        left: 1.0,
+        top: 2.0,
+        right: 3.0,
+        bottom: 4.0,
+    };
+    // Room for four pieces and two links, of which three and one are used.
+    let mut pieces = Vec::with_capacity(4);
+    pieces.extend([piece; 3]);
+    let address = "https://kiri.example/a".to_owned();
+    let mut links = Vec::with_capacity(2);
+    links.push(PageLink {
+        pieces,
+        target: LinkTarget::Address(address),
+        spot: 0,
+        frame: None,
+    });
+    let held = 2 * size_of::<PageLink>() + 4 * size_of::<Piece>() + 22;
+    assert_eq!(links::bytes(&links), held as u64);
 }

@@ -177,9 +177,9 @@ const PAGE: Request = Request::Page {
 #[test]
 fn the_pager_reads_the_refusal_of_another_protocol() {
     let dir = Scratch::new("worker-ask-protocol");
-    let (_, mut worker) = living(&dir, &["3"]);
+    let (_, mut worker) = living(&dir, &["999"]);
     let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
-    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"3\"");
+    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"999\"");
     assert_eq!(answer, Answer::Error(refused));
 }
 

@@ -15,15 +15,18 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the heading's id. It is a field of `Sidebar`, kept for
-//! the session, so a file opened again keeps its folds, and pruned for the files
+//! sources have it and the entry's key. `Folds::follow` lets go of
+//! those that a new list has no more and folds, once, the entries that start
+//! folded. It is a field of `Sidebar`, kept for the
+//! session, so a file opened again keeps its folds, and pruned for the files
 //! of an edition that is made again.
 //!
 //! `rows` makes the bar's lines for an area: one for each entry that is listed
 //! (`listed` gives the list's rows, an entry or `None` for a gap, the blank row
 //! before each file but the first when several files are listed). A gap is
 //! never selected, the keys skip it, a click on it does nothing, and it counts
-//! in the scroll bar and the scrolling. A row has the fold glyph and the text
+//! in the scroll bar and the scrolling. The same holds for the last row, `…`,
+//! of contents that are only partly read. A row has the fold glyph and the text
 //! cut with `…`; a file's name and the empty cells after it are underlined
 //! (`rule` in `rows`) in the colour of the headings. The entry the reader is in
 //! is marked, or, with an entry selected (the bar has the focus), the selection
@@ -74,6 +77,10 @@ use colors::BarColors;
 
 /// The bar's width in cells, in a window wide enough for it.
 pub(crate) const WIDTH: u16 = 30;
+
+/// The most cells an entry is indented, as that of the sixth level of a
+/// heading under a file: deeper levels stay there.
+const MOST_INDENT: usize = 12;
 
 /// The columns the document keeps at least for the bar to show itself.
 const AUTO_LEAVES: u16 = 80;
@@ -181,32 +188,36 @@ impl Sidebar {
 
 /// The entries of the contents that are folded: their children are not
 /// listed. They belong to the session, by the name of the file (as the
-/// session's sources have it) and the id of the heading, so a file opened
+/// session's sources have it) and the key of the entry, so a file opened
 /// again, or come back to, has its folds as it left them.
 #[derive(Debug, Default)]
 pub(crate) struct Folds {
-    /// The ids of the folded entries by file name; a file has no id, so
+    /// The keys of the folded entries by file name; a file has no key, so
     /// its entry is `None`. Nested so that a lookup borrows its key.
     folded: BTreeMap<String, BTreeSet<Option<String>>>,
+    /// The keys of the entries that have been folded because they start so.
+    /// Not pruned with `folded`: a list that is not complete yet would lose
+    /// them.
+    started: BTreeMap<String, BTreeSet<Option<String>>>,
 }
 
 impl Folds {
     /// Whether the entry, which is of the file called `name`, is folded.
     pub(crate) fn is_folded(&self, name: &str, entry: &Entry) -> bool {
-        (self.folded.get(name)).is_some_and(|ids| ids.contains(&entry.id))
+        (self.folded.get(name)).is_some_and(|keys| keys.contains(&entry.key))
     }
 
     /// Folds the entry, which is of the file called `name`, or opens it.
     pub(crate) fn fold(&mut self, name: &str, entry: &Entry, folded: bool) {
         match folded {
             true => {
-                let ids = self.folded.entry(name.to_owned()).or_default();
-                ids.insert(entry.id.clone());
+                let keys = self.folded.entry(name.to_owned()).or_default();
+                keys.insert(entry.key.clone());
             }
             false => {
-                if let Some(ids) = self.folded.get_mut(name) {
-                    ids.remove(&entry.id);
-                    if ids.is_empty() {
+                if let Some(keys) = self.folded.get_mut(name) {
+                    keys.remove(&entry.key);
+                    if keys.is_empty() {
                         self.folded.remove(name);
                     }
                 }
@@ -214,12 +225,38 @@ impl Folds {
         }
     }
 
+    /// Makes the folds follow `contents`, new entries of the files called
+    /// `names` (by file number), as after a file was read again or more of
+    /// its outline came. A fold of the reader's stays until the reader opens
+    /// the entry, or a whole list of its file has no such entry.
+    pub(crate) fn follow(&mut self, names: &[String], contents: &Contents) {
+        self.keep(names, contents);
+        self.start(names, contents);
+    }
+
+    /// Folds the entries of `contents` that start folded, each once for the
+    /// session: one the reader has opened is not folded again when the
+    /// document is read again. `names` are the files' by number.
+    fn start(&mut self, names: &[String], contents: &Contents) {
+        for entry in contents.entries().iter().filter(|entry| entry.folded) {
+            let name = names.get(entry.file).map_or("", String::as_str);
+            let started = self.started.entry(name.to_owned()).or_default();
+            if started.insert(entry.key.clone()) {
+                self.fold(name, entry, true);
+            }
+        }
+    }
+
     /// Lets go of the folds of the headings that the files called `names`
     /// (by file number) no longer have in `contents`, as after a file was
     /// read again. The folds of files that are not among `names` are not
-    /// touched: they are of documents that are not shown now.
-    pub(crate) fn keep(&mut self, names: &[String], contents: &Contents) {
-        self.folded.retain(|name, ids| {
+    /// touched: they are of documents that are not shown now. A partial list
+    /// lets go of none: the entry may be in the part that is not read yet.
+    fn keep(&mut self, names: &[String], contents: &Contents) {
+        if contents.is_partial() {
+            return;
+        }
+        self.folded.retain(|name, keys| {
             let files: Vec<usize> = (names.iter().enumerate())
                 .filter(|(_, other)| *other == name)
                 .map(|(file, _)| file)
@@ -227,11 +264,13 @@ impl Folds {
             if files.is_empty() {
                 return true;
             }
-            ids.retain(|id| {
-                (contents.entries().iter())
-                    .any(|entry| files.contains(&entry.file) && entry.id.as_ref() == id.as_ref())
-            });
-            !ids.is_empty()
+            // A set, as an outline may have thousands of folded entries.
+            let listed: BTreeSet<&Option<String>> = (contents.entries().iter())
+                .filter(|entry| files.contains(&entry.file))
+                .map(|entry| &entry.key)
+                .collect();
+            keys.retain(|key| listed.contains(key));
+            !keys.is_empty()
         });
     }
 }
@@ -494,9 +533,10 @@ pub(crate) fn press(
     else {
         return Chosen::Selected(selected);
     };
-    let last = rows_list.len() - 1;
-    // The entry of a list row, the next one when it is a gap (a gap is never
-    // the last row), or the one before it.
+    // The last row that is an entry: there may be a `…` after it.
+    let last = rows_list.iter().rposition(Option::is_some).unwrap_or(here);
+    // The entry of a list row, the next one when it is a gap, or the one
+    // before it.
     let below = |row: usize| {
         let row = row.min(last);
         rows_list[row].or(rows_list.get(row + 1).copied().flatten())
@@ -645,11 +685,14 @@ pub(crate) fn rows(
                 )
             });
             // A gap between two files is blank, as the rows after the last
-            // entry are, but has the scroll bar's cell.
+            // entry are, but has the scroll bar's cell. The one after the
+            // last entry stands for those that are not read.
             let Some(at) = slot else {
                 let edge = Span::new(" ", looks.page.clone());
                 let blank = (&looks.normal, &looks.page, border, &looks.page);
-                return row(("", ' ', ""), columns, blank, (edge, bar, None));
+                let unread = contents.is_partial() && position + 1 == listed.len();
+                let text = if unread { "…" } else { "" };
+                return row(("", ' ', text), columns, blank, (edge, bar, None));
             };
             // The selection has its own look, and the entry the reader is
             // in a quieter one while another is selected: it is the other's
@@ -703,7 +746,7 @@ fn shift(entries: &[Entry]) -> usize {
 fn indent(entry: &Entry, shift: usize) -> usize {
     match entry.level {
         0 => 0,
-        level => 2 * (usize::from(level) - 1 + shift),
+        level => (2 * (usize::from(level) - 1 + shift)).min(MOST_INDENT),
     }
 }
 
@@ -802,7 +845,8 @@ pub(crate) fn hit(
 /// The rows of the list: the entries that are listed, as indexes of the
 /// contents' entries (those that no folded entry above them hides), and
 /// `None` for a gap, the blank row before each file but the first when
-/// several files are listed.
+/// several files are listed. Contents that go on past what is read end in a
+/// row that is no entry either, which [`rows`] shows as `…`.
 pub(crate) fn listed(
     contents: &Contents,
     (folds, names): (&Folds, &[String]),
@@ -826,6 +870,9 @@ pub(crate) fn listed(
         if folds.is_folded(name, entry) && has_children(entries, at) {
             hidden_by = Some((entry.file, entry.level));
         }
+    }
+    if contents.is_partial() {
+        listed.push(None);
     }
     listed
 }
@@ -924,7 +971,13 @@ mod tests_coloured;
 mod tests_files;
 
 #[cfg(test)]
+mod tests_folds;
+
+#[cfg(test)]
 mod tests_scrollbar;
+
+#[cfg(test)]
+mod tests_unread;
 
 #[cfg(test)]
 mod tests;

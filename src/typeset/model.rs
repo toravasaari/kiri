@@ -21,6 +21,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::source_rows::SourceRows;
 
 #[cfg(test)]
@@ -31,6 +32,10 @@ pub struct Document {
     pub blocks: Vec<Block>,
     /// Where each block was written, by [block path](SourceMap).
     pub places: SourceMap,
+    /// The bookmarks of a PDF that is shown in the pager, as far as they were
+    /// read with its pages. `None` for any other document, whose contents
+    /// are its headings.
+    pub outline: Option<Bookmarks>,
 }
 
 impl Document {
@@ -39,6 +44,7 @@ impl Document {
         Self {
             blocks,
             places: SourceMap::default(),
+            outline: None,
         }
     }
 

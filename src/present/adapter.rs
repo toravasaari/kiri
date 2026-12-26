@@ -394,8 +394,8 @@ impl Default for Sending {
     }
 }
 
-/// An inset: the image of a picture that plays in a part of a page, laid
-/// over the cells of the part where it lies.
+/// An inset: an image laid over some cells of the row's own, such as that of
+/// a picture that plays in a part of a page, where it lies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inset {
     pub image: Identity,

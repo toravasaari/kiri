@@ -16,6 +16,7 @@ use kiri::load::worker::client::ask;
 use kiri::load::worker::protocol::{
     Answer, Drawn, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
+use kiri::typeset::images::bookmarks::Bookmarks;
 
 use crate::cli_worker::{LONG, living, protocol_word, worker};
 use crate::common::{Scratch, fixtures};
@@ -40,27 +41,36 @@ fn page(page: usize, width: u32) -> Request {
 }
 
 /// The answers in `bytes`, read as the pager reads them: the answer to an
-/// open, with its file or not, a page of the width its header says, or an
-/// error.
+/// open, with its file or not, a page of the width its header says, with its
+/// links, or an error.
 fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     let mut answers = Vec::new();
     while !bytes.is_empty() {
         let expect = match bytes.split(|&b| b == b' ').collect::<Vec<_>>()[..] {
             [b"PAGES" | b"FILE", ..] => Expect::Pages,
-            [b"RGBA", _, width, ..] => Expect::Page {
-                width: String::from_utf8_lossy(width).parse().unwrap(),
-                tallest: 65532,
-            },
-            _ => Expect::Page {
-                width: 1,
-                tallest: 1,
-            },
+            _ => page_expected(bytes),
         };
         let length = complete(bytes, expect).unwrap().expect("a whole answer");
         answers.extend(parse_answer(&bytes[..length], expect).unwrap());
         bytes = &bytes[length..];
     }
     answers
+}
+
+/// A page of the width that the first header of a page in `bytes` says: the
+/// page's own, or that of the page whose links or note come first. Of a
+/// width of 1 when there is none.
+fn page_expected(bytes: &[u8]) -> Expect {
+    let header = (bytes.split(|&b| b == b'\n')).find(|line| line.starts_with(b"RGBA "));
+    let width = header.and_then(|header| header.split(|&b| b == b' ').nth(2));
+    let width = width.map(|width| String::from_utf8_lossy(width).parse().unwrap());
+    Expect::Page {
+        width: width.unwrap_or(1),
+        tallest: match header {
+            Some(_) => 65532,
+            None => 1,
+        },
+    }
 }
 
 /// What the worker wrote on its standard error.
@@ -269,6 +279,84 @@ fn an_image_whose_header_lies_ends_the_worker_by_sigabrt() {
         libc::SIGABRT,
         Some(failed),
     );
+}
+
+/// The lines of the links that the worker writes of page 1 of the fixture
+/// `name`, and whether the page came after them.
+fn links_written(name: &str) -> (Vec<String>, bool) {
+    let dir = Scratch::new(&format!("worker-pdf-{name}"));
+    let input = requests(&[open(&pdf(name)), page(1, 20)]);
+    let output = worker(&dir, &[&protocol_word()], &input);
+    assert!(output.status.success(), "{output:?}");
+    let page = answers(&output.stdout).pop();
+    let heard = String::from_utf8_lossy(&output.stdout).into_owned();
+    let links = heard.lines().skip_while(|line| !line.starts_with("LINKS "));
+    let links = links.take_while(|line| !line.starts_with("RGBA "));
+    let links = links.skip(1).map(str::to_owned).collect();
+    (links, matches!(page, Some(Answer::Page(_))))
+}
+
+#[test]
+fn the_worker_writes_the_good_links_of_a_hostile_page_and_the_page() {
+    let (links, drawn) = links_written("bad-links.pdf");
+    let [to_page, to_web] = <[String; 2]>::try_from(links).expect("two links");
+    // The last word of a link to a page is the number of its destination,
+    // whose value is the worker's own.
+    let (to_page, spot) = to_page.rsplit_once(' ').expect("words");
+    assert!(spot.parse::<u64>().is_ok(), "{spot}");
+    assert_eq!(to_page, "1:000000 1 10 80 60 90 page 1");
+    assert_eq!(
+        to_web,
+        "1:000000 1 10 80 60 90 address https://good.example/"
+    );
+    assert!(drawn);
+}
+
+#[test]
+fn a_page_of_a_million_links_is_drawn_with_the_first_of_them() {
+    let (links, drawn) = links_written("many-links.pdf");
+    assert_eq!((links.len(), drawn), (2000, true));
+}
+
+/// A slice of the outline of `path` from its entry `from`, read for `most`
+/// by a worker of its own.
+fn outline(path: &Path, from: usize, most: Duration) -> Bookmarks {
+    let dir = Scratch::new("worker-pdf-outline");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, path);
+    let asked = Request::Outline { from, most };
+    match ask(&mut worker, &asked, 1, LONG).unwrap() {
+        Answer::Outline(read) => read,
+        answer => panic!("not an outline: {answer:?}"),
+    }
+}
+
+#[test]
+fn the_worker_reads_the_outline_from_the_entry_asked_for() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/S11a-pdf.pdf");
+    let whole = outline(&example, 0, LONG);
+    assert_eq!((whole.entries.len(), whole.more), (14, false));
+    assert_eq!(outline(&example, 9, LONG).entries, whole.entries[9..]);
+}
+
+#[test]
+fn the_worker_reads_a_hostile_outline_within_its_limits() {
+    let read = outline(&pdf("bad-outline.pdf"), 0, LONG);
+    assert_eq!((read.entries.len(), read.more), (35, false));
+}
+
+#[test]
+fn an_outline_of_a_file_that_changed_is_an_error() {
+    let dir = Scratch::new("worker-pdf-outline-changed");
+    let path = dir.join("changed.pdf");
+    std::fs::copy(pdf("bad-outline.pdf"), &path).unwrap();
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &path);
+    let file = std::fs::File::options().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut &file, b"\n").unwrap();
+    let most = Duration::from_millis(200);
+    let asked = ask(&mut worker, &Request::Outline { from: 0, most }, 1, LONG).unwrap();
+    assert_eq!(asked, Answer::Error("the file changed".into()));
 }
 
 /// A document of one page whose media box is `media_box`.

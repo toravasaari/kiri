@@ -9,6 +9,7 @@
 //! when the rest of this one fits, and a window otherwise. A lone PDF's blocks
 //! are its pages, so the map says where each starts.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::document::DocumentState;
@@ -26,7 +27,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::page_failed;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, PdfPage};
-use crate::typeset::position::Pos;
+use crate::typeset::position::{self, Pos};
 
 /// What the status line says of the page of `points` shown at the zoom in
 /// `room`: the percent in effect, with a star where the window holds it
@@ -74,9 +75,17 @@ impl State {
         self.set_zoom(zoom, Some((page, room)), layout, now)
     }
 
+    /// Moves the view to the top of page `number`, counted from 0, without a
+    /// place in the history, as the preview of the contents bar does.
+    pub(super) fn preview_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
+        layout.view.settled();
+        self.document_mut().go_to_page(number, layout);
+        vec![Effect::Relayout { reuse: false }]
+    }
+
     /// Takes the reader to the top of page `number`, counted from 0, as `v`
     /// does, with the view settled first: the jump of a typed number, which
-    /// links and the outline will use too. The place the reader left goes to
+    /// links and the contents bar use too. The place the reader left goes to
     /// the history, as a link's does.
     pub(crate) fn jump_to_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
         // A move: a `G` that still waits for pages is done waiting.
@@ -86,6 +95,8 @@ impl State {
         let left = doc.page_place(layout);
         let view = doc.view;
         doc.go_to_page(number, layout);
+        // A jump ends the reader's own scroll of the bar.
+        doc.bar.clear_free_scroll();
         if let Some(place) = left {
             // A lone PDF has one file, the first.
             self.history.push(Back {
@@ -168,6 +179,34 @@ impl PagePlace {
             within: None,
             top,
         }
+    }
+
+    /// The row of the link at `range` of a far page, from the view of
+    /// `layout`; `None` when `range` is no link of a page, or its line is a
+    /// row of the page's picture.
+    fn on_far_link(range: &Range<Pos>, layout: &Layout) -> Option<Self> {
+        let room = layout.shown.pages?;
+        let position::Within::Link { number, .. } = range.start.within else {
+            return None;
+        };
+        let parts = layout.map.locate(layout.lines, range).ok()?;
+        let part = parts.first()?;
+        let at = layout.map.start(&part.piece)? + part.rows.start;
+        let line = layout.lines.get(at).filter(|line| line.stand_in > 0)?;
+        let link = line
+            .page_links()
+            .iter()
+            .find(|link| link.number == number)?;
+        let page = page_of(layout.shown.content, &range.start)?;
+        let rows = page_rows(page.points(), room);
+        Some(Self {
+            anchor: Anchor::At {
+                pos: page_start(range.start.top_block()?),
+                lines: isize::try_from(link.row).ok()?,
+            },
+            within: Some(Within::Page(usize::from(link.row), rows)),
+            top: layout.view.top(),
+        })
     }
 
     /// The end of the document, from a view with the top line `top`.
@@ -265,6 +304,10 @@ impl DocumentState {
     /// shows no pages.
     pub(crate) fn keep_page(&mut self, layout: &Layout) -> Option<Anchor> {
         let held = self.page_place(layout);
+        if held.is_some() {
+            // A jump from the bar whose view has moved since is over.
+            self.bar.keep_reached(layout.view.top());
+        }
         let anchor = held.as_ref().map(|held| held.value().anchor());
         self.next.page = held;
         anchor
@@ -286,6 +329,19 @@ impl DocumentState {
         if let Some(edition) = &self.edition {
             let place = PagePlace::top_of(number, layout.view.top());
             self.next.page = Some(Held::new(edition, place));
+            self.bar.leave_reached();
+        }
+    }
+
+    /// Keeps the reader's place on the row of the link of a page at `range`,
+    /// when the line that shows it only stands in for the rows of a far page:
+    /// the view has come to that line's top, and the next layout, which has
+    /// the page as its rows, puts it on the link's row.
+    pub(crate) fn place_on_far_link(&mut self, range: &Range<Pos>, layout: &Layout) {
+        if let Some(edition) = &self.edition
+            && let Some(place) = PagePlace::on_far_link(range, layout)
+        {
+            self.next.page = Some(Held::new(edition, place));
         }
     }
 
@@ -297,6 +353,7 @@ impl DocumentState {
         {
             let end = PagePlace::end(layout.view.top());
             self.next.page = Some(Held::new(edition, end));
+            self.bar.leave_reached();
         }
     }
 }
@@ -320,14 +377,20 @@ pub(crate) fn last_stop(
     map.line_of(&page_start(blocks.len() - 1))
 }
 
+/// Whether `content` is the document of a PDF, drawn or not. This is of
+/// what was read, its first block a page; `Source::is_pdf` is of the file a
+/// source is read from.
+pub(crate) fn is_pdf(content: Content) -> bool {
+    matches!(content, Content::Document(document) if matches!(document.blocks.first(), Some(Block::PdfPage(_))))
+}
+
 /// The document of `content` when it is a PDF whose pages are drawn as
 /// pictures on a terminal of `inputs`.
 pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a Document> {
     let Content::Document(document) = content else {
         return None;
     };
-    let pdf = matches!(document.blocks.first(), Some(Block::PdfPage(_)));
-    (pdf && inputs.caps.draws_images()).then_some(document)
+    (is_pdf(content) && inputs.caps.draws_images()).then_some(document)
 }
 
 /// The page of the view of `layout` that the status line numbers and that

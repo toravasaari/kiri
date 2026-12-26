@@ -18,12 +18,12 @@ use image::{RgbaImage, imageops};
 
 use super::{
     Command, Encoder, Overlays, Pages, Scaled, canvas, cells_of, counted, fit_frame, frame_of,
-    held_of, line_of, no_frames, selected_number,
+    held_of, line_width, no_frames, selected_number,
 };
 use crate::present::adapter::{
     Adapter as _, Cells, Identity, Plan, Play, Prepare, RowPlan, Slices,
 };
-use crate::present::ledger::{DRIVEN, Held};
+use crate::present::ledger::{DRIVEN, Held, Ledger};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::animation::Animation;
 use crate::typeset::images::build::{FramesJob, Signature, framed};
@@ -266,7 +266,7 @@ impl Encoder {
                 };
                 let chosen = selected_number(placement, &here);
                 let this = here.iter().position(|(other, _)| &other.key == picture);
-                let line = line_of(cell);
+                let line = line_width(cell.1);
                 let others = (selected.as_ref().zip(chosen))
                     .filter(|(_, number)| Some(*number) != this)
                     .map(|((rgb, _), number)| (number, *rgb, line));
@@ -523,10 +523,8 @@ impl Encoder {
         let cell = cell_size(caps);
         let at = (placement.clone(), picture.clone(), DRIVEN);
         let states = self.state_hash(placement, images, &self.marks);
-        let held = self.ledger.frame(&at).filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        if let Some(held) = held.filter(current) {
-            let id = held.id;
+        let current = (self.ledger.frame(&at)).filter(|held| held.serves(cell, states));
+        if let Some(id) = current.map(|held| held.id) {
             self.ledger.touch(id);
             return Ok(id);
         }
@@ -565,13 +563,7 @@ impl Encoder {
             (caps, self.sending.image_run),
             driver,
         );
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         let old = self.ledger.put_frame(at, held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
@@ -648,10 +640,8 @@ impl Encoder {
         let cell = cell_size(caps);
         let at = (placement.clone(), picture.clone(), index);
         let states = self.state_hash(placement, images, &self.marks);
-        let held = self.ledger.frame(&at).filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        if let Some(held) = held.filter(current) {
-            let id = held.id;
+        let current = (self.ledger.frame(&at)).filter(|held| held.serves(cell, states));
+        if let Some(id) = current.map(|held| held.id) {
             self.ledger.touch(id);
             return Ok(id);
         }
@@ -663,26 +653,42 @@ impl Encoder {
         };
         let cells = rect.map_or_else(|| Cells::of(placement.size), cells_of);
         let scaled = Scaled::of_frame(cells, pixels, self.sending.image_run);
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
-        // The same pixels under another frame, or placement, are held, or
-        // under one the last layout placed.
-        let sent = self.ledger.holds_sent(scaled.id) || self.ledger.take_back(scaled.id, states);
-        let old = self.ledger.put_frame(at, held);
+        let held = Held::now(scaled.id, cell, states);
+        self.hold(
+            &scaled,
+            held,
+            |ledger, held| ledger.put_frame(at, held),
+            caps,
+            out,
+        )?;
+        Ok(scaled.id)
+    }
+
+    /// Has the ledger hold `scaled` as `held`, where `put` puts it, giving
+    /// back what was there: that is deleted, and `scaled` sent to `out`
+    /// unless the terminal holds it.
+    pub(super) fn hold(
+        &mut self,
+        scaled: &Scaled,
+        held: Held,
+        put: impl FnOnce(&mut Ledger, Held) -> Option<Held>,
+        caps: &Capabilities,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        // The same pixels held elsewhere, or where the last layout placed
+        // them, are not sent again.
+        let sent =
+            self.ledger.holds_sent(scaled.id) || self.ledger.take_back(scaled.id, held.states);
+        let old = put(&mut self.ledger, held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
         if let Some(old) = old {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
         if !sent {
-            self.send_marked(&scaled, caps, out)?;
+            self.send_marked(scaled, caps, out)?;
         }
-        Ok(scaled.id)
+        Ok(())
     }
 
     /// The images that were sent with their frames since this was last

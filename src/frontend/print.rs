@@ -207,6 +207,7 @@ pub(super) fn print_pdf_pages(
         written = print_page(&page, apart_now, inputs, (held, next), out);
         for key in &keys {
             inputs.images.remove(key);
+            inputs.images.set_page_links(key, Vec::new());
         }
         if written.is_err() {
             break;
