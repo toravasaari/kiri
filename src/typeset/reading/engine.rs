@@ -27,8 +27,8 @@ use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::color::Color;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{PlacedKey, ReadingKey};
-use crate::typeset::layout::expand_tabs;
 use crate::typeset::layout::{self, highlight};
+use crate::typeset::layout::{expand_tabs, shown_line};
 use crate::typeset::reading::Fonts;
 pub use crate::typeset::reading::copies::{PictureCache, PictureKey, Scale, Weight};
 use crate::typeset::reading::gallery::Gallery;
@@ -599,16 +599,18 @@ impl Highlight for Syntect<'_> {
         code: &str,
         from: Option<&highlight::Saved>,
     ) -> (Vec<Vec<Run>>, Option<highlight::Saved>) {
-        let code: String = code.lines().map(|line| expand_tabs(line) + "\n").collect();
+        let spread: String = code.lines().map(|line| expand_tabs(line) + "\n").collect();
         let highlighter =
             (self.theme).and_then(|theme| highlight::Highlighter::new(language, theme));
         let Some(mut highlighter) = highlighter else {
-            return (Plain.lines(language, &code), None);
+            // Its runs are what the rows show, byte for byte.
+            let shown: String = code.lines().map(|line| shown_line(line) + "\n").collect();
+            return (Plain.lines(language, &shown), None);
         };
         if let Some(saved) = from {
             highlighter.restore(saved);
         }
-        let lines = (highlighter.feed(&code).into_iter())
+        let lines = (highlighter.feed(&spread).into_iter())
             .map(|spans| {
                 (spans.into_iter())
                     .map(|span| Run {

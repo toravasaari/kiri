@@ -37,7 +37,7 @@ pub(crate) mod rows;
 pub(crate) mod summary;
 
 pub use code::CodeColors;
-pub(crate) use code::{code_rows, columns, expand_tabs};
+pub(crate) use code::{code_rows, columns, expand_tabs, shown_line};
 pub(crate) use front_matter::texts_hidden;
 pub(crate) use pdf_page::page_failed;
 

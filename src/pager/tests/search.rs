@@ -503,8 +503,9 @@ fn opening_the_prompt_rewrites_the_status_line_alone() {
     assert!(!frame.contains("\x1b[2J"), "{frame:?}");
 }
 
-/// A control character is drawn as `\u{fffd}`, which is longer than it, so a
-/// match on its line is counted in the bytes that are drawn.
+/// A control character is drawn as `\u{fffd}`, which is longer than it. The
+/// rule: a match is counted in the bytes that are drawn, whatever draws them,
+/// in text and reading mode, with colours and without.
 #[test]
 fn a_match_on_a_line_with_a_control_character_is_marked() {
     for control in ['\u{c}', '\u{1b}', '\u{1}', '\u{7f}', '\u{85}'] {
@@ -528,8 +529,12 @@ fn a_match_on_a_line_with_a_control_character_is_marked() {
                 )
                 .expect("narrow"),
             ] {
-                for inputs in [Inputs::new(Capabilities::kitty(80)), reading_inputs()] {
-                    let mut inputs = inputs;
+                for (mut inputs, color) in [
+                    (Inputs::new(Capabilities::kitty(80)), true),
+                    (reading_inputs(), true),
+                    (reading_inputs(), false),
+                ] {
+                    inputs.caps.color = color;
                     let mut terminal = Fake::new(80, 10, &[b"/word\r"]);
                     let options = Options::new(SearchCase::Smart);
                     run_document(&document, &mut inputs, options, &mut terminal);

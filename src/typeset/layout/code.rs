@@ -594,6 +594,12 @@ pub(crate) fn expand_tabs(line: &str) -> String {
     expand_tabs_with(line).spread
 }
 
+/// `line` as a code row shows it: its tabs spread and its other control
+/// characters replaced, for code that no highlighter reads.
+pub(crate) fn shown_line(line: &str) -> String {
+    expand_tabs_with(line).shown().to_owned()
+}
+
 /// A line with its tabs spread.
 struct Spread {
     /// The line with its other control characters as they are, which is what
