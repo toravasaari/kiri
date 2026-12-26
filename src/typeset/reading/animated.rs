@@ -315,7 +315,7 @@ pub(crate) fn rectangle(
     rgb: [u8; 3],
     line: u32,
 ) {
-    let colour = Rgba([rgb[0], rgb[1], rgb[2], 255]);
+    let colour = [rgb[0], rgb[1], rgb[2], 255];
     let (width, height) = (i64::from(width), i64::from(height));
     let line = i64::from(line.max(1));
     // The bands at the top, the bottom, the left and the right: only their
@@ -327,11 +327,20 @@ pub(crate) fn rectangle(
         ((width - line).max(0)..width, 0..height),
     ];
     let (right, bottom) = (i64::from(image.width()), i64::from(image.height()));
+    let stride = image.width() as usize * 4;
+    let pixels: &mut [u8] = image;
     for (columns, rows) in bands {
+        let from = (x + columns.start).max(0);
+        let to = (x + columns.end).min(right);
+        if from >= to {
+            continue;
+        }
+        // A row's part of the band is filled as one slice.
+        let row = from as usize * 4..to as usize * 4;
         for py in (y + rows.start).max(0)..(y + rows.end).min(bottom) {
-            for px in (x + columns.start).max(0)..(x + columns.end).min(right) {
-                image.put_pixel(px as u32, py as u32, colour);
-            }
+            let start = py as usize * stride;
+            let part = &mut pixels[start + row.start..start + row.end];
+            part.as_chunks_mut::<4>().0.fill(colour);
         }
     }
 }
