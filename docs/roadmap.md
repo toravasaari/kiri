@@ -866,7 +866,7 @@ Needs G6.12.2.
 - In a window wide enough, two pages sit side by side as an open book, and
   a move goes a spread at a time.
 
-##### 4.12.2.5 The outline of a PDF
+##### 4.12.2.5 The outline of a PDF (done)
 
 - The PDF's outline, its bookmarks, as a list.
 
@@ -885,12 +885,12 @@ Needs G6.12.2.
 - An encrypted PDF asks for its password. Until this part, it gives the
   error of 4.12.2.1.
 
-##### 4.12.2.9 Links in a PDF
+##### 4.12.2.9 Links in a PDF (done)
 
 Needs 4.12.2.1.
 
-- The links of a PDF's pages work: an address opens, and a link inside the
-  PDF goes to its page.
+- The links of a PDF's pages work: an address is copied, until 4.6.6 opens
+  it, and a link inside the PDF goes to its page.
 
 ##### 4.12.2.10 A limit on new workers (done)
 
