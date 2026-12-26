@@ -37,7 +37,7 @@ These are the options kiri takes on the command line.
 | `--diagram-panel on\|off` | Whether a diagram in the other page's colours lies on a panel; `on` unless set |
 | `--pdf-links off\|document\|all` | How the links of a PDF are marked: no frame, the frames the PDF asks for, or a thin frame on every link; `document` unless set; see [PDF links](config.md#pdf-links) |
 | `--render-errors inline\|stderr\|both` | Why a diagram was not drawn: below its code, in a warning, or both; `both` unless set |
-| `--hidden-characters mark\|keep` | Hidden characters, such as zero-width spaces, shown as a highlighted mark or written as they are; `mark` unless set; see [Hidden characters](config.md#hidden-characters) |
+| `--hidden-characters mark\|keep` | Direction controls and tag characters shown as a highlighted mark, blanks of no width such as zero-width spaces only in code, or written as they are; `mark` unless set; see [Hidden characters](config.md#hidden-characters) |
 | `--bidi on\|off` | Whether direction controls, such as U+202E, turn the text; `on` unless set; see [Bidi](config.md#bidi) |
 | `--doctor` | Show what kiri finds out about the terminal and which settings it uses; see [The doctor report](doctor.md) |
 | `--raw` | With `--doctor`: the report as Markdown text, for a bug report |

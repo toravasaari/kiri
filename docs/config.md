@@ -1151,17 +1151,22 @@ these that is given decides what kiri does with them:
 3. `hidden_characters` in the configuration file
 4. `mark`
 
-`mark` shows each such character as a highlighted `▯` in its place, and a run of
-them as one `▯`. A code block that holds one gets a line below it, such as
+`mark` marks direction controls and tag characters: the text they turn is
+highlighted, and each such character, or a run of them, is a highlighted `▯` in
+its place. A blank of no width, such as a zero-width space, is marked only in
+code, inline code too. The joiners and marks that emoji and writing need are
+never marked. A code block that holds a mark gets a line below it, such as
 `⚠ line 5: 14 hidden characters`. `keep` writes them as they are, with no
-highlight and no line. Printed or piped text is written as it is whatever this
-is set to, as is text without styling, such as `--mode plain`.
+highlight and no line. Output without styling (a pipe, `--mode plain`) is
+written as it is, whatever this is set to. On a terminal `-P` is styled, so its
+marks show.
 
 ## Bidi
 
 Direction controls, such as U+202E, turn the text after them, up to the end of
 the paragraph or line or the control that ends them. `on`, the default, lets them
-turn it and highlights the turned part. `off` does not turn the text: the control
+turn it and highlights the turned part; with `hidden_characters = "keep"` the
+text turns with no highlight. `off` does not turn the text: the control
 is then shown as `hidden_characters` says, a `▯` with `mark` and nothing with
 `keep`. Hebrew and Arabic run from right to left either way, as their letters do.
 
