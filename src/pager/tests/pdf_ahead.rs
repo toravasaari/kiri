@@ -11,6 +11,7 @@ use super::*;
 use crate::images::{Job, Loads, Source};
 use crate::load::testing::{Arrival, Expecting};
 use crate::present::seen::Seen;
+use crate::session::sidebar::Visibility;
 use crate::typeset::images::{Images, Placeholder};
 use crate::typeset::model::{Block, PdfPage};
 
@@ -208,14 +209,15 @@ pub(super) fn drive_terminal(
     setup: impl FnOnce(&mut Fake, &Expecting),
     start: impl FnOnce(),
 ) -> (Fake, Inputs) {
-    let content = (Content::Document(document), None);
+    let content = (Content::Document(document), None, Visibility::Auto);
     drive_content(content, files, window, keys, budget, setup, start)
 }
 
 /// [`drive_terminal`] on `content`, which the session of `named` shows, or
-/// that of [`session_for`] when it is `None`.
+/// that of [`session_for`] when it is `None`, with the contents bar as
+/// `bar` has it at the start.
 pub(super) fn drive_content(
-    (content, named): (Content, Option<Session>),
+    (content, named, bar): (Content, Option<Session>, Visibility),
     files: Option<&mut dyn SourceFiles>,
     (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
     keys: &[&[u8]],
@@ -231,6 +233,7 @@ pub(super) fn drive_content(
         files,
         ..Options::new(SearchCase::Smart)
     };
+    options.pager.sidebar = bar;
     if let Some(budget) = budget {
         options.image_budget = budget;
     }

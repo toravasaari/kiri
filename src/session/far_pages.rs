@@ -301,6 +301,13 @@ fn walk(
 /// where the page is its rows, is one row. Without a stand-in the view's own
 /// anchor stands, as for a document that is no PDF.
 pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
+    // In a stream `G` comes to pages that only stand in, whose last line may
+    // be too coarse to land on the end: the end is what the view is at.
+    let top = layout.lines.get(layout.view.top());
+    let stands_in = top.is_some_and(|line| line.stand_in > 0);
+    if stands_in && layout.shown.lone_pdf().is_none() && layout.view.at_end() {
+        return Anchor::End;
+    }
     anchor_in(layout.lines, &*layout.view, layout.map, exact)
 }
 

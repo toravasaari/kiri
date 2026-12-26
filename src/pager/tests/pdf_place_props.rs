@@ -29,12 +29,12 @@ use super::pdf_place::{LANDSCAPE, PORTRAIT, SHORT, TINY, pages_of};
 use super::pdf_zoom::text;
 use super::*;
 use crate::images::Source;
-use crate::load::testing::Arrival;
+use crate::load::testing::{Arrival, Expecting};
 use crate::testing::props_config;
 use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom_step};
 
 /// The window at the start, in columns and rows.
-const START: (u16, u16) = (120, ROWS);
+pub(super) const START: (u16, u16) = (120, ROWS);
 
 /// The reads without a key that are a rest: longer than the pager's rest
 /// time also when it waits a frame at a time, as while a word fades.
@@ -42,7 +42,7 @@ const REST_READS: usize = 8;
 
 /// What the reader or the window does.
 #[derive(Clone, Copy, Debug)]
-enum Event {
+pub(super) enum Event {
     /// `j`, `k`, Space, `b`, PgDn, PgUp, `d` and `u`.
     Down,
     Up,
@@ -75,7 +75,7 @@ enum Event {
 
 impl Event {
     /// The keys of the event, none for one that is no key.
-    fn keys(self) -> Option<&'static [u8]> {
+    pub(super) fn keys(self) -> Option<&'static [u8]> {
         Some(match self {
             Self::Down => b"j",
             Self::Up => b"k",
@@ -370,6 +370,20 @@ impl Model {
 /// Runs the pager on the pages of `pages` through `events`, and gives the
 /// screen after each.
 fn run(pages: &[(f32, f32)], events: &[Event]) -> Vec<Seen> {
+    run_on(events, |typed, setup| {
+        let window = (text(START.0), START);
+        drive_window(&pages_of(pages), window, typed, None, setup, || {}).0
+    })
+}
+
+/// What readies a run's terminal.
+pub(super) type Setup = Box<dyn FnOnce(&mut Fake, &Expecting)>;
+
+/// Runs `drive` on the keys of `events` and gives the screen after each.
+pub(super) fn run_on(
+    events: &[Event],
+    drive: impl FnOnce(&[&[u8]], Setup) -> Vec<Seen>,
+) -> Vec<Seen> {
     let mut size = START;
     let (mut typed, mut sizes) = (vec![b"".to_vec()], vec![window(size.0, size.1)]);
     // The read after the last one of each event, and the reads at which the
@@ -395,28 +409,22 @@ fn run(pages: &[(f32, f32)], events: &[Event]) -> Vec<Seen> {
     let typed: Vec<&[u8]> = typed.iter().map(Vec::as_slice).collect();
     let frames: Rc<RefCell<Vec<usize>>> = Rc::default();
     let noted = frames.clone();
-    let (seen, _) = drive_window(
-        &pages_of(pages),
-        (text(START.0), START),
-        &typed,
-        None,
-        |terminal, runner| {
-            terminal.sizes = sizes.into();
-            let asked = runner.clone();
-            let mut waiting: Vec<Arrival> = Vec::new();
-            terminal.hook = Some(Box::new(move |read| {
-                waiting.extend(asked.0.borrow_mut().drain(..).map(|(_, arrival)| arrival));
-                if arrivals.contains(&read) {
-                    for arrival in waiting.drain(..).filter(|arrival| !arrival.stopped()) {
-                        let picture = image::RgbaImage::new(8, 8);
-                        arrival.come(Ok(Source::Raster(picture.into())));
-                    }
+    let setup: Setup = Box::new(move |terminal, runner| {
+        terminal.sizes = sizes.into();
+        let asked = runner.clone();
+        let mut waiting: Vec<Arrival> = Vec::new();
+        terminal.hook = Some(Box::new(move |read| {
+            waiting.extend(asked.0.borrow_mut().drain(..).map(|(_, arrival)| arrival));
+            if arrivals.contains(&read) {
+                for arrival in waiting.drain(..).filter(|arrival| !arrival.stopped()) {
+                    let picture = image::RgbaImage::new(8, 8);
+                    arrival.come(Ok(Source::Raster(picture.into())));
                 }
-            }));
-            terminal.reads = Some(noted);
-        },
-        || {},
-    );
+            }
+        }));
+        terminal.reads = Some(noted);
+    });
+    let seen = drive(&typed, setup);
     let frames = frames.borrow();
     assert_eq!(frames.len(), seen.len(), "a note a frame");
     let after = |end: usize| {
@@ -458,7 +466,7 @@ fn pages() -> impl Strategy<Value = Vec<(f32, f32)>> {
     prop_oneof![1 => few, 2 => many]
 }
 
-fn event() -> impl Strategy<Value = Event> {
+pub(super) fn event() -> impl Strategy<Value = Event> {
     prop_oneof![
         2 => Just(Event::Down),
         2 => Just(Event::Up),

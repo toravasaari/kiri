@@ -1,0 +1,396 @@
+//! A property of the reader's place in a stream of files with PDFs among
+//! them: with no move in between, a zoom, a window of another size, a rest
+//! and a picture that comes leave what is at the top of the view there, on a
+//! page or in text, and across the border between two files.
+//!
+//! The model takes the lines of the stream from the layout, with every page
+//! as its rows, and keeps the place as the rule has it:
+//!
+//! - on a page the place is the page and the row in proportion, or the end,
+//!   until the reader moves;
+//! - elsewhere it is the view's ordinary anchor: the first place from the top
+//!   line down, a blank line above it going to it, or the end.
+
+use proptest::prelude::*;
+
+use super::pdf_ahead::drive_content;
+use super::pdf_place::{LANDSCAPE, PORTRAIT, SHORT, TINY};
+use super::pdf_place_props::{Event, START, event, run_on};
+use super::pdf_stream::{pdf, words};
+use super::pdf_zoom::text;
+use super::*;
+use crate::present::seen::Seen;
+use crate::session::sidebar::Visibility;
+use crate::testing::props_config;
+use crate::typeset::driver::{Stream, content};
+use crate::typeset::images::size::{PageRoom, page_rows, page_zoom_step};
+use crate::typeset::locate::Map;
+use crate::typeset::model::Block;
+use crate::typeset::position::Pos;
+use crate::typeset::reading::zoom_step;
+
+/// What a line of the stream is.
+#[derive(Debug)]
+enum Kind {
+    /// Row `row` of page `page` of file `file`.
+    Page {
+        file: usize,
+        page: usize,
+        row: usize,
+    },
+    /// Anything else, with its words.
+    Other(String),
+}
+
+/// The lines of the stream at a zoom and a window's size.
+struct Lines {
+    kinds: Vec<Kind>,
+    map: Map,
+}
+
+/// Where the reader is, as they came there.
+#[derive(Clone, Debug)]
+enum Place {
+    /// Row `into` of page `page` of file `file`, which had `of` rows then.
+    Page {
+        file: usize,
+        page: usize,
+        into: usize,
+        of: usize,
+    },
+    /// The end.
+    End,
+}
+
+/// The view's ordinary anchor, which keeps no place of its own.
+enum Anchor {
+    Start,
+    End,
+    At(Pos, usize),
+}
+
+struct Model<'a> {
+    files: &'a [File],
+    size: (u16, u16),
+    zoom: u16,
+    top: usize,
+    /// The place on a page, while the reader has not moved.
+    place: Option<Place>,
+}
+
+impl Model<'_> {
+    fn inputs(&self) -> Inputs {
+        let mut inputs = text(self.size.0);
+        inputs.caps.height = Some(self.size.1);
+        inputs.zoom = self.zoom;
+        inputs
+    }
+
+    fn room(&self) -> PageRoom {
+        self.inputs().page_room()
+    }
+
+    fn page(&self, file: usize, page: usize) -> Option<(f64, f64)> {
+        match self.files[file].document.blocks.get(page) {
+            Some(Block::PdfPage(page)) => Some(page.points()),
+            _ => None,
+        }
+    }
+
+    fn lines(&self) -> Lines {
+        let inputs = self.inputs();
+        let Stream { lines, blocks } = content(Content::Files(self.files), &inputs);
+        let map = Map::new(&lines, &blocks);
+        let kinds = (lines.iter().enumerate())
+            .map(|(at, line)| {
+                assert_eq!(
+                    line.rows_on(&inputs.caps),
+                    1,
+                    "the model takes rows as lines"
+                );
+                let pos = map.first_on(at).cloned();
+                if let Some(pos) = &pos
+                    && let Some(page) = pos.top_block()
+                    && self.page(pos.file, page).is_some()
+                {
+                    let start = map.line_of(&Pos::block(pos.file, &[page]));
+                    let row = at - start.expect("the page's first line");
+                    return Kind::Page {
+                        file: pos.file,
+                        page,
+                        row,
+                    };
+                }
+                Kind::Other(crate::typeset::style::text(&line.spans).trim().to_owned())
+            })
+            .collect();
+        Lines { kinds, map }
+    }
+
+    /// The rows above the status line.
+    fn window(&self) -> usize {
+        usize::from(self.size.1) - 1
+    }
+
+    /// The last line the top of the view can be, two empty rows after the end.
+    fn last_top(&self, lines: &Lines) -> usize {
+        match lines.kinds.len() <= self.window() {
+            true => 0,
+            false => lines.kinds.len() - (self.window() - 2),
+        }
+    }
+
+    fn go(&mut self, top: usize, lines: &Lines) {
+        let top = top.min(self.last_top(lines));
+        if top != self.top {
+            self.top = top;
+            self.place = None;
+        }
+    }
+
+    /// The place on a page for the view at the top, or the one kept.
+    fn page_place(&self, lines: &Lines) -> Option<Place> {
+        if let Some(place) = &self.place {
+            return Some(place.clone());
+        }
+        let Some(&Kind::Page { file, page, row }) = lines.kinds.get(self.top) else {
+            return None;
+        };
+        if self.top == self.last_top(lines) && self.top > 0 && row > 0 {
+            return Some(Place::End);
+        }
+        let of = page_rows(self.page(file, page)?, self.room());
+        Some(Place::Page {
+            file,
+            page,
+            into: row,
+            of,
+        })
+    }
+
+    /// The anchor of a view that is on no page.
+    fn anchor(&self, lines: &Lines) -> Anchor {
+        if self.top == 0 {
+            return Anchor::Start;
+        }
+        if self.top == self.last_top(lines) {
+            return Anchor::End;
+        }
+        let pos = |at: usize| lines.map.first_on(at).cloned();
+        let found = (self.top..lines.kinds.len())
+            .find_map(pos)
+            .or_else(|| (0..self.top).rev().find_map(pos));
+        match found {
+            Some(pos) => {
+                let at = lines.map.line_of(&pos).unwrap_or(self.top);
+                Anchor::At(pos, self.top.saturating_sub(at))
+            }
+            None => Anchor::Start,
+        }
+    }
+
+    /// Lays the stream out again at the size and zoom that `change` sets, and
+    /// puts the view where the place is.
+    fn relaid(&mut self, change: impl FnOnce(&mut Self)) {
+        let old = self.lines();
+        let place = self.page_place(&old);
+        let anchor = self.anchor(&old);
+        change(self);
+        let new = self.lines();
+        let line = |pos: &Pos| new.map.line_of(pos).expect("a place that is laid");
+        let top = match &place {
+            Some(Place::Page {
+                file,
+                page,
+                into,
+                of,
+            }) => {
+                let rows = page_rows(self.page(*file, *page).expect("a page"), self.room());
+                line(&Pos::block(*file, &[*page])) + ((into * rows + of / 2) / of).min(rows - 1)
+            }
+            Some(Place::End) => usize::MAX,
+            None => match &anchor {
+                Anchor::Start => 0,
+                Anchor::End => usize::MAX,
+                Anchor::At(pos, into) => line(pos) + into,
+            },
+        };
+        self.place = place;
+        self.top = top.min(self.last_top(&new));
+    }
+
+    fn resize(&mut self, size: (u16, u16)) {
+        if size != self.size {
+            self.relaid(|model| model.size = size);
+        }
+    }
+
+    /// The first page that a line on the screen is of.
+    fn top_page(&self, lines: &Lines) -> Option<(f64, f64)> {
+        let end = (self.top + self.window()).min(lines.kinds.len());
+        (self.top..end).find_map(|at| match lines.kinds[at] {
+            Kind::Page { file, page, .. } => self.page(file, page),
+            Kind::Other(_) => None,
+        })
+    }
+
+    fn event(&mut self, event: Event) {
+        let lines = self.lines();
+        let (top, window) = (self.top, self.window());
+        match event {
+            Event::Down => self.go(top + 1, &lines),
+            Event::Up => self.go(top.saturating_sub(1), &lines),
+            Event::TurnDown | Event::PageDown => self.go(top + window, &lines),
+            Event::TurnUp | Event::PageUp => self.go(top.saturating_sub(window), &lines),
+            Event::HalfDown => self.go(top + window / 2, &lines),
+            Event::HalfUp => self.go(top.saturating_sub(window / 2), &lines),
+            // To the start, also when the view does not move.
+            Event::First => (self.top, self.place) = (0, None),
+            Event::Last | Event::EndKey => self.go(usize::MAX, &lines),
+            Event::Larger | Event::Smaller => {
+                let larger = matches!(event, Event::Larger);
+                let zoom = match self.top_page(&lines) {
+                    Some(page) => page_zoom_step(page, self.room(), larger),
+                    None => zoom_step(self.zoom, larger),
+                };
+                self.relaid(|model| model.zoom = zoom);
+            }
+            Event::Natural => self.relaid(|model| model.zoom = 100),
+            // Nothing in a stream.
+            Event::Fill => {}
+            // A window of the size it has is no resize.
+            Event::Resize(columns, rows) => self.resize((columns, rows)),
+            Event::Home => self.resize(START),
+            Event::Rest | Event::Arrive => {}
+        }
+    }
+
+    /// The top two rows of the screen, as [`Model::seen`] reads them.
+    fn screen(&self) -> [String; 2] {
+        let lines = self.lines();
+        [0, 1].map(|row| match lines.kinds.get(self.top + row) {
+            Some(&Kind::Page { file, page, row }) => match file {
+                0 => format!("p{} r{row}", page + 1),
+                _ => format!("p{}@{file} r{row}", page + 1),
+            },
+            Some(Kind::Other(label)) => label.clone(),
+            None => String::new(),
+        })
+    }
+
+    /// The page and row, or the text, of each of the top two rows of `seen`;
+    /// `None` for a row that the band of a page that waits is all there is
+    /// on.
+    fn seen(seen: &Seen) -> [Option<String>; 2] {
+        [0, 1].map(|at| {
+            let row = seen.row(at + 1);
+            let Some(from) = row.find("⟦p") else {
+                return (!row.contains("⟦loading")).then(|| row.trim().to_owned());
+            };
+            let mut words = row[from + '⟦'.len_utf8()..].split([' ', '⟧']);
+            let (page, row) = (words.next(), words.next());
+            Some(format!("{} {}", page.unwrap_or(""), row.unwrap_or("")))
+        })
+    }
+}
+
+fn run(files: &[File], events: &[Event]) -> Vec<Seen> {
+    run_on(events, |typed, setup| {
+        let session = Session::new(files.iter().map(|file| file.name.as_str()));
+        let content = (Content::Files(files), Some(session), Visibility::Closed);
+        let window = (text(START.0), START);
+        let (terminal, _) = drive_content(content, None, window, typed, None, setup, || {});
+        terminal.seen().to_vec()
+    })
+}
+
+/// The first event after which the screens of the run of `events` differ from
+/// the model's, with both.
+fn differs(files: &[File], events: &[Event]) -> Option<(usize, String, [String; 2])> {
+    let mut model = Model {
+        files,
+        size: START,
+        zoom: 100,
+        top: 0,
+        place: None,
+    };
+    (run(files, events).iter().zip(events).enumerate()).find_map(|(at, (frame, &event))| {
+        model.event(event);
+        let (seen, rule) = (Model::seen(frame), model.screen());
+        // A row of a header or of text is matched by the words the model has
+        // of it; the frame draws more, such as the bar of a header.
+        let same = (seen.iter().zip(&rule)).all(|(seen, rule)| {
+            seen.as_ref().is_none_or(|seen| match rule.is_empty() {
+                true => seen.is_empty(),
+                false => seen.contains(rule.as_str()),
+            })
+        });
+        (!same).then(|| (at, format!("{seen:?}"), rule))
+    })
+}
+
+/// A text file of a few lines or of more than a window, or a PDF of a few
+/// pages or of so many that the far ones are stand-in lines.
+#[derive(Clone, Debug)]
+enum Shape {
+    Text(usize),
+    Pdf(Vec<(f32, f32)>),
+}
+
+fn shape() -> impl Strategy<Value = Shape> {
+    let page = prop_oneof![Just(PORTRAIT), Just(LANDSCAPE), Just(SHORT), Just(TINY)];
+    let few = prop::collection::vec(page, 1..=3);
+    let many = Just([PORTRAIT, LANDSCAPE, SHORT].repeat(4));
+    prop_oneof![
+        1 => (1usize..=4).prop_map(Shape::Text),
+        1 => (20usize..=40).prop_map(Shape::Text),
+        3 => prop_oneof![3 => few, 1 => many].prop_map(Shape::Pdf),
+    ]
+}
+
+/// Two to four files, one of them a PDF at least.
+fn files() -> impl Strategy<Value = Vec<File>> {
+    let shapes = prop::collection::vec(shape(), 2..=4).prop_filter("no PDF", |shapes| {
+        shapes.iter().any(|shape| matches!(shape, Shape::Pdf(_)))
+    });
+    shapes.prop_map(|shapes| {
+        (shapes.iter().zip(["a", "b", "c", "d"]))
+            .map(|(shape, name)| match shape {
+                Shape::Text(count) => words(name, *count),
+                Shape::Pdf(pages) => pdf(name, pages),
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn the_end_that_g_reached_past_far_pages_stays_through_a_narrower_window() {
+    // A case the property once failed on: `G` comes to the end through pages
+    // that are only stand-ins, and the place was taken on those.
+    let pages = [PORTRAIT, LANDSCAPE, SHORT].repeat(4);
+    let files = [words("a", 2), pdf("b", &pages)];
+    let events = [Event::Last, Event::Resize(72, 14)];
+    assert_eq!(differs(&files, &events), None);
+}
+
+#[test]
+fn g_comes_to_the_very_end_of_a_stream_through_pages_that_stand_in() {
+    // A case the property once failed on: the last stand-in is taller than
+    // the room above the two empty rows, and `G` stopped two rows short.
+    let files = [pdf("a", &[PORTRAIT; 2]), pdf("b", &[PORTRAIT; 3])];
+    let events = [Event::Smaller, Event::Smaller, Event::Last];
+    assert_eq!(differs(&files, &events), None);
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    #[test]
+    fn what_is_at_the_top_of_a_stream_stays_there_until_the_reader_moves(
+        files in files(),
+        events in prop::collection::vec(event(), 1..=14),
+    ) {
+        let found = differs(&files, &events);
+        prop_assert!(found.is_none(), "(after event, screen, rule): {:?}", found);
+    }
+}

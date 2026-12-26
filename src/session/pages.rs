@@ -168,11 +168,16 @@ pub(crate) struct PagePlace {
 impl PagePlace {
     /// Where the view of `layout` is, when it shows the pages of a PDF. In a
     /// stream only a top that is on a page is a place in the pages: on text the
-    /// view's ordinary anchor keeps it.
+    /// view's ordinary anchor keeps it, as on a page that only stands in, where
+    /// a jump such as `G` came before the pages there were laid out.
     fn of(layout: &Layout) -> Option<Self> {
         let room = layout.shown.pages?;
         if layout.shown.lone_pdf().is_none() {
-            page_on(layout.shown.content, layout.map, layout.view.top())?;
+            let top = layout.view.top();
+            if layout.lines.get(top).is_some_and(|line| line.stand_in > 0) {
+                return None;
+            }
+            page_on(layout.shown.content, layout.map, top)?;
         }
         // Exact: the blank line that sets a failed page apart stays.
         let exact = far_pages::anchor_of(layout, true);

@@ -10,6 +10,7 @@ use super::sidebar::{marked, status_of};
 use super::*;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
+use crate::session::sidebar::Visibility;
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 
 /// A file `name` of `count` paragraphs, `name1` and on: each takes a line.
@@ -43,7 +44,7 @@ pub(super) fn drive_stream(
     typed.extend_from_slice(keys);
     typed.push(b"q");
     let session = Session::new(files.iter().map(|file| file.name.as_str()));
-    let content = (Content::Files(files), Some(session));
+    let content = (Content::Files(files), Some(session), Visibility::Auto);
     let window = (text(columns), (columns, ROWS));
     let (terminal, _) = drive_content(content, None, window, &typed, None, pictures, || {});
     terminal.seen().to_vec()
