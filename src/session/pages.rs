@@ -75,9 +75,17 @@ impl State {
         self.set_zoom(zoom, Some((page, room)), layout, now)
     }
 
+    /// Moves the view to the top of page `number`, counted from 0, without a
+    /// place in the history, as the preview of the contents bar does.
+    pub(super) fn preview_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
+        layout.view.settled();
+        self.document_mut().go_to_page(number, layout);
+        vec![Effect::Relayout { reuse: false }]
+    }
+
     /// Takes the reader to the top of page `number`, counted from 0, as `v`
     /// does, with the view settled first: the jump of a typed number, which
-    /// links and the outline will use too. The place the reader left goes to
+    /// links and the contents bar use too. The place the reader left goes to
     /// the history, as a link's does.
     pub(crate) fn jump_to_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
         // A move: a `G` that still waits for pages is done waiting.

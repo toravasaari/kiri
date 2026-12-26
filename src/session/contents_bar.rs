@@ -19,16 +19,20 @@ use crate::typeset::locate::Map;
 /// Told when the contents bar is asked for and the document has no headings.
 const NO_HEADINGS: &str = "no headings to list";
 
+/// Told on Enter on an entry that names no page of the document.
+const NO_PAGE: &str = "no page for this entry";
+
 /// Told when the contents bar was asked for by hand and the window leaves the
 /// document under 40 columns.
 const TOO_NARROW: &str = "window too narrow for the contents";
 
 impl State {
-    /// Answers Enter in the contents bar: goes to the heading of entry `at`
-    /// as a link to it does, so that the place goes into the history, and
-    /// gives the focus back to the document. The heading is the current one
-    /// until the view moves.
-    pub(super) fn reach_entry(&mut self, at: usize, layout: &mut Layout) {
+    /// Answers Enter in the contents bar: goes where entry `at` goes, a
+    /// heading as a link to it does, a page of a PDF at its top, so that the
+    /// place goes into the history, and gives the focus back to the
+    /// document. The entry is the current one until the view moves. The
+    /// effects are those of a jump to a page.
+    pub(super) fn reach_entry(&mut self, at: usize, layout: &mut Layout) -> Vec<Effect> {
         self.leave_contents(layout);
         let doc = self.deck.document().unwrap_or(&self.base);
         let Some(entry) = doc
@@ -36,17 +40,24 @@ impl State {
             .as_ref()
             .and_then(|e| e.contents.entries().get(at))
         else {
-            return;
+            return Vec::new();
         };
         let (file, target) = (entry.file, entry.target.clone());
         let from = doc
             .file(&layout.status.files, layout.view.top())
             .unwrap_or(0);
-        self.go_to_target((file, id_of(&target)), from, layout);
+        let mut effects = Vec::new();
+        match target {
+            Target::Top => self.go_to_target((file, None), from, layout),
+            Target::Heading(id) => self.go_to_target((file, Some(&id)), from, layout),
+            Target::Page(page) => effects = self.jump_to_page(page, layout),
+            Target::Nowhere => self.told = Some(Told::new(NO_PAGE)),
+        }
         if self.told.is_none() {
             let top = layout.view.top();
             doc!(self).bar.reach(at, top);
         }
+        effects
     }
 
     /// Gives the focus back to the document for a jump from the contents
@@ -57,22 +68,33 @@ impl State {
         self.restore_place(layout);
     }
 
-    /// Moves the view to the heading of entry `at`, as the bar's selection
-    /// moves to it, when `toc_preview` is on. The history is not added to,
-    /// and the heading is the current one until the view moves on.
-    pub(super) fn preview_entry(&mut self, at: usize, layout: &mut Layout) {
+    /// Moves the view to where entry `at` goes, as the bar's selection moves
+    /// to it, when `toc_preview` is on. The history is not added to, and the
+    /// entry is the current one until the view moves on.
+    pub(super) fn preview_entry(&mut self, at: usize, layout: &mut Layout) -> Vec<Effect> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let Some(entry) = doc
             .edition
             .as_ref()
             .and_then(|e| e.contents.entries().get(at))
         else {
-            return;
+            return Vec::new();
         };
         let (file, target) = (entry.file, entry.target.clone());
-        if self.move_to((file, id_of(&target)), layout).is_ok() {
+        let mut effects = Vec::new();
+        let moved = match target {
+            Target::Top => self.move_to((file, None), layout).is_ok(),
+            Target::Heading(id) => self.move_to((file, Some(&id)), layout).is_ok(),
+            Target::Page(page) => {
+                effects = self.preview_page(page, layout);
+                true
+            }
+            Target::Nowhere => false,
+        };
+        if moved {
             doc!(self).bar.reach(at, layout.view.top());
         }
+        effects
     }
 
     /// Keeps the place of the view as the focus comes to the contents bar,
@@ -168,12 +190,12 @@ impl State {
                 let moved = self.sidebar.selected != Some(at);
                 self.sidebar.selected = Some(at);
                 if moved && self.sidebar.preview {
-                    self.preview_entry(at, layout);
+                    return Some(self.preview_entry(at, layout));
                 }
+                Some(Vec::new())
             }
-            Chosen::Jump(at) => self.reach_entry(at, layout),
+            Chosen::Jump(at) => Some(self.reach_entry(at, layout)),
         }
-        Some(Vec::new())
     }
 
     /// Answers `T`, `t` and `0`, the keys of the contents bar that the
@@ -350,17 +372,17 @@ impl State {
     }
 
     /// A click on the contents bar at the cell `under` in its own count:
-    /// on an entry it goes to the heading as Enter does; on an entry's fold
+    /// on an entry it goes where Enter does; on an entry's fold
     /// glyph it folds the entry or opens it and the focus stays; on an empty
     /// row or the border it does nothing.
-    pub(super) fn click_bar(&mut self, under: areas::Under, layout: &mut Layout) {
+    pub(super) fn click_bar(&mut self, under: areas::Under, layout: &mut Layout) -> Vec<Effect> {
         // A press on the border starts a drag of it.
         if under.column == usize::from(layout.status.contents) {
             self.sidebar.dragging = true;
-            return;
+            return Vec::new();
         }
         let Some((first, listed)) = self.bar_top() else {
-            return;
+            return Vec::new();
         };
         let columns = usize::from(layout.status.contents);
         // The scroll bar's column is the one before the border's.
@@ -384,7 +406,7 @@ impl State {
                 }
                 None => {}
             }
-            return;
+            return Vec::new();
         }
         let at = (under.column, under.row);
         let clicked = (self.document().edition.as_ref()).and_then(|edition| {
@@ -394,7 +416,7 @@ impl State {
         match clicked {
             Some(Clicked::Entry(at)) => {
                 doc!(self).bar.clear_free_scroll();
-                self.reach_entry(at, layout);
+                return self.reach_entry(at, layout);
             }
             Some(Clicked::Fold(at)) => {
                 let edition = self.document().edition.as_ref();
@@ -412,13 +434,6 @@ impl State {
             }
             None => {}
         }
-    }
-}
-
-/// The id that `target` names in its file, none for the start of the file.
-fn id_of(target: &Target) -> Option<&str> {
-    match target {
-        Target::Top | Target::Page(_) | Target::Nowhere => None,
-        Target::Heading(id) => Some(id),
+        Vec::new()
     }
 }
