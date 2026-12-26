@@ -43,6 +43,9 @@ visible, and the upper one when they are even. `v` zooms to that same page.
 
 A page that is not drawn yet is an empty box of the right size.
 
+The PDF's bookmarks are listed in the [contents bar](config.md#contents-bar),
+which a PDF without bookmarks does not have.
+
 When the file changes, `r` reads it again, and so does kiri by itself with
 `--follow` ([Follow](config.md#follow)). The status line shows `reloading…`
 until the new version is open, and the old pages stay until then. If the new
@@ -201,7 +204,7 @@ the PDF. The pager keeps the other three.
 
 | What | Limit | What happens at the limit |
 |---|---|---|
-| CPU time | 10 seconds for each page, and for opening | The system ends the worker |
+| CPU time | 10 seconds for each page, for opening, and for each slice of the outline | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
 | Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline | The pager ends the worker |
@@ -292,19 +295,29 @@ kind or a picture of the wrong size, and replaces control characters in error
 texts, so that a PDF cannot send commands to your terminal through them.
 
 The links of a page go before its picture, as an answer of their own. The pager
-refuses an answer with more links than a page may have, or with an address that
-is not of the web or of mail, is too long or has a control character in it, or
-with a frame wider than 36 points. It leaves out a link to a page that the
-document does not have.
+refuses an answer with more than 2,000 links for a page, a link with more than
+100 pieces, an address that is not of the web or of mail, longer than 2,048
+bytes or with a control character in it, or a frame wider than 36 points. It
+leaves out a link to a page that the document does not have.
 
 The outline is read a slice at a time, so that a long one does not keep the
 pages waiting. A request names the entry to start from and how long to read,
-and the answer says whether there is more. The first slice, of 200 ms, comes
-before the first view, which waits for it 300 ms at most. The rest is read
-while the contents bar is shown, 500 ms at a time, and `…` ends the list until
-all of it is there. kiri lists 10,000 bookmarks at most, 32 levels deep, and
-cuts a title at 300 characters. A worker that takes over 3 seconds for a slice
-is ended, and the list then stays as far as it came.
+and the answer says whether there is more. For example, `outline 0 200` asks
+for the entries from the first one, for 200 ms, and the answer may be:
+
+```text
+OUTLINE 53 2 more
+1 folded 7 Page sizes
+2 open - An entry with no page
+```
+
+Here `more` says that the outline goes on, and `whole` in its place that it does
+not. The first slice, of 200 ms, comes before the first view, which waits for
+it 300 ms at most. The rest is read while the contents bar is shown, 500 ms at
+a time, and `…` ends the list until all of it is there. kiri lists 10,000
+bookmarks at most, 32 levels deep (deeper ones are left out), and cuts a title
+at 300 characters. A worker that takes over 3 seconds for a slice is ended, and
+the list then stays as far as it came.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
