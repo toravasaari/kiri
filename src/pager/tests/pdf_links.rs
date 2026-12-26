@@ -18,7 +18,7 @@ use crate::images::Source;
 use crate::load::jobs::Loaded;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
-use crate::typeset::images::page_links::{LinkFrame, LinkTarget, PageLink, Piece};
+use crate::typeset::images::page_links::{LinkFrame, LinkMarks, LinkTarget, PageLink, Piece};
 
 /// The link of page 1, on columns 10 to 20 of its row 2 at 100 %.
 fn link() -> PageLink {
@@ -206,12 +206,22 @@ fn following_pages(
     files: Option<&mut dyn SourceFiles>,
     typed: &[&[u8]],
 ) -> Vec<Seen> {
+    following_with(text(COLUMNS), links, document, files, typed)
+}
+
+fn following_with(
+    inputs: Inputs,
+    links: Vec<PageLink>,
+    document: Document,
+    files: Option<&mut dyn SourceFiles>,
+    typed: &[&[u8]],
+) -> Vec<Seen> {
     let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
         .into_iter()
         .chain(rested(typed))
         .chain([b"q".as_slice()])
         .collect();
-    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let window = (inputs, (COLUMNS, ROWS));
     let come = move |terminal: &mut Fake, asked: &Expecting| {
         let links = links.clone();
         arriving_with(terminal, asked, move |number| match number {
@@ -602,4 +612,35 @@ fn the_box_of_the_selected_link_that_kitty_lost_is_sent_again_with_no_key() {
     assert_eq!(sends(&[&lost]), 2);
     // As any image: three tries, and no more.
     assert_eq!(sends(&[&lost, &lost, &lost, &lost, &lost]), 4);
+}
+
+#[test]
+fn a_link_is_followed_whatever_frames_the_marks_put_on_the_links() {
+    for marks in [LinkMarks::Off, LinkMarks::All] {
+        for key in [&[TAB, ENTER][..], &[&click(11, 3)]] {
+            let mut inputs = text(COLUMNS);
+            inputs.link_marks = marks;
+            let links = vec![placed(75.0, 30.0, LinkTarget::Page(3))];
+            let typed = [key, &[BACKSPACE]].concat();
+            let seen = following_with(inputs, links, pages_tall(3, A4_HEIGHT), None, &typed);
+            assert_eq!(
+                tops(&seen),
+                ["p1 r0", "p3 r0", "p1 r0"],
+                "{marks:?} {key:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_leaves_the_selected_link_selected() {
+    let address = "https://kiri.example/";
+    let links = vec![placed(75.0, 30.0, web(address))];
+    let seen = following(links, &[TAB, b"A"]);
+    assert_eq!(
+        shown_in_status(&seen, &["PDF links: all", address]),
+        [address, "PDF links: all"]
+    );
+    let last = seen.last().unwrap();
+    assert_eq!(boxed(last), [(2, 9..21), (3, 9..21)], "{}", last.text());
 }
