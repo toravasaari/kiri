@@ -1390,7 +1390,7 @@ command line in `src/cli.rs`. It implements `Platform` for the process
 while the pager is open, open files and standard input, have one route in which a
 single file is the special case of several, print documents, start the
 pager, and load the images and diagrams and reload files for the pager; and
-it calls `src/reports.rs` for `--doctor` and `--list-emojis`. It also makes
+it calls `src/reports.rs` for `--doctor` and the `--list-` options. It also makes
 the run's one `Fonts` with `load::fonts::system`, and the frontends reach it
 through `Platform::fonts`. The decisions made at start need no I/O, and
 they are in `src/session/plan.rs`. It is meant to stay as little as this.
