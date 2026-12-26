@@ -470,6 +470,8 @@ Its open items need G7.3.1.
 
 - A document opens where the reader left it.
 
+#### 4.6.17 Going to a page or a line by its number (done)
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
