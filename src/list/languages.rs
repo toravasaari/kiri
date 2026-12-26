@@ -53,7 +53,8 @@ pub fn language_document() -> String {
     table_document(
         "Languages",
         "A code block names one of these languages after its opening fence, \
-         in any case, such as `rust`. The extensions are the file extensions \
+         in any case, such as `rust`. A code block can also be named by an \
+         extension, such as `rs`. The extensions are the file extensions \
          and file names that kiri knows the language by. A file that kiri \
          shows as a document, a table or an image is not shown as code.",
         &["Language", "Names", "Extensions"],
