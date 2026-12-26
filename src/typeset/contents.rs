@@ -9,7 +9,8 @@
 //! heading is shown.
 //!
 //! `contents` makes the list: one entry for each heading, with its file, its
-//! block path, its level, one line of plain text and its id.
+//! block path, its level, one line of plain text, its key and its `Target`,
+//! where Enter on it goes.
 //! `Contents::current` finds the entry that a line of either layout is in, by
 //! binary search. The state engine's `Edition` holds the list.
 
@@ -18,6 +19,15 @@ use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
 use crate::typeset::targets::{NamedKind, Targets};
+
+/// Where Enter on an entry goes, in the entry's file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The start of the file.
+    Top,
+    /// The heading with this id.
+    Heading(String),
+}
 
 /// One line of the contents: a heading, or a file when several are shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,10 +43,12 @@ pub struct Entry {
     pub level: u8,
     /// What the heading says, on one line; the name of a file.
     pub text: String,
-    /// The id of the heading, as a link to `#id` names it, which is empty
-    /// for a heading without text; `None` for a file. So `(file, id)` is
-    /// a key of its own for each entry.
-    pub id: Option<String>,
+    /// What keeps the entry's fold, with the file's name: the id of a
+    /// heading, as a link to `#id` names it, which is empty for a heading
+    /// without text; `None` for a file. So `(file, key)` is a key of its
+    /// own for each entry.
+    pub key: Option<String>,
+    pub target: Target,
 }
 
 /// The entries of the shown documents, in the order of the documents.
@@ -63,7 +75,8 @@ pub fn contents<'a>(
                 start: Pos::block(file, &[]),
                 level: 0,
                 text: one_line(name),
-                id: None,
+                key: None,
+                target: Target::Top,
             });
         }
         let headings: Vec<_> =
@@ -100,7 +113,8 @@ pub fn contents<'a>(
                 start: named.range.start.clone(),
                 level,
                 text,
-                id: Some(named.id.clone()),
+                key: Some(named.id.clone()),
+                target: Target::Heading(named.id.clone()),
             })
         }));
     }

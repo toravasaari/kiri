@@ -106,7 +106,7 @@ fn folds_answer_by_file_name_and_id_and_a_file_entry_has_no_id() {
     let contents = contents_of("# One\n\n## Two\n\n## Three\n");
     let entries = contents.entries();
     let file = Entry {
-        id: None,
+        key: None,
         level: 0,
         ..entries[0].clone()
     };
@@ -575,7 +575,7 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
         .entries()
         .to_vec();
     let of = |file: usize, id: &str| {
-        let found = (entries.iter()).find(|e| e.file == file && e.id.as_deref() == Some(id));
+        let found = (entries.iter()).find(|e| e.file == file && e.key.as_deref() == Some(id));
         found.expect("an entry").clone()
     };
     for (name, file) in [("a.md", 0), ("b.md", 1)] {
@@ -619,7 +619,7 @@ fn two_files_with_the_same_heading_id_fold_independently() {
         found.expect("an entry").clone()
     };
     let (a, b) = (intro(0), intro(1));
-    assert_eq!(a.id, b.id);
+    assert_eq!(a.key, b.key);
     state.sidebar.folds.fold("a.md", &a, true);
     assert!(state.sidebar.folds.is_folded("a.md", &a));
     assert!(!state.sidebar.folds.is_folded("b.md", &b));

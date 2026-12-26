@@ -16,7 +16,7 @@ fn of(source: &str) -> Vec<(u8, String, String)> {
     contents
         .entries()
         .iter()
-        .map(|e| (e.level, e.text.clone(), e.id.clone().unwrap()))
+        .map(|e| (e.level, e.text.clone(), e.key.clone().unwrap()))
         .collect()
 }
 
@@ -102,7 +102,7 @@ fn an_empty_heading_has_a_key_unlike_the_entry_of_its_file() {
     }];
     let contents = of_files(&files);
     let keys: Vec<_> = (contents.entries().iter())
-        .map(|e| (e.file, e.id.clone()))
+        .map(|e| (e.file, e.key.clone()))
         .collect();
     assert_eq!(
         keys,
@@ -507,7 +507,7 @@ fn headings_inside_a_centred_wrapper_are_entries_with_their_places() {
     let found = targets([&document]);
     let contents = contents([(None, &document)], &found);
     let entries: Vec<_> = (contents.entries().iter())
-        .map(|e| (e.level, e.text.as_str(), e.id.as_deref().unwrap()))
+        .map(|e| (e.level, e.text.as_str(), e.key.as_deref().unwrap()))
         .collect();
     assert_eq!(
         entries,

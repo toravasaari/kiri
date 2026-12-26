@@ -15,7 +15,7 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the heading's id. It is a field of `Sidebar`, kept for
+//! sources have it and the entry's key. It is a field of `Sidebar`, kept for
 //! the session, so a file opened again keeps its folds, and pruned for the files
 //! of an edition that is made again.
 //!
@@ -181,11 +181,11 @@ impl Sidebar {
 
 /// The entries of the contents that are folded: their children are not
 /// listed. They belong to the session, by the name of the file (as the
-/// session's sources have it) and the id of the heading, so a file opened
+/// session's sources have it) and the key of the entry, so a file opened
 /// again, or come back to, has its folds as it left them.
 #[derive(Debug, Default)]
 pub(crate) struct Folds {
-    /// The ids of the folded entries by file name; a file has no id, so
+    /// The keys of the folded entries by file name; a file has no key, so
     /// its entry is `None`. Nested so that a lookup borrows its key.
     folded: BTreeMap<String, BTreeSet<Option<String>>>,
 }
@@ -193,20 +193,20 @@ pub(crate) struct Folds {
 impl Folds {
     /// Whether the entry, which is of the file called `name`, is folded.
     pub(crate) fn is_folded(&self, name: &str, entry: &Entry) -> bool {
-        (self.folded.get(name)).is_some_and(|ids| ids.contains(&entry.id))
+        (self.folded.get(name)).is_some_and(|keys| keys.contains(&entry.key))
     }
 
     /// Folds the entry, which is of the file called `name`, or opens it.
     pub(crate) fn fold(&mut self, name: &str, entry: &Entry, folded: bool) {
         match folded {
             true => {
-                let ids = self.folded.entry(name.to_owned()).or_default();
-                ids.insert(entry.id.clone());
+                let keys = self.folded.entry(name.to_owned()).or_default();
+                keys.insert(entry.key.clone());
             }
             false => {
-                if let Some(ids) = self.folded.get_mut(name) {
-                    ids.remove(&entry.id);
-                    if ids.is_empty() {
+                if let Some(keys) = self.folded.get_mut(name) {
+                    keys.remove(&entry.key);
+                    if keys.is_empty() {
                         self.folded.remove(name);
                     }
                 }
@@ -219,7 +219,7 @@ impl Folds {
     /// read again. The folds of files that are not among `names` are not
     /// touched: they are of documents that are not shown now.
     pub(crate) fn keep(&mut self, names: &[String], contents: &Contents) {
-        self.folded.retain(|name, ids| {
+        self.folded.retain(|name, keys| {
             let files: Vec<usize> = (names.iter().enumerate())
                 .filter(|(_, other)| *other == name)
                 .map(|(file, _)| file)
@@ -227,11 +227,11 @@ impl Folds {
             if files.is_empty() {
                 return true;
             }
-            ids.retain(|id| {
+            keys.retain(|key| {
                 (contents.entries().iter())
-                    .any(|entry| files.contains(&entry.file) && entry.id.as_ref() == id.as_ref())
+                    .any(|entry| files.contains(&entry.file) && entry.key == *key)
             });
-            !ids.is_empty()
+            !keys.is_empty()
         });
     }
 }

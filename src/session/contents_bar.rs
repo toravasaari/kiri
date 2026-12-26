@@ -13,7 +13,7 @@ use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::Effect;
 use crate::session::view::View;
-use crate::typeset::contents::Contents;
+use crate::typeset::contents::{Contents, Target};
 use crate::typeset::locate::Map;
 
 /// Told when the contents bar is asked for and the document has no headings.
@@ -38,11 +38,11 @@ impl State {
         else {
             return;
         };
-        let (file, id) = (entry.file, entry.id.clone());
+        let (file, target) = (entry.file, entry.target.clone());
         let from = doc
             .file(&layout.status.files, layout.view.top())
             .unwrap_or(0);
-        self.go_to_target((file, id.as_deref()), from, layout);
+        self.go_to_target((file, id_of(&target)), from, layout);
         if self.told.is_none() {
             let top = layout.view.top();
             doc!(self).bar.reach(at, top);
@@ -69,8 +69,8 @@ impl State {
         else {
             return;
         };
-        let (file, id) = (entry.file, entry.id.clone());
-        if self.move_to((file, id.as_deref()), layout).is_ok() {
+        let (file, target) = (entry.file, entry.target.clone());
+        if self.move_to((file, id_of(&target)), layout).is_ok() {
             doc!(self).bar.reach(at, layout.view.top());
         }
     }
@@ -412,5 +412,13 @@ impl State {
             }
             None => {}
         }
+    }
+}
+
+/// The id that `target` names in its file, none for the start of the file.
+fn id_of(target: &Target) -> Option<&str> {
+    match target {
+        Target::Top => None,
+        Target::Heading(id) => Some(id),
     }
 }
