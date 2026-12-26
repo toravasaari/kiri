@@ -259,9 +259,10 @@ const MAX_LEVEL: u8 = 125;
 /// of UAX #9 (X1 to X8) without the paragraph's level: an embedding is ended
 /// by U+202C, an isolate by U+2069, and a U+202C inside an isolate does not
 /// end it. An opener that is not ended runs to `len`. A stray pop turns
-/// nothing. Openers beyond the deepest level are not on the stack; their
-/// ranges lie inside the one that holds them, so the merge does not see
-/// them. U+2068 (FSI) counts as a left-to-right isolate for the depth check;
+/// nothing. A line or paragraph break ends every open range before it and
+/// starts the state again. Openers beyond the deepest level are not on the
+/// stack; their ranges lie inside the one that holds them, so the merge does
+/// not see them. U+2068 (FSI) counts as a left-to-right isolate for the depth check;
 /// UAX #9 would read its first strong character.
 fn turned_ranges(chars: &[(usize, char)], len: usize) -> Vec<Range<usize>> {
     let mut stack: Vec<Opened> = Vec::new();
@@ -327,6 +328,14 @@ fn turned_ranges(chars: &[(usize, char)], len: usize) -> Vec<Range<usize>> {
                 } else if overflow_isolates == 0 && stack.last().is_some_and(|open| !open.isolate) {
                     spans.extend(stack.pop().map(|open| open.start..end));
                 }
+            }
+            // A line or paragraph break ends the paragraph of the bidi algorithm:
+            // every open range ends before it, and the state starts again.
+            '\n' | '\u{2029}' => {
+                spans.extend(stack.drain(..).map(|open| open.start..at));
+                overflow_isolates = 0;
+                overflow_embeddings = 0;
+                valid_isolates = 0;
             }
             _ => {}
         }
@@ -437,6 +446,18 @@ mod tests {
     fn a_pdi_does_not_end_an_embedding_without_an_isolate() {
         let text = "\u{202B}\u{2069}x\u{202C}";
         assert_eq!(turned(text, TEXT), [text]);
+    }
+
+    #[test]
+    fn a_line_or_paragraph_break_ends_the_turned_ranges_and_the_state() {
+        for brk in ['\n', '\u{2029}'] {
+            let text = format!("\u{2066}{brk}\u{202E}abc\u{2069}def");
+            assert_eq!(
+                turned(&text, TEXT),
+                ["\u{2066}", "\u{202E}abc\u{2069}def"],
+                "{brk:?}"
+            );
+        }
     }
 
     #[test]
@@ -668,6 +689,8 @@ mod tests {
             1 => Just("\u{6F22}".to_owned()),
             1 => Just("\u{E0100}".to_owned()),
             1 => Just("\u{200B}".to_owned()),
+            1 => Just("\n".to_owned()),
+            1 => Just("\u{2029}".to_owned()),
             1 => Just("\u{FEFF}".to_owned()),
             1 => Just("é".to_owned()),
             1 => Just("漢".to_owned()),
