@@ -1028,7 +1028,7 @@ fn a_reload_that_adds_a_heading_above_the_jump_target_forgets_the_target() {
     let before = parse("# One\n\n## Two\n\n## Three\n");
     let mut state = showing(&session, &before);
     // A jump to `Two` (entry 1) left the view at line 7.
-    state.document_mut().bar.reach(1, 7);
+    state.document_mut().bar.reach(1, Some(7));
     let id = session.sources()[0].id();
     session.reload(id, None);
     // A heading came in above `Two`: entry 1 is a different heading now.

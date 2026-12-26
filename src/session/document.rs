@@ -170,8 +170,9 @@ pub(crate) struct Changed {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Went {
     pub(crate) file: usize,
-    /// The top of the view after the move.
-    pub(crate) top: usize,
+    /// The top of the view after the move; `None` while the view waits for
+    /// the file's start to be laid out.
+    pub(crate) top: Option<usize>,
 }
 
 /// A jump to a heading from the contents bar. The view may stop short of
@@ -181,8 +182,34 @@ pub(crate) struct Went {
 pub(crate) struct Reached {
     /// The heading, as an index of the contents' entries.
     pub(crate) entry: usize,
-    /// The top of the view after the jump.
+    /// The top of the view after the jump; `None` while the view waits for
+    /// the heading to be laid out.
+    pub(crate) top: Option<usize>,
+}
+
+/// Where the view stands, for the jumps that keep a place in it: its top,
+/// the top it took at a place it waited for since the last move (see
+/// [`View::take_landed`]), and whether it waits for a place now.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stand {
     pub(crate) top: usize,
+    pub(crate) landed: Option<usize>,
+    pub(crate) waits: bool,
+}
+
+/// What a jump keeps of its top: `Some(top)` of the jump while the view
+/// stands where it left it, and `None` for a jump that waited for its place
+/// (`jump` is `None`) while the view still waits for it. A jump that waited
+/// keeps the top the view landed on, and ends when the view moves from it
+/// or stops waiting.
+fn settled(jump: Option<usize>, stand: Stand) -> Option<Option<usize>> {
+    match jump {
+        Some(left) => (left == stand.top).then_some(Some(left)),
+        None => match stand.landed {
+            Some(landed) => (landed == stand.top).then_some(Some(stand.top)),
+            None => stand.waits.then_some(None),
+        },
+    }
 }
 
 /// The contents bar's list scrolled by the reader with the wheel, apart
@@ -279,13 +306,16 @@ impl BarPlace {
     /// Forgets what the view's move from the line it was on, to `top`, ends:
     /// the last jump, which makes the heading it reached the current one
     /// while the view stays, and the reader's scroll of the list.
-    pub(crate) fn moved(&mut self, top: usize) {
-        self.keep_reached(top);
-        self.scrolled = self.scrolled_at(top);
+    pub(crate) fn moved(&mut self, stand: Stand) {
+        self.reached = (self.reached).and_then(|reached| {
+            let top = settled(reached.top, stand)?;
+            Some(Reached { top, ..reached })
+        });
+        self.scrolled = self.scrolled_at(stand.top);
     }
 
     /// Keeps the last jump only while the view's top, now on the line `top`,
-    /// is where it left it.
+    /// is where it left it, or while it waits for its place.
     pub(crate) fn keep_reached(&mut self, top: usize) {
         self.reached = self.reached_at(top);
     }
@@ -297,7 +327,7 @@ impl BarPlace {
     /// [`BarPlace::leave_reached`]).
     pub(crate) fn note_place_top(&mut self, top: usize) {
         if let Some(reached) = &mut self.reached {
-            reached.top = top;
+            reached.top = reached.top.map(|_| top);
         }
     }
 
@@ -308,14 +338,15 @@ impl BarPlace {
 
     /// Notes a jump to the heading `entry`, which left the view's top on the
     /// line `top`.
-    pub(crate) fn reach(&mut self, entry: usize, top: usize) {
+    pub(crate) fn reach(&mut self, entry: usize, top: Option<usize>) {
         self.reached = Some(Reached { entry, top });
     }
 
     /// The last jump, while the view's top is still on the line `top` it
-    /// left it on.
+    /// left it on, or while it waits for its place.
     pub(crate) fn reached_at(&self, top: usize) -> Option<Reached> {
-        self.reached.filter(|reached| reached.top == top)
+        self.reached
+            .filter(|reached| reached.top.is_none_or(|left| left == top))
     }
 
     /// The reader's own scroll of the list, while the view's top is still on
@@ -635,11 +666,18 @@ impl DocumentState {
     /// Forgets the last move to a file, and lets go of the reader's place in
     /// the pages of a PDF, once `view` has moved from where each of them left
     /// it.
-    pub(crate) fn moved(&mut self, view: &View) {
-        let top = view.top();
-        self.went = self.went.filter(|went| went.top == top);
+    pub(crate) fn moved(&mut self, view: &mut View) {
+        let stand = Stand {
+            top: view.top(),
+            landed: view.take_landed(),
+            waits: view.waits_for_place(),
+        };
+        self.went = (self.went).and_then(|went| {
+            let top = settled(went.top, stand)?;
+            Some(Went { top, ..went })
+        });
         self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
-        self.bar.moved(top);
+        self.bar.moved(stand);
     }
 
     /// The stops of the layout, in the order of the document: the links

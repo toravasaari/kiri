@@ -217,6 +217,7 @@ fn arrived(
             view.settled();
         }
     }
+    view.note_landed();
 }
 
 /// Lays `laid`, which was just made or kept, out as far as the first frame

@@ -311,16 +311,23 @@ pub(crate) fn zoom_words(percent: u16) -> String {
     format!("zoom: {percent} %")
 }
 
-/// Brings the view to the start of file `file`. While the layout has not
-/// laid out the file's first line, the view waits for it, as a page turn
-/// does, and goes there when the layout reaches it.
+/// Brings the view to the start of file `file`, as a jump to a place does,
+/// and waits for the layout when the view is not whole.
+///
+/// The rule this holds: a jump that waited for its target ends in the same
+/// state as the same jump made when everything was already laid out. That
+/// state is the view's top row, the file the status line names, the
+/// contents bar's entry and what the next key does. The top the jump keeps
+/// is the one it has once the view has landed (see
+/// [`DocumentState::moved`]), not the one it had when the jump was made.
 fn go_to_file(file: usize, layout: &mut Layout) {
-    match layout.status.files.start(file) {
-        Some(line) => layout.view.go_to(line),
-        None => layout
-            .view
-            .wait_for(layout.status.files.range(file), Show::Top),
+    let files = layout.status.files;
+    // A start that is laid goes to now, but with lines of its window not laid
+    // yet the view also waits, so that the top is set again once they are.
+    if let Some(line) = files.start(file) {
+        layout.view.go_to(line);
     }
+    layout.view.wait_for_place(files.start_pos(file));
 }
 
 impl State {
@@ -492,7 +499,9 @@ impl State {
             .and_then(|(edition, held)| held.get(edition).cloned());
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
-        let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
+        let mut view = View::at(heights.clone(), rows, old.top())
+            .covering(covers)
+            .carrying_landed(old.landed_mark());
         view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
@@ -883,7 +892,8 @@ impl State {
     }
 
     /// What a jump to a place in file `file` leaves behind it: no selected
-    /// link, and the file the reader went to.
+    /// link, and the file the reader went to, with the top it keeps (none
+    /// while the view waits for the place).
     pub(super) fn arrived(&mut self, file: usize, layout: &Layout) {
         // As in a browser, Tab goes on from the target, not from the link
         // that was followed: the first stop on the screen is the next.
@@ -892,7 +902,7 @@ impl State {
         if layout.status.files.several() {
             doc.went = Some(Went {
                 file,
-                top: layout.view.top(),
+                top: layout.view.top_once_landed(),
             });
         }
     }
@@ -1753,7 +1763,7 @@ impl State {
         go_to_file(file, layout);
         doc!(self).went = Some(Went {
             file,
-            top: layout.view.top(),
+            top: layout.view.top_once_landed(),
         });
     }
 
@@ -1812,7 +1822,7 @@ impl State {
         let doc = doc!(self);
         let top = layout.view.top();
         if let Some(went) = &mut doc.went {
-            went.top = top;
+            went.top = went.top.map(|_| top);
         }
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.

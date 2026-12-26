@@ -1013,3 +1013,122 @@ fn colon_p_after_a_colon_n_that_waits_goes_to_the_file_before_it() {
     );
     assert!(screen_row(last, 24).contains(" a.md 1/3 "), "{screens:#?}");
 }
+
+/// The screen after the keys of a jump in reading mode: `before` empty reads
+/// come first, so the layout is that far along when the jump is made, then
+/// the `jump` keys, then enough empty reads for the layout to be whole, then
+/// the `probe` keys. `a.md` is long, so `b.md` and `c.md` are not laid out
+/// for a while; the layout is whole after the settle reads.
+fn jump_then(before: usize, jump: &[&[u8]], probe: &[&[u8]]) -> Vec<String> {
+    const SETTLE: usize = 2_000;
+    let empty: &[u8] = &b""[..];
+    let parse = |markdown: &str| crate::typeset::parse::parse(markdown).into();
+    let files = [
+        File {
+            name: "a.md".to_owned(),
+            document: parse(&format!("# A\n\n{}", numbers_source(3_000))),
+        },
+        File {
+            name: "b.md".to_owned(),
+            document: parse(&format!("# B\n\n{}", numbers_source(10))),
+        },
+        File {
+            name: "c.md".to_owned(),
+            document: parse("# C\n\nLast line.\n"),
+        },
+    ];
+    let mut keys = vec![empty; before];
+    keys.extend_from_slice(jump);
+    keys.extend(std::iter::repeat_n(empty, SETTLE));
+    keys.extend_from_slice(probe);
+    let mut terminal = Fake::new(80, 24, &keys);
+    let mut inputs = super::reading::reading_on(Capabilities::kitty_with_cells(80));
+    run(
+        Content::Files(&files),
+        None,
+        Session::new(["a.md", "b.md", "c.md"]),
+        &mut inputs,
+        on(),
+        &mut Loads::new(),
+        &mut terminal,
+    )
+    .unwrap();
+    terminal.screens().pop().unwrap()
+}
+
+/// The row `row` without the graphics commands of kitty in it, which the
+/// layout may write in another order when it has laid out a picture.
+fn without_graphics(row: &str) -> String {
+    let mut text = String::new();
+    let mut rest = row;
+    while let Some(at) = rest.find("\u{1b}_G") {
+        text.push_str(&rest[..at]);
+        rest = match rest[at..].find("\u{1b}\\") {
+            Some(end) => &rest[at + end + 2..],
+            None => "",
+        };
+    }
+    text.push_str(rest);
+    text
+}
+
+/// The rule of `go_to_file`: a jump that waited for its file ends in the
+/// state of the same jump made on a layout that is whole, which is the
+/// view's top row, the file on the status line, the contents bar and what
+/// the next keys do. `file` is on the status line after the jump, and
+/// `row` is the row of its header when the jump puts it on the top row.
+/// The state is compared right after the layout is whole, and after each
+/// of the probes: a line down, and the end, where `j` cannot move.
+fn a_waited_jump_ends_as_the_laid_out_one(jump: &[&[u8]], file: &str, row: Option<u16>) {
+    const LAID: usize = 2_000;
+    // The graphics commands of a picture may come in another order, which
+    // is not the state of the view: the text of each row is compared.
+    let text = |screen: &[String]| -> Vec<String> {
+        screen
+            .iter()
+            .map(|row| without_graphics(&unstyled(row)))
+            .collect()
+    };
+    let at_settle = jump_then(LAID, jump, &[]);
+    assert!(
+        !screen_row(&at_settle, 24).contains("laying out"),
+        "{jump:?}: the reference is not whole: {at_settle:#?}"
+    );
+    assert!(
+        screen_row(&at_settle, 24).contains(&format!(" {file} ")),
+        "{jump:?}: {at_settle:#?}"
+    );
+    if let Some(row) = row {
+        assert!(
+            unstyled(screen_row(&at_settle, row)).starts_with(&format!("▌ {file}")),
+            "{jump:?}: {at_settle:#?}"
+        );
+    }
+    let probes: [&[&[u8]]; 3] = [&[], &[b"j"], &[b"G", b"j"]];
+    for probe in probes {
+        let laid = text(&jump_then(LAID, jump, probe));
+        for before in [0, 1_200] {
+            let waited = text(&jump_then(before, jump, probe));
+            assert_eq!(
+                waited, laid,
+                "{jump:?} then {probe:?}, after {before} reads"
+            );
+        }
+    }
+}
+
+#[test]
+fn colon_n_that_waited_ends_as_the_laid_out_one() {
+    a_waited_jump_ends_as_the_laid_out_one(&[b":n"], "b.md", Some(2));
+}
+
+#[test]
+fn colon_n_colon_n_that_waited_ends_as_the_laid_out_one() {
+    // c.md is the last page: its header is not on the top row.
+    a_waited_jump_ends_as_the_laid_out_one(&[b":n", b":n"], "c.md", None);
+}
+
+#[test]
+fn colon_n_colon_p_that_waited_ends_as_the_laid_out_one() {
+    a_waited_jump_ends_as_the_laid_out_one(&[b":n", b":p"], "a.md", Some(2));
+}

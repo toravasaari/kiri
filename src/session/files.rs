@@ -59,11 +59,10 @@ impl<'a> Files<'a> {
         (0..self.lines).find(|&line| self.of_line(line) == Some(file))
     }
 
-    /// The range of the file numbered `file`, from its start to the start
-    /// of the next file: what a jump to the file waits for while its lines
-    /// are not laid out.
-    pub fn range(&self, file: usize) -> Range<Pos> {
-        Pos::block(file, &[])..Pos::block(file + 1, &[])
+    /// The place of the start of the file numbered `file`: what a jump to
+    /// the file waits for while its lines are not laid out.
+    pub fn start_pos(&self, file: usize) -> Pos {
+        Pos::block(file, &[])
     }
 
     /// The lines of the header of the file numbered `file`, and the header

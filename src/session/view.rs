@@ -146,6 +146,9 @@ pub struct View {
     /// The line that is the last one the top can be, when not the last page's
     /// top: the last page of a PDF that fits in the window.
     stop: Option<usize>,
+    /// The top the view took when it reached a place it waited for, until a
+    /// jump takes it with `take_landed`.
+    landed: Option<usize>,
 }
 
 impl View {
@@ -180,6 +183,7 @@ impl View {
             need: None,
             covers: Vec::new(),
             stop: None,
+            landed: None,
         };
         view.extend(heights);
         view.top = top.min(view.last_top());
@@ -242,6 +246,49 @@ impl View {
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()
+    }
+
+    /// Waits for the place `pos` to be laid out, and then goes to it as a
+    /// jump does, when the view is not whole. A place that is laid already
+    /// is gone to when the layout next runs, so the top is only settled
+    /// once [`View::take_landed`] says so.
+    pub fn wait_for_place(&mut self, pos: Pos) {
+        self.wish(Need::Place(pos));
+    }
+
+    /// Whether the view waits for a place or a range to be laid out, as a
+    /// jump that the lines cannot make yet does.
+    pub fn waits_for_place(&self) -> bool {
+        matches!(self.need, Some(Need::Place(_)) | Some(Need::Reveal(..)))
+    }
+
+    /// The top of the view, or `None` while it waits for a place to be laid
+    /// out: the top a jump keeps as the one it left.
+    pub fn top_once_landed(&self) -> Option<usize> {
+        (!self.waits_for_place()).then_some(self.top)
+    }
+
+    /// Notes that the view took its top at a place it waited for.
+    pub(crate) fn note_landed(&mut self) {
+        self.landed = Some(self.top);
+    }
+
+    /// The top the view took at a place it waited for since the last call,
+    /// if it did, and forgets it.
+    pub fn take_landed(&mut self) -> Option<usize> {
+        self.landed.take()
+    }
+
+    /// Keeps `landed` as the landing of this view, which is a new view of
+    /// the lines the one with `landed` had.
+    pub(crate) fn carrying_landed(mut self, landed: Option<usize>) -> Self {
+        self.landed = landed;
+        self
+    }
+
+    /// The landing of the view, which a view of the same lines carries on.
+    pub(crate) fn landed_mark(&self) -> Option<usize> {
+        self.landed
     }
 
     /// Waits for `need`, which a layout before this one waited for, when the

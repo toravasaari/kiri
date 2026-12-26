@@ -54,7 +54,7 @@ impl State {
             Target::Nowhere => self.told = Some(Told::new(NO_PAGE)),
         }
         if self.told.is_none() {
-            let top = layout.view.top();
+            let top = layout.view.top_once_landed();
             doc!(self).bar.reach(at, top);
         }
         effects
@@ -92,7 +92,7 @@ impl State {
             Target::Nowhere => false,
         };
         if moved {
-            doc!(self).bar.reach(at, layout.view.top());
+            doc!(self).bar.reach(at, layout.view.top_once_landed());
         }
         effects
     }
