@@ -7,7 +7,7 @@ use crate::steps::assert_prefix;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver;
 use crate::typeset::inputs::NearPages;
-use crate::typeset::model::{Document, PdfPage};
+use crate::typeset::model::{Block, Document, File, PdfPage};
 use crate::typeset::parse::{file as text_file, parse};
 use crate::typeset::reading::engine::Reading;
 
