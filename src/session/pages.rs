@@ -17,7 +17,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use crate::session::document::DocumentState;
+use crate::session::document::{DocumentState, Went};
 use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
@@ -363,8 +363,15 @@ impl DocumentState {
     }
 
     /// Takes the reader to the top of the page `at` of those that `layout`
-    /// shows, as `v` does: the view of the next layout is put there.
+    /// shows, as `v` does: the view of the next layout is put there, and
+    /// among several files the page's file is the one the reader went to.
     fn go_to_page(&mut self, at: PageAt, layout: &Layout) {
+        if layout.status.files.several() {
+            self.went = Some(Went {
+                file: at.file,
+                top: layout.view.top_once_landed(),
+            });
+        }
         if let Some(edition) = &self.edition {
             let place = PagePlace::top_of(at, layout.view.top());
             self.next.page = Some(Held::new(edition, place));

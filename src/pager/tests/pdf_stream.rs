@@ -4,7 +4,9 @@
 
 use super::opening::BACKSPACE;
 use super::pdf_ahead::{ROWS, drive_content};
-use super::pdf_place::{PORTRAIT, SHORT, arriving, arriving_with, pages_of, rested, top, tops};
+use super::pdf_place::{
+    PORTRAIT, SHORT, TINY, arriving, arriving_with, pages_of, rested, top, tops,
+};
 use super::pdf_zoom::{said, text};
 use super::sidebar::{marked, status_of};
 use super::*;
@@ -251,4 +253,36 @@ fn a_zoom_between_a_jump_and_backspace_keeps_the_row_of_a_page_in_proportion() {
     assert_ne!(zoomed, before);
     let (last, met) = last_top(&seen);
     assert_eq!(last, Some(zoomed), "{met:?}");
+}
+
+#[test]
+fn after_a_link_to_a_page_the_status_line_names_the_file_of_that_page() {
+    // `:n` to the last file, a page too small to reach the top, so the view
+    // stops at the end with the last page of the first PDF above it, and Tab
+    // selects its link.
+    let files = [pdf("p", &[PORTRAIT; 6]), pdf("q", &[TINY])];
+    let keys = rested(&[b":n", b"\t", b"\r"]);
+    let seen = drive_stream(&files, 120, &keys, |terminal, asked| {
+        arriving_with(terminal, asked, |number| match number {
+            6 => vec![PageLink {
+                pieces: vec![Piece {
+                    left: 0.0,
+                    top: 0.0,
+                    right: 600.0,
+                    bottom: 849.0,
+                }],
+                target: LinkTarget::Page(1),
+                spot: 0,
+                frame: None,
+            }],
+            _ => Vec::new(),
+        });
+    });
+    let last = seen.last().unwrap();
+    assert_eq!(top(last).as_deref(), Some("p1 r0"), "{}", last.text());
+    let status = status_of(last);
+    assert!(
+        status.contains("p.pdf") && !status.contains("q.pdf"),
+        "{status}"
+    );
 }
