@@ -456,7 +456,7 @@ fn the_pages_of_document_2_are_drawn_by_its_worker_and_printed() {
         let held = Held::new(files.context.platform, sending);
         let (mut next, mut out) = (0, Vec::new());
         let workers = PdfWorkers::one(2, worker);
-        let pages = (&document, 2, &workers);
+        let pages = (&document, 2, "b.pdf", &workers);
         let counter = (&held, &mut next);
         let mut guard = Guard::default();
         let printed = print_pdf_pages(&show, pages, &mut inputs, counter, &mut guard, &mut out);

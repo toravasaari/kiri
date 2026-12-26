@@ -40,7 +40,6 @@ use crate::session::state::{REST, State, Waiting};
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
-use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::{Inputs, NearPages};
@@ -606,8 +605,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             return;
         };
         let now = self.tools.terminal.now();
-        for region in missing() {
-            let warning = Diagnostic::missing_font(region);
+        for warning in missing() {
             self.state.base.warn_once(warning, now);
         }
     }

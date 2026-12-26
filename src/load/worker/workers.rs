@@ -21,6 +21,11 @@ impl PdfWorkers {
         self.0.get(&document)
     }
 
+    /// Each worker with the number of its document, in their order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (usize, &Share)> {
+        self.0.iter().map(|(&document, worker)| (document, worker))
+    }
+
     /// Whether no document is a PDF.
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()

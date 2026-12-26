@@ -266,6 +266,9 @@ pub(super) fn page_files(
         files.push(crate::typeset::model::File { name, document });
     }
     let one = files.len() == 1;
+    // What a warning about a PDF among several calls it.
+    let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+    let name_of = move |number: usize| (!one).then(|| names[number].clone());
     // Printed pages have no contents bar, so the outline is read only where
     // the pager surely opens; before the pages, which take the worker longer.
     if let Some(worker) = workers.get(0).filter(|_| one) {
@@ -446,10 +449,10 @@ pub(super) fn page_files(
             SettingsCheck { check, themes }
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
-        missing_fonts: workers
-            .get(0)
-            .cloned()
-            .map(|worker| Box::new(move || worker.missing_fonts()) as crate::pager::MissingFonts),
+        missing_fonts: (!workers.is_empty()).then(|| {
+            let workers = workers.clone();
+            Box::new(move || pdf::missing_fonts(&workers, &name_of)) as crate::pager::MissingFonts
+        }),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads
@@ -553,7 +556,8 @@ pub(super) fn page_files(
         let printed = match (one, image) {
             // A PDF, which is alone, its pages drawn by its worker.
             (true, _) if !workers.is_empty() => {
-                let (pages, counter) = ((&file.document, number, &workers), (&held, &mut next));
+                let pages = (&file.document, number, file.name.as_str(), &workers);
+                let counter = (&held, &mut next);
                 print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }
             (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),

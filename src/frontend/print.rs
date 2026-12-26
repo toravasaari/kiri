@@ -20,7 +20,6 @@ use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::joined;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
@@ -28,6 +27,7 @@ use crate::typeset::model::Document;
 use super::given::{Drawn, Given, Shown, image_file};
 use super::loads::{Guard, load_parts_of, part, read_image_file};
 use super::open::image_reader;
+use super::pdf;
 use super::route::{self, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, tell};
 
@@ -96,8 +96,8 @@ pub(super) fn print_files(
             // A PDF, which is alone, its pages drawn by its worker.
             Shown::Document { ref document, .. } if let Some(worker) = &given.pdf => {
                 let workers = PdfWorkers::one(number, worker.clone());
-                let (pages, counter) = ((document, number, &workers), (&held, &mut next));
-                print_pdf_pages(show, pages, inputs, counter, guard, &mut out)?
+                let pages = (document, number, name.as_str(), &workers);
+                print_pdf_pages(show, pages, inputs, (&held, &mut next), guard, &mut out)?
             }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
@@ -154,8 +154,8 @@ pub(super) fn print_files(
     Ok(())
 }
 
-/// Prints the pages of `document`, a PDF's numbered `number` among the files,
-/// whose worker among `workers` draws them, as `show`
+/// Prints the pages of `document`, a PDF's numbered `number` among the files
+/// and called `name`, whose worker among `workers` draws them, as `show`
 /// says, one at a time and a blank line apart, with no header: each page is
 /// asked of the worker and waited for, printed with `next` numbering its
 /// pieces, checked as [`Held::check`] does, and let go before the next is
@@ -169,7 +169,7 @@ pub(super) fn print_files(
 /// the inner result.
 pub(super) fn print_pdf_pages(
     show: &Show,
-    (document, number, workers): (&Document, usize, &PdfWorkers),
+    (document, number, name, workers): (&Document, usize, &str, &PdfWorkers),
     inputs: &mut Inputs,
     (held, next): (&Held, &mut u32),
     guard: &mut Guard,
@@ -223,12 +223,9 @@ pub(super) fn print_pdf_pages(
         before_drawn = drawn_now;
     }
     // Once for the document, after its pages.
-    for region in workers
-        .get(number)
-        .into_iter()
-        .flat_map(|w| w.missing_fonts())
-    {
-        tell(context.platform, Diagnostic::missing_font(region));
+    let file = (!show.lone).then_some(name);
+    for region in (workers.get(number).into_iter()).flat_map(|worker| worker.missing_fonts()) {
+        tell(context.platform, pdf::missing_font(region, file));
     }
     // Catches a signal that came after the last check.
     match guard.release() {

@@ -27,9 +27,12 @@ use crate::load::worker::handle::{Pages, Slice};
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
 use crate::session::plan;
 use crate::session::settings::Paging;
 use crate::term::progress::{DELAY, while_waiting};
+use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::fonts::Region;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::model::{Block, Document, PdfPage};
 
@@ -74,6 +77,32 @@ pub(super) fn unshown(run: &Run) -> Option<&'static str> {
         Some(CANNOT_SHOW_IMAGES)
     } else {
         None
+    }
+}
+
+/// The warnings of the regions whose text the pages of the PDFs of `workers`
+/// drawn so far lack a font for, each naming its file as `name_of` gives it
+/// for the number of its document: `None` for a PDF shown alone.
+pub(super) fn missing_fonts(
+    workers: &PdfWorkers,
+    name_of: impl Fn(usize) -> Option<String>,
+) -> Vec<Diagnostic> {
+    (workers.iter())
+        .flat_map(|(document, worker)| {
+            let file = name_of(document);
+            (worker.missing_fonts().into_iter())
+                .map(move |region| missing_font(region, file.as_deref()))
+        })
+        .collect()
+}
+
+/// That the text of `region` is left out of a PDF's pages, for want of a
+/// font; `file` names the PDF among several.
+pub(super) fn missing_font(region: Region, file: Option<&str>) -> Diagnostic {
+    let warning = Diagnostic::missing_font(region);
+    match file {
+        Some(file) => warning.in_file(file),
+        None => warning,
     }
 }
 
