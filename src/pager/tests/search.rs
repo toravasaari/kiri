@@ -502,3 +502,46 @@ fn opening_the_prompt_rewrites_the_status_line_alone() {
     assert!(!frame.contains("\x1b[1;1H"), "{frame:?}");
     assert!(!frame.contains("\x1b[2J"), "{frame:?}");
 }
+
+/// A control character is drawn as `\u{fffd}`, which is longer than it, so a
+/// match on its line is counted in the bytes that are drawn.
+#[test]
+fn a_match_on_a_line_with_a_control_character_is_marked() {
+    for control in ['\u{c}', '\u{1b}', '\u{1}', '\u{7f}', '\u{85}'] {
+        for line in [
+            format!("{control}word"),
+            format!("a{control}{control} word {control}"),
+        ] {
+            let body = format!("one\n{line}\nend\n");
+            for document in [
+                crate::typeset::parse::file(&body, None),
+                crate::typeset::parse::parse(&format!("```\n{body}```\n")),
+                crate::typeset::parse::parse(&format!("```rust\n{body}```\n")),
+                crate::typeset::parse::parse(&body),
+                crate::typeset::parse::parse(&format!("# {line}\n")),
+                crate::typeset::parse::parse(&format!("> {line}\n")),
+                crate::typeset::parse::parse(&format!("| h |\n|---|\n| {line} |\n")),
+                crate::typeset::parse::parse(&format!("<div>\n{line}\n</div>\n")),
+                crate::typeset::parse::csv::parse(
+                    &format!("h,x\n{line},1\n"),
+                    crate::typeset::source_rows::Separator::Comma,
+                )
+                .expect("narrow"),
+            ] {
+                for inputs in [Inputs::new(Capabilities::kitty(80)), reading_inputs()] {
+                    let mut inputs = inputs;
+                    let mut terminal = Fake::new(80, 10, &[b"/word\r"]);
+                    let options = Options::new(SearchCase::Smart);
+                    run_document(&document, &mut inputs, options, &mut terminal);
+                    let status = terminal.screens().pop().expect("a screen");
+                    let status = status.join("\n");
+                    assert!(status.contains("/word 1/1"), "{line:?}: {status}");
+                }
+            }
+        }
+    }
+}
+
+fn reading_inputs() -> Inputs {
+    super::reading::reading_on(Capabilities::kitty_with_cells(80))
+}

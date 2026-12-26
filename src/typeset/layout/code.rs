@@ -162,7 +162,10 @@ impl Layout<'_> {
                 })
                 .collect();
         };
-        let shown: String = rows.iter().map(|row| row.text.clone() + "\n").collect();
+        let shown: String = rows
+            .iter()
+            .map(|row| row.highlighted().to_owned() + "\n")
+            .collect();
         let highlighted = highlighter.feed(&shown);
         let (background, padding) = (run.background, run.padding);
 
@@ -458,8 +461,9 @@ impl Cells<'_> {
                 false => line,
             };
             if line.contains('\t') {
-                let (spread, origins) = expand_tabs_with(line);
-                wrap::starts(&spread, max, |byte| {
+                let spread = expand_tabs_with(line);
+                let origins = &spread.origins;
+                wrap::starts(spread.shown(), max, |byte| {
                     let shown = byte as u32;
                     let origin = origins.iter().find(|origin| origin.shown.contains(&shown));
                     let of_line = origin.map_or(line.len() as u32, |origin| match origin.exact {
@@ -512,7 +516,7 @@ impl Cells<'_> {
         };
         let shown: String = code_rows(stretch.code, None, 0)
             .iter()
-            .map(|row| row.text.clone() + "\n")
+            .map(|row| row.highlighted().to_owned() + "\n")
             .collect();
         highlighter.sample(&shown)
     }
@@ -587,20 +591,43 @@ pub(crate) fn columns(line: &str) -> usize {
 }
 
 pub(crate) fn expand_tabs(line: &str) -> String {
-    expand_tabs_with(line).0
+    expand_tabs_with(line).spread
 }
 
-/// `line` with its tabs spread, and what of `line` each part of the result
-/// shows, as origins of text 0: the bytes between tabs as they are and each
-/// spread tab as a whole.
-fn expand_tabs_with(line: &str) -> (String, Vec<Origin>) {
+/// A line with its tabs spread.
+struct Spread {
+    /// The line with its other control characters as they are, which is what
+    /// the highlighter reads.
+    spread: String,
+    /// The line as a span shows it, with those characters replaced; `None`
+    /// when it has none. A replacement is longer than what it stands for.
+    replaced: Option<String>,
+    /// What of the line each part of the shown text shows, as origins of
+    /// text 0: the plain bytes as they are, and each spread tab and replaced
+    /// character as a whole.
+    origins: Vec<Origin>,
+}
+
+impl Spread {
+    fn shown(&self) -> &str {
+        self.replaced.as_deref().unwrap_or(&self.spread)
+    }
+}
+
+fn expand_tabs_with(line: &str) -> Spread {
     let mut out = String::new();
+    let mut replaced: Option<String> = None;
     let mut origins: Vec<Origin> = Vec::new();
     // The columns up to the text since the last tab, and where it starts:
     // as `columns` counts them.
     let (mut column, mut part) = (0, 0);
     for (at, c) in line.char_indices() {
-        let start = out.len();
+        let start = replaced.as_ref().map_or(out.len(), String::len);
+        let changed = c.is_control() && c != '\t' && c != '\n';
+        if changed && replaced.is_none() {
+            replaced = Some(out.clone());
+        }
+        let before = out.len();
         if c == '\t' {
             column += line[part..at].width();
             let spaces = tab_stop(column) - column;
@@ -610,30 +637,44 @@ fn expand_tabs_with(line: &str) -> (String, Vec<Origin>) {
         } else {
             out.push(c);
         }
+        if let Some(replaced) = &mut replaced {
+            match changed {
+                true => replaced.push(char::REPLACEMENT_CHARACTER),
+                false => replaced.push_str(&out[before..]),
+            }
+        }
+        let end = replaced.as_ref().map_or(out.len(), String::len);
         let (shown, doc) = (
-            start as u32..out.len() as u32,
+            start as u32..end as u32,
             at as u32..(at + c.len_utf8()) as u32,
         );
         match origins.last_mut() {
-            Some(last) if c != '\t' && last.exact && last.shown.end == shown.start => {
+            Some(last) if c != '\t' && !changed && last.exact && last.shown.end == shown.start => {
                 last.shown.end = shown.end;
                 last.doc.end = doc.end;
             }
             _ => origins.push(Origin {
                 shown,
                 doc,
-                exact: c != '\t',
+                exact: c != '\t' && !changed,
                 ..Origin::exact(0, 0..0)
             }),
         }
     }
-    (out, origins)
+    Spread {
+        spread: out,
+        replaced,
+        origins,
+    }
 }
 
 /// A line of code as it is shown, with its tabs spread, and what it shows of
 /// the document's code.
 pub(crate) struct Row {
     text: String,
+    /// The text the highlighter reads, where it is not `text`: with the
+    /// control characters that `text` has replaced.
+    highlighted: Option<String>,
     /// The text and the bytes in it that the row shows, when it shows any.
     origins: Vec<Origin>,
     /// Where the row's line is in the text of the code, and the number of
@@ -671,6 +712,11 @@ impl Row {
             shown: 0..1,
             ..Origin::whole(*text, row)
         })
+    }
+
+    /// The row's text as the highlighter reads it.
+    fn highlighted(&self) -> &str {
+        self.highlighted.as_deref().unwrap_or(&self.text)
     }
 
     /// The row as a span in `style`.
@@ -719,7 +765,15 @@ pub(crate) fn code_rows(code: &str, text: Option<u32>, offset: usize) -> Vec<Row
         .map(|raw| {
             let line = raw.strip_suffix('\n').unwrap_or(raw);
             let line = line.strip_suffix('\r').unwrap_or(line);
-            let (text_of_row, mut origins) = expand_tabs_with(line);
+            let Spread {
+                spread,
+                replaced,
+                mut origins,
+            } = expand_tabs_with(line);
+            let (text_of_row, highlighted) = match replaced {
+                Some(replaced) => (replaced, Some(spread)),
+                None => (spread, None),
+            };
             let first = (offset + start) as u32;
             let line_end = first + line.len() as u32;
             start += raw.len();
@@ -735,6 +789,7 @@ pub(crate) fn code_rows(code: &str, text: Option<u32>, offset: usize) -> Vec<Row
             }
             Row {
                 text: text_of_row,
+                highlighted,
                 origins,
                 doc: text.map(|text| (text, first..line_end)),
                 ending,
