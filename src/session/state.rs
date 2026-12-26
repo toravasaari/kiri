@@ -311,6 +311,18 @@ pub(crate) fn zoom_words(percent: u16) -> String {
     format!("zoom: {percent} %")
 }
 
+/// Brings the view to the start of file `file`. While the layout has not
+/// laid out the file's first line, the view waits for it, as a page turn
+/// does, and goes there when the layout reaches it.
+fn go_to_file(file: usize, layout: &mut Layout) {
+    match layout.status.files.start(file) {
+        Some(line) => layout.view.go_to(line),
+        None => layout
+            .view
+            .wait_for(layout.status.files.range(file), Show::Top),
+    }
+}
+
 impl State {
     /// Nothing done yet, with `settings` taken up.
     pub(crate) fn with(settings: &PagerSettings) -> Self {
@@ -817,12 +829,10 @@ impl State {
         layout: &mut Layout,
     ) -> Result<(), Missing> {
         let Some(id) = id else {
-            let line = if layout.status.files.several() {
-                layout.status.files.start(file)
-            } else {
-                0
-            };
-            layout.view.go_to(line);
+            match layout.status.files.several() {
+                true => go_to_file(file, layout),
+                false => layout.view.go_to(0),
+            }
             self.arrived(file, layout);
             return Ok(());
         };
@@ -1740,7 +1750,7 @@ impl State {
             self.told = Some(Told::new(none));
             return;
         };
-        layout.view.go_to(layout.status.files.start(file));
+        go_to_file(file, layout);
         doc!(self).went = Some(Went {
             file,
             top: layout.view.top(),

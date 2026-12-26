@@ -967,3 +967,49 @@ fn without_the_setting_there_is_no_sticky_row_and_a_jump_lands_on_row_1() {
         "{screens:#?}"
     );
 }
+
+/// Whether the files of a long first file in reading mode, which the layout
+/// reaches after the keys, show `name` at the top once they are laid out.
+fn reading_run(keys: &[&[u8]]) -> Vec<Vec<String>> {
+    // a.md is long, so b.md and c.md are not laid out when the first keys
+    // come.
+    let files = files(&[("a.md", 10_000), ("b.md", 10), ("c.md", 10)]);
+    let mut keys = keys.to_vec();
+    keys.extend(std::iter::repeat_n(&b""[..], 3000));
+    let mut terminal = Fake::new(80, 24, &keys);
+    let mut inputs = super::reading::reading_on(Capabilities::kitty_with_cells(80));
+    run(
+        Content::Files(&files),
+        None,
+        Session::new(["a.md", "b.md", "c.md"]),
+        &mut inputs,
+        on(),
+        &mut Loads::new(),
+        &mut terminal,
+    )
+    .unwrap();
+    terminal.screens()
+}
+
+#[test]
+fn colon_n_before_the_next_file_is_laid_out_waits_for_it_in_reading_mode() {
+    // The second :n waits for c.md, which the layout reaches after a.md.
+    let screens = reading_run(&[b":n", b":n"]);
+    let last = screens.last().unwrap();
+    assert!(
+        (1..=4).any(|row| unstyled(screen_row(last, row)).starts_with("▌ c.md")),
+        "{screens:#?}"
+    );
+    assert!(screen_row(last, 24).contains(" c.md 3/3 "), "{screens:#?}");
+}
+
+#[test]
+fn colon_p_after_a_colon_n_that_waits_goes_to_the_file_before_it() {
+    let screens = reading_run(&[b":n", b":p"]);
+    let last = screens.last().unwrap();
+    assert!(
+        (1..=4).any(|row| unstyled(screen_row(last, row)).starts_with("▌ a.md")),
+        "{screens:#?}"
+    );
+    assert!(screen_row(last, 24).contains(" a.md 1/3 "), "{screens:#?}");
+}
