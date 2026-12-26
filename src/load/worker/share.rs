@@ -10,6 +10,7 @@ use std::sync::{Arc, Weak};
 
 use super::handle::Handle;
 use super::limits::Limits;
+use super::pool::Seat;
 use super::protocol::Source;
 use crate::load::order::Order;
 
@@ -20,11 +21,11 @@ pub struct Share(Option<Arc<Handle>>);
 
 impl Share {
     /// A first share of the handle of the worker of the document in
-    /// `source`, kiri itself started with `limits`, whose requests go in an
-    /// order of their own until the loads that run them tell theirs
-    /// ([`Handle::follow`]).
-    pub(crate) fn start(source: Source, limits: Limits) -> std::io::Result<Self> {
-        let handle = Handle::start(source, limits, Order::default())?;
+    /// `source`, kiri itself started with `limits`, which has `seat` in the
+    /// pool of the run's workers and whose requests go in an order of their
+    /// own until the loads that run them tell theirs ([`Handle::follow`]).
+    pub(crate) fn start(source: Source, limits: Limits, seat: Seat) -> std::io::Result<Self> {
+        let handle = Handle::start(source, limits, seat, Order::default())?;
         Ok(Share(Some(Arc::new(handle))))
     }
 
@@ -35,7 +36,8 @@ impl Share {
     }
 
     /// A first share of the handle of fake workers that `sh -c script`
-    /// stands for, for the document in `source`, kept to `rules`.
+    /// stands for, for the document in `source`, kept to `rules`, in a pool
+    /// of its own.
     #[cfg(test)]
     pub(crate) fn fake(
         source: Source,
@@ -43,7 +45,8 @@ impl Share {
         rules: super::handle::Rules,
     ) -> std::io::Result<Self> {
         let spawn = super::spawn::script(script);
-        let handle = Handle::start_with(source, spawn, rules, Order::default())?;
+        let seat = super::pool::WorkerPool::default().seat(0);
+        let handle = Handle::start_with(source, spawn, rules, seat, Order::default())?;
         Ok(Share::new(handle))
     }
 

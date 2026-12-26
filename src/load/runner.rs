@@ -483,7 +483,8 @@ mod tests {
         let rules = Rules::of(Limits { cpu: 1, heap: 1 });
         let source = Source::Path("a.pdf".into());
         let order = threads.queue.order.clone();
-        let handle = Handle::start_with(source, script("exit 0"), rules, order).unwrap();
+        let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+        let handle = Handle::start_with(source, script("exit 0"), rules, seat, order).unwrap();
         threads.prefer(HashMap::from([(ImageKey::from("p1"), 0)]));
         assert!(Arc::ptr_eq(
             &handle.order().get(),
@@ -519,8 +520,10 @@ mod tests {
             heap: 1 << 30,
         });
         let source = Source::Path("a.pdf".into());
+        let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
         let handle =
-            Handle::start_with(source, script(&script_text), rules, Order::default()).unwrap();
+            Handle::start_with(source, script(&script_text), rules, seat, Order::default())
+                .unwrap();
         Share::new(handle)
     }
 

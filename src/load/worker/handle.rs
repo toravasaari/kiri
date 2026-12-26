@@ -9,6 +9,11 @@
 //! of it, an answer or why not, even when the request was dropped or its
 //! work panicked.
 //!
+//! Between requests the worker is idle in the pool of the run (`pool.rs`),
+//! which may end it for another document; the next request then starts a new
+//! one, and no failure is counted. A request may have to wait there for a
+//! place for its worker.
+//!
 //! An open may bring the first slice of the document's outline with it
 //! ([`Handle::open_with_outline`]); later ones are asked as pages are, behind
 //! those the view wants. A slice that ends its worker counts as a page that
@@ -48,6 +53,7 @@ use std::time::{Duration, Instant};
 use super::client::{hear, tell};
 use super::failure::{Failure, How, failure};
 use super::limits::Limits;
+use super::pool::{Place, Rank, Seat, Took};
 use super::protocol::{Answer, Drawn, Expect, FileIdentity, Request, Size, Source};
 use super::running::{Group, Running};
 use super::spawn::{self, Spawn};
@@ -55,7 +61,7 @@ use crate::base::lock::lock;
 use crate::child::Asked;
 use crate::load::lane::consumer::{Ender, Waits};
 use crate::load::lane::{Lane, Step, Task};
-use crate::load::order::Order;
+use crate::load::order::{Order, rank};
 use crate::typeset::fonts::Region;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::bookmarks::Bookmarks;
@@ -179,6 +185,11 @@ struct Shared {
     path: Option<PathBuf>,
     /// What waits in the queue.
     waits: Waits,
+    /// The order the queue goes in.
+    order: Order,
+    /// The handle's part in the pool of the run's workers, which keeps its
+    /// worker while it is idle.
+    seat: Seat,
     /// Set when the handle ends: the request at work is given up.
     closing: Arc<AtomicBool>,
     /// Set by a reload: the request at work is given up, the worker ended,
@@ -195,12 +206,11 @@ struct Shared {
     missing: Mutex<BTreeSet<Region>>,
 }
 
-/// The worker that lives, the pages the owner shows, and what came of the
-/// requests since: a reload starts them all again but the pages, which stay
-/// until the owner shows others.
+/// The pages the owner shows, and what came of the requests since they were
+/// read: a reload starts it all again but the pages, which stay until the
+/// owner shows others.
 #[derive(Default)]
 struct State {
-    worker: Option<Running>,
     /// The pages the owner shows, `None` before it shows any.
     baseline: Option<Pages>,
     /// Whether the document was reloaded and no open has succeeded since: the
@@ -215,7 +225,7 @@ struct State {
 }
 
 impl State {
-    /// Starts again for a reload: the worker is ended.
+    /// Starts again for a reload.
     fn reload(&mut self) {
         *self = State {
             baseline: self.baseline.take(),
@@ -286,30 +296,39 @@ impl Failed {
 /// What a worker is wanted for. The first slice of the outline has none of
 /// these: it is read by the worker of the open just before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum For {
+enum For<'a> {
     /// To tell the pages of the document.
     Open,
-    /// To draw a page, or to read a later slice of the outline.
-    Page,
+    /// To draw the page that is this picture.
+    Page(&'a ImageKey),
+    /// To read a later slice of the outline.
+    Outline,
 }
 
 impl Handle {
     /// The handle of the worker of the document in `source`, kiri itself
-    /// started with `limits`, whose requests go in the order `order`.
-    pub(crate) fn start(source: Source, limits: Limits, order: Order) -> std::io::Result<Handle> {
-        Handle::start_spawning(source, limits, order, spawn::kiri)
+    /// started with `limits`, which has `seat` in the pool of the run's
+    /// workers and whose requests go in the order `order`.
+    pub(crate) fn start(
+        source: Source,
+        limits: Limits,
+        seat: Seat,
+        order: Order,
+    ) -> std::io::Result<Handle> {
+        Handle::start_spawning(source, limits, seat, order, spawn::kiri)
     }
 
     /// [`Handle::start`] with the spawn made by `make` from the limits.
     fn start_spawning(
         source: Source,
         limits: Limits,
+        seat: Seat,
         order: Order,
         make: impl FnOnce(Limits) -> Spawn,
     ) -> std::io::Result<Handle> {
         let rules = Rules::of(limits);
         let spawn = make(limits);
-        Handle::start_with(source, spawn, rules, order)
+        Handle::start_with(source, spawn, rules, seat, order)
     }
 
     /// The handle of the worker of the document in `source`, the workers
@@ -319,6 +338,7 @@ impl Handle {
         source: Source,
         spawn: Spawn,
         rules: Rules,
+        seat: Seat,
         order: Order,
     ) -> std::io::Result<Handle> {
         let path = match &source {
@@ -333,6 +353,8 @@ impl Handle {
             open: Request::Open(source).to_bytes(),
             path,
             waits: lane.waits(),
+            order: lane.order.clone(),
+            seat,
             closing: Arc::default(),
             renew: AtomicBool::new(false),
             group: Mutex::default(),
@@ -345,7 +367,7 @@ impl Handle {
             .spawn(move || {
                 consumer.run();
                 // Its worker ends with it.
-                lock(&ending.state).worker = None;
+                ending.seat.end_idle(|_| false);
             })?;
         Ok(Handle {
             lane,
@@ -422,8 +444,9 @@ impl Handle {
         stop: Arc<AtomicBool>,
         reply: impl FnOnce(Result<Drawn, Failure>) + Send + 'static,
     ) {
+        let picture = key.clone();
         let task = self.asking(key, stop, reply, move |shared, stop| {
-            shared.page(page, stop)
+            shared.page(&picture, page, stop)
         });
         self.lane.add(task);
     }
@@ -533,6 +556,7 @@ impl Drop for Handle {
         self.shared.closing.store(true, Ordering::SeqCst);
         // Killed now, so that a request at work ends at once.
         lock(&self.shared.group).kill();
+        self.shared.seat.wake();
         drop(self.ender.take());
         let thread = self.thread.take();
         // The last owner may be a reply on the handle's own thread.
@@ -580,14 +604,16 @@ impl Shared {
     fn opened(&self) -> Result<Pages, Failure> {
         let running = self.open_worker()?;
         let pages = running.pages.clone();
-        lock(&self.state).worker = Some(running);
+        self.seat.put_back(running);
         Ok(pages)
     }
 
     /// The worker that has opened the document, for an open.
     fn open_worker(&self) -> Result<Running, Failure> {
         let mut state = lock(&self.state);
-        let opened = self.worker(&mut state, For::Open).map_err(Failed::from);
+        let opened = self
+            .worker(&mut state, For::Open, None)
+            .map_err(Failed::from);
         if let Err(failed) = &opened {
             state.note_failure(failed);
         }
@@ -604,7 +630,7 @@ impl Shared {
     /// `slice` of the outline, unless `stop` is set and the rules give it up.
     fn outline(&self, slice: Slice, stop: &AtomicBool) -> Result<Bookmarks, Failure> {
         let mut state = lock(&self.state);
-        match self.worker(&mut state, For::Page) {
+        match self.worker(&mut state, For::Outline, Some(stop)) {
             Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
             Err(why) => {
                 let failed = Failed::from(why);
@@ -615,7 +641,7 @@ impl Shared {
     }
 
     /// `slice` of the outline as `running` reads it. The worker is put back
-    /// into `state` when it lives, and what came of the slice is noted there.
+    /// when it lives, and what came of the slice is noted in `state`.
     /// There is no second try: a slice that ended a worker would end the
     /// next one.
     fn read_outline(
@@ -636,11 +662,11 @@ impl Shared {
                 for entry in &mut read.entries {
                     entry.page = entry.page.filter(|&page| page < pages);
                 }
-                state.worker = Some(running);
+                self.seat.put_back(running);
                 Ok(read)
             }
             Answer::Error(line) => {
-                state.worker = Some(running);
+                self.seat.put_back(running);
                 Err(Failed::answered(line))
             }
             // The answer is refused as soon as its header is in.
@@ -655,16 +681,23 @@ impl Shared {
         read.map_err(|failed| failed.why)
     }
 
-    /// `page` drawn, unless `stop` is set and the rules give it up.
-    fn page(&self, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
+    /// `page` drawn, the picture `key`, unless `stop` is set and the rules
+    /// give it up.
+    fn page(&self, key: &ImageKey, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let mut state = lock(&self.state);
-        let drawn = self.draw(&mut state, page, stop);
+        let drawn = self.draw(&mut state, key, page, stop);
         state.note_page(&drawn);
         drawn.map_err(|failed| failed.why)
     }
 
     /// [`Shared::page`], with what came of it not yet noted.
-    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<Drawn, Failed> {
+    fn draw(
+        &self,
+        state: &mut State,
+        key: &ImageKey,
+        page: Page,
+        stop: &AtomicBool,
+    ) -> Result<Drawn, Failed> {
         let request = Request::Page {
             page: page.number,
             width: page.width,
@@ -672,7 +705,7 @@ impl Shared {
         let (bytes, expect) = (request.to_bytes(), request.expect(page.tallest));
         let mut retried = false;
         loop {
-            let running = self.worker(state, For::Page)?;
+            let running = self.worker(state, For::Page(key), Some(stop))?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
                 Ok((mut running, Answer::Page(mut page))) => {
@@ -687,12 +720,12 @@ impl Shared {
                     running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
                     // Past the mark, the next request starts a new worker.
                     if running.drawn < self.rules.mark {
-                        state.worker = Some(running);
+                        self.seat.put_back(running);
                     }
                     return Ok(page);
                 }
                 Ok((running, Answer::Error(line))) => {
-                    state.worker = Some(running);
+                    self.seat.put_back(running);
                     return Err(Failed::answered(line));
                 }
                 // The answer is refused as soon as its header is in.
@@ -709,42 +742,49 @@ impl Shared {
         }
     }
 
-    /// The worker to ask `what` of: the one that lives, or a new one that has
-    /// opened the document when there is none or it has ended. A reload ends
-    /// the one that lives, and a page ends one of a version the owner does not
-    /// show. An open may be answered by a worker of a version not shown: an
-    /// open before it may have used up its reload. The new one must find what
-    /// the owner shows, or the file changed, unless it is for an open after a
-    /// reload. No new one starts for a page of a file found changed, nor for a
-    /// document at its limit.
-    fn worker(&self, state: &mut State, what: For) -> Result<Running, Failure> {
-        if self.renew.swap(false, Ordering::SeqCst) {
+    /// The worker to ask `what` of: the idle one of the handle, or a new one
+    /// that has opened the document when there is none or it has ended. A
+    /// reload ends the idle one, and a page ends one of a version the owner
+    /// does not show. An open may be answered by a worker of a version not
+    /// shown: an open before it may have used up its reload. The new one must
+    /// find what the owner shows, or the file changed, unless it is for an
+    /// open after a reload. No new one starts for a page of a file found
+    /// changed, nor for a document at its limit. When the pool has none to
+    /// give, the request waits for its turn, and is given up when `stop` is
+    /// set meanwhile.
+    fn worker(
+        &self,
+        state: &mut State,
+        what: For,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Running, Failure> {
+        let renewed = self.renew.swap(false, Ordering::SeqCst);
+        if renewed {
             state.reload();
         }
         // The first open after a reload has a worker of its own: one that a
         // page started since then may have opened the file before it changed.
-        let anew = state.reloaded && what == For::Open;
-        if anew {
-            state.worker = None;
-        }
+        let open = what == For::Open;
+        let anew = state.reloaded && open;
         // One that ended while idle, killed by the system, say, would
         // tell its end against the next request.
-        if let Some(running) = state.worker.take()
-            && !running.ended()
-            && (what == For::Open || state.shows(&running.pages))
-        {
-            return Ok(running);
-        }
-        if self.closing.load(Ordering::SeqCst) {
-            return Err(Failure::Stopped);
-        }
-        if state.changed && !anew {
-            return Err(Failure::Changed);
-        }
-        if state.at_limit() {
-            return Err(Failure::NotTried);
-        }
-        match self.start() {
+        (self.seat).end_idle(|running| {
+            !renewed && !anew && !running.ended() && (open || state.shows(&running.pages))
+        });
+        let refused = match () {
+            () if self.closing.load(Ordering::SeqCst) => Some(Failure::Stopped),
+            () if state.changed && !anew => Some(Failure::Changed),
+            () if state.at_limit() => Some(Failure::NotTried),
+            () => None,
+        };
+        let over = || self.given_up() || stop.is_some_and(|stop| stop.load(Ordering::SeqCst));
+        let taken = (self.seat).take(refused.is_none(), || self.rank(what), over);
+        let place = match taken {
+            Took::Own(running) => return Ok(*running),
+            Took::Place(place) => place,
+            Took::Nothing => return Err(refused.unwrap_or(Failure::Stopped)),
+        };
+        match self.start(place) {
             Ok(running) if anew => {
                 state.reloaded = false;
                 Ok(running)
@@ -757,6 +797,20 @@ impl Shared {
         }
     }
 
+    /// The rank of a request for `what` among those that wait for a worker:
+    /// that of the page in the handle's queue that the loads want first, when
+    /// it is before its own, since that page waits behind this request.
+    fn rank(&self, what: For) -> Rank {
+        let first = self.order.get();
+        let own = match what {
+            For::Open => self.seat.open(),
+            For::Page(key) => Rank::Page(rank(&first, key)),
+            For::Outline => Rank::Outline,
+        };
+        let behind = self.waits.first(&first).map(Rank::Page);
+        behind.map_or(own, |behind| own.min(behind))
+    }
+
     /// Whether the document's file is not the one whose pages the owner shows,
     /// or is not there: asked when a worker could not open it.
     fn file_differs(&self, state: &State) -> bool {
@@ -767,13 +821,13 @@ impl Shared {
         std::fs::metadata(path).map_or(true, |stat| FileIdentity::of(&stat) != file)
     }
 
-    /// A new worker that has opened the document.
-    fn start(&self) -> Result<Running, Failure> {
+    /// A new worker in `place` that has opened the document.
+    fn start(&self, place: Place) -> Result<Running, Failure> {
         let living = (self.spawn)().map_err(|error| {
             let why = format!("the worker cannot start: {error}");
             failure(How::Failed(std::io::Error::new(error.kind(), why)))
         })?;
-        let running = Running::new(living);
+        let running = Running::new(living, place);
         *lock(&self.group) = running.group();
         let (mut running, answer) =
             self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;

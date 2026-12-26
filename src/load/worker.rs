@@ -28,6 +28,7 @@ pub(crate) mod handle;
 pub mod limits;
 #[cfg(feature = "pdf")]
 mod pdf;
+pub(crate) mod pool;
 pub mod protocol;
 mod running;
 pub mod serve;

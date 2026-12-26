@@ -4,11 +4,13 @@
 //! stopped task unstarted, as the lane's threads do. Its thread is started
 //! by its owner, and is not counted among the lane's.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{Lane, Step, Task, Waiting, lock, put_back, take};
 use crate::load::order::Order;
+use crate::typeset::images::ImageKey;
 
 /// The end of a consumer: dropping it tells the consumer to end, after the
 /// task it is at.
@@ -36,8 +38,8 @@ pub(crate) struct Consumer {
     ended: Arc<AtomicBool>,
 }
 
-/// Whether a task that was not stopped waits in a lane's queue, which the
-/// owner of a consumer asks while a task is at work.
+/// What waits in a lane's queue and was not stopped, which the owner of a
+/// consumer asks while a task is at work.
 #[derive(Debug, Clone)]
 pub(crate) struct Waits(Arc<Mutex<Waiting>>);
 
@@ -45,6 +47,16 @@ impl Waits {
     /// Whether one waits now.
     pub(crate) fn any(&self) -> bool {
         lock(&self.0).tasks.iter().any(|(_, task)| !task.stopped())
+    }
+
+    /// The least place in the order `first` of the pictures whose tasks wait
+    /// now, `None` when none of them has one.
+    pub(crate) fn first(&self, first: &HashMap<ImageKey, usize>) -> Option<usize> {
+        let waiting = lock(&self.0);
+        let tasks = (waiting.tasks.iter()).filter(|(_, task)| !task.stopped());
+        tasks
+            .filter_map(|(_, task)| first.get(&task.picture).copied())
+            .min()
     }
 }
 

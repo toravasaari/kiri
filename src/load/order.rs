@@ -38,7 +38,7 @@ impl Order {
 
 /// How far in the order `first` the image `key` is: its place in it, or
 /// last when it has none.
-pub(super) fn rank(first: &HashMap<ImageKey, usize>, key: &ImageKey) -> usize {
+pub(in crate::load) fn rank(first: &HashMap<ImageKey, usize>, key: &ImageKey) -> usize {
     first.get(key).copied().unwrap_or(usize::MAX)
 }
 

@@ -1,6 +1,7 @@
 //! A worker that lives, with the pages it opened and what it has drawn since.
 //!
-//! It is ended when it is dropped. The owner of its handle can kill its
+//! It is ended when it is dropped, and gives back its place in the pool
+//! (`pool.rs`) once its process is reaped. The owner of its handle can kill its
 //! process group at once, through a cell that is emptied before the process
 //! is reaped, so that its id is never killed as another's.
 
@@ -11,6 +12,7 @@ use rustix::process::{Pid, Signal, kill_process_group};
 
 use super::failure::How;
 use super::handle::Pages;
+use super::pool::Place;
 use crate::base::lock::lock;
 use crate::child::Living;
 
@@ -46,11 +48,14 @@ pub(super) struct Running {
     pub(super) drew: bool,
     /// The bytes of pixels it has drawn.
     pub(super) drawn: usize,
+    /// Its place, given back by the drop of this field, after the worker is
+    /// ended; there until another worker is to have it.
+    place: Option<Place>,
 }
 
 impl Running {
-    /// `living`, which has opened nothing yet.
-    pub(super) fn new(living: Living) -> Running {
+    /// `living`, started in `place`, which has opened nothing yet.
+    pub(super) fn new(living: Living, place: Place) -> Running {
         let id = i32::try_from(living.id()).ok().and_then(Pid::from_raw);
         Running {
             living: Some(living),
@@ -61,6 +66,23 @@ impl Running {
             },
             drew: false,
             drawn: 0,
+            place: Some(place),
+        }
+    }
+
+    /// One in `place` that has no process, for the tests of the pool.
+    #[cfg(test)]
+    pub(super) fn without_process(place: Place) -> Running {
+        Running {
+            living: None,
+            group: Group::default(),
+            pages: Pages {
+                sizes: Vec::new(),
+                file: None,
+            },
+            drew: false,
+            drawn: 0,
+            place: Some(place),
         }
     }
 
@@ -89,6 +111,12 @@ impl Running {
     /// Kills it at once.
     pub(super) fn kill(mut self) {
         drop(self.release());
+    }
+
+    /// Kills it at once, and gives its place for another worker.
+    pub(super) fn into_place(mut self) -> Place {
+        drop(self.release());
+        (self.place.take()).expect("a worker has its place until it is ended")
     }
 
     /// Ends one whose output has closed: how it ended, and what it said
