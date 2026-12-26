@@ -10,12 +10,11 @@ use std::io::{self, Write};
 
 use image::{RgbaImage, imageops};
 
-use super::{Encoder, Scaled, fit, inset_at};
+use super::{Encoder, Scaled, as_sent, fit, inset_at};
 use crate::present::adapter::{Adapter as _, Cells, Inset};
 use crate::present::ledger::Held;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::Images;
-use crate::typeset::images::build::frame_links;
 use crate::typeset::images::page_links::LINK_BLUE;
 use crate::typeset::images::size::{LinkPlace, Placement, Shows, cell_size};
 use crate::typeset::reading::glyph_cache::GlyphCache;
@@ -91,8 +90,8 @@ fn boxed(
         return None;
     }
     let source = images.get(placement.key.image()?)?.as_ref().ok()?;
-    let mut whole = fit(source, placement.size, placement.at, cell);
-    frame_links(&mut whole, &placement.link_frames);
+    let whole = fit(source, placement.size, placement.at, cell);
+    let whole = as_sent(whole, cell.1, &placement.link_frames, None);
     let (across, down) = (u32::from(cell.0), u32::from(cell.1));
     let (left, top) = (
         u32::from(link.columns.start) * across,

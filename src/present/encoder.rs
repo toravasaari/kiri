@@ -833,23 +833,35 @@ fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaIma
     on_canvas(&image, canvas(size, cell), at)
 }
 
-/// What a still's pixels come to when they are done: the frames `links` of a
-/// PDF page's links on them, the selection frame `frame` round them when there
-/// is one, and the identity they are sent
-/// under, from `run` too. The loop ends [`Scaled::new`] with it, and
+/// A still's picture as it is sent: `pixels`, laid on the canvas of its
+/// cells, with the frames `links` of a PDF page's links on it and, when there
+/// is one, the selection frame `frame` round it, in cells `cell_height` pixels
+/// high.
+fn as_sent(
+    mut pixels: RgbaImage,
+    cell_height: u16,
+    links: &[LinkFrameBox],
+    frame: Option<([u8; 3], Range<u16>)>,
+) -> RgbaImage {
+    frame_links(&mut pixels, links);
+    if let Some(frame) = frame {
+        framed(&mut pixels, cell_height, frame);
+    }
+    pixels
+}
+
+/// What a still's pixels come to when they are done: [`as_sent`], and the
+/// identity they are sent under, from `run` too. The loop ends [`Scaled::new`] with it, and
 /// [`still`] makes the lane's stills with it.
 fn seal(
-    mut pixels: RgbaImage,
+    pixels: RgbaImage,
     size: Size,
     cell: (u16, u16),
     links: &[LinkFrameBox],
     frame: Option<([u8; 3], Range<u16>)>,
     run: Option<u64>,
 ) -> (RgbaImage, Identity) {
-    frame_links(&mut pixels, links);
-    if let Some(frame) = frame {
-        framed(&mut pixels, cell.1, frame);
-    }
+    let pixels = as_sent(pixels, cell.1, links, frame);
     let cells = Cells::of(size);
     let (width, height) = pixels.dimensions();
     // The terminal scales an image whose pixels are not its cells'.
