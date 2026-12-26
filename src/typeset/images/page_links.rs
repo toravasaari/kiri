@@ -6,6 +6,8 @@
 //! both builds. The limits of a page's links are here too, for both sides of
 //! that protocol.
 
+use crate::typeset::images::url::scheme;
+
 /// The most links of a page.
 pub const MOST_LINKS: usize = 2_000;
 
@@ -15,6 +17,17 @@ pub const MOST_PIECES: usize = 100;
 /// The longest address of a link in bytes. A link to a longer one is left
 /// out: cut, it would go elsewhere.
 pub const LONGEST_ADDRESS: usize = 2048;
+
+/// Whether a link to `address` is taken: one of the web or of mail, of at
+/// most [`LONGEST_ADDRESS`] bytes. It goes to the terminal, so one with a
+/// control character is not. Both sides of the protocol ask this.
+pub fn takes_address(address: &str) -> bool {
+    let known = ["https", "http", "mailto"];
+    let known = |scheme: &str| known.iter().any(|known| known.eq_ignore_ascii_case(scheme));
+    (1..=LONGEST_ADDRESS).contains(&address.len())
+        && scheme(address).is_some_and(known)
+        && !address.chars().any(char::is_control)
+}
 
 /// A link on a page of a PDF.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,7 +56,7 @@ pub struct Piece {
 pub enum LinkTarget {
     /// A page of the same document, the first being 1.
     Page(usize),
-    /// An address of the web or of mail, with no control characters.
+    /// An address that [`takes_address`] takes.
     Address(String),
 }
 

@@ -43,7 +43,7 @@
 //! taller than it allows, or a length that is not the pixels' is refused. The
 //! links that come are checked again as they are read: their numbers and
 //! lengths against the limits of [`page_links`](crate::typeset::images::page_links),
-//! and their addresses for control characters.
+//! and their addresses against its rule for one.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -56,7 +56,7 @@ use image::RgbaImage;
 
 use crate::typeset::fonts::Region;
 use crate::typeset::images::page_links::{
-    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece,
+    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, takes_address,
 };
 
 /// The number of this protocol, the worker's first argument: a worker that
@@ -540,9 +540,7 @@ fn page_link(line: &str) -> Option<PageLink> {
             LinkTarget::Page(number(page).filter(|page| (1..=CEILING).contains(page))?)
         }
         ("address", address) => {
-            let fits = (1..=LONGEST_ADDRESS).contains(&address.len());
-            let shown = fits && !address.chars().any(char::is_control);
-            LinkTarget::Address(shown.then(|| address.to_owned())?)
+            LinkTarget::Address(takes_address(address).then(|| address.to_owned())?)
         }
         _ => return None,
     };

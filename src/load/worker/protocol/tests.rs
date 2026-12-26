@@ -538,14 +538,15 @@ fn links_that_are_as_the_worker_writes_them_are_taken() {
     let pieces = " 1 2 3 4".repeat(MOST_PIECES);
     let line = format!("- {MOST_PIECES}{pieces} page {CEILING}\n");
     assert!(!links_refused(1, line.as_bytes()));
-    let address = "a".repeat(LONGEST_ADDRESS);
+    let start = "https://";
+    let address = start.to_owned() + &"a".repeat(LONGEST_ADDRESS - start.len());
     let line = format!("- 1 1 2 3 4 address {address}\n");
     assert!(!links_refused(1, line.as_bytes()));
 }
 
 #[test]
 fn links_that_are_not_ones_are_refused() {
-    let longest = "a".repeat(LONGEST_ADDRESS + 1);
+    let longest = "https://".to_owned() + &"a".repeat(LONGEST_ADDRESS - 7);
     let many = " 1 2 3 4".repeat(MOST_PIECES + 1);
     let lines = [
         "- 1 1 2 3 4 page 0\n".to_owned(),
@@ -580,6 +581,31 @@ fn links_that_are_not_ones_are_refused() {
     }
     assert!(links_refused(1, b"- 1 1 2 3 4 address \xff\n"));
     assert!(links_refused(2, b"- 1 1 2 3 4 page 7\n"));
+}
+
+#[test]
+fn an_address_of_the_web_or_of_mail_alone_is_taken() {
+    let is_refused = |address: &str| {
+        let line = format!("- 1 1 2 3 4 address {address}\n");
+        links_refused(1, line.as_bytes())
+    };
+    for address in [
+        "http://a.example/",
+        "HTTPS://a.example/",
+        "mailto:a@a.example",
+    ] {
+        assert!(!is_refused(address), "{address}");
+    }
+    for address in [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "ssh://a.example/",
+        "a.example/page",
+        "//a.example/",
+        "#page=2",
+    ] {
+        assert!(is_refused(address), "{address}");
+    }
 }
 
 #[test]

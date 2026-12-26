@@ -18,9 +18,8 @@ use hayro::kurbo::{Affine, Rect};
 
 use super::destinations::{Action, Destinations, NAMES_TIME, action, resolved};
 use crate::typeset::images::page_links::{
-    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece,
+    LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, takes_address,
 };
-use crate::typeset::images::url::scheme;
 
 /// The most annotations of a page that are looked at, links or not.
 const MOST_ANNOTATIONS: usize = 20_000;
@@ -95,18 +94,10 @@ fn link(
     })
 }
 
-/// The address in `bytes`, if it is one of the web or of mail. An address
-/// goes to the terminal, so one with a control character is none, as is one
-/// that is not UTF-8.
+/// The address in `bytes`, if it is UTF-8 and [`takes_address`] takes it.
 fn address(bytes: &[u8]) -> Option<String> {
-    if bytes.len() > LONGEST_ADDRESS {
-        return None;
-    }
     let address = std::str::from_utf8(bytes).ok()?;
-    let known = ["https", "http", "mailto"];
-    let known = |scheme: &str| known.iter().any(|known| known.eq_ignore_ascii_case(scheme));
-    let taken = scheme(address).is_some_and(known) && !address.chars().any(char::is_control);
-    taken.then(|| address.to_owned())
+    takes_address(address).then(|| address.to_owned())
 }
 
 /// A page as it is drawn, for the places on it.

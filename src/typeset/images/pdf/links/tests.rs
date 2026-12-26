@@ -1,6 +1,7 @@
 use super::super::Pdf;
 use super::super::tests::{one_page, opened, pdf_of};
 use super::*;
+use crate::typeset::images::page_links::LONGEST_ADDRESS;
 
 const EXAMPLE: &[u8] = include_bytes!("../../../../../examples/S11a-pdf.pdf");
 const BAD_LINKS: &[u8] = include_bytes!("../../../../../tests/fixtures/pdf/bad-links.pdf");
