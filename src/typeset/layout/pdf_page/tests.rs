@@ -413,6 +413,7 @@ fn a_stand_in_of_a_far_page_has_no_frames() {
     let (lines, _) = laid(&pages(2), &inputs);
     assert!(lines[0].stand_in > 0);
     assert!(lines[0].image.is_none());
+    assert_eq!(frames(&lines), []);
 }
 
 #[test]
