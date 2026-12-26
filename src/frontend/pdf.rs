@@ -3,43 +3,37 @@
 //!
 //! The open tells how many pages there are and how large, and the document is
 //! one block a page.
-//! The frontend asks the worker's handle for the open and waits for it
-//! before the pager opens, as an image file is measured first, under the
-//! handle's own deadline for an open: a line tells after a moment that it
-//! waits, and Ctrl-C stops the wait. An encrypted or damaged PDF, a worker
+//! The frontend asks each PDF's handle for the open and waits for them all
+//! before the pager opens, as an image file is measured first
+//! (`opens`). An encrypted or damaged PDF, a worker
 //! that fails and a PDF of no pages give a message, not a page. The pages
 //! are blocks (`Block::PdfPage`) of a document that is laid out and loaded
 //! as any other: the pager's planner gives each page a job that the worker's
 //! handle runs (`src/load/jobs.rs`). Printed, without the pager, the pages
 //! are asked for one at a time (`print.rs`).
 
-use std::io::Write;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+pub(super) mod opens;
 
 use crate::images::{ImageError, ImageKey};
 use crate::load::jobs::{Answer, Ask};
 use crate::load::worker::failure::{Failure as WorkerFailure, by_signal};
 use crate::load::worker::handle::{Pages, Slice};
-use crate::load::worker::limits::{self, Limits};
-use crate::load::worker::pool::WorkerPool;
-use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::load::worker::workers::PdfWorkers;
 use crate::session::plan;
 use crate::session::settings::Paging;
-use crate::term::progress::{DELAY, while_waiting};
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::fonts::Region;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::model::{Block, Document, PdfPage};
 
-use super::loads::{CANNOT_SHOW_IMAGES, Guard};
+use super::loads::CANNOT_SHOW_IMAGES;
 use super::route::Run;
-use super::{Failure, Platform};
 
 #[cfg(test)]
 use crate::testing::Counter;
@@ -58,19 +52,17 @@ pub(super) struct Pdf {
     pub(super) worker: Share,
 }
 
-/// Why the PDF of `run` cannot be shown, in plain words, or `None` when it
-/// can: it is the one file, the output is a terminal that draws pictures,
-/// in the pager or printed, and the settings show pictures. The first of
-/// these that fails is told; output that draws no pictures is told as it is
+/// Why the PDFs of `run` cannot be shown, in plain words, or `None` when
+/// they can: the output is a terminal that draws pictures, in the pager or
+/// printed, and the settings show pictures. The first of these that fails
+/// is told; output that draws no pictures is told as it is
 /// for an image file.
 pub(super) fn unshown(run: &Run) -> Option<&'static str> {
     let (context, caps) = (run.context, &run.caps);
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
     let paged = terminal && run.adjusted.paging != Paging::Never;
     let caps = plan::for_output(paged, caps.clone());
-    if !run.lone {
-        Some("a PDF is shown on its own, not among other files")
-    } else if !terminal {
+    if !terminal {
         Some(CANNOT_SHOW_IMAGES)
     } else if !run.settings.images.shown() {
         Some("PDF pages are pictures, and images are off")
@@ -107,64 +99,9 @@ pub(super) fn missing_font(region: Region, file: Option<&str>) -> Diagnostic {
     }
 }
 
-/// How long the wait for the open sleeps before it looks again at whether a
-/// signal came and whether the line is due.
+/// How long a wait for a worker sleeps before it looks again at whether it
+/// is to go on.
 const STEP: Duration = Duration::from_millis(50);
-
-/// The PDF in `file`, or held in memory when it came on standard input as
-/// `held`, opened by a worker: its pages as a document with the handle that
-/// draws them, or why it cannot be shown, as `name` is told. Waits for the
-/// worker's open, and a signal that `guard` catches meanwhile ends the wait
-/// and is the failure.
-pub(super) fn open(
-    run: &Run,
-    file: Option<&Path>,
-    held: Option<Vec<u8>>,
-    guard: &mut Guard,
-) -> Result<Result<Pdf, String>, Failure> {
-    #[cfg(test)]
-    STARTED.with(Counter::bump);
-    let source = match (held, file) {
-        (Some(bytes), _) => Source::Bytes(bytes),
-        (None, Some(file)) => Source::Path(file.to_path_buf()),
-        (None, None) => return Ok(Err("there is no PDF to open".to_owned())),
-    };
-    let limits = Limits {
-        cpu: limits::CPU,
-        heap: run.settings.max_worker_heap.bytes(),
-    };
-    let platform = run.context.platform;
-    // A pool of its own, since a PDF is shown alone.
-    let seat = WorkerPool::default().seat(0);
-    let worker = match platform.worker(source, limits, seat) {
-        Ok(worker) => worker,
-        Err(error) => return Ok(Err(format!("the worker cannot start: {error}"))),
-    };
-    let (sender, receiver) = mpsc::channel();
-    worker.open(move |pages| {
-        let _ = sender.send(pages);
-    });
-    let opened = match wait(platform, &receiver, guard) {
-        Ok(opened) => opened,
-        Err(failure) => {
-            worker.end();
-            return Err(failure);
-        }
-    };
-    match opened
-        .map_err(|why| open_failure(&why))
-        .and_then(|pages| Ok((pages_document(&pages)?, pages)))
-    {
-        Ok((document, pages)) => {
-            worker.adopt(pages);
-            Ok(Ok(Pdf { document, worker }))
-        }
-        Err(why) => {
-            worker.end();
-            Ok(Err(why))
-        }
-    }
-}
 
 /// How long the worker reads the first slice of the outline, about. An
 /// outline of thousands of entries is read in this.
@@ -233,56 +170,6 @@ pub(super) fn outline_key(document: usize) -> ImageKey {
 pub(super) fn is_outline(key: &ImageKey) -> bool {
     matches!(key, ImageKey::Answer { name, .. } if name == "outline")
 }
-
-/// Waits for the open `receiver` brings, and tells with a line on standard
-/// error, a terminal, that it waits once it has gone on for a moment, as any
-/// wait of kiri's does ([`while_waiting`]). A signal that `guard` catches
-/// stops the wait.
-fn wait(
-    platform: &dyn Platform,
-    receiver: &Receiver<Result<Pages, WorkerFailure>>,
-    guard: &mut Guard,
-) -> Result<Result<Pages, WorkerFailure>, Failure> {
-    guard.catch(platform.interrupt());
-    let (mut opened, mut signal) = (None, None);
-    let wait = |most: Duration| {
-        let end = Instant::now() + most;
-        loop {
-            let left = end.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(left.min(STEP)) {
-                Ok(pages) => opened = Some(pages),
-                Err(RecvTimeoutError::Disconnected) => opened = Some(Err(WorkerFailure::Stopped)),
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-            signal = guard.signal();
-            if opened.is_some() || signal.is_some() {
-                return true;
-            }
-            if Instant::now() >= end {
-                return false;
-            }
-        }
-    };
-    let out: Box<dyn Write> = match platform.stderr_is_terminal() {
-        true => Box::new(platform.stderr()),
-        false => Box::new(std::io::sink()),
-    };
-    // The open ends by itself, at the handle's deadline.
-    let text = "kiri: opening the PDF…";
-    while_waiting(out, DELAY, FOREVER, text, wait);
-    if let Some(signal) = signal {
-        return Err(guard.stopped(signal));
-    }
-    // A signal that came as the open came is not lost.
-    match (guard.release(), opened) {
-        (Some(signal), _) => Err(Failure::Signal(signal)),
-        (None, Some(opened)) => Ok(opened),
-        (None, None) => Ok(Err(WorkerFailure::Stopped)),
-    }
-}
-
-/// A limit for a wait that ends by itself.
-const FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 
 /// What is told of a worker that could not open the document: its own
 /// words when it gave an error, and otherwise how it failed.

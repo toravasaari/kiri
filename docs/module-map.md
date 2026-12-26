@@ -443,6 +443,12 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
+### `src/frontend/pdf/`
+
+| File | What it does |
+|---|---|
+| [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
+
 ### [`src/images/`](../src/images/mod.rs)
 
 The images a document refers to, and what is loaded of them.

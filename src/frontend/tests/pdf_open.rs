@@ -271,30 +271,6 @@ fn a_pdf_with_images_off_is_told_so() {
 }
 
 #[test]
-fn a_pdf_among_several_files_is_told_in_its_place_and_the_others_are_shown() {
-    let ran = paged(on_kitty(20), InitialLoad::Wait)
-        .file_of("three-pages.pdf", THREE_PAGES)
-        .file("a.md", "alpha\n")
-        .keys(1000, "q")
-        .kiri(&["three-pages.pdf", "a.md"]);
-    assert_eq!(
-        ran.err,
-        "kiri: three-pages.pdf: a PDF is shown on its own, not among other files\n"
-    );
-    assert!(
-        matches!(ran.result, Some(Err(Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert!(
-        ran.texts().iter().any(|text| text.contains("alpha")),
-        "{:?}",
-        ran.texts()
-    );
-    assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
-}
-
-#[test]
 fn an_open_whose_worker_broke_the_protocol_says_so() {
     use crate::frontend::pdf::open_failure;
     use crate::load::worker::failure::Failure as WorkerFailure;

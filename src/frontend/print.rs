@@ -36,9 +36,10 @@ use super::{Failure, Platform, tell};
 /// alone has no header. A warning about a file is told before it, and why
 /// the diagram of a diagram file was not drawn after it; a file that cannot
 /// be shown is told about at its place and noted in `failed`. A PDF prints
-/// a page at a time ([`print_pdf_pages`]), and a signal that `guard`
+/// under its header, a page at a time ([`print_pdf`]), and a signal that `guard`
 /// catches meanwhile stops it and is the failure. Writing stops at a closed
 /// pipe, which is no failure.
+#[expect(clippy::too_many_lines)]
 pub(super) fn print_files(
     show: &Show,
     given: Vec<Given>,
@@ -93,11 +94,20 @@ pub(super) fn print_files(
             }
             Shown::Read(read) => image(read, name, inputs, &mut out),
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
-            // A PDF, which is alone, its pages drawn by its worker.
+            Shown::Pdf(_) => unreachable!("the opens are taken before printing"),
+            // A PDF, its pages drawn by its worker.
             Shown::Document { ref document, .. } if let Some(worker) = &given.pdf => {
                 let workers = PdfWorkers::one(number, worker.clone());
                 let pages = (document, number, name.as_str(), &workers);
-                print_pdf_pages(show, pages, inputs, (&held, &mut next), guard, &mut out)?
+                print_pdf(
+                    show,
+                    pages,
+                    apart,
+                    inputs,
+                    (&held, &mut next),
+                    guard,
+                    &mut out,
+                )?
             }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
@@ -152,6 +162,31 @@ pub(super) fn print_files(
         }
     }
     Ok(())
+}
+
+/// Prints a PDF, `pages` as [`print_pdf_pages`] takes them: among several
+/// files under its header, after the blank line that comes between two files
+/// when `apart`, and then its pages.
+pub(super) fn print_pdf(
+    show: &Show,
+    pages: (&Document, usize, &str, &PdfWorkers),
+    apart: bool,
+    inputs: &mut Inputs,
+    (held, next): (&Held, &mut u32),
+    guard: &mut Guard,
+    out: &mut impl Write,
+) -> Result<io::Result<()>, Failure> {
+    let (_, number, name, _) = pages;
+    if !show.lone {
+        let header = crate::typeset::model::File::new(name.to_owned(), Document::default());
+        let sending = (held.sending(), &mut *next);
+        let printed =
+            crate::present::render::render_file(&header, number, apart, inputs, sending, out);
+        if let Err(error) = printed {
+            return Ok(Err(error));
+        }
+    }
+    print_pdf_pages(show, pages, inputs, (held, next), guard, out)
 }
 
 /// Prints the pages of `document`, a PDF's numbered `number` among the files

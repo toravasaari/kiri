@@ -272,7 +272,7 @@ fn a_lone_pdf_that_is_piped_is_told_as_an_image_file_is() {
 }
 
 #[test]
-fn a_pdf_among_two_files_is_told_and_the_other_is_printed() {
+fn a_pdf_among_two_files_that_is_piped_is_told_and_the_other_is_printed() {
     let ran = Sim::new(40, 5)
         .file("a.md", "# A\n\nalpha\n")
         .file_of("one-page.pdf", ONE_PAGE_PDF)
@@ -285,7 +285,7 @@ fn a_pdf_among_two_files_is_told_and_the_other_is_printed() {
     );
     assert_eq!(
         ran.err,
-        "kiri: one-page.pdf: a PDF is shown on its own, not among other files\n"
+        "kiri: one-page.pdf: the terminal cannot show images\n"
     );
     assert!(plain(&ran.out).contains("alpha"), "{:?}", ran.out);
 }
