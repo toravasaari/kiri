@@ -1,7 +1,7 @@
 use super::super::Pdf;
 use super::super::tests::{one_page, opened, pdf_of};
 use super::*;
-use crate::typeset::images::page_links::{LONGEST_ADDRESS, WIDEST_FRAME};
+use crate::typeset::images::page_links::{LONGEST_ADDRESS, WIDEST_FRAME, joined};
 
 const EXAMPLE: &[u8] = include_bytes!("../../../../../examples/S11a-pdf.pdf");
 const BAD_LINKS: &[u8] = include_bytes!("../../../../../tests/fixtures/pdf/bad-links.pdf");
@@ -268,4 +268,12 @@ fn links_are_not_read_past_their_time() {
     let read = |until| links_until(until, &pdf.pdf, page, &pdf.destinations).len();
     assert_eq!(read(Instant::now()), 0);
     assert_eq!(read(Instant::now() + Duration::from_secs(600)), 1);
+}
+
+#[test]
+fn every_link_of_the_example_page_is_a_stop_of_its_own() {
+    let links = opened(EXAMPLE).links(0);
+    let stops: Vec<usize> = (0..links.len()).collect();
+    assert!(links.len() > 2);
+    assert_eq!(joined(&links), stops);
 }

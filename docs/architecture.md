@@ -716,10 +716,12 @@ past it, those of the pages that have no picture and no stand-in of one are
 dropped, the least recently drawn first, and come again when the page is
 drawn; a page with a picture keeps them even past it. A reload clears the
 selection there. Links of a page that follow one
-another, go to the same place and are on the same line or the next are one
-stop. The frames of a page's links are in the placement of its picture, in
-pixels, and the encoder paints them as it makes the picture, so the kept
-picture stays without them. The box of the selected one is not painted
+another in the file and go to the same place are one stop when the second
+goes on from the first, as an address broken over two lines does: next to it
+on the same line, or on the next line back towards the margin
+(`src/typeset/images/page_links.rs`). The frames of a page's links are in the
+placement of its picture, in pixels, and the encoder paints them as it makes
+the picture, so the kept picture stays without them. The box of the selected one is not painted
 into the page: `src/session/frame.rs` puts its place on the rows it touches
 (`ImageRow::selected`), and the encoder cuts those cells from the picture,
 draws the box on them (`src/present/encoder/selected.rs`) and lays them over

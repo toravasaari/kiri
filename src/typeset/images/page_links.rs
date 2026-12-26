@@ -40,28 +40,44 @@ pub fn takes_address(address: &str) -> bool {
 /// For each of `links`, a page's in the order of the file, the number of the
 /// first of the links that are one stop with it: a PDF writes an address
 /// broken over two lines as two links. A link is one with the link before it
-/// when both go to the same place and it starts on the line that one ends on,
-/// or on the next: the pieces are less far apart, down the page, than the
-/// shorter of them is tall.
+/// when both go to the same place and it [`continues`] that one.
 pub fn joined(links: &[PageLink]) -> Vec<usize> {
     let mut firsts = Vec::with_capacity(links.len());
     for (number, link) in links.iter().enumerate() {
         let before = number.checked_sub(1).map(|at| (at, &links[at]));
         let first = before
-            .filter(|(_, before)| before.target == link.target && near(before, link))
+            .filter(|(_, before)| before.target == link.target && continues(before, link))
             .map_or(number, |(at, _)| firsts[at]);
         firsts.push(first);
     }
     firsts
 }
 
-/// Whether `next` starts on the line `link` ends on, or on the next one.
-fn near(link: &PageLink, next: &PageLink) -> bool {
+/// How far in points two edges may be apart and be at one place: programs
+/// round them apart.
+const SAME_EDGE: f32 = 1.0;
+
+/// Whether `next` goes on from where `link` ends: its first piece is next to
+/// the last one of `link` on the same line, no further from it than half their
+/// height, or on the next line, back towards the margin. The next line is less
+/// than the shorter piece's height further down. Back towards the margin is
+/// further left than the piece before, or at its left edge and ending sooner,
+/// as the rest of a line that was filled does: the same link under itself is
+/// another one. Where the margin is, the links do not record.
+fn continues(link: &PageLink, next: &PageLink) -> bool {
     let (Some(end), Some(start)) = (link.pieces.last(), next.pieces.first()) else {
         return false;
     };
-    let apart = end.top.max(start.top) - end.bottom.min(start.bottom);
-    apart < (end.bottom - end.top).min(start.bottom - start.top)
+    let height = (end.bottom - end.top).min(start.bottom - start.top);
+    let both = end.bottom.min(start.bottom) - end.top.max(start.top);
+    if both > height / 2.0 {
+        let gap = end.left.max(start.left) - end.right.min(start.right);
+        return gap < height / 2.0;
+    }
+    let below = start.top > end.top && start.top - end.bottom < height;
+    let further_left = start.left < end.left - SAME_EDGE;
+    let shorter = start.left < end.left + SAME_EDGE && start.right < end.right - SAME_EDGE;
+    below && (further_left || shorter)
 }
 
 /// Which frames are drawn on the links of a PDF's page.
@@ -144,13 +160,14 @@ pub struct LinkFrame {
 mod tests {
     use super::*;
 
-    /// A link to page `to`, 12 points tall with its top `top` points down.
-    fn link(to: usize, top: f32) -> PageLink {
+    /// A link to page `to`, 12 points tall, from `left` to `right` points
+    /// with its top `top` points down.
+    fn link(to: usize, left: f32, top: f32, right: f32) -> PageLink {
         PageLink {
             pieces: vec![Piece {
-                left: 10.0,
+                left,
                 top,
-                right: 60.0,
+                right,
                 bottom: top + 12.0,
             }],
             target: LinkTarget::Page(to),
@@ -158,30 +175,66 @@ mod tests {
         }
     }
 
+    /// Whether the two, to one place, are one stop.
+    fn one(first: [f32; 3], next: [f32; 3]) -> bool {
+        let at = |[left, top, right]: [f32; 3]| link(2, left, top, right);
+        joined(&[at(first), at(next)]) == [0, 0]
+    }
+
     #[test]
-    fn links_to_one_place_on_one_line_or_the_next_are_one() {
-        assert_eq!(joined(&[link(2, 100.0), link(2, 100.0)]), [0, 0]);
-        assert_eq!(joined(&[link(2, 100.0), link(2, 114.0)]), [0, 0]);
+    fn pieces_next_to_each_other_on_one_line_are_one() {
+        assert!(one([10.0, 100.0, 60.0], [60.0, 100.0, 90.0]));
+        // On a baseline a point lower, and a narrow gap between.
+        assert!(one([10.0, 100.0, 60.0], [65.0, 101.0, 90.0]));
+        // One over the other, as two annotations of one word.
+        assert!(one([10.0, 100.0, 60.0], [10.0, 100.0, 60.0]));
+    }
+
+    #[test]
+    fn pieces_apart_on_one_line_are_two() {
+        // Half their height apart, or more.
+        assert!(!one([10.0, 100.0, 60.0], [66.0, 100.0, 90.0]));
+        assert!(!one([10.0, 100.0, 60.0], [400.0, 100.0, 450.0]));
+        assert!(!one([400.0, 100.0, 450.0], [10.0, 100.0, 60.0]));
+    }
+
+    #[test]
+    fn a_piece_wrapped_to_the_margin_of_the_next_line_is_one() {
+        // From the end of a line to the margin.
+        assert!(one([300.0, 100.0, 500.0], [40.0, 114.0, 100.0]));
+        // Longer than what was left of the first line.
+        assert!(one([300.0, 100.0, 500.0], [40.0, 114.0, 450.0]));
+        // A line filled from the margin, and the rest at the same margin.
+        assert!(one([40.0, 100.0, 500.0], [40.5, 114.0, 100.0]));
         // A third line goes on from the second.
-        let three = [link(2, 100.0), link(2, 114.0), link(2, 128.0)];
+        let three = [
+            link(2, 300.0, 100.0, 500.0),
+            link(2, 40.0, 114.0, 500.0),
+            link(2, 40.0, 128.0, 100.0),
+        ];
         assert_eq!(joined(&three), [0, 0, 0]);
     }
 
     #[test]
-    fn links_two_lines_apart_are_two() {
-        assert_eq!(joined(&[link(2, 100.0), link(2, 128.0)]), [0, 1]);
+    fn a_piece_of_the_next_line_that_is_not_back_at_the_margin_is_two() {
+        // The same link under itself, as in a column of a table.
+        assert!(!one([40.0, 100.0, 90.0], [40.0, 114.0, 90.0]));
+        // Under the first and further on.
+        assert!(!one([40.0, 100.0, 90.0], [200.0, 114.0, 250.0]));
+        // On the line above.
+        assert!(!one([300.0, 114.0, 500.0], [40.0, 100.0, 100.0]));
     }
 
     #[test]
     fn links_a_line_height_apart_are_two() {
         // The first is 12 points tall and ends at 112.
-        assert_eq!(joined(&[link(2, 100.0), link(2, 124.0)]), [0, 1]);
-        assert_eq!(joined(&[link(2, 100.0), link(2, 123.0)]), [0, 0]);
+        assert!(!one([300.0, 100.0, 500.0], [40.0, 124.0, 100.0]));
+        assert!(one([300.0, 100.0, 500.0], [40.0, 123.0, 100.0]));
     }
 
     #[test]
     fn another_target_between_two_links_keeps_them_apart() {
-        let links = [link(2, 100.0), link(3, 100.0), link(2, 100.0)];
-        assert_eq!(joined(&links), [0, 1, 2]);
+        let at = |to| link(to, 10.0, 100.0, 60.0);
+        assert_eq!(joined(&[at(2), at(3), at(2)]), [0, 1, 2]);
     }
 }
