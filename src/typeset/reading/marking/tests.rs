@@ -518,3 +518,47 @@ fn text_turned_in_a_warning_is_not_on_the_colour_of_inline_code_there() {
     let (turned, chip) = pages[0].page.items.iter().find_map(chip).unwrap();
     assert_ne!(turned, chip);
 }
+
+#[test]
+fn turned_text_on_a_background_of_its_own_is_mixed_with_that() {
+    let inputs = inputs(kitty(80));
+    let chip = |item: &crate::typeset::reading::page::Item| match &item.shape {
+        Shape::Text { chip, .. } => *chip,
+        _ => None,
+    };
+    let pages = pages("`c`\n", &inputs);
+    let chip = pages[0].page.items.iter().find_map(chip).unwrap();
+    let marked = highlighted("<mark>d</mark>\n", &inputs)[0].1;
+    let page = highlighted("\u{202E}b\n", &inputs)[0].1;
+    let on = |ground: Brush| super::turned(WARNING, ground, [0xff; 3]).unwrap().1;
+    let source = "a\u{202E}b `c` <mark>d</mark>\u{202C} `\u{E0041}` <mark>\u{E0042}</mark>\n";
+    let of = |text: &str, color| (text.to_owned(), color);
+    assert_eq!(
+        highlighted(source, &inputs),
+        [
+            of("\u{202E}b ", page),
+            of("c", on(chip)),
+            of(" ", page),
+            of("d", on(marked)),
+            of("\u{202C}", page),
+            of("▯", WARNING),
+            of("▯", WARNING),
+        ]
+    );
+}
+
+#[test]
+fn without_a_warning_colour_turned_inline_code_is_the_pages_colour_on_the_texts() {
+    let pages = pages("a\n", &inputs(kitty(80)));
+    let mut look = *pages[0].page.look();
+    look.hidden.warning = None;
+    assert!(look.chip.is_some());
+    let code = crate::typeset::reading::text::Run {
+        text: "\u{202E}c".to_owned(),
+        code: true,
+        ..Default::default()
+    };
+    let marked = look.marked_text(vec![code], look.text);
+    let colors = (marked[0].color, marked[0].background);
+    assert_eq!(colors, (Some(look.page), Some(look.text)));
+}

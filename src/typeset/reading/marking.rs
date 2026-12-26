@@ -79,12 +79,15 @@ impl Look {
         let Some(marking) = hidden.marking else {
             return runs;
         };
-        marking.apply_to_text(runs, |run, shown| {
+        marking.apply_to_text(runs, |mut run, shown| {
             // A picture is drawn as it is.
-            match run.picture {
-                Some(_) => run,
-                None => hidden.colored(run, shown, Ground { color, text }),
+            if run.picture.is_some() {
+                return run;
             }
+            // The chip of inline code is a background as `<mark>` has one.
+            let chip = self.chip.filter(|_| run.code);
+            run.background = run.background.or(chip);
+            hidden.colored(run, shown, Ground { color, text })
         })
     }
 
@@ -110,17 +113,19 @@ impl MarkedLook {
         })
     }
 
-    /// `run`, highlighted as `shown`, on `ground`: turned text on a background
-    /// with a little of the warning colour, and a mark in the whole of it.
-    /// Without the colour the run is reversed, in the colour behind it on a
-    /// box in the colour of the text, whatever colour it had.
+    /// `run`, highlighted as `shown`, on its own background or else on
+    /// `ground`: turned text on that background with a little of the warning
+    /// colour, and a mark in the whole of it. Without the colour the run is
+    /// reversed, in the colour of `ground` on a box in the colour of its
+    /// text, whatever colours it had.
     fn colored(self, run: Run, shown: Highlighted, ground: Ground) -> Run {
+        let behind = run.background.unwrap_or(ground.color);
         let (color, background) = match (shown, self.warning) {
             (_, None) => (ground.color, ground.text),
-            (Highlighted::Mark, Some(warning)) => (ground.color, warning),
+            (Highlighted::Mark, Some(warning)) => (behind, warning),
             (Highlighted::Turned, Some(warning)) => {
                 let text = run.color.unwrap_or(ground.text);
-                turned(warning, ground.color, text).unwrap_or((ground.color, ground.text))
+                turned(warning, behind, text).unwrap_or((ground.color, ground.text))
             }
         };
         Run {
