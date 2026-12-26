@@ -93,6 +93,7 @@ mod sidebar_scrollbar;
 mod sidebar_view;
 mod simulated;
 mod status_row;
+mod stream_measure;
 mod stretches;
 mod view;
 mod views;
