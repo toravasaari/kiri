@@ -132,7 +132,7 @@ impl Encoder {
         Ok(false)
     }
 
-    /// Sends `scaled` to `out` and marks every still and frame with its id
+    /// Sends `scaled` to `out` and marks every still, frame and box with its id
     /// as sent: another placement of the same image has it sent too.
     pub(super) fn send_marked(
         &mut self,
