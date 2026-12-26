@@ -49,11 +49,14 @@ impl Origin<'_, '_> {
         if state.rereading == Waiting::Asked && files.answer_came(self.loads) {
             state.rereading = Waiting::Came;
         }
-        if let Some(read) = files.outline_came(self.loads) {
+        // The outline is the base view's ([`State::outline_wanted`]), whose
+        // first document is numbered 0.
+        let base = 0;
+        if let Some(read) = files.outline_came(base, self.loads) {
             state.outline_came(read);
         }
         if let Some(from) = state.outline_wanted(pager.layout.status.width) {
-            files.read_outline(from, self.loads);
+            files.read_outline(base, from, self.loads);
         }
     }
 }

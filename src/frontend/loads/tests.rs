@@ -6,6 +6,7 @@ use crate::frontend::sim::Sim;
 use crate::load::loads::Wanted;
 use crate::load::runner::{Done, Queued, Runner};
 use crate::load::testing::Expecting;
+use crate::load::worker::share::Share;
 
 /// `loads`, running nothing, with the images `names` loading, and what
 /// brings each of them.
@@ -303,7 +304,7 @@ fn doc_pdf() -> crate::session::sources::Reread {
 fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Vec<bool>) {
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
-    use crate::load::worker::share::Share;
+    use crate::load::worker::workers::PdfWorkers;
 
     Sim::new(40, 10)
         .file("doc.pdf", "%PDF-1.4")
@@ -316,7 +317,7 @@ fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Ve
                 asked: std::rc::Rc::clone(&asked),
             };
             let mut loads = Loads::with(Box::new(runner));
-            files.pdf = Some(share);
+            files.pdf = PdfWorkers::one(1, share);
             let mut images = crate::images::Images::new();
             let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
             let asked = asked.borrow().clone();
@@ -352,17 +353,18 @@ fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
     sim.with_files(|files, caps| {
         let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
         let rules = Rules::of(Limits { cpu: 1, heap: 1 });
-        files.pdf = Some(Share::fake(source, "true", rules).expect("a handle"));
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdf = crate::load::worker::workers::PdfWorkers::one(1, share);
         // Nothing runs, so the slice stays under way.
         let mut loads = Loads::with(Box::new(Expecting::default()));
         let mut images = crate::images::Images::new();
-        files.read_outline(2, &mut loads);
-        assert!(loads.asking(&pdf::outline_key()));
+        files.read_outline(1, 2, &mut loads);
+        assert!(loads.asking(&pdf::outline_key(1)));
         let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
         assert!(matches!(reloaded, Reloaded::Pending));
-        assert!(!loads.asking(&pdf::outline_key()), "still under way");
+        assert!(!loads.asking(&pdf::outline_key(1)), "still under way");
         // The new outline can be asked for.
-        files.read_outline(2, &mut loads);
-        assert!(loads.asking(&pdf::outline_key()), "not asked for");
+        files.read_outline(1, 2, &mut loads);
+        assert!(loads.asking(&pdf::outline_key(1)), "not asked for");
     });
 }

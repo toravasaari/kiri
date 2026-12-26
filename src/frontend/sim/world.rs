@@ -390,7 +390,7 @@ impl Runner for SimRunner {
             // the fake worker of a PDF answers it; its answer comes at once,
             // or for a slice of the outline as late as the script says.
             if queued.asks() {
-                let takes = match *queued.key() == crate::frontend::pdf::outline_key() {
+                let takes = match crate::frontend::pdf::is_outline(queued.key()) {
                     true => self.world.slices_take.get(),
                     false => Duration::ZERO,
                 };

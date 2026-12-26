@@ -9,7 +9,7 @@ use super::world::{Act, Disk, Mangle, SimRunner, Stored, World};
 use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
 use crate::frontend::Platform;
 use crate::frontend::adjusted::Adjusted;
-use crate::frontend::loads::{OutlineAsked, PlatformFiles};
+use crate::frontend::loads::PlatformFiles;
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
@@ -500,10 +500,10 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
-            pdf: None,
-            opening: None,
-            opened: None,
-            outline: OutlineAsked::default(),
+            pdf: Default::default(),
+            opening: Default::default(),
+            opened: Default::default(),
+            outline: Default::default(),
         };
         with(&mut files, &self.caps)
     }

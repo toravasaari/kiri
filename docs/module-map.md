@@ -491,6 +491,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
+| [`workers.rs`](../src/load/worker/workers.rs) | The workers of a run's PDFs, found by the number of the document each draws. |
 
 ### [`src/pager/`](../src/pager/mod.rs)
 

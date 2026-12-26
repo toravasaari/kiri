@@ -32,7 +32,7 @@ use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
 use crate::load::url::file_path;
 use crate::load::worker::handle::Page;
-use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::size::{LARGEST_PAGE, PageRoom, fitted_height};
@@ -66,7 +66,7 @@ pub struct Loading<'a> {
     pub playback: crate::typeset::caps::Playback,
     /// The fonts that text in SVGs and in headings is drawn with.
     pub fonts: Arc<Fonts>,
-    /// The PDF whose pages the documents show, if one: what its pages are
+    /// The PDFs whose pages the documents show, if any: what their pages are
     /// drawn for and by.
     pub pdf: Option<PdfLoading>,
 }
@@ -76,20 +76,26 @@ pub struct Loading<'a> {
 pub struct PdfLoading {
     /// The room the pages are shown in, which their keys follow.
     pub room: PageRoom,
-    /// A share of the handle of the document's worker.
-    pub(crate) worker: Share,
+    /// The workers of the documents that are PDFs.
+    pub(crate) workers: PdfWorkers,
 }
 
 impl<'a> Loading<'a> {
     /// This loading for the pages of a PDF, shown in `room` and drawn by
-    /// the worker `worker` shares.
-    pub(crate) fn with_pdf(self, room: PageRoom, worker: Share) -> Loading<'a> {
-        let pdf = Some(PdfLoading { room, worker });
+    /// the workers of `workers`, each document's by its own.
+    pub(crate) fn with_pdf(self, room: PageRoom, workers: PdfWorkers) -> Loading<'a> {
+        let pdf = Some(PdfLoading { room, workers });
         Loading { pdf, ..self }
     }
 }
 
 impl Loading<'_> {
+    /// Whether a worker draws the pages of the document numbered
+    /// `document`.
+    fn draws(&self, document: usize) -> bool {
+        (self.pdf.as_ref()).is_some_and(|pdf| pdf.workers.get(document).is_some())
+    }
+
     /// What the keys of the images loaded this way name of how they are
     /// drawn.
     fn looks(&self) -> Looks {
@@ -229,7 +235,9 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
     let (mut wanted, _) = Laid::needs(parts, renderer, &looks, None);
     // A page is drawn by the worker of its PDF, which only the pager's
     // loading names.
-    wanted.retain(|(_, image)| loading.pdf.is_some() || !matches!(image, Wanted::Page(_)));
+    wanted.retain(|&(index, ref image)| {
+        !matches!(image, Wanted::Page(_)) || loading.draws(parts[index].number)
+    });
     let programs = programs(&wanted, renderers.as_ref());
     let in_text = crate::typeset::images::plan::inline_keys(parts, renderer, &looks);
     let context = Arc::new(context(loading, renderers));
@@ -282,9 +290,7 @@ pub fn planned_keys(parts: &[Part<'_>], loading: &Loading) -> Vec<ImageKey> {
     };
     let mut keys = Laid::needs_keys(parts, renderer, &loading.looks());
     // The pages of a PDF are for the pager's loading, with its worker.
-    if loading.pdf.is_none() {
-        keys.retain(|key| !matches!(key, ImageKey::Page { .. }));
-    }
+    keys.retain(|key| !matches!(key, ImageKey::Page { .. }) || loading.draws(key.document()));
     keys
 }
 
@@ -402,7 +408,7 @@ fn context(loading: &Loading, renderers: Option<Renderers>) -> Context {
         max_file_size: loading.max_file_size,
         animated: loading.playback != crate::typeset::caps::Playback::None,
         fonts: Arc::clone(&loading.fonts),
-        worker: loading.pdf.as_ref().map(|pdf| pdf.worker.clone()),
+        workers: (loading.pdf.as_ref()).map_or_else(PdfWorkers::default, |pdf| pdf.workers.clone()),
     }
 }
 

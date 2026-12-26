@@ -321,9 +321,9 @@ pub(crate) struct Context {
     /// The fonts that text in SVGs is drawn with: the run's, shared by
     /// every thread that loads.
     pub(crate) fonts: Arc<Fonts>,
-    /// The worker of the document's PDF, when it is one: the last job that
-    /// holds it ends it.
-    pub(crate) worker: Option<crate::load::worker::share::Share>,
+    /// The workers of the documents that are PDFs: the last one that holds
+    /// a worker ends it.
+    pub(crate) workers: crate::load::worker::workers::PdfWorkers,
 }
 
 /// The image that `job` is: what it fetches read, and then computed as its

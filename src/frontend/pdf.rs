@@ -153,16 +153,21 @@ const UNREAD: Bookmarks = Bookmarks {
 /// time is an outline of which nothing is read yet: the contents bar does not
 /// open by itself for it, so that the pages do not become narrower just after
 /// they are shown.
-pub(super) fn first_outline(worker: &Share) -> Bookmarks {
+pub(super) fn first_outline(worker: &Share, document: usize) -> Bookmarks {
     let (sender, receiver) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let slice = Slice {
         from: 0,
         most: FIRST_SLICE,
     };
-    worker.outline(outline_key(), slice, Arc::clone(&stop), move |read| {
-        drop(sender.send(read));
-    });
+    worker.outline(
+        outline_key(document),
+        slice,
+        Arc::clone(&stop),
+        move |read| {
+            drop(sender.send(read));
+        },
+    );
     match receiver.recv_timeout(OUTLINE_WAIT) {
         Ok(read) => first_of(read),
         Err(_) => {
@@ -183,13 +188,18 @@ fn first_of(read: Result<Bookmarks, WorkerFailure>) -> Bookmarks {
     })
 }
 
-/// The key of the work that reads a slice of the outline of the PDF, of which
-/// a session has one.
-pub(super) fn outline_key() -> ImageKey {
+/// The key of the work that reads a slice of the outline of the PDF of the
+/// document numbered `document`.
+pub(super) fn outline_key(document: usize) -> ImageKey {
     ImageKey::Answer {
-        document: 0,
+        document,
         name: "outline".to_owned(),
     }
+}
+
+/// Whether `key` is that of the work that reads a slice of an outline.
+pub(super) fn is_outline(key: &ImageKey) -> bool {
+    matches!(key, ImageKey::Answer { name, .. } if name == "outline")
 }
 
 /// Waits for the open `receiver` brings, and tells with a line on standard
@@ -299,9 +309,10 @@ pub(super) fn reopening(worker: Share) -> Ask {
 /// that the view wants wait for no more than this.
 const LATER_SLICE: Duration = Duration::from_millis(500);
 
-/// The work that reads a slice of the outline from its entry `from`, which
-/// the answer holds, as [`Bookmarks`]. It ends early when `stop` is set.
-pub(super) fn reading_outline(worker: Share, from: usize) -> Ask {
+/// The work that reads a slice of the outline of the document numbered
+/// `document` from its entry `from`, which the answer holds, as
+/// [`Bookmarks`]. It ends early when `stop` is set.
+pub(super) fn reading_outline(worker: Share, document: usize, from: usize) -> Ask {
     Ask::new(move |stop| {
         let (sender, receiver) = mpsc::channel();
         let slice = Slice {
@@ -310,7 +321,7 @@ pub(super) fn reading_outline(worker: Share, from: usize) -> Ask {
         };
         let given_up = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&given_up);
-        worker.outline(outline_key(), slice, stops, move |read| {
+        worker.outline(outline_key(document), slice, stops, move |read| {
             drop(sender.send(read));
         });
         let read = heard(&receiver, stop);

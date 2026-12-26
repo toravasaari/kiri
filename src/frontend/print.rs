@@ -15,6 +15,7 @@ use std::io::{self, Write};
 
 use crate::images::{ImageKey, Images, Source};
 use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
 use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
@@ -189,7 +190,7 @@ pub(super) fn print_pdf_pages(
             context,
             &parts,
             choices,
-            Some((room, worker.clone())),
+            Some((room, PdfWorkers::one(0, worker.clone()))),
             guard,
             |_| true,
         )?;

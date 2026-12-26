@@ -35,15 +35,15 @@ use crate::typeset::style::Line;
 
 use super::given::{Given, Shown, image_file};
 use super::loads::{
-    Guard, OutlineAsked, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error,
-    finish_loading, load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting,
-    without_path,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
+    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
 use super::pdf;
 use super::print::{Held, print_alone, print_pdf_pages};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
+use crate::load::worker::workers::PdfWorkers;
 
 /// What the platform runs once as its screen opens.
 pub type Callback<'a> = Box<dyn FnOnce() + 'a>;
@@ -189,8 +189,10 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
-    // The worker that draws the pages of a PDF, which is shown alone.
-    let pdf = given.first().and_then(|given| given.pdf.clone());
+    // The workers that draw the pages of the PDFs, by the files' numbers.
+    let workers: PdfWorkers = (given.iter().enumerate())
+        .filter_map(|(number, given)| Some((number, given.pdf.clone()?)))
+        .collect();
     let mut files = Vec::new();
     // What is told about each file before it is shown.
     let mut errors = Vec::new();
@@ -266,12 +268,12 @@ pub(super) fn page_files(
     let one = files.len() == 1;
     // Printed pages have no contents bar, so the outline is read only where
     // the pager surely opens; before the pages, which take the worker longer.
-    if let Some(worker) = &pdf {
+    if let Some(worker) = workers.get(0).filter(|_| one) {
         let document = &files[0].document;
         let parts = [part(document, origins[0].as_deref(), 0)];
         let content = Content::Document(document);
         if surely_paged(context, content, &parts, settings, adjusted, inputs) {
-            files[0].document.outline = Some(pdf::first_outline(worker));
+            files[0].document.outline = Some(pdf::first_outline(worker, 0));
         }
     }
     // The pager's status line names a lone file, and each of several, after
@@ -303,10 +305,10 @@ pub(super) fn page_files(
         settings,
         adjusted,
         stamps,
-        pdf: pdf.clone(),
-        opening: None,
-        opened: None,
-        outline: OutlineAsked::default(),
+        pdf: workers.clone(),
+        opening: Default::default(),
+        opened: Default::default(),
+        outline: Default::default(),
     });
     let content = match one {
         true => Content::Document(&files[0].document),
@@ -429,9 +431,9 @@ pub(super) fn page_files(
                 parts.retain(|part| is_image_file(part.document));
             }
             let loading = loading(context, settings, adjusted, caps);
-            let loading = match &pdf {
-                Some(worker) => loading.with_pdf(room, worker.clone()),
-                None => loading,
+            let loading = match workers.is_empty() {
+                true => loading,
+                false => loading.with_pdf(room, workers.clone()),
             };
             crate::images::jobs(&parts, &loading)
         })),
@@ -444,8 +446,9 @@ pub(super) fn page_files(
             SettingsCheck { check, themes }
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
-        missing_fonts: pdf
-            .clone()
+        missing_fonts: workers
+            .get(0)
+            .cloned()
             .map(|worker| Box::new(move || worker.missing_fonts()) as crate::pager::MissingFonts),
         ..crate::pager::Options::new(settings.search_case)
     };
@@ -549,7 +552,7 @@ pub(super) fn page_files(
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
             // A PDF, which is alone, its pages drawn by its worker.
-            (true, _) if let Some(worker) = &pdf => {
+            (true, _) if let Some(worker) = workers.get(number) => {
                 let (pages, counter) = ((&file.document, worker), (&held, &mut next));
                 print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }

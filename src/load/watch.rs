@@ -89,18 +89,19 @@ pub trait SourceFiles {
         (None, Reloaded::Failed("no reread is waiting".to_owned()))
     }
 
-    /// Asks for a slice of the outline of the PDF from its entry `from`, the
-    /// first being 0. The pager asks at each poll of the loads while it wants
+    /// Asks for a slice of the outline of the PDF of the document numbered
+    /// `document` from its entry `from`, the first being 0. The pager asks at each poll of the loads while it wants
     /// one: nothing is asked while a slice is on its way. Files without an
     /// outline do nothing.
-    fn read_outline(&mut self, from: usize, loads: &mut Loads) {
-        let _ = (from, loads);
+    fn read_outline(&mut self, document: usize, from: usize, loads: &mut Loads) {
+        let _ = (document, from, loads);
     }
 
-    /// The slice of the outline that came since the last call, if one did:
-    /// `None` inside when it could not be read.
-    fn outline_came(&mut self, loads: &mut Loads) -> Option<Option<Bookmarks>> {
-        let _ = loads;
+    /// The slice of the outline of the document numbered `document` that came
+    /// since the last call, if one did: `None` inside when it could not be
+    /// read.
+    fn outline_came(&mut self, document: usize, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+        let _ = (document, loads);
         None
     }
 
