@@ -99,7 +99,7 @@ impl Layout<'_> {
         };
         let style = Style::fg(self.warning_color());
         (marking.notices(code, whole_file).iter())
-            .flat_map(|notice| self.below_code_message(notice, style.clone(), width))
+            .flat_map(|notice| self.below_code_message(notice, style.clone(), whole_file, width))
             .collect()
     }
 }

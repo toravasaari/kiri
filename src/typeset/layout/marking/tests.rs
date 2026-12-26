@@ -208,3 +208,24 @@ fn output_without_styling_is_the_same_bytes_whatever_the_settings() {
         );
     }
 }
+
+#[test]
+fn the_message_below_a_whole_file_starts_and_wraps_where_its_code_does() {
+    let notice = "⚠ line 1: characters that turn the text";
+    // A line of code as wide as the message, so that both wrap alike.
+    let code = format!("\u{202E}{}\n", "a".repeat(notice.chars().count()));
+    for color in [false, true] {
+        for language in [None, Some("rust")] {
+            for width in 36..48 {
+                let mut inputs = Inputs::new(Capabilities::kitty(width));
+                inputs.caps.color = color;
+                let lines = layout(&file(&code, language), &inputs);
+                let rows: Vec<String> = lines.iter().map(|line| text(&line.spans)).collect();
+                let of = rows.iter().position(|row| row.contains('⚠')).unwrap();
+                let what = format!("{color} {language:?} {width}: {rows:?}");
+                assert!(rows[of].starts_with('⚠'), "{what}");
+                assert_eq!(rows.len() - of == 1, of == 1, "{what}");
+            }
+        }
+    }
+}

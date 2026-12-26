@@ -843,7 +843,11 @@ impl Layout<'_> {
     /// diagram, in the error colour, to go below it; nothing when it was
     /// drawn, is no diagram, or the setting keeps the reason out of the
     /// document.
-    fn render_error(&self, language: Option<&str>, code: &str, width: usize) -> Vec<Line> {
+    fn render_error(
+        &self,
+        (language, code, whole_file): (Option<&str>, &str, bool),
+        width: usize,
+    ) -> Vec<Line> {
         let language = match language {
             Some(language) if self.render_errors.inline() && !self.images.is_empty() => language,
             _ => return Vec::new(),
@@ -856,14 +860,21 @@ impl Layout<'_> {
         let noun = crate::typeset::diagrams::names::noun(language);
         let text = format!("✗ {noun} could not be drawn: {reason}");
         let style = self.style(Style::fg(self.look.error));
-        self.below_code_message(&text, style, width)
+        self.below_code_message(&text, style, whole_file, width)
     }
 
-    /// `text` in `style` as lines below the code block of `width` cells:
+    /// `text` in `style` as lines below the code block of `width` cells, or
+    /// below the code of a whole file, `whole_file`, which has no box:
     /// each line of it wrapped on its own and keeping its indent, such as a
     /// pointer to the column of a mistake in the line above.
-    fn below_code_message(&self, text: &str, style: Style, width: usize) -> Vec<Line> {
-        let (indent, max) = self.below_code(width);
+    fn below_code_message(
+        &self,
+        text: &str,
+        style: Style,
+        whole_file: bool,
+        width: usize,
+    ) -> Vec<Line> {
+        let (indent, max) = self.below_code(whole_file, width);
         let mut lines = Vec::new();
         for line in text.lines() {
             let text = line.trim_start();

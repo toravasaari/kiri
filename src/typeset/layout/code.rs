@@ -238,7 +238,7 @@ impl Layout<'_> {
         before: usize,
         lines: &mut Vec<Line>,
     ) {
-        lines.extend(self.render_error(language, code, width));
+        lines.extend(self.render_error((language, code, whole_file), width));
         if let Some(language) = language {
             let key = ImageKey::diagram(language, code, self.looks.diagram_look(), self.keys);
             self.loading_band(&key, width, lines);
@@ -302,9 +302,10 @@ impl Layout<'_> {
     /// not drawn as a diagram, line up with it: the cells before them, and
     /// the most cells they take after those. Below a box they start at its
     /// edge and are at most as wide as the code in it; below code without
-    /// one, they start where the code does.
-    pub(super) fn below_code(&self, width: usize) -> (usize, usize) {
-        let padding = self.look.code.padding;
+    /// one, such as a whole file, `whole_file`, they start where the code
+    /// does.
+    pub(super) fn below_code(&self, whole_file: bool, width: usize) -> (usize, usize) {
+        let padding = self.look.code.padding && !whole_file;
         let indent = match padding && !self.highlights_code() {
             true => self.look.cells.plain_code_indent,
             false => 0,
