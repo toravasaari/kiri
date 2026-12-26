@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::contents::Given;
 use crate::typeset::parse::parse;
 use crate::typeset::targets::targets;
 
@@ -136,6 +137,61 @@ fn folds_answer_by_file_name_and_id_and_a_file_entry_has_no_id() {
     folds.fold("b.md", &file, false);
     assert!(!folds.is_folded("b.md", &file));
     assert!(folds.is_folded("b.md", &entries[1]));
+}
+
+#[test]
+fn an_entry_that_starts_folded_is_folded_once_and_stays_as_the_reader_left_it() {
+    let given = |level, text: &str, folded| Given {
+        level,
+        text: text.to_owned(),
+        page: Some(0),
+        folded,
+    };
+    let contents = Contents::listed([
+        given(1, "Closed", true),
+        given(2, "Under", false),
+        given(1, "Open", false),
+        given(2, "Under", false),
+    ]);
+    let names = a_md();
+    let mut folds = Folds::default();
+    let folded = |folds: &Folds| -> Vec<bool> {
+        let entries = contents.entries().iter();
+        entries.map(|e| folds.is_folded("a.md", e)).collect()
+    };
+    folds.start(&names, &contents);
+    assert_eq!(folded(&folds), [true, false, false, false]);
+    // Opened by the reader, it is not closed again, as at a reload.
+    folds.fold("a.md", &contents.entries()[0], false);
+    folds.keep(&names, &contents);
+    folds.start(&names, &contents);
+    assert_eq!(folded(&folds), [false, false, false, false]);
+}
+
+#[test]
+fn the_indent_of_deep_entries_stops_growing() {
+    let contents = Contents::listed((1..=20).map(|level| Given {
+        level,
+        text: "x".to_owned(),
+        page: Some(0),
+        folded: false,
+    }));
+    let lines = rows(
+        &contents,
+        (&Folds::default(), &a_md()),
+        (None, None),
+        (60, 20),
+        (&looks(), 0),
+    );
+    // The edge cell, the indent, the glyph and its space.
+    // Counted in characters: the glyphs take more than a byte.
+    let column = |row: usize| text_of(&lines[row]).chars().position(|c| c == 'x').unwrap();
+    let indents: Vec<usize> = (0..20).map(|row| column(row) - column(0)).collect();
+    assert_eq!(indents[..7], [0, 2, 4, 6, 8, 10, 12]);
+    assert!(
+        indents[7..].iter().all(|&indent| indent == 12),
+        "{indents:?}"
+    );
 }
 
 #[test]

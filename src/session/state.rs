@@ -1860,6 +1860,7 @@ impl State {
             self.realign(&moves, &new);
         }
         self.sidebar.folds.keep(&new.names, &new.contents);
+        self.sidebar.folds.start(&new.names, &new.contents);
         doc!(self).edition = Some(new);
     }
 

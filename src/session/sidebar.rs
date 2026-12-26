@@ -15,8 +15,9 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the entry's key. It is a field of `Sidebar`, kept for
-//! the session, so a file opened again keeps its folds, and pruned for the files
+//! sources have it and the entry's key. `Folds::start` folds, once, the
+//! entries that start folded. It is a field of `Sidebar`, kept for the
+//! session, so a file opened again keeps its folds, and pruned for the files
 //! of an edition that is made again.
 //!
 //! `rows` makes the bar's lines for an area: one for each entry that is listed
@@ -74,6 +75,10 @@ use colors::BarColors;
 
 /// The bar's width in cells, in a window wide enough for it.
 pub(crate) const WIDTH: u16 = 30;
+
+/// The most cells an entry is indented, as that of the sixth level of a
+/// heading under a file: deeper levels stay there.
+const MOST_INDENT: usize = 12;
 
 /// The columns the document keeps at least for the bar to show itself.
 const AUTO_LEAVES: u16 = 80;
@@ -188,6 +193,10 @@ pub(crate) struct Folds {
     /// The keys of the folded entries by file name; a file has no key, so
     /// its entry is `None`. Nested so that a lookup borrows its key.
     folded: BTreeMap<String, BTreeSet<Option<String>>>,
+    /// The keys of the entries that have been folded because they start so.
+    /// Not pruned with `folded`: a list that is not complete yet would lose
+    /// them.
+    started: BTreeMap<String, BTreeSet<Option<String>>>,
 }
 
 impl Folds {
@@ -210,6 +219,19 @@ impl Folds {
                         self.folded.remove(name);
                     }
                 }
+            }
+        }
+    }
+
+    /// Folds the entries of `contents` that start folded, each once for the
+    /// session: one the reader has opened is not folded again when the
+    /// document is read again. `names` are the files' by number.
+    pub(crate) fn start(&mut self, names: &[String], contents: &Contents) {
+        for entry in contents.entries().iter().filter(|entry| entry.folded) {
+            let name = names.get(entry.file).map_or("", String::as_str);
+            let started = self.started.entry(name.to_owned()).or_default();
+            if started.insert(entry.key.clone()) {
+                self.fold(name, entry, true);
             }
         }
     }
@@ -703,7 +725,7 @@ fn shift(entries: &[Entry]) -> usize {
 fn indent(entry: &Entry, shift: usize) -> usize {
     match entry.level {
         0 => 0,
-        level => 2 * (usize::from(level) - 1 + shift),
+        level => (2 * (usize::from(level) - 1 + shift)).min(MOST_INDENT),
     }
 }
 
