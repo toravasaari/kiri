@@ -4,7 +4,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, content};
 use crate::typeset::images::page_links::{LinkFrame, LinkMarks, LinkTarget, PageLink, Piece};
 use crate::typeset::images::size::{LinkFrameBox, LinkPlace};
-use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::images::{ImageKey, Images, Placeholder};
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, PdfPage};
@@ -366,4 +366,64 @@ fn the_cells_of_a_box_end_at_the_edges_of_the_page() {
     // 400 by 200 pixels, and the strip under the page.
     assert_eq!(whole.pieces, [((0, 0), (400, 200))]);
     assert_eq!((whole.columns, whole.rows), (0..40, 0..11));
+}
+
+/// Lays page 1 out at `zoom` with a framed link and `held` to say what the
+/// images hold of its picture, and the frames on it.
+fn frames_with(zoom: u16, held: impl FnOnce(&mut Images, ImageKey)) -> Vec<LinkFrameBox> {
+    let mut inputs = inputs(zoom);
+    set(&mut inputs, 1, vec![framed_link(&[WORD], 3.0)]);
+    let key = key(&inputs, 1);
+    held(&mut inputs.images, key);
+    let (lines, _) = laid(&pages(1), &inputs);
+    assert!(lines.iter().any(|line| line.image.is_some()), "a box");
+    frames(&lines)
+}
+
+fn picture(width: u32, height: u32) -> Source {
+    Source::Raster(image::RgbaImage::new(width, height).into())
+}
+
+#[test]
+fn the_picture_of_the_width_before_has_no_frames() {
+    let old = |images: &mut Images, key| {
+        images.wait(key, Placeholder::Old(picture(400, 200)));
+    };
+    assert_eq!(frames_with(100, old), []);
+}
+
+#[test]
+fn a_page_whose_picture_was_let_go_of_has_no_frames() {
+    let evicted = |images: &mut Images, key: ImageKey| {
+        images.insert(key.clone(), Ok(picture(800, 400)));
+        assert!(images.evict(&key).is_some());
+    };
+    assert_eq!(frames_with(100, evicted), []);
+}
+
+#[test]
+fn a_stand_in_of_a_far_page_has_no_frames() {
+    let mut inputs = inputs(100);
+    set(&mut inputs, 1, vec![framed_link(&[WORD], 3.0)]);
+    drawn(&mut inputs);
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
+        rows: 10,
+    });
+    let (lines, _) = laid(&pages(2), &inputs);
+    assert!(lines[0].stand_in > 0);
+    assert!(lines[0].image.is_none());
+}
+
+#[test]
+fn a_frame_past_the_edge_of_the_page_ends_at_it() {
+    let mut inputs = inputs(100);
+    let past = (525.0, 270.0, 700.0, 330.0);
+    set(&mut inputs, 1, vec![framed_link(&[past], 3.0)]);
+    drawn(&mut inputs);
+    let (lines, _) = laid(&pages(1), &inputs);
+    let boxes: Vec<_> = (frames(&lines).iter())
+        .map(|frame| (frame.at, frame.size))
+        .collect();
+    assert_eq!(boxes, [((700, 360), (100, 40))]);
 }
