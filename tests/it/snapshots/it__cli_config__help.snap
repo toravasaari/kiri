@@ -34,6 +34,12 @@ Options:
           A terminal shows them as a table; a pipe or a file gets one line per theme, with dark or
           light after it.
 
+      --list-formats
+          List the values of --format
+          
+          A terminal shows them as a table; a pipe or a file gets one line per format, with its
+          phrase after it.
+
       --completions <SHELL>
           Write the shell completion script to standard output
           

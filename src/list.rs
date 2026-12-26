@@ -4,6 +4,8 @@
 
 mod code_themes;
 mod emoji;
+mod formats;
 
 pub use code_themes::{code_theme_document, code_theme_lines};
 pub use emoji::{emoji_document, emoji_lines};
+pub use formats::{format_document, format_lines};

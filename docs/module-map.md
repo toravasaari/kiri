@@ -457,6 +457,7 @@ The images a document refers to, and what is loaded of them.
 |---|---|
 | [`code_themes.rs`](../src/list/code_themes.rs) | `kiri --list-code-themes`: the code block themes that the theme file may name. |
 | [`emoji.rs`](../src/list/emoji.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
+| [`formats.rs`](../src/list/formats.rs) | `kiri --list-formats`: the values of `--format`. |
 
 ### [`src/load/`](../src/load/mod.rs)
 

@@ -97,6 +97,12 @@ pub(crate) fn list(real: &Real, cli: &Cli) -> Option<Result<(), Failure>> {
             kiri::list::code_theme_lines(),
             kiri::list::code_theme_document(),
         )
+    } else if cli.list_formats {
+        (
+            "kiri --list-formats",
+            kiri::list::format_lines(),
+            kiri::list::format_document(),
+        )
     } else {
         return None;
     };

@@ -69,21 +69,28 @@ pub struct Cli {
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// emoji.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_code_themes"])]
+    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_code_themes", "list_formats"])]
     pub list_emojis: bool,
 
     /// List the code block themes, for code_theme_dark and code_theme_light
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// theme, with dark or light after it.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis"])]
+    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis", "list_formats"])]
     pub list_code_themes: bool,
+
+    /// List the values of --format
+    ///
+    /// A terminal shows them as a table; a pipe or a file gets one line per
+    /// format, with its phrase after it.
+    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis", "list_code_themes"])]
+    pub list_formats: bool,
 
     /// Write the shell completion script to standard output
     ///
     /// Install it for bash with eval "$(kiri --completions bash)" in
     /// ~/.bashrc, or save it as a file in the shell's completion directory.
-    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw", "list_emojis", "list_code_themes"])]
+    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw", "list_emojis", "list_code_themes", "list_formats"])]
     pub completions: Option<Completions>,
 
     /// With --doctor: the report as Markdown, also in a terminal

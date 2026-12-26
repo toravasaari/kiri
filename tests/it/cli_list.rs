@@ -227,7 +227,7 @@ fn code_themes_are_one_line_each_with_dark_or_light() {
 /// usage error.
 #[test]
 fn each_list_option_conflicts_with_the_other_options() {
-    let lists = ["--list-emojis", "--list-code-themes"];
+    let lists = ["--list-emojis", "--list-code-themes", "--list-formats"];
     for list in lists {
         let mut others: Vec<Vec<&str>> = vec![
             vec!["README.md"],
@@ -252,5 +252,42 @@ fn each_list_option_conflicts_with_the_other_options() {
                 "{list} {other:?}: {stderr}"
             );
         }
+    }
+}
+
+/// `kiri --list-formats` in a pipe: the names `--format` takes, each with
+/// its phrase after a tab, empty when it has none. The table's formats come
+/// first, then the raster image formats this build decodes, by their usual
+/// extension. There is no heading line.
+#[test]
+fn formats_are_one_line_each_with_the_phrase() {
+    let out = list_option("--list-formats", &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.first(), Some(&"markdown\t"), "{stdout}");
+    for expected in [
+        "markdown\t",
+        "text\tthe file as it is, without rendering it",
+        "image\t",
+        "pdf\t",
+        "png\t",
+        "jpg\t",
+        "gif\t",
+        "webp\t",
+    ] {
+        assert!(lines.contains(&expected), "{expected:?} missing: {stdout}");
+    }
+    // Kiri takes these, but this build cannot decode them, and svg is a row
+    // the help leaves out.
+    for left_out in ["avif", "exr", "hdr", "ff", "svg"] {
+        let prefix = format!("{left_out}\t");
+        assert!(
+            !lines.iter().any(|line| line.starts_with(&prefix)),
+            "{left_out} listed: {stdout}"
+        );
+    }
+    for line in lines {
+        assert_eq!(line.split('\t').count(), 2, "{line:?}");
     }
 }
