@@ -311,6 +311,16 @@ fn all_marks_every_link_with_a_thin_frame_by_where_it_goes() {
 }
 
 #[test]
+fn off_marks_no_link_even_where_the_pdf_asks_for_a_frame() {
+    let mut inputs = inputs(100);
+    inputs.link_marks = LinkMarks::Off;
+    set(&mut inputs, 1, vec![framed_link(&[WORD], 3.0)]);
+    drawn(&mut inputs);
+    let (lines, _) = laid(&pages(1), &inputs);
+    assert_eq!(frames(&lines), []);
+}
+
+#[test]
 fn a_page_of_many_pieces_has_no_more_frames_than_the_bound() {
     let mut inputs = inputs(100);
     let link = framed_link(&[WORD; 100], 1.0);

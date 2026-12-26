@@ -170,6 +170,7 @@ fn link_frames(
     (links.iter())
         .filter_map(|link| {
             let (line, colour) = match marks {
+                LinkMarks::Off => return None,
                 LinkMarks::Document => {
                     let frame = link.frame.as_ref()?;
                     let line = (f64::from(frame.width) * scale).round();

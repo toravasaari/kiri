@@ -67,6 +67,9 @@ fn near(link: &PageLink, next: &PageLink) -> bool {
 /// Which frames are drawn on the links of a PDF's page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkMarks {
+    /// No frame of kiri's on a link. A link that the PDF draws from its own
+    /// appearance stream keeps that look.
+    Off,
     /// Those that the PDF asks for, as it asks for them.
     #[default]
     Document,
