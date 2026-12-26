@@ -23,7 +23,8 @@ of the Nerd Fonts project lists its Octicons as MIT.
 
 The colours of highlighted code come from the themes that
 [two-face](https://codeberg.org/CosmicHarper/two-face) packages, which takes
-them from [bat](https://github.com/sharkdp/bat) and adds some of its own.
+them from [bat](https://github.com/sharkdp/bat) and from the default themes of
+[syntect](https://crates.io/crates/syntect).
 kiri offers 28 of them. Each is listed here with the project it comes from
 and its licence, and the licence texts follow the list.
 
