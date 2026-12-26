@@ -2,7 +2,7 @@
 
 use std::process::Output;
 
-use crate::common::{Scratch, command, text};
+use crate::common::{Scratch, command, shown, text};
 
 /// `kiri --list-emojis` with `args`, its output in a pipe.
 fn list(args: &[&str]) -> Output {
@@ -20,8 +20,7 @@ fn list_option(option: &str, args: &[&str]) -> Output {
 #[test]
 fn a_pipe_gets_one_line_per_emoji() {
     let out = list(&[]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let stdout = text(&out.stdout);
+    let stdout = shown(&out);
     assert!(
         stdout
             .lines()
@@ -202,8 +201,7 @@ fn the_list_is_paged_when_paging_is_auto() {
 #[test]
 fn code_themes_are_one_line_each_with_dark_or_light() {
     let out = list_option("--list-code-themes", &[]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let stdout = text(&out.stdout);
+    let stdout = shown(&out);
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines.len(), 28, "{stdout}");
     for expected in [
@@ -281,8 +279,7 @@ fn each_list_option_conflicts_with_the_other_options() {
 #[test]
 fn formats_are_one_line_each_with_the_phrase() {
     let out = list_option("--list-formats", &[]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let stdout = text(&out.stdout);
+    let stdout = shown(&out);
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.first(), Some(&"markdown\t"), "{stdout}");
     for expected in [
@@ -318,8 +315,7 @@ fn formats_are_one_line_each_with_the_phrase() {
 #[test]
 fn languages_are_one_line_each_with_names_and_extensions() {
     let out = list_option("--list-languages", &[]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let stdout = text(&out.stdout);
+    let stdout = shown(&out);
     let lines: Vec<&str> = stdout.lines().collect();
     let rust = lines
         .iter()

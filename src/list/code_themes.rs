@@ -73,13 +73,17 @@ mod tests {
         }
     }
 
-    /// The document has a table row for each bundled theme.
+    /// The document parses into one table with a row for each line: the name
+    /// in the first cell and `dark` or `light` in the second.
     #[test]
-    fn the_document_has_a_row_per_theme() {
-        let rows = code_theme_document()
-            .lines()
-            .filter(|line| line.starts_with("| `"))
-            .count();
-        assert_eq!(rows, crate::typeset::theme::CODE_THEMES.len());
+    fn the_document_has_a_row_per_line() {
+        use crate::typeset::text::plain;
+
+        let tables = crate::list::testing::tables(&code_theme_document());
+        assert_eq!(tables.len(), 1);
+        let rows: Vec<String> = (tables[0].iter())
+            .map(|row| format!("{}\t{}", plain(&row[0]), plain(&row[1])))
+            .collect();
+        assert_eq!(rows, code_theme_lines().lines().collect::<Vec<_>>());
     }
 }
