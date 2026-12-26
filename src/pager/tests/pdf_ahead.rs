@@ -55,24 +55,29 @@ pub(super) fn pages_sized(count: usize, (wide, tall): (f32, f32)) -> Document {
 /// The jobs of the pages of the document, as the frontend's planner makes
 /// them, with no worker.
 pub(super) fn planner<'a>() -> Planner<'a> {
-    Box::new(|planned, _, _, room| match planned.content {
-        Content::Document(document) => (document.blocks.iter())
-            .filter_map(|block| match block {
-                Block::PdfPage(page) => Some(page),
-                _ => None,
+    Box::new(|planned, _, _, room| {
+        let documents: Vec<&Document> = match planned.content {
+            Content::Document(document) => vec![document],
+            Content::Files(files) => files.iter().map(|file| &*file.document).collect(),
+        };
+        (documents.iter().enumerate())
+            .flat_map(|(file, document)| {
+                document.blocks.iter().filter_map(move |block| match block {
+                    Block::PdfPage(page) => Some((planned.first + file, page)),
+                    _ => None,
+                })
             })
-            .map(|page| {
+            .map(|(document, page)| {
                 let key = ImageKey::page(page, room);
                 let ImageKey::Page { width, .. } = key else {
                     unreachable!("a page's key is a page's");
                 };
                 Job {
-                    key: key.in_document(planned.first),
+                    key: key.in_document(document),
                     ..Job::page(page.number, width, None)
                 }
             })
-            .collect(),
-        Content::Files(_) => Vec::new(),
+            .collect()
     })
 }
 
@@ -197,6 +202,21 @@ pub(super) fn drive_files(
 pub(super) fn drive_terminal(
     document: &Document,
     files: Option<&mut dyn SourceFiles>,
+    window: (Inputs, (u16, u16)),
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Fake, Inputs) {
+    let content = (Content::Document(document), None);
+    drive_content(content, files, window, keys, budget, setup, start)
+}
+
+/// [`drive_terminal`] on `content`, which the session of `named` shows, or
+/// that of [`session_for`] when it is `None`.
+pub(super) fn drive_content(
+    (content, named): (Content, Option<Session>),
+    files: Option<&mut dyn SourceFiles>,
     (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
     keys: &[&[u8]],
     budget: Option<usize>,
@@ -215,9 +235,9 @@ pub(super) fn drive_terminal(
         options.image_budget = budget;
     }
     let mut loads = Loads::with(Box::new(runner));
-    let session = session_for(&options);
+    let session = named.unwrap_or_else(|| session_for(&options));
     let mut driver = Driver::new(
-        Content::Document(document),
+        content,
         None,
         session,
         &mut inputs,
