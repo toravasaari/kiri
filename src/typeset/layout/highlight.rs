@@ -336,7 +336,6 @@ pub fn code_languages() -> Vec<CodeLanguage> {
             names: names.into_iter().collect(),
             extensions: extensions.into_iter().collect(),
         })
-        .filter(|language| !(language.names.is_empty() && language.extensions.is_empty()))
         .collect()
 }
 
