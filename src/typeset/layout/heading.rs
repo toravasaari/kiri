@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::{Context, Layout, embed};
 use crate::typeset::images::size::{self, Placement, Shows};
-use crate::typeset::images::{ImageKey, Source, heading_words};
+use crate::typeset::images::{ImageKey, Source, has_marks, heading_words};
 use crate::typeset::inputs::Headings;
 use crate::typeset::model::Inline;
 use crate::typeset::size::TextSize;
@@ -85,6 +85,7 @@ impl Layout<'_> {
             ..*self
         };
         drawing.inlines(content, &style, &mut text);
+        let text = self.marked_text(text);
         let empty = text.is_empty();
         let mut spans = Vec::new();
         if !self.caps.styling {
@@ -178,7 +179,8 @@ impl Layout<'_> {
     /// and its image loaded. A heading too wide for the room wraps as the
     /// sized one does: each line shows the columns of the image that its
     /// words cover. Only when a word alone is wider than the room is the
-    /// whole image shrunk to the room, on one line.
+    /// whole image shrunk to the room, on one line. A heading with hidden
+    /// characters to mark has no image, which would draw them as they are.
     pub(super) fn heading_image(
         &self,
         level: u8,
@@ -191,6 +193,9 @@ impl Layout<'_> {
         }
         let cell = size::cell_size(self.caps);
         let words = heading_words(content);
+        if has_marks(&words, self.marking) {
+            return None;
+        }
         let key = ImageKey::heading_of(level, words.clone(), cell)
             .with_look(self.looks.heading(level))
             .in_document(self.keys);

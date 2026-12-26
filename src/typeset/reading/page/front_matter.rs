@@ -32,6 +32,8 @@ impl Flow<'_> {
                     whole_file: false,
                 };
                 self.code(source, x, width);
+                self.text_is(None);
+                self.notices(source, x, width);
             }
         }
     }

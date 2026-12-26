@@ -177,7 +177,8 @@ pub enum Headings {
 
 /// How the top-level headings are drawn as images, for `headings` and a
 /// terminal with `caps`, in `theme`'s sizes and colours; `None` when they
-/// are not, as with `no_images`.
+/// are not, as with `no_images`. Which of them have hidden characters to mark
+/// is the caller's to add ([`HeadingLook::marking`]).
 pub fn heading_look(
     headings: Headings,
     no_images: bool,
@@ -212,6 +213,7 @@ pub fn heading_look(
     Some(HeadingLook {
         cell,
         levels: [1, 2, 3, 4, 5, 6].map(level),
+        marking: None,
     })
 }
 

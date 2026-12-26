@@ -2,7 +2,7 @@
 //! definitions indented as a list's items are.
 
 use crate::typeset::model::{Block, DefinitionList, Inline};
-use crate::typeset::reading::page::{Flow, Look, block_margins, runs};
+use crate::typeset::reading::page::{Flow, Look, block_margins, marked_runs};
 use crate::typeset::reading::text;
 
 /// The margins above and below a term, from the look's spacing.
@@ -68,8 +68,8 @@ impl Flow<'_> {
             align: self.align(),
             ..text::Look::PLAIN
         };
-        let ink = self.ink(width);
-        let paragraph = text::lay_out(self.fonts, &runs(content, &look, ink), &style, width);
+        let runs = marked_runs(content, &look, self.ink(width), style.color);
+        let paragraph = text::lay_out(self.fonts, &runs, &style, width);
         self.y += self.text(paragraph, x);
     }
 }

@@ -3,6 +3,8 @@ use std::path::Path;
 use super::*;
 use crate::typeset::diagrams::error::DiagramError;
 use crate::typeset::diagrams::request::{Drawn, Request};
+use crate::typeset::images::heading::{CodeLook, LevelLook};
+use crate::typeset::marking::Marking;
 
 /// Draws every language that kiri knows, in a block or in a text.
 struct Everything;
@@ -352,6 +354,55 @@ fn an_inline_formula_is_keyed_as_reading_mode_asks_for_it() {
     assert_eq!(keys, [asked]);
 }
 
+/// Headings drawn as images for cells of 10 by 20 pixels, whose hidden
+/// characters are marked as `marking` says.
+fn look(marking: Option<Marking>) -> HeadingLook {
+    let level = LevelLook {
+        rows: 2,
+        font_px: 30.0,
+        bold: true,
+        italic: false,
+        color: [0; 3],
+        code: CodeLook {
+            color: [0; 3],
+            background: None,
+            padding: false,
+        },
+    };
+    HeadingLook {
+        cell: (10, 20),
+        levels: [level; 6],
+        marking,
+    }
+}
+
+#[test]
+fn a_heading_with_hidden_characters_to_mark_is_not_wanted_as_an_image() {
+    use crate::typeset::inputs::{Bidi::*, HiddenCharacters::*};
+    let of = |source: &str, settings: (_, _)| {
+        let document = crate::typeset::parse::parse(source);
+        let mut wanted = Vec::new();
+        collect_blocks(
+            &document.blocks,
+            (&document.places, &mut Vec::new()),
+            &NoRenderer,
+            (Some(&look(Marking::new(settings.0, settings.1))), false),
+            &mut wanted,
+        );
+        wanted.len()
+    };
+    let turned = "# a \u{202E}b *c*\n";
+    assert_eq!(of(turned, (Mark, On)), 0);
+    assert_eq!(of(turned, (Mark, Off)), 0);
+    // The image would turn text that `bidi` says is not turned.
+    assert_eq!(of(turned, (Keep, Off)), 0);
+    assert_eq!(of(turned, (Keep, On)), 1);
+    // A blank of no width counts in inline code only.
+    assert_eq!(of("# a\u{200B}b `c`\n", (Mark, On)), 1);
+    assert_eq!(of("# ab `c\u{200B}d`\n", (Mark, On)), 0);
+    assert_eq!(of("# Name\n", (Mark, On)), 1);
+}
+
 #[test]
 fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_level() {
     let image = |url: &str| {
@@ -386,14 +437,15 @@ fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_lev
             })
             .collect::<Vec<_>>()
     };
+    let look = look(None);
     assert_eq!(wanted_in(None, &blocks), ["logo.png"]);
     assert_eq!(
-        wanted_in(Some((10, 20)), &blocks),
+        wanted_in(Some(&look), &blocks),
         ["logo.png", "heading 1 (10, 20)"]
     );
     // In a quote, as without the wrapper, a heading is not an image.
     let quoted = [Block::BlockQuote(blocks.to_vec())];
-    assert_eq!(wanted_in(Some((10, 20)), &quoted), ["logo.png"]);
+    assert_eq!(wanted_in(Some(&look), &quoted), ["logo.png"]);
 }
 
 #[test]

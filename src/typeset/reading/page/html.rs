@@ -25,7 +25,8 @@ impl Flow<'_> {
             from,
             ..Run::new(html)
         };
-        let paragraph = text::lay_out(self.fonts, &[run], &style, width);
+        let runs = look.marked_source(run, style.color);
+        let paragraph = text::lay_out(self.fonts, &runs, &style, width);
         self.y += self.text(paragraph, x);
     }
 }

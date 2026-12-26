@@ -6,6 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::typeset::model::Block;
+use crate::typeset::reading::marking::MarkedLook;
 use crate::typeset::reading::octicons;
 use crate::typeset::reading::page::origins::exact;
 use crate::typeset::reading::page::{Flow, Look, PictureAt, Shape};
@@ -63,6 +64,10 @@ impl Flow<'_> {
         // Inline code in it has a chip of its own, if it has one at all.
         let inside = Look {
             chip: look.chip.and(alert.chip),
+            hidden: MarkedLook {
+                behind: alert.tint.or(look.hidden.behind),
+                ..look.hidden
+            },
             ..look
         };
         let mut inner = self.child(&inside, top + pad);
@@ -86,7 +91,8 @@ impl Flow<'_> {
             }),
             ..Run::new(name)
         };
-        let title = text::lay_out(self.fonts, &[name], &style, inner_width - icon_room);
+        let name = inside.marked_text(vec![name], style.color);
+        let title = text::lay_out(self.fonts, &name, &style, inner_width - icon_room);
         let line = title.lines().first().map_or(0.0, |line| line.height);
         let pixels = Rc::new(Pixels::new(octicons::icon(
             kind,

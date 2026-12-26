@@ -62,6 +62,8 @@ pub enum Highlighted {
 pub trait Piece: Sized {
     /// Its text; [`PICTURE`] when it is a picture.
     fn text(&self) -> &str;
+    /// Whether it is inline code or a key, when it is running text.
+    fn is_inline_code(&self) -> bool;
     /// The bytes `bytes` of its text, in its style. Never asked of a picture.
     fn part(&self, bytes: Range<usize>) -> Self;
     /// Adds the text of `next`, in the style of this one.
@@ -154,10 +156,37 @@ impl Marking {
         out
     }
 
+    /// `pieces`, which are all of the running text of a paragraph, a heading
+    /// or the like, with its hidden characters shown as [`Marking::apply`]
+    /// has it.
+    pub fn apply_to_text<P: Piece>(
+        self,
+        pieces: Vec<P>,
+        style: impl Fn(P, Highlighted) -> P,
+    ) -> Vec<P> {
+        let mut code = Vec::new();
+        let mut start = 0;
+        for piece in &pieces {
+            let end = start + piece.text().len();
+            if piece.is_inline_code() {
+                code.push(start..end);
+            }
+            start = end;
+        }
+        // A byte order mark that starts the file is in no inline code.
+        self.apply(pieces, Place::Text { code: &code }, false, style)
+    }
+
+    /// Whether `text`, all of a paragraph or of a line of code, is shown in
+    /// another way than it is written.
+    pub fn changes(self, text: &str, place: Place<'_>, starts_file: bool) -> bool {
+        !self.cuts(text, place, starts_file).is_empty()
+    }
+
     /// Whether `line`, a line of code, is shown in another way than it is
     /// written.
     pub fn changes_code(self, line: &str, starts_file: bool) -> bool {
-        !self.cuts(line, Place::Code, starts_file).is_empty()
+        self.changes(line, Place::Code, starts_file)
     }
 
     /// The text that [`Marking::apply`] makes of `line`, a line of code.
@@ -243,6 +272,9 @@ impl Marking {
 pub fn text_of<P: Piece>(pieces: &[P]) -> String {
     pieces.iter().map(Piece::text).collect()
 }
+
+#[cfg(test)]
+pub(in crate::typeset) mod paths;
 
 #[cfg(test)]
 mod tests;

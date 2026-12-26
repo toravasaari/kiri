@@ -9,6 +9,7 @@ use std::ops::Range;
 use crate::typeset::color::Color;
 use crate::typeset::hidden::Place;
 use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, turned_colors};
+use crate::typeset::reading::page::Look;
 use crate::typeset::reading::text::{Brush, Run};
 
 /// How a page shows hidden characters.
@@ -19,6 +20,9 @@ pub struct MarkedLook {
     /// The colour of the marks and of the message below a code block, which
     /// the background of turned text has a little of. `None` reverses them.
     pub warning: Option<Brush>,
+    /// The tint of the alert that the text is in, if it has one: what the
+    /// text stands on instead of the page.
+    pub behind: Option<Brush>,
 }
 
 /// What marked text stands on: the colour behind it, and the colour of its
@@ -35,6 +39,10 @@ impl Piece for Run {
             Some(_) => PICTURE,
             None => &self.text,
         }
+    }
+
+    fn is_inline_code(&self) -> bool {
+        self.code
     }
 
     fn part(&self, bytes: Range<usize>) -> Self {
@@ -58,9 +66,40 @@ impl Piece for Run {
     }
 }
 
+impl Look {
+    /// What text stands on that has no box of its own.
+    pub(super) fn behind(&self) -> Brush {
+        self.hidden.behind.unwrap_or(self.page)
+    }
+
+    /// `runs`, which are all of the running text of a paragraph, a heading or
+    /// the like in the colour `text`, with its hidden characters marked.
+    pub(super) fn marked_text(&self, runs: Vec<Run>, text: Brush) -> Vec<Run> {
+        let (color, hidden) = (self.behind(), self.hidden);
+        let Some(marking) = hidden.marking else {
+            return runs;
+        };
+        marking.apply_to_text(runs, |run, shown| {
+            // A picture is drawn as it is.
+            match run.picture {
+                Some(_) => run,
+                None => hidden.colored(run, shown, Ground { color, text }),
+            }
+        })
+    }
+
+    /// `run`, which is source in the colour `text` that is shown outside a
+    /// code block, such as raw HTML, with its hidden characters marked as in
+    /// code.
+    pub(super) fn marked_source(&self, run: Run, text: Brush) -> Vec<Run> {
+        let color = self.behind();
+        (self.hidden).code(vec![run], Ground { color, text }, false)
+    }
+}
+
 impl MarkedLook {
-    /// `runs`, which are one line of code on `ground`, with its hidden
-    /// characters marked. `starts_file` says that the line is the first of a
+    /// `runs`, which are code on `ground`, a line of it or several, with its hidden
+    /// characters marked. `starts_file` says that they start a
     /// file.
     pub(super) fn code(self, runs: Vec<Run>, ground: Ground, starts_file: bool) -> Vec<Run> {
         let Some(marking) = self.marking else {

@@ -36,6 +36,7 @@ pub use decode::{
     DEFAULT_MAX_FILE_SIZE, Format, MB, Measured, Source, decode, read_image_as, read_size_as,
 };
 pub use error::ImageError;
+pub(crate) use heading::has_marks;
 #[cfg(test)]
 pub use heading::plain_words;
 pub use heading::{CodeLook, HeadingLook, HeadingWord, LevelLook, draw_heading, heading_words};

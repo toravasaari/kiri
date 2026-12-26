@@ -381,3 +381,140 @@ fn every_token_stays_readable_where_text_is_turned() {
         }
     }
 }
+
+/// The hidden characters of running text on every way it comes to be drawn.
+mod paths {
+    use super::*;
+    use crate::typeset::marking::paths::each_path;
+
+    each_path!(is_marked);
+
+    /// Checks that the text of `source` that turns has a background, and
+    /// that a mark is in the place of the hidden character.
+    fn is_marked(source: &str) {
+        let pages = pages(source, &inputs(kitty(100)));
+        let found = texts(&pages[0], |paragraph| {
+            let of = |is: &dyn Fn(Brush) -> bool| -> String {
+                (paragraph.backgrounds().iter())
+                    .filter(|(_, color)| is(*color))
+                    .map(|(range, _)| &paragraph.text()[range.clone()])
+                    .collect()
+            };
+            let text = paragraph.text().to_owned();
+            let turned = of(&|color| color != WARNING);
+            (text, turned, of(&|color| color == WARNING))
+        });
+        let shown = found.iter().find(|(text, ..)| text.contains('\u{202E}'));
+        let (text, turned, marks) = shown.unwrap_or_else(|| panic!("{found:?}"));
+        assert!(text.contains("x\u{202E}ab\u{202C}y ▯z"), "{text:?}");
+        assert!(turned.contains("\u{202E}ab\u{202C}"), "{turned:?}");
+        assert_eq!(marks, "▯");
+    }
+}
+
+/// The turned and the marked text of the text of `source` that has `with`.
+fn lit(source: &str, inputs: &Inputs, with: char) -> (String, Vec<String>) {
+    let mut found = Vec::new();
+    for parts in pages(source, inputs) {
+        found.extend(texts(&parts, |paragraph| {
+            let marked = (paragraph.backgrounds().iter())
+                .map(|(range, _)| paragraph.text()[range.clone()].to_owned());
+            (paragraph.text().to_owned(), marked.collect())
+        }));
+    }
+    (found.into_iter().find(|(text, _)| text.contains(with))).unwrap()
+}
+
+#[test]
+fn a_control_turns_the_runs_after_it_to_the_end_of_its_paragraph() {
+    let inputs = inputs(kitty(60));
+    let source = format!("xy *q\u{202E}abc* {}\nlast  \nghi\n", "word ".repeat(40));
+    let (_, marked) = lit(&source, &inputs, 'x');
+    let marked = marked.concat();
+    assert!(marked.starts_with("\u{202E}abc word"), "{marked:?}");
+    assert!(marked.ends_with("word last"), "{marked:?}");
+    // It turns over every row it wraps to, and not past the hard break.
+    assert!(rises(&lefts(&source, &inputs, "xyq")));
+    assert!(falls(&lefts(&source, &inputs, "abc")));
+    assert!(rises(&lefts(&source, &inputs, "ghi")));
+    let last = source.find("last").unwrap() - 2;
+    let pages = pages(&source, &inputs);
+    let rows = texts(&pages[0], |paragraph| {
+        let left = |at: usize| paragraph.boxes(at..at + 1)[0];
+        let lit = (paragraph.backgrounds().iter())
+            .flat_map(|(range, _)| paragraph.boxes(range.clone()))
+            .map(|part| part.line)
+            .collect::<std::collections::BTreeSet<usize>>();
+        let (l, a) = (left(last), left(last + 1));
+        (lit.len(), paragraph.lines().len(), l.left > a.left)
+    });
+    let (lit, lines, turned) = rows[0];
+    assert!(lines > 3 && turned, "{rows:?}");
+    // Each row but the one after the hard break.
+    assert_eq!(lit, lines - 1);
+}
+
+#[test]
+fn blanks_of_no_width_are_marked_in_the_inline_code_of_a_page_only() {
+    let source = "a\u{200B}b `c\u{200B}d` e\n";
+    let (text, marked) = lit(source, &inputs(kitty(80)), 'a');
+    assert_eq!(text, "a\u{200B}b c▯d e");
+    assert_eq!(marked, ["▯"]);
+}
+
+#[test]
+fn each_pair_of_the_two_settings_draws_running_text_its_own_way() {
+    use {Bidi::*, HiddenCharacters::*};
+    let of = |settings| {
+        let source = "a\u{202E}*b*\u{202C}\u{E0041}c\n";
+        let (text, marked) = lit(source, &with(kitty(80), settings), 'a');
+        (text, marked.concat())
+    };
+    let own = |text: &str, marked: &str| (text.to_owned(), marked.to_owned());
+    assert_eq!(
+        of((Mark, On)),
+        own("a\u{202E}b\u{202C}▯c", "\u{202E}b\u{202C}▯")
+    );
+    assert_eq!(of((Mark, Off)), own("a▯b▯▯c", "▯▯▯"));
+    assert_eq!(of((Keep, On)), own("a\u{202E}b\u{202C}\u{E0041}c", ""));
+    assert_eq!(of((Keep, Off)), own("ab\u{E0041}c", ""));
+}
+
+#[test]
+fn front_matter_drawn_as_code_has_the_message_of_a_code_block() {
+    let mut inputs = inputs(kitty(80));
+    inputs.front_matter = crate::typeset::inputs::FrontMatterStyle::Code;
+    let texts = all_texts("---\na: b\nc: d\u{202E}e\n---\n", &inputs);
+    let message = "⚠ line 2: characters that turn the text".to_owned();
+    assert!(texts.contains(&message), "{texts:?}");
+}
+
+#[test]
+fn the_reason_that_a_diagram_was_not_drawn_is_marked_on_a_page() {
+    use crate::typeset::images::{ImageError, ImageKey, diagram_look_for};
+    let mut inputs = inputs(kitty(80));
+    let look = diagram_look_for(&inputs.theme, &inputs.caps, true);
+    let key = ImageKey::rendered("mermaid", "graph\n").with_look(look);
+    let error = ImageError::Diagram {
+        name: "diagram".into(),
+        reason: "line 1:\n  a\u{202E}b\u{200B}\nc".into(),
+    };
+    inputs.images.insert(key, Err(error));
+    let (text, marked) = lit("```mermaid\ngraph\n```\n", &inputs, '✗');
+    assert!(text.ends_with("line 1:\n  a\u{202E}b▯\nc"), "{text:?}");
+    assert_eq!(marked, ["\u{202E}b", "▯"]);
+}
+
+#[test]
+fn text_turned_in_a_warning_is_not_on_the_colour_of_inline_code_there() {
+    let source = "> [!WARNING]\n> a `code` \u{202E}turned\u{202C} b\n";
+    let pages = pages(source, &inputs(kitty(80)));
+    let chip = |item: &crate::typeset::reading::page::Item| match &item.shape {
+        Shape::Text {
+            paragraph, chip, ..
+        } => Some((paragraph.backgrounds().first()?.1, (*chip)?)),
+        _ => None,
+    };
+    let (turned, chip) = pages[0].page.items.iter().find_map(chip).unwrap();
+    assert_ne!(turned, chip);
+}

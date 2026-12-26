@@ -15,12 +15,10 @@ impl Layout<'_> {
         // text is the source; shown as code in place of keys and values it
         // shows none of them.
         let code = || {
-            self.code_block(
-                Some(&front_matter.language),
-                &front_matter.source,
-                false,
-                width,
-            )
+            let source = &front_matter.source;
+            let mut lines = self.code_block(Some(&front_matter.language), source, false, width);
+            lines.extend(self.code_notices(source, false, width));
+            lines
         };
         match (self.front_matter, text::front_matter_texts(front_matter)) {
             (FrontMatterStyle::Hide, _) | (_, FrontMatterTexts::None) => Vec::new(),
@@ -76,7 +74,8 @@ impl Numbered<'_, '_> {
 impl Leaves<Content> for Numbered<'_, '_> {
     fn key(&self, number: usize, key: &str) -> Content {
         let span = Span::new(key, self.layout.key_style());
-        Content::Text(vec![span.showing(Self::shown(number, key))])
+        let spans = vec![span.showing(Self::shown(number, key))];
+        Content::Text(self.layout.marked_text(spans))
     }
 
     fn text(&self, number: usize, text: &str) -> Content {
@@ -87,7 +86,8 @@ impl Leaves<Content> for Numbered<'_, '_> {
                 ..Style::default()
             },
         );
-        Content::Text(vec![span.showing(Self::shown(number, text))])
+        let spans = vec![span.showing(Self::shown(number, text))];
+        Content::Text(self.layout.marked_text(spans))
     }
 
     fn empty(&self, number: usize) -> Content {
@@ -112,7 +112,7 @@ impl Leaves<Content> for Numbered<'_, '_> {
             return Content::Code {
                 lines: rows
                     .iter()
-                    .map(|row| vec![row.span(Style::default())])
+                    .map(|row| this.marked_code(vec![row.span(Style::default())], false))
                     .collect(),
                 fill: Style::default(),
             };
@@ -123,7 +123,10 @@ impl Leaves<Content> for Numbered<'_, '_> {
         };
         Content::Code {
             lines: (highlighted.lines.into_iter().zip(&rows))
-                .map(|(line, row)| code::on_background(row.give(line), highlighted.background))
+                .map(|(line, row)| {
+                    let line = code::on_background(row.give(line), highlighted.background);
+                    this.marked_code(line, false)
+                })
                 .collect(),
             fill,
         }

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use crate::typeset::model::Inline;
 use crate::typeset::reading::page::{Look, Picture, Pictures};
-use crate::typeset::reading::text::{InlinePicture, Run, Script};
+use crate::typeset::reading::text::{Brush, InlinePicture, Run, Script};
 use crate::typeset::style::{Origin, Origins};
 use crate::typeset::text::{Cursor, inline_len};
 
@@ -46,6 +46,12 @@ pub(super) fn runs(content: &[Inline], look: &Look, ink: Ink) -> Vec<Run> {
     let mut runs = Vec::new();
     runs_into(&mut runs, content, look, ink);
     runs
+}
+
+/// [`runs`] of `content`, which is all of a paragraph or the like in the
+/// colour `color`, with its hidden characters marked.
+pub(super) fn marked_runs(content: &[Inline], look: &Look, ink: Ink, color: Brush) -> Vec<Run> {
+    look.marked_text(runs(content, look, ink), color)
 }
 
 /// [`runs`], added to `runs`, to its last run when it has the style.

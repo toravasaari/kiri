@@ -256,3 +256,258 @@ fn the_language_label_is_marked_as_code_and_has_no_message_of_its_own() {
         assert_eq!(marks.chars().count(), label.matches('▯').count());
     }
 }
+
+/// Inputs for a page whose colour is known, so that colours mix into it.
+fn on_a_page() -> Inputs {
+    let mut inputs = inputs();
+    inputs.caps.background = Some(PAGE);
+    inputs
+}
+
+const PAGE: Color = Color::Rgb(0x10, 0x12, 0x16);
+
+/// The hidden characters of running text on every way it comes to be drawn.
+mod paths {
+    use super::*;
+    use crate::typeset::marking::paths::each_path;
+
+    each_path!(is_marked);
+
+    /// Checks that the text of `source` that turns has a background that the
+    /// text round it does not have, and that a mark is in the place of the
+    /// hidden character.
+    fn is_marked(source: &str) {
+        let spans = spans(source, &on_a_page());
+        let whole: String = spans.iter().map(|span| span.text.as_str()).collect();
+        assert!(whole.contains("x\u{202E}ab\u{202C}y ▯z"), "{whole:?}");
+        let ground = |letter: char| {
+            let span = spans.iter().rfind(|span| span.text.contains(letter));
+            let style = &span.unwrap().style;
+            (style.bg, style.reverse)
+        };
+        assert_eq!(ground('▯'), (Some(WARNING), false));
+        // On the palette yellow of `<mark>`, which does not mix, reversed.
+        assert_ne!(ground('\u{202E}'), (None, false));
+        assert_eq!(ground('\u{202E}'), ground('\u{202C}'));
+        assert_ne!(ground('\u{202E}'), ground('y'));
+    }
+}
+
+/// The text of `source` that is highlighted as turned.
+fn turned(source: &str, inputs: &Inputs) -> String {
+    let lit = |style: &crate::typeset::style::Style| {
+        let own = [
+            None,
+            Some(WARNING),
+            Some(PAGE),
+            inputs.theme.mark.background,
+        ];
+        style.reverse || !own.contains(&style.bg)
+    };
+    those(&spans(source, inputs), |span| lit(&span.style))
+}
+
+#[test]
+fn a_control_turns_the_text_of_the_inlines_after_it_to_the_end_of_its_paragraph() {
+    // Over a soft wrap, a line break of the source and other styles, and not
+    // past a hard break or into the next paragraph.
+    let words = "word ".repeat(30);
+    let source = format!("a *b\u{202E}c* **d**\n{words}e  \nf\n\ng\n");
+    let found = turned(&source, &on_a_page());
+    let letters: String = found.split(' ').collect();
+    assert_eq!(letters, format!("\u{202E}cd{}e", "word".repeat(30)));
+    // Every row that it wraps to has it.
+    let rows = layout(&parse(&source), &on_a_page());
+    let row = |line: &Line| line.spans.iter().any(|span| span.style.bg.is_some());
+    let lit: Vec<bool> = rows.iter().map(row).collect();
+    assert_eq!(lit, [true, true, true, false, false, false]);
+}
+
+#[test]
+fn blanks_of_no_width_are_marked_in_inline_code_and_keys_only() {
+    let source = "a\u{200B}b `c\u{200B}d` <kbd>e\u{200B}f</kbd> g\u{00AD}h\n";
+    let lines = texts(&layout(&parse(source), &on_a_page()));
+    let text = lines[0].replace('\u{a0}', "");
+    assert_eq!(text, "a\u{200B}b c▯d e▯f g\u{00AD}h");
+}
+
+#[test]
+fn each_pair_of_the_two_settings_shows_running_text_its_own_way() {
+    use {Bidi::*, HiddenCharacters::*};
+    let of = |hidden_characters, bidi| {
+        let inputs = Inputs {
+            hidden_characters,
+            bidi,
+            ..on_a_page()
+        };
+        let source = "a\u{202E}*b*\u{202C}\u{E0041}c\n";
+        let text = texts(&layout(&parse(source), &inputs)).concat();
+        (text, turned(source, &inputs))
+    };
+    let own = |text: &str, turned: &str| (text.to_owned(), turned.to_owned());
+    assert_eq!(
+        of(Mark, On),
+        own("a\u{202E}b\u{202C}▯c", "\u{202E}b\u{202C}")
+    );
+    assert_eq!(of(Mark, Off), own("a▯b▯▯c", ""));
+    assert_eq!(of(Keep, On), own("a\u{202E}b\u{202C}\u{E0041}c", ""));
+    assert_eq!(of(Keep, Off), own("ab\u{E0041}c", ""));
+}
+
+#[test]
+fn without_a_colour_to_mix_running_text_is_reversed_in_the_pages_colours() {
+    let mut colourless = on_a_page();
+    colourless.caps.color = false;
+    // `inputs` does not know the page's colour.
+    for inputs in [colourless, inputs()] {
+        let source = "a \u{202E}b `c` <mark>d</mark> [e](u)\u{202C} f\n";
+        let spans = spans(source, &inputs);
+        let inside = spans.iter().filter(|span| span.style.reverse);
+        let inside: Vec<&Span> = inside.collect();
+        let text: String = inside.iter().map(|span| span.text.as_str()).collect();
+        let text = text.replace(['`', '\u{a0}'], "");
+        assert_eq!(text, "\u{202E}b c d e\u{202C}");
+        let own = |span: &&Span| span.style.fg.is_none() && span.style.bg.is_none();
+        assert!(inside.iter().all(own), "{inside:?}");
+    }
+}
+
+#[test]
+fn text_turned_in_a_warning_does_not_look_like_the_inline_code_there() {
+    let source = "> [!WARNING]\n> a `code` \u{202E}turned\u{202C} b\n";
+    let spans = spans(source, &on_a_page());
+    let ground = |text: &str| {
+        let span = spans.iter().find(|span| span.text.contains(text));
+        span.unwrap().style.bg.unwrap()
+    };
+    assert_ne!(ground("code"), ground("turned"));
+    assert_ne!(ground("turned"), ground(" b"));
+}
+
+#[test]
+fn the_address_written_after_a_link_is_marked() {
+    let mut inputs = on_a_page();
+    inputs.caps.hyperlinks = false;
+    let source = "[a](<http://b/\u{202E}c\u{E0041}>) d\n";
+    let lines = texts(&layout(&parse(source), &inputs));
+    assert_eq!(lines, ["a <http://b/\u{202E}c▯> d"]);
+    // The address does not end what it turns.
+    assert_eq!(turned(source, &inputs), "\u{202E}c> d");
+}
+
+#[test]
+fn the_reason_that_a_diagram_was_not_drawn_is_marked_as_the_code_it_quotes() {
+    use crate::typeset::images::{ImageError, ImageKey, diagram_look_for};
+    let mut inputs = on_a_page();
+    let look = diagram_look_for(&inputs.theme, &inputs.caps, true);
+    let key = ImageKey::rendered("mermaid", "graph\n").with_look(look);
+    let error = ImageError::Diagram {
+        name: "diagram".into(),
+        reason: "line 1:\n  a\u{202E}b\u{200B}\nc".into(),
+    };
+    inputs.images.insert(key, Err(error));
+    let source = "```mermaid\ngraph\n```\n";
+    let lines = texts(&layout(&parse(source), &inputs));
+    let told = lines.iter().position(|line| line.starts_with('✗')).unwrap();
+    assert_eq!(lines[told + 1..], ["a\u{202E}b▯", "c"]);
+}
+
+#[test]
+fn an_error_in_place_of_a_file_is_marked() {
+    use crate::typeset::model::{Block, Document};
+    let error = Block::Error("a\u{202E}b.md: no such file".into());
+    let lines = layout(&Document::new(vec![error]), &on_a_page());
+    let spans = lines.into_iter().flat_map(|line| line.spans);
+    let marked: Vec<Span> = spans.filter(|span| span.style.bg.is_some()).collect();
+    assert_eq!(those(&marked, |_| true), "\u{202E}b.md: no such file");
+}
+
+#[test]
+fn front_matter_shown_as_code_has_the_message_of_a_code_block() {
+    use crate::typeset::inputs::FrontMatterStyle;
+    let inputs = Inputs {
+        front_matter: FrontMatterStyle::Code,
+        ..on_a_page()
+    };
+    let source = "---\na: b\nc: d\u{200B}\u{202E}e\n---\n";
+    let lines = texts(&layout(&parse(source), &inputs));
+    assert_eq!(
+        lines,
+        [
+            "yaml",
+            "a: b",
+            "c: d▯\u{202E}e",
+            "⚠ line 2: characters that turn the text",
+            "⚠ line 2: 1 hidden character"
+        ]
+    );
+}
+
+#[test]
+fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
+    use crate::typeset::images::{ImageKey, Looks, Source};
+    use crate::typeset::inputs::heading_look;
+    use {Bidi::*, HiddenCharacters::*};
+    let mut caps = crate::typeset::reading::testing::kitty(60);
+    caps.text_sizing = false;
+    let drawn = |title: &str, hidden_characters, bidi| {
+        let mut inputs = Inputs {
+            hidden_characters,
+            bidi,
+            ..Inputs::new(caps.clone())
+        };
+        let looks = Looks {
+            headings: heading_look(inputs.headings, false, &inputs.theme, &caps),
+            ..Looks::default()
+        };
+        let image = Source::Text {
+            image: image::RgbaImage::new(40, 40),
+            breaks: Vec::new(),
+            ends: vec![4],
+        };
+        let key = ImageKey::heading(1, title, (10, 20)).with_look(looks.heading(1));
+        inputs.images.insert(key, Ok(image));
+        let lines = layout(&parse(&format!("# {title}\n")), &inputs);
+        lines.iter().any(|line| line.image.is_some())
+    };
+    let turned = "a\u{202E}b";
+    assert!(drawn("ab", Mark, On));
+    assert!(drawn(turned, Keep, On));
+    assert!(!drawn(turned, Mark, On));
+    assert!(!drawn(turned, Mark, Off));
+    assert!(!drawn(turned, Keep, Off));
+}
+
+/// Many paragraphs, lists, quotes and headings with marks.
+fn long() -> String {
+    let words = "wo\u{E0041}rd `c\u{200B}` ".repeat(12);
+    let part = |n: usize| {
+        format!(
+            "## H{n} \u{202E}turned\n\n{words}\u{2067}open\n{words}\n\n- {words}\n- b\n\n\
+             > {words}\n\n<h2 title=\"open>{words}</h2>\n\n"
+        )
+    };
+    (0..60).map(part).collect()
+}
+
+#[test]
+fn a_long_document_with_marks_has_the_rows_it_was_counted_to_have() {
+    use crate::typeset::driver::{Content, laid, laid_measured};
+    use crate::typeset::reading::testing::{inputs as reading, kitty};
+    let document = parse(&long());
+    let content = Content::Document(&document);
+    for inputs in [on_a_page(), reading(kitty(80))] {
+        let counted = laid_measured(content, 0, &inputs);
+        assert_eq!(counted.len(), laid(content, &inputs).len());
+    }
+}
+
+#[test]
+fn running_text_without_styling_is_written_as_it_is() {
+    let source = "# a\u{202E}b\n\nc \u{E0041}d `e\u{200B}f` [g](<u\u{202E}>)\n\n> h\u{2067}i\n";
+    let inputs = Inputs::new(Capabilities::plain(60));
+    assert_eq!(
+        written(source, &inputs),
+        "  # a\u{202E}b\n\n  c \u{E0041}d `e\u{200B}f` g <u\u{202E}>\n\n  > h\u{2067}i\n"
+    );
+}

@@ -1574,6 +1574,36 @@ fn a_search_finds_a_marked_character_by_the_character_it_is() {
 }
 
 #[test]
+fn a_search_finds_a_marked_character_of_running_text() {
+    use crate::typeset::inputs::Bidi;
+    let source = "# He\u{E0041}ad\n\n- one *tw\u{202E}o* `th\u{200B}ree`\n\n\
+                  <h2 title=\"open>f\u{2067}our</h2>\n";
+    let document = parse(source);
+    let texts = DocumentText::new([&document]);
+    for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+        let inputs = Inputs {
+            bidi: Bidi::Off,
+            ..inputs(engine, FrontMatterStyle::Hide)
+        };
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        for term in [
+            "\u{E0041}",
+            "\u{202E}",
+            "\u{200B}",
+            "\u{2067}",
+            "one tw\u{202E}o th\u{200B}r",
+        ] {
+            let found = texts.find(term, false);
+            assert_eq!(found.len(), 1, "{term:?}");
+            assert_eq!(texts.text(&found[0]), term);
+            let parts = map.locate(&stream.lines, &found[0]).unwrap_or_default();
+            assert!(!parts.is_empty(), "{engine:?}: {term:?}");
+        }
+    }
+}
+
+#[test]
 fn an_empty_line_of_code_has_rows_of_its_own() {
     use crate::typeset::parse::file;
     let mut cases = with_empty_lines();

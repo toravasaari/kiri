@@ -125,6 +125,7 @@ pub fn page_look(
         hidden: MarkedLook {
             marking,
             warning: rgb(one.alerts.color(AlertKind::Warning, dark)).filter(|_| caps.color),
+            behind: None,
         },
         size,
         text,

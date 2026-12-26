@@ -2,6 +2,7 @@ use super::*;
 use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
+use crate::typeset::reading::inlines::runs;
 use crate::typeset::reading::text::Script;
 
 /// The drawing the tests ask for, with a cache of its own that nothing
@@ -86,6 +87,7 @@ const LOOK: Look = Look {
     hidden: MarkedLook {
         marking: None,
         warning: Some([0xd2, 0x99, 0x22]),
+        behind: None,
     },
     size: 16.0,
     text: [0xdd; 3],

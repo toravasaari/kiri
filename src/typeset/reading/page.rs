@@ -60,7 +60,7 @@ use crate::typeset::text::{Cursor, own_number};
 use crate::typeset::theme::PixelTable;
 
 use self::list::task;
-use super::inlines::{Ink, push, push_with, runs, runs_into};
+use super::inlines::{Ink, marked_runs, push, push_with, runs_into};
 
 /// The room below a band's content for its scroll bar, in font sizes;
 /// how far its fades reach in from each edge; the scroll bar's thickness
@@ -1246,8 +1246,8 @@ impl<'a> Flow<'a> {
             align: self.align(),
             ..text::Look::PLAIN
         };
-        let ink = self.ink(width);
-        text::lay_out(self.fonts, &runs(content, self.look, ink), &style, width)
+        let runs = marked_runs(content, self.look, self.ink(width), color);
+        text::lay_out(self.fonts, &runs, &style, width)
     }
 }
 

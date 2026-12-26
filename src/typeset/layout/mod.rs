@@ -196,6 +196,7 @@ impl Derived {
             zoom: *zoom,
             link_marks: *link_marks,
             marking: inputs.marking(),
+            behind: None,
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -583,6 +584,9 @@ pub(crate) struct Layout<'a> {
     link_marks: LinkMarks,
     /// How the characters that turn or hide text are marked, if they are.
     marking: Option<Marking>,
+    /// The background of the alert that the blocks laid out are in, if it has
+    /// one: what their text is on instead of the page.
+    behind: Option<Color>,
 }
 
 /// Where the block being laid out is, and the table that records the
@@ -720,7 +724,8 @@ impl Layout<'_> {
                         None => span,
                     };
                     start += raw.len();
-                    lines.extend(split(&[span], width).into_iter().map(Line::new));
+                    let spans = self.marked_source(vec![span]);
+                    lines.extend(split(&spans, width).into_iter().map(Line::new));
                 }
                 lines
             }
@@ -741,10 +746,10 @@ impl Layout<'_> {
     /// colour, wrapped to `width`: a file that cannot be shown, and an
     /// image file that failed to load.
     pub(super) fn error_lines(&self, message: &str, width: usize) -> Vec<Line> {
-        let spans = [Span::new(
+        let spans = self.marked_text(vec![Span::new(
             &format!("✗ {message}"),
             self.style(Style::fg(self.look.error)),
-        )];
+        )]);
         wrap(&spans, width).into_iter().map(Line::new).collect()
     }
 
@@ -791,6 +796,8 @@ impl Layout<'_> {
                 push_span(&mut spans, span);
             }
         }
+        // The summary as it is drawn, on one line, is what a control turns.
+        let spans = self.marked_text(spans);
         wrap(&spans, width).into_iter().map(Line::new).collect()
     }
 
@@ -820,7 +827,7 @@ impl Layout<'_> {
             ..*self
         };
         drawing.inlines(content, style, &mut spans);
-        embed::lines(self, &spans, width)
+        embed::lines(self, &self.marked_text(spans), width)
     }
 
     /// A code block drawn as a diagram, when it was.
@@ -866,7 +873,8 @@ impl Layout<'_> {
     /// `text` in `style` as lines below the code block of `width` cells, or
     /// below the code of a whole file, `whole_file`, which has no box:
     /// each line of it wrapped on its own and keeping its indent, such as a
-    /// pointer to the column of a mistake in the line above.
+    /// pointer to the column of a mistake in the line above. Hidden
+    /// characters are marked as in code, which the text may quote.
     fn below_code_message(
         &self,
         text: &str,
@@ -879,7 +887,7 @@ impl Layout<'_> {
         for line in text.lines() {
             let text = line.trim_start();
             let own = (line.len() - text.len()).min(max.saturating_sub(1));
-            let spans = [Span::new(text, style.clone())];
+            let spans = self.marked_source(vec![Span::new(text, style.clone())]);
             for mut spans in wrap(&spans, max - own) {
                 if indent + own > 0 {
                     spans.insert(0, Span::new(&" ".repeat(indent + own), Style::default()));

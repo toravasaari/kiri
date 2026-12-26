@@ -235,7 +235,8 @@ impl Flow<'_> {
     }
 
     /// Lays `message` out in `color` below a code block at `x`, `width`
-    /// pixels wide.
+    /// pixels wide. Hidden characters are marked as in code, which the
+    /// message may quote.
     fn below_code(&mut self, message: &str, color: Brush, x: f32, width: f32) {
         self.y += 0.5 * self.look.size;
         let style = text::Look {
@@ -244,13 +245,14 @@ impl Flow<'_> {
             color,
             ..text::Look::PLAIN
         };
-        let paragraph = text::lay_out(self.fonts, &[Run::new(message)], &style, width);
+        let runs = self.look.marked_source(Run::new(message), color);
+        let paragraph = text::lay_out(self.fonts, &runs, &style, width);
         self.y += self.text(paragraph, x);
     }
 
     /// Lays out which characters are marked in the code block `source`, below
     /// it, in the colour of the highlight; nothing when none are.
-    fn notices(&mut self, source: Source, x: f32, width: f32) {
+    pub(super) fn notices(&mut self, source: Source, x: f32, width: f32) {
         let hidden = self.look.hidden;
         let Some(marking) = hidden.marking else {
             return;
@@ -462,7 +464,7 @@ impl Flow<'_> {
     /// What the text of a code block in the colour `text` stands on.
     fn ground(&self, text: Brush) -> Ground {
         Ground {
-            color: self.look.code_block.unwrap_or(self.look.page),
+            color: self.look.code_block.unwrap_or(self.look.behind()),
             text,
         }
     }

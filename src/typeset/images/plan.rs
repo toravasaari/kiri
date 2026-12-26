@@ -11,7 +11,7 @@ use crate::typeset::diagrams::renderer::{NoRenderer, Renderer};
 use crate::typeset::diagrams::request::INLINE_FORMULA;
 use crate::typeset::images::decode::Source;
 use crate::typeset::images::error::ImageError;
-use crate::typeset::images::heading::{HeadingWord, heading_words};
+use crate::typeset::images::heading::{HeadingLook, HeadingWord, has_marks, heading_words};
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::options::{Looks, Part};
 use crate::typeset::images::store::Images;
@@ -33,7 +33,7 @@ pub(crate) fn plan<'p>(
     looks: &Looks,
     mut kept: Option<&mut Images>,
 ) -> (Vec<(usize, Wanted<'p>)>, Vec<Option<Outcome>>) {
-    let headings = looks.headings.map(|look| look.cell);
+    let headings = looks.headings.as_ref();
     let mut wanted = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         let blocks = wanted_by(part, renderer, headings, part.inline_images);
@@ -57,7 +57,7 @@ pub(crate) fn plan<'p>(
 fn wanted_by<'p>(
     part: &Part<'p>,
     renderer: &dyn Renderer,
-    headings: Option<(u16, u16)>,
+    headings: Option<&HeadingLook>,
     inline: bool,
 ) -> Vec<Wanted<'p>> {
     let mut wanted = Vec::new();
@@ -94,7 +94,7 @@ pub(crate) fn inline_keys(
 ) -> HashSet<ImageKey> {
     let mut found = HashSet::new();
     for part in parts.iter().filter(|part| part.inline_images) {
-        let headings = looks.headings.map(|look| look.cell);
+        let headings = looks.headings.as_ref();
         let walk = |inline: bool| {
             let mut counts: std::collections::HashMap<ImageKey, usize> = Default::default();
             for image in wanted_by(part, renderer, headings, inline) {
@@ -191,13 +191,13 @@ impl Wanted<'_> {
 /// text, so they are not loaded at all, unless `inline`, as reading mode
 /// draws them where they stand in the text. With `headings`, the headings
 /// among `blocks` and in the details blocks among them, which layout
-/// takes as top level, are wanted as images too, drawn for cells of that
-/// many pixels.
+/// takes as top level, are wanted as images too, drawn for the cells of that
+/// look, but for those with hidden characters to mark, which are text.
 fn collect_blocks<'a>(
     blocks: &'a [Block],
     (places, path): (&SourceMap, &mut Vec<usize>),
     renderer: &dyn Renderer,
-    (headings, inline): (Option<(u16, u16)>, bool),
+    (headings, inline): (Option<&HeadingLook>, bool),
     wanted: &mut Vec<Wanted<'a>>,
 ) {
     for (index, block) in blocks.iter().enumerate() {
@@ -241,12 +241,15 @@ fn collect_blocks<'a>(
                 source: Cow::Borrowed(code),
                 line: places.line(path).unwrap_or(0),
             }),
-            Block::Heading { level, content, .. } if let Some(cell) = headings => {
-                wanted.push(Wanted::Heading {
-                    level: *level,
-                    words: heading_words(content),
-                    cell,
-                });
+            Block::Heading { level, content, .. } if let Some(look) = headings => {
+                let words = heading_words(content);
+                if !has_marks(&words, look.marking) {
+                    wanted.push(Wanted::Heading {
+                        level: *level,
+                        words,
+                        cell: look.cell,
+                    });
+                }
                 if inline {
                     inline_images(content, renderer, wanted);
                 }

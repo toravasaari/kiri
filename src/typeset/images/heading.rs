@@ -4,8 +4,10 @@
 //! last word that fits.
 
 use crate::typeset::fonts::Fonts;
+use crate::typeset::hidden::Place;
 use crate::typeset::images::svg::{Svg, decode_svg};
 use crate::typeset::images::{ImageError, Source};
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Image, Inline};
 
 /// How the headings of each level are drawn, resolved from the theme and
@@ -16,6 +18,9 @@ pub struct HeadingLook {
     pub cell: (u16, u16),
     /// The look of each level, `h1` first.
     pub levels: [LevelLook; 6],
+    /// How hidden characters are marked, if they are: a heading that has
+    /// marks is not drawn as an image.
+    pub marking: Option<Marking>,
 }
 
 impl HeadingLook {
@@ -115,6 +120,28 @@ pub fn heading_words(content: &[Inline]) -> Vec<HeadingWord> {
         new = false;
     }
     words
+}
+
+/// Whether the heading of `words` has characters that `marking` marks or
+/// leaves out, or text that it highlights. An image of the words would draw
+/// all of them as they are, so such a heading is drawn as text.
+pub(crate) fn has_marks(words: &[HeadingWord], marking: Option<Marking>) -> bool {
+    let Some(marking) = marking else {
+        return false;
+    };
+    let mut text = String::new();
+    let mut code = Vec::new();
+    for word in words {
+        if !text.is_empty() && !word.glued {
+            text.push(' ');
+        }
+        let start = text.len();
+        text.push_str(&word.text);
+        if word.code.is_some() {
+            code.push(start..text.len());
+        }
+    }
+    marking.changes(&text, Place::Text { code: &code }, false)
 }
 
 /// What a character of a heading is in: the inline code or key, and

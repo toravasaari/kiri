@@ -358,6 +358,7 @@ mod tests {
             headings: Some(HeadingLook {
                 cell: (10, 20),
                 levels,
+                marking: None,
             }),
             ..Looks::default()
         }
