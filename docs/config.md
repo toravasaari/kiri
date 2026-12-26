@@ -738,9 +738,10 @@ past its last row, not at all when you click a heading that shows. When the
 list is longer than the bar, a scroll bar at its right edge shows where you
 are in it.
 
-For a PDF the bar lists its bookmarks, and marks the one whose page the status
-line shows. The bookmarks that the PDF keeps closed start folded. A PDF without
-bookmarks has no bar. A long list comes a part at a time while the bar shows,
+For a PDF the bar lists its bookmarks, and marks the last one at or before the
+page the status line shows, or the one you jumped to until you move. The
+bookmarks that the PDF keeps closed start folded. A PDF without bookmarks has
+no bar. A long list comes a part at a time while the bar shows,
 with `…` as its last row until it is whole. If the bookmarks take long to read,
 `auto` leaves the bar closed, and `T` or `t` opens it.
 
