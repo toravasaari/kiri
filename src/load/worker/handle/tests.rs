@@ -18,6 +18,7 @@ fn rules() -> Rules {
     Rules {
         open: Duration::from_secs(2),
         page: Duration::from_secs(2),
+        outline: Duration::from_secs(2),
         unwanted: Duration::from_millis(200),
         mark: usize::MAX,
     }
@@ -1158,6 +1159,7 @@ fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first
     fake.end();
 }
 
+mod outline;
 mod versions_props;
 
 #[test]

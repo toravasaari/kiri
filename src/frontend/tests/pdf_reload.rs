@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::pdf::{drawn_in, drawn_width, drawn_width_in};
 use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
-use crate::frontend::sim::{Sim, drawing, pages_answer};
+use crate::frontend::sim::{NO_OUTLINE, Sim, drawing, pages_answer, requests};
 use crate::images::{ImageError, Source};
 use crate::present::seen::Seen;
 use crate::session::settings::InitialLoad;
@@ -27,7 +27,8 @@ fn reopening(dir: &Scratch, later: &str) -> String {
     let counter = format!("{}/opens", dir.display());
     format!(
         "n=$(cat '{counter}' 2>/dev/null || echo 0); echo $((n + 1)) > '{counter}'; \
-         if [ $n = 0 ]; then {first}; else {later}; fi; cat > /dev/null",
+         if [ $n = 0 ]; then {first}; else {later}; fi; {requests}",
+        requests = requests(NO_OUTLINE, ":"),
         first = pages_answer(&FIRST),
     )
 }

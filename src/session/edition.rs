@@ -45,7 +45,7 @@ pub(crate) struct Edition {
     /// The links and the embeds of the documents: what Tab stops at.
     pub(crate) targets: Targets,
     /// The headings of the documents, with each file above its own when
-    /// several are shown.
+    /// several are shown, or the bookmarks of a PDF.
     pub(crate) contents: Contents,
     /// The name each file is shown by, as the session's sources have it: what
     /// keeps a file's folds in the contents bar through a reopened view.
@@ -85,7 +85,13 @@ impl Edition {
                 })
                 .collect(),
             versions: versions(content, session, view),
-            contents: contents(names.into_iter().zip(documents.iter().copied()), &targets),
+            contents: match content {
+                Content::Document(Document {
+                    outline: Some(outline),
+                    ..
+                }) => Contents::listed(outline.entries.iter().cloned(), outline.more),
+                _ => contents(names.into_iter().zip(documents.iter().copied()), &targets),
+            },
             targets,
             text: DocumentText::new(documents),
             hashes,

@@ -37,7 +37,6 @@ use crate::images::{
     Source, Stamps, reload_in_background,
 };
 use crate::load::watch::{Reloaded, SourceFiles};
-use crate::load::worker::handle::Pages;
 use crate::load::worker::share::Share;
 use crate::session::loading::Need;
 use crate::session::look::Look;
@@ -56,7 +55,7 @@ use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
 use super::open::{finish_text, parse_options};
-use super::pdf;
+use super::pdf::{self, Reopened};
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -599,7 +598,7 @@ pub(crate) struct PlatformFiles<'a> {
     pub(crate) opening: Option<Option<Look>>,
     /// The open of a PDF read again that has come, and how its file looked
     /// when the reread began, until [`SourceFiles::answered`] takes it.
-    pub(crate) opened: Option<(Option<Look>, Result<Pages, String>)>,
+    pub(crate) opened: Option<(Option<Look>, Reopened)>,
 }
 
 impl SourceFiles for PlatformFiles<'_> {
@@ -628,7 +627,7 @@ impl SourceFiles for PlatformFiles<'_> {
                 continue;
             }
             let opened = match answered.answer {
-                Ok(answer) => (answer.get::<Result<Pages, String>>().cloned())
+                Ok(answer) => (answer.get::<Reopened>().cloned())
                     .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
                 Err(error) => Err(error.to_string()),
             };
@@ -648,7 +647,11 @@ impl SourceFiles for PlatformFiles<'_> {
         let Some((look, opened)) = self.opened.take() else {
             return (None, Reloaded::Failed("no reread is waiting".to_owned()));
         };
-        let opened = opened.and_then(|pages| Ok((pdf::pages_document(&pages)?, pages)));
+        let opened = opened.and_then(|(pages, outline)| {
+            let mut document = pdf::pages_document(&pages)?;
+            document.outline = Some(outline);
+            Ok((document, pages))
+        });
         let (document, pages) = match opened {
             Ok(opened) => opened,
             Err(why) => return (look, Reloaded::Failed(why)),

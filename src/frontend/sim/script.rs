@@ -803,9 +803,40 @@ pub(crate) fn three_pages() -> String {
 }
 
 /// The script of a fake worker that answers any open with pages of `sizes`
-/// in points and then waits for its input to end.
+/// in points, has no outline, and then waits for its input to end.
 pub(crate) fn opening(sizes: &[(f32, f32)]) -> String {
-    format!("{}; cat > /dev/null", pages_answer(sizes))
+    format!("{}; {}", pages_answer(sizes), requests(NO_OUTLINE, ":"))
+}
+
+/// The shell command that answers a slice of an outline of no entries.
+pub(crate) const NO_OUTLINE: &str = "printf 'OUTLINE 0 0 whole\\n'";
+
+/// The shell loop that takes a fake worker's requests, after the answer to
+/// its open, until its input ends: it does `outline` for a slice of the
+/// outline, from the entry `$number`, and `page` for the page `$number`,
+/// `$width` pixels wide.
+pub(crate) fn requests(outline: &str, page: &str) -> String {
+    format!(
+        r#"while read -r request number width; do
+             case $request in
+               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
+               outline) {outline} ;;
+               page) {page} ;;
+             esac
+           done"#
+    )
+}
+
+/// The shell command that answers a slice of an outline with `entries`, each
+/// its level, `folded` or `open`, its page from 1 or `-`, and its title, and
+/// then whether it is `whole` or there is `more`.
+pub(crate) fn outline_answer(entries: &[&str], rest: &str) -> String {
+    let lines: String = entries.iter().map(|entry| format!("{entry}\\n")).collect();
+    let length: usize = entries.iter().map(|entry| entry.len() + 1).sum();
+    format!(
+        "printf 'OUTLINE {length} {} {rest}\\n{lines}'",
+        entries.len()
+    )
 }
 
 /// The shell command that writes the answer to an open of pages of `sizes`.
@@ -819,20 +850,13 @@ pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
 /// answers each page it is asked for with a black picture, after the shell
 /// commands `note`, which have the page's number in `$number`.
 pub(crate) fn drawing(sizes: &[(f32, f32)], note: &str) -> String {
-    format!(
-        r#"{}
-           while read -r request number width; do
-             case $request in
-               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
-               page)
-                 {note}
-                 bytes=$((4*width))
-                 printf 'RGBA %d %d 1\n' $bytes $width
-                 head -c $bytes /dev/zero ;;
-             esac
-           done"#,
-        pages_answer(sizes)
-    )
+    let page = format!(
+        r#"{note}
+           bytes=$((4*width))
+           printf 'RGBA %d %d 1\n' $bytes $width
+           head -c $bytes /dev/zero"#
+    );
+    format!("{}\n{}", pages_answer(sizes), requests(NO_OUTLINE, &page))
 }
 
 /// The shell command of [`drawing`] that writes, before page 1, 2 or 3, the

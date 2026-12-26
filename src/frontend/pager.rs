@@ -38,6 +38,7 @@ use super::loads::{
     Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
     load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
+use super::pdf;
 use super::print::{Held, print_alone, print_pdf_pages};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told, told_line};
@@ -262,6 +263,16 @@ pub(super) fn page_files(
         files.push(crate::typeset::model::File { name, document });
     }
     let one = files.len() == 1;
+    // Printed pages have no contents bar, so the outline is read only where
+    // the pager surely opens; before the pages, which take the worker longer.
+    if let Some(worker) = &pdf {
+        let document = &files[0].document;
+        let parts = [part(document, origins[0].as_deref(), 0)];
+        let content = Content::Document(document);
+        if surely_paged(context, content, &parts, settings, adjusted, inputs) {
+            files[0].document.outline = Some(pdf::first_outline(worker));
+        }
+    }
     // The pager's status line names a lone file, and each of several, after
     // its source in the session.
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
