@@ -91,4 +91,32 @@ mod tests {
             );
         }
     }
+
+    /// The document parses into one table with a row for each line, and each
+    /// row's first cell is the line's name, as a code span.
+    #[test]
+    fn the_document_has_a_row_per_line() {
+        use crate::typeset::model::{Block, Inline};
+
+        let blocks = crate::typeset::parse::parse(&format_document()).blocks;
+        let tables: Vec<_> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Table(table) => Some(table),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tables.len(), 1);
+        let rows = tables[0].rows(0..tables[0].row_count()).into_owned();
+        let lines = format_lines();
+        assert_eq!(rows.len(), lines.lines().count());
+        for (row, line) in rows.iter().zip(lines.lines()) {
+            let name = line.split('\t').next().unwrap();
+            let first = &row[0];
+            assert!(
+                matches!(first.as_slice(), [Inline::Code(code)] if code == name),
+                "{first:?} for {name}"
+            );
+        }
+    }
 }

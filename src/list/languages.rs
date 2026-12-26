@@ -85,4 +85,54 @@ mod tests {
             );
         }
     }
+
+    /// The document parses into one table with a row for each line: the
+    /// language in the first cell, and its names and extensions as code spans
+    /// in the next two.
+    #[test]
+    fn the_document_has_a_row_per_line() {
+        use crate::typeset::model::{Block, Inline};
+
+        fn text(cell: &[Inline]) -> String {
+            cell.iter()
+                .map(|inline| match inline {
+                    Inline::Text(text) | Inline::Code(text) => text.as_str(),
+                    _ => "",
+                })
+                .collect()
+        }
+        fn codes(cell: &[Inline]) -> Vec<&str> {
+            cell.iter()
+                .filter_map(|inline| match inline {
+                    Inline::Code(code) => Some(code.as_str()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        let blocks = crate::typeset::parse::parse(&language_document()).blocks;
+        let tables: Vec<_> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Table(table) => Some(table),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tables.len(), 1);
+        let rows = tables[0].rows(0..tables[0].row_count()).into_owned();
+        let lines = language_lines();
+        assert_eq!(rows.len(), lines.lines().count());
+        for (row, line) in rows.iter().zip(lines.lines()) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(text(&row[0]), fields[0], "{line:?}");
+            let names: Vec<&str> = fields[1]
+                .split(' ')
+                .filter(|name| !name.is_empty())
+                .collect();
+            let extensions: Vec<&str> =
+                fields[2].split(' ').filter(|ext| !ext.is_empty()).collect();
+            assert_eq!(codes(&row[1]), names, "{line:?}");
+            assert_eq!(codes(&row[2]), extensions, "{line:?}");
+        }
+    }
 }
