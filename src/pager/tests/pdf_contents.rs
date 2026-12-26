@@ -27,7 +27,7 @@ fn listed(preview: bool, typed: &[&[u8]]) -> Vec<Seen> {
     let runner = Expecting::default();
     let mut terminal = Fake::new(120, ROWS, &keys);
     arriving(&mut terminal, &runner);
-    let mut options = Options {
+    let options = Options {
         planner: Some(planner()),
         ..Options::new(SearchCase::Smart)
     };

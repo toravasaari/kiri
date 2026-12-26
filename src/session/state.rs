@@ -1594,11 +1594,10 @@ impl State {
                 // A click on the contents bar is its own; the sideways wheel
                 // does nothing there. A pointer in no area goes to the
                 // document, with the window's cell.
-                let effects = match (action, under) {
+                return Ok(match (action, under) {
                     (Action::Click { .. }, Some(under)) => self.click_bar(under, layout),
                     _ => Vec::new(),
-                };
-                return Ok(effects);
+                });
             }
             Action::Click { column, row } => {
                 // A click in the document chooses it; a view kept for Escape
