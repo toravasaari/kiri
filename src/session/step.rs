@@ -298,11 +298,24 @@ pub(crate) enum Effect {
     /// Fit the columns of the long tables of the document, once it is read,
     /// to all their rows: the next layout's widths come from them.
     Widths,
-    /// Make the layout again, with the same lines when `reuse`.
-    Relayout { reuse: bool },
+    /// Make the layout again, with `lines`.
+    Relayout { lines: Lines },
     /// Open a Markdown file as a view over the top one, or go back to a
     /// view below, between layouts.
     Turn(Turn),
+}
+
+/// The lines of the layout that follows one that ended.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lines {
+    /// The same lines.
+    Same,
+    /// New lines for the files whose pictures came or went, or whose pages
+    /// near the view are others, and the same lines for the rest.
+    Pictures,
+    /// New lines.
+    #[default]
+    Anew,
 }
 
 impl Effect {
@@ -421,7 +434,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
 fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
     let status = &pager.layout.status;
     if pager.state.bar_columns(status.width) != status.contents {
-        return finish(pager, vec![Effect::Relayout { reuse: false }]);
+        return finish(pager, vec![Effect::Relayout { lines: Lines::Anew }]);
     }
     pager.state.settle_bar(pager.layout);
     pager.pending.again = true;
@@ -583,7 +596,7 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         };
         match effects.iter().position(Effect::ends) {
             Some(at) if effects.iter().any(closes) => effects.insert(at, Effect::AskPlace),
-            _ => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
+            _ => effects.extend([Effect::AskPlace, Effect::Relayout { lines: Lines::Same }]),
         }
     }
     // The place in the document is kept as a place, not as lines, for any
@@ -647,7 +660,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     if pager.state.settling.is_some_and(|end| now >= end) {
         pager.state.settling = None;
         pager.state.document_mut().next.keep_top = true;
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     }
     // Keys that moved the view start the rest again; with none, the check
@@ -662,7 +675,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         && Some(new) != pager.cells
     {
         effects.push(Effect::SetCells(new));
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     } else {
         effects.push(Effect::PollWatches);
@@ -755,7 +768,7 @@ fn settle(pager: &mut Pager, effects: &mut Vec<Effect>) {
     if pager.pending.bands || refreshed {
         // The same lines, with the band shown anew.
         pager.state.document_mut().next.keep_top = true;
-        effects.extend(finish(pager, vec![Effect::Relayout { reuse: true }]));
+        effects.extend(finish(pager, vec![Effect::Relayout { lines: Lines::Same }]));
     } else {
         effects.push(Effect::PollLoads);
     }
@@ -765,7 +778,8 @@ fn settle(pager: &mut Pager, effects: &mut Vec<Effect>) {
 /// first, keeps its top line.
 fn loaded(pager: &mut Pager) -> Vec<Effect> {
     pager.state.document_mut().next.keep_top = true;
-    finish(pager, vec![Effect::Relayout { reuse: false }])
+    let lines = Lines::Pictures;
+    finish(pager, vec![Effect::Relayout { lines }])
 }
 
 /// The last turn: if the window changed size the layout ends, and
@@ -789,7 +803,7 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         if pager.run.wants_place() {
             effects.push(Effect::AskPlace);
         }
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     }
     // The view came near a far page of a PDF, which is only stand-in lines:
@@ -850,7 +864,7 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             pager.state.document_mut().animation.reset();
         }
     }
-    vec![Effect::Relayout { reuse: false }]
+    vec![Effect::Relayout { lines: Lines::Anew }]
 }
 
 /// The effects of `keys`, read at `now`, in the order of the keys. A key
@@ -874,7 +888,7 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
         if effects.last().is_some_and(Effect::ends) {
             // A layout that ends with the same lines, as the help's does,
             // stops what plays before it ends: the next one draws first.
-            if let Some(Effect::Relayout { reuse: true }) = effects.last()
+            if let Some(Effect::Relayout { lines: Lines::Same }) = effects.last()
                 && let Some(stop) = animate(pager, now)
             {
                 effects.insert(effects.len() - 1, stop);

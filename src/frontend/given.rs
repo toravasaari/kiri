@@ -359,5 +359,5 @@ pub(super) fn drawn(
 /// The image file `name` among several, as a file to render.
 pub(super) fn image_file(name: String) -> crate::typeset::model::File {
     let document = Document::new(vec![Block::ImageFile(name.clone())]);
-    crate::typeset::model::File { name, document }
+    crate::typeset::model::File::new(name, document)
 }

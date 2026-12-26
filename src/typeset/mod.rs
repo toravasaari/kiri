@@ -19,6 +19,7 @@ pub mod facts;
 pub mod fonts;
 pub mod grid;
 pub mod images;
+mod in_place;
 pub mod input;
 pub mod inputs;
 pub mod laid;

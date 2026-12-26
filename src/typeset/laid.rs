@@ -137,6 +137,12 @@ impl Laid {
         }
     }
 
+    /// Notes that lines were laid out in the place of others, not as many:
+    /// the map is made again when it is asked.
+    pub(crate) fn remade(&mut self) {
+        self.map = OnceCell::new();
+    }
+
     /// What the layout in steps keeps, when it is one.
     pub(crate) fn progress(&self) -> Option<&Progress> {
         self.progress.as_ref()
@@ -172,8 +178,8 @@ impl Laid {
             return;
         };
         progress.restart(&mut self.lines, content, line);
-        // The map is of the lines that were, and is made again when asked.
-        self.map = OnceCell::new();
+        // The map is of the lines that were.
+        self.remade();
     }
 
     /// `Laid::restart` for a layout of the cell layout taken back to the

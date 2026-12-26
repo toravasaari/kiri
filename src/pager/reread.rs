@@ -33,7 +33,7 @@ use crate::present::output::Writer;
 use crate::session::loading;
 use crate::session::sources::Reread;
 use crate::session::state::{State, Waiting};
-use crate::session::step::{Effect, Msg, Pager, Reply, step};
+use crate::session::step::{Effect, Lines, Msg, Pager, Reply, step};
 use crate::typeset::driver::Content;
 use crate::typeset::images::{ImageKey, Placeholder};
 
@@ -49,11 +49,14 @@ impl Origin<'_, '_> {
         if state.rereading == Waiting::Asked && files.answer_came(self.loads) {
             state.rereading = Waiting::Came;
         }
-        if let Some(read) = files.outline_came(self.loads) {
+        // The outline is the base view's ([`State::outline_wanted`]), whose
+        // first document is numbered 0.
+        let base = 0;
+        if let Some(read) = files.outline_came(base, self.loads) {
             state.outline_came(read);
         }
         if let Some(from) = state.outline_wanted(pager.layout.status.width) {
-            files.read_outline(from, self.loads);
+            files.read_outline(base, from, self.loads);
         }
     }
 }
@@ -175,7 +178,7 @@ impl Closed {
     /// The layout as it ends when the files answer a reread later: the same
     /// lines go on being shown.
     pub(super) fn waits(mut self) -> Self {
-        self.end.reuse = true;
+        self.end.lines = Lines::Same;
         self
     }
 }

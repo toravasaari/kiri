@@ -36,7 +36,7 @@ use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
-use crate::session::step::{Effect, Run};
+use crate::session::step::{Effect, Lines, Run};
 use crate::session::view::{Anchor, Motion, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
@@ -670,7 +670,7 @@ impl State {
             Some(Action::Help) => {
                 self.deck.open(Card::help(self.help_topic(layout)));
                 doc!(self).next.keep_top = true;
-                return vec![Effect::Relayout { reuse: true }];
+                return vec![Effect::Relayout { lines: Lines::Same }];
             }
             Some(Action::Search) => self.deck.open(Card::Prompt(Prompt::default())),
             Some(Action::GoTo(number)) => return self.go_to_number(number, layout, now),
@@ -686,7 +686,7 @@ impl State {
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),
             Some(Action::Wide) => {
-                return vec![Effect::FlipWide, Effect::Relayout { reuse: false }];
+                return vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }];
             }
             Some(Action::Snap) => return self.flip_snap(now),
             Some(Action::FitPage) => return self.zoom_to_page(layout, now),
@@ -1104,7 +1104,7 @@ impl State {
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
                     doc.bar.leave_reached();
-                    vec![Effect::Relayout { reuse: false }]
+                    vec![Effect::Relayout { lines: Lines::Anew }]
                 })
             }
         };
@@ -1167,7 +1167,7 @@ impl State {
         vec![
             Effect::Draw(Rc::new(frame), None),
             Effect::Widths,
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1320,9 +1320,9 @@ impl State {
     fn reading(&mut self, run: &Run) -> Vec<Effect> {
         if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
-            return vec![Effect::Relayout { reuse: false }];
+            return vec![Effect::Relayout { lines: Lines::Anew }];
         }
-        vec![Effect::SwapReading, Effect::Relayout { reuse: false }]
+        vec![Effect::SwapReading, Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// Answers `:s`: headings on whole rows in reading mode, or off them,
@@ -1333,7 +1333,7 @@ impl State {
         self.told = Some(Told::fading(format!("headings on rows: {said}"), now));
         vec![
             Effect::SetSnap(self.snap),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1387,7 +1387,7 @@ impl State {
         self.told = Some(Told::fading(said, now));
         vec![
             Effect::SetZoom(self.zoom),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1406,7 +1406,7 @@ impl State {
         self.told = Some(Told::fading(format!("PDF links: {}", next.name()), now));
         vec![
             Effect::SetLinkMarks(next),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1451,7 +1451,7 @@ impl State {
         let background = self.background.flip();
         vec![
             Effect::SetBackground(background),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 

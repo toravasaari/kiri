@@ -464,8 +464,7 @@ impl DocumentState {
     /// told again is not told twice.
     pub(crate) fn warn_again(&mut self, warning: Diagnostic, now: Instant) {
         let before = self.warnings.len() + self.notes.len();
-        let same =
-            |other: &Diagnostic| other.code == warning.code && other.subject == warning.subject;
+        let same = |other: &Diagnostic| about_the_same(other, &warning);
         self.warnings.retain(|other| !same(other));
         self.warnings.insert(0, warning);
         self.warned(before, now);
@@ -475,8 +474,7 @@ impl DocumentState {
     /// only when none about its subject is told: then nothing changes, and
     /// the warning line does not show anew.
     pub(crate) fn warn_once(&mut self, warning: Diagnostic, now: Instant) {
-        let told = (self.warnings.iter())
-            .any(|other| other.code == warning.code && other.subject == warning.subject);
+        let told = (self.warnings.iter()).any(|other| about_the_same(other, &warning));
         if !told {
             self.warn_again(warning, now);
         }
@@ -693,12 +691,21 @@ impl DocumentState {
     }
 }
 
+/// Whether the warning `other` is about what `warning` is about: the same
+/// subject, and for a missing font the same file too, as each PDF among
+/// several files lacks its own.
+fn about_the_same(other: &Diagnostic, warning: &Diagnostic) -> bool {
+    other.code == warning.code
+        && other.subject == warning.subject
+        && (warning.code != Code::MissingFont || other.file == warning.file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::settings::SearchCase;
     use crate::session::state::State;
-    use crate::typeset::diagnostic::Code;
+    use crate::typeset::fonts::Region;
     use std::time::Duration;
 
     fn diagnostic(text: &str) -> Diagnostic {
@@ -719,6 +726,18 @@ mod tests {
         document.warn_once(about("two"), t1);
         assert_eq!(document.all_warnings(), [about("two"), about("one")]);
         assert_eq!(document.counted, Some(t1));
+    }
+
+    #[test]
+    fn a_warning_told_of_one_file_is_told_of_another_too() {
+        let t0 = Instant::now();
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let of = |file: &str| Diagnostic::missing_font(Region::Japan).in_file(file);
+        document.warn_once(of("a.pdf"), t0);
+        document.warn_once(of("b.pdf"), t0);
+        document.warn_once(of("a.pdf"), t0);
+        assert_eq!(document.all_warnings(), [of("b.pdf"), of("a.pdf")]);
     }
 
     #[test]

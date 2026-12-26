@@ -291,7 +291,19 @@ impl Document {
 pub struct File {
     /// The name the header gives the file, such as its path.
     pub name: String,
-    pub document: Document,
+    /// Shared, so that another list of the files can hold it without a
+    /// copy of the document.
+    pub document: Arc<Document>,
+}
+
+impl File {
+    /// The file `name` that holds `document`.
+    pub fn new(name: String, document: Document) -> Self {
+        Self {
+            name,
+            document: document.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

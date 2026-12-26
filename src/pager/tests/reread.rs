@@ -48,7 +48,7 @@ fn a_reread_of_several_files_is_told_no_document() {
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let files = [("a.md", 3), ("b.md", 4)].map(|(name, count)| File {
         name: name.to_owned(),
-        document: numbers(count),
+        document: numbers(count).into(),
     });
     let mut session = Session::new(["a.md", "b.md"]);
     let (path, input) = ("a.md".into(), Input::Markdown);

@@ -619,7 +619,7 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
     let mut session = crate::session::sources::Session::new(["a.md", "b.md"]);
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     let before = [
         file("a.md", "# One\n\n## Two\n"),
@@ -665,11 +665,11 @@ fn two_files_with_the_same_heading_id_fold_independently() {
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: parse("# Intro\n\n## Deep\n"),
+            document: parse("# Intro\n\n## Deep\n").into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: parse("# Intro\n\n## Deep\n"),
+            document: parse("# Intro\n\n## Deep\n").into(),
         },
     ];
     let mut state = crate::session::state::State::new(crate::session::settings::SearchCase::Smart);

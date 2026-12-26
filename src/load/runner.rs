@@ -297,7 +297,7 @@ impl Threads {
         let What::Page(page) = job.compute else {
             unreachable!("only a page goes to a worker");
         };
-        let Some(worker) = job.context.worker.as_ref() else {
+        let Some(worker) = job.context.workers.get(job.key.document()) else {
             let error = ImageError::Page("no worker draws this page".to_owned());
             let _ = done.send(Done {
                 id,

@@ -345,6 +345,22 @@ fn a_note_is_kept_once_for_each_image_and_size_and_goes_with_a_new_image() {
 }
 
 #[test]
+fn ending_the_notes_of_a_document_leaves_those_that_another_said() {
+    let images = Images::new();
+    let keys = [0, 1].map(|document| ImageKey::from("a.gif").in_document(document));
+    for key in &keys {
+        images.note_still(key, (20, 200), "only the first frame shows".into());
+    }
+    // The first document's layout ends while the second's goes on.
+    images.end_notes(0..1);
+    images.end_notes(1..2);
+    assert_eq!(images.notes_in(1..2).len(), 1, "what it said is kept");
+    images.end_notes(1..2);
+    assert_eq!(images.notes_in(1..2).len(), 0, "not said again");
+    assert_eq!(images.notes_in(0..1).len(), 1);
+}
+
+#[test]
 fn evicting_an_animation_notes_the_bytes_of_all_its_frames() {
     use crate::typeset::images::animation::{Animation, Frame, Plays};
     let frame = Frame {

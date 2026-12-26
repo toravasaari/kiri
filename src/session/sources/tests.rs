@@ -310,7 +310,7 @@ fn assert_fits_counts_the_sources_of_the_view() {
     let view = opened(&mut session, "d.md");
     let file = |name: &str| File {
         name: name.to_owned(),
-        document: crate::typeset::parse::parse("x"),
+        document: crate::typeset::parse::parse("x").into(),
     };
     // Two files fit the base, though the session has three sources.
     session.assert_fits(base(&session), Content::Files(&[file("a"), file("b")]));
@@ -328,7 +328,7 @@ fn assert_fits_panics_when_the_view_has_another_count() {
     let files: Vec<File> = ["a", "b"]
         .map(|name| File {
             name: name.to_owned(),
-            document: crate::typeset::parse::parse("x"),
+            document: crate::typeset::parse::parse("x").into(),
         })
         .into();
     session.assert_fits(view, Content::Files(&files));

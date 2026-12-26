@@ -9,7 +9,7 @@ use super::world::{Act, Disk, Mangle, SimRunner, Stored, World};
 use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
 use crate::frontend::Platform;
 use crate::frontend::adjusted::Adjusted;
-use crate::frontend::loads::{OutlineAsked, PlatformFiles};
+use crate::frontend::loads::PlatformFiles;
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
@@ -81,6 +81,9 @@ pub(crate) struct Sim {
     /// The script of the fake workers of a PDF, when it is not
     /// [`three_pages`].
     pub(super) worker: Option<String>,
+    /// The scripts of the workers of the PDFs that have one of their own, by
+    /// file.
+    pub(super) workers_of: Vec<(PathBuf, String)>,
     /// The open's time on the clock, when it is not the handle's own.
     pub(super) open_within: Option<Duration>,
     /// Whether the pages of a PDF are asked of its worker.
@@ -139,6 +142,7 @@ impl Sim {
             keyless: false,
             raising: None,
             worker: None,
+            workers_of: Vec::new(),
             open_within: None,
             pages_by_worker: false,
             slices_take: Duration::ZERO,
@@ -298,14 +302,26 @@ impl Sim {
     /// Has the next load of page `number` of the PDF at `width` pixels,
     /// the key the planner gives it, come `after` it started, as `image`.
     pub(crate) fn loads_page(
-        mut self,
+        self,
         number: usize,
         width: u32,
         after: Duration,
         image: Result<Source, ImageError>,
     ) -> Self {
+        self.loads_page_of(0, (number, width), after, image)
+    }
+
+    /// [`Sim::loads_page`] for the PDF that is the document numbered
+    /// `document`.
+    pub(crate) fn loads_page_of(
+        mut self,
+        document: usize,
+        (number, width): (usize, u32),
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
         let key = ImageKey::Page {
-            document: 0,
+            document,
             number,
             width,
         };
@@ -335,6 +351,13 @@ impl Sim {
     /// open [`three_pages`].
     pub(crate) fn worker(mut self, script: &str) -> Self {
         self.worker = Some(script.to_owned());
+        self
+    }
+
+    /// The workers of the PDF `file` are `script` instead of that of
+    /// [`Sim::worker`], so that each document has its own.
+    pub(crate) fn worker_of(mut self, file: &str, script: &str) -> Self {
+        self.workers_of.push((file.into(), script.to_owned()));
         self
     }
 
@@ -486,6 +509,7 @@ impl Sim {
         with: impl FnOnce(&mut PlatformFiles, &Capabilities) -> R,
     ) -> R {
         let world = Rc::new(World::new(self.disk, self.columns, self.rows));
+        world.pages_by_worker.set(self.pages_by_worker);
         let platform = SimPlatform::new(&world, self.caps.clone(), None);
         let settings = crate::config::choose(
             &Choices::default(),
@@ -500,10 +524,10 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
-            pdf: None,
-            opening: None,
-            opened: None,
-            outline: OutlineAsked::default(),
+            pdf: Default::default(),
+            opening: Default::default(),
+            opened: Default::default(),
+            outline: Default::default(),
         };
         with(&mut files, &self.caps)
     }
@@ -576,6 +600,7 @@ impl Sim {
             keyless,
             raising,
             worker,
+            workers_of,
             open_within,
             pages_by_worker,
             slices_take,
@@ -612,6 +637,7 @@ impl Sim {
             raising,
             recorded,
             worker: worker.unwrap_or_else(three_pages),
+            workers_of,
             open_within,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };

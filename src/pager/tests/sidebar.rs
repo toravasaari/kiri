@@ -700,7 +700,8 @@ fn ran_files(count: usize, keys: &[&[u8]]) -> Fake {
             (1..=count)
                 .map(|n| format!("{head} line {n}.\n\n"))
                 .collect::<String>()
-        )),
+        ))
+        .into(),
     };
     let files = [file("a.md", "Alpha"), file("b.md", "Beta")];
     let mut terminal = Fake::new(120, 12, keys);

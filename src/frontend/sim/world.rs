@@ -372,7 +372,8 @@ pub(super) type Script = HashMap<ImageKey, VecDeque<(Duration, Result<Source, Im
 /// measure comes at once unless `will_measure` says otherwise, and takes a
 /// load of the script only when it fails; a decode of an image that
 /// `will_fail_to_decode` names fails with its error. The
-/// script is by the url of an image, whatever the document it is in.
+/// script is by the url of an image, whatever the document it is in, and by
+/// the document for a page of a PDF.
 pub(super) struct SimRunner {
     pub(super) world: Rc<World>,
 }
@@ -390,7 +391,7 @@ impl Runner for SimRunner {
             // the fake worker of a PDF answers it; its answer comes at once,
             // or for a slice of the outline as late as the script says.
             if queued.asks() {
-                let takes = match *queued.key() == crate::frontend::pdf::outline_key() {
+                let takes = match crate::frontend::pdf::is_outline(queued.key()) {
                     true => self.world.slices_take.get(),
                     false => Duration::ZERO,
                 };
@@ -414,7 +415,10 @@ impl Runner for SimRunner {
                 let fetched = (url.to_owned(), base.to_path_buf());
                 self.world.fetched.borrow_mut().push(fetched);
             }
-            let key = queued.key().clone().in_document(0);
+            let key = match queued.key() {
+                key @ ImageKey::Page { .. } => key.clone(),
+                key => key.clone().in_document(0),
+            };
             let mut loading = self.world.loading.borrow_mut();
             let script = loading.get_mut(&key);
             // A measure comes at once, or as late as `will_measure` said, as
@@ -475,5 +479,34 @@ impl Runner for SimRunner {
     /// No program draws.
     fn wait(&self, _: Duration) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::load::jobs::Job;
+    use crate::load::loads::Loads;
+    use crate::session::loading::Need;
+
+    #[test]
+    fn a_page_takes_the_script_of_its_own_document() {
+        let world = Rc::new(World::new(Disk::default(), 40, 10));
+        let picture = |side| Ok(Source::Raster(image::RgbaImage::new(side, side).into()));
+        let page = |document| Job::page(1, 8, None).key.in_document(document);
+        world.will_load(page(0), Duration::ZERO, picture(1));
+        world.will_load(page(1), Duration::ZERO, picture(2));
+        let mut loads = Loads::with(Box::new(SimRunner {
+            world: Rc::clone(&world),
+        }));
+        let mut job = Job::page(1, 8, None);
+        job.key = page(1);
+        loads.want(&[job], vec![(0, Need::Missing)]);
+        let coming = world.coming.borrow();
+        let size = match coming.first().map(|coming| &coming.image) {
+            Some(Ok(Loaded::Pixels(source))) => Some(source.size()),
+            _ => None,
+        };
+        assert_eq!(size, Some((2, 2)));
     }
 }

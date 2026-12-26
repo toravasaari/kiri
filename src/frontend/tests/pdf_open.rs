@@ -24,6 +24,25 @@ fn opened_by(worker: &str) -> Sim {
 }
 
 #[test]
+fn each_document_may_have_a_fake_worker_of_its_own() {
+    let workers = |file| {
+        opened_by(&refuses("the PDF is damaged"))
+            .file_of("other.pdf", THREE_PAGES)
+            .worker_of("other.pdf", &refuses("the PDF is encrypted"))
+            .kiri(&[file])
+            .err
+    };
+    assert_eq!(
+        workers("three-pages.pdf"),
+        "kiri: three-pages.pdf: the PDF is damaged\n"
+    );
+    assert_eq!(
+        workers("other.pdf"),
+        "kiri: other.pdf: the PDF is encrypted\n"
+    );
+}
+
+#[test]
 fn an_encrypted_pdf_is_told_and_nothing_is_drawn() {
     let ran = opened_by(&refuses("the PDF is encrypted")).kiri(&["three-pages.pdf"]);
     assert_eq!(ran.err, "kiri: three-pages.pdf: the PDF is encrypted\n");

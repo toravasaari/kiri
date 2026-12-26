@@ -34,7 +34,7 @@ fn named(files: &[(&str, usize)]) -> Vec<File> {
     (files.iter())
         .map(|&(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect()
 }

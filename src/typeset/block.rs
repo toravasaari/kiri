@@ -7,15 +7,40 @@
 //! block's number does not depend on how far the layout has gone; the
 //! engines look a block up when they lay it out. A line knows two of them: `Line::block`, the top-level block or `<details>` it
 //! is in, and `Line::inner`, the innermost block it shows.
+//!
+//! The blocks are numbered within their file, so that the numbers that the
+//! lines, the pages of reading mode and the open blocks of a layout hold stay
+//! right when another file gets other blocks ([`Blocks::clear_file`]).
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use crate::typeset::style::Line;
 
-/// The block a laid-out line comes from: a number in the [`Blocks`] table
-/// of the layout it belongs to. It means nothing in another layout.
+/// The block a laid-out line comes from: the file it is in and its number
+/// among the blocks of that file in the [`Blocks`] table of the layout it
+/// belongs to. It means nothing in another layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BlockId(u32);
+pub struct BlockId {
+    /// The number of the file and one more, so that a line, which has two
+    /// blocks or none, takes no more room for telling that it has none.
+    after_file: NonZeroU32,
+    number: u32,
+}
+
+impl BlockId {
+    fn new(file: usize, number: usize) -> Self {
+        let small = |number| u32::try_from(number).unwrap_or(u32::MAX);
+        Self {
+            after_file: NonZeroU32::MIN.saturating_add(small(file)),
+            number: small(number),
+        }
+    }
+
+    fn file(self) -> usize {
+        self.after_file.get() as usize - 1
+    }
+}
 
 /// What is known of one block. Blocks are ordered as they come in the
 /// shown documents: by file, then by path, so a block comes before the
@@ -53,13 +78,20 @@ impl BlockInfo {
 /// The blocks of a layout, which [`BlockId`]s number.
 #[derive(Debug, Clone, Default)]
 pub struct Blocks {
-    infos: Vec<BlockInfo>,
-    /// The blocks the layout does not show, such as hidden front matter,
-    /// by number, in order.
-    hidden: Vec<BlockId>,
+    /// By the number of the file: those before the first shown have none.
+    files: Vec<FileBlocks>,
     /// The header of each file that has one, by file: laid out with the
     /// file, so a table made before the layout has none.
     headers: BTreeMap<usize, Header>,
+}
+
+/// The blocks of one file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct FileBlocks {
+    infos: Vec<BlockInfo>,
+    /// The blocks the layout does not show, such as hidden front matter, in
+    /// order.
+    hidden: Vec<BlockId>,
 }
 
 /// Tables are the same when they have the same blocks: the headers are
@@ -67,7 +99,7 @@ pub struct Blocks {
 /// not have yet, and the layouts of one document compare their tables.
 impl PartialEq for Blocks {
     fn eq(&self, other: &Self) -> bool {
-        self.infos == other.infos && self.hidden == other.hidden
+        self.files == other.files
     }
 }
 
@@ -93,24 +125,40 @@ pub struct Header {
 impl Blocks {
     /// Adds a block of file `file` at `path` and returns its number.
     pub(crate) fn add(&mut self, file: usize, path: Vec<usize>) -> BlockId {
-        let id = BlockId(u32::try_from(self.infos.len()).unwrap_or(u32::MAX));
-        self.infos.push(BlockInfo { file, path });
-        id
+        let blocks = self.file_mut(file);
+        blocks.infos.push(BlockInfo { file, path });
+        BlockId::new(file, blocks.infos.len() - 1)
+    }
+
+    /// Forgets the blocks of file `file` and its header, for others to be
+    /// added in their place. The numbers of the blocks of the other files
+    /// stay as they are.
+    pub(crate) fn clear_file(&mut self, file: usize) {
+        *self.file_mut(file) = FileBlocks::default();
+        self.headers.remove(&file);
+    }
+
+    /// The blocks of file `file`, none yet when the table has nothing of it.
+    fn file_mut(&mut self, file: usize) -> &mut FileBlocks {
+        if self.files.len() <= file {
+            self.files.resize_with(file + 1, FileBlocks::default);
+        }
+        &mut self.files[file]
     }
 
     /// The number of the block of file `file` at `path`, when the table has
-    /// it. The table is in the order of the documents, which is that of
-    /// `BlockInfo`, so it is found by halving.
+    /// it. The blocks of a file are in the order of its document, which is
+    /// that of `BlockInfo`, so it is found by halving.
     pub(crate) fn find(&self, file: usize, path: &[usize]) -> Option<BlockId> {
-        let at = (self.infos)
-            .binary_search_by(|info| (info.file, info.path.as_slice()).cmp(&(file, path)))
+        let number = (self.files.get(file)?.infos)
+            .binary_search_by(|info| info.path.as_slice().cmp(path))
             .ok()?;
-        Some(BlockId(u32::try_from(at).unwrap_or(u32::MAX)))
+        Some(BlockId::new(file, number))
     }
 
     /// Notes that the texts of the block `id` are not shown.
     pub(crate) fn hide(&mut self, id: BlockId) {
-        self.hidden.push(id);
+        self.file_mut(id.file()).hidden.push(id);
     }
 
     /// Whether the layout did not show the texts of the block `id`, which
@@ -119,12 +167,13 @@ impl Blocks {
     /// document's but are on no line.
     #[cfg(test)]
     pub fn is_hidden(&self, id: BlockId) -> bool {
-        self.hidden.contains(&id)
+        self.files[id.file()].hidden.contains(&id)
     }
 
     /// The blocks whose texts the layout did not show, in order.
     pub fn hidden(&self) -> impl Iterator<Item = &BlockInfo> {
-        self.hidden.iter().map(|id| self.get(*id))
+        let hidden = self.files.iter().flat_map(|file| &file.hidden);
+        hidden.map(|id| self.get(*id))
     }
 
     /// Notes how the header of file `file` was laid out.
@@ -139,7 +188,7 @@ impl Blocks {
 
     /// What is known of the block `id`, which must be one of this table's.
     pub fn get(&self, id: BlockId) -> &BlockInfo {
-        &self.infos[id.0 as usize]
+        &self.files[id.file()].infos[id.number as usize]
     }
 
     /// The block each of `lines` comes from, or `None` for a line that is
@@ -154,7 +203,9 @@ impl Blocks {
     /// The numbers of the blocks of the table, in its order.
     #[cfg(test)]
     pub(crate) fn ids(&self) -> impl Iterator<Item = BlockId> + use<> {
-        (0..self.infos.len()).map(|number| BlockId(number as u32))
+        let counts: Vec<usize> = self.files.iter().map(|file| file.infos.len()).collect();
+        (counts.into_iter().enumerate())
+            .flat_map(|(file, count)| (0..count).map(move |number| BlockId::new(file, number)))
     }
 
     /// The path of the block `id`, as the tests of the layout read it.

@@ -34,6 +34,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
 | [`grid.rs`](../src/typeset/grid.rs) | Rows of cells, as a table or a front matter's map has them, built from the document model for both layouts. |
+| [`in_place.rs`](../src/typeset/in_place.rs) | Files of a stream laid out again in place: their new lines take the place of the old ones, and the lines of the other files stay. Tests: `props.rs`, `tests.rs`. |
 | [`input.rs`](../src/typeset/input.rs) | The table of input formats: what a file given on the command line is, and how it is parsed. |
 | [`inputs.rs`](../src/typeset/inputs.rs) | `Inputs`: the options that a layout takes besides the document, such as the images, the capabilities and the theme. Tests: `tests.rs`. |
 | [`laid.rs`](../src/typeset/laid.rs) | `Laid`, a layout and the questions that are asked of it. Tests: `tests.rs`. |
@@ -491,6 +492,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
+| [`workers.rs`](../src/load/worker/workers.rs) | The workers of a run's PDFs, found by the number of the document each draws. |
 
 ### [`src/pager/`](../src/pager/mod.rs)
 
@@ -507,6 +509,12 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
+
+### `src/pager/layouts/`
+
+| File | What it does |
+|---|---|
+| [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place. Tests: `tests.rs`. |
 
 ### [`src/term/`](../src/term/mod.rs)
 

@@ -43,7 +43,6 @@
 //! decisions, what a key, a poll, a resize, a load or a reload's result asks
 //! for, are in `src/session/step.rs`.
 
-use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -67,13 +66,13 @@ use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
-use crate::session::step::{Effect, Msg, Pager, Resized, Run, step};
+use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::caps::PaneView;
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
-use crate::typeset::fonts::Region;
 use crate::typeset::images::size::{PageRoom, cell_size};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -156,8 +155,8 @@ pub struct Options<'a> {
     /// when there is nothing to ask. The answer is `None` when tmux does not
     /// tell, and the place known stays.
     pub place: Option<PaneAsk<'a>>,
-    /// The regions whose text is left out of the pages of the PDF shown,
-    /// for want of a font; `None` when no PDF is.
+    /// The warnings of the fonts that the pages of the PDFs shown lack,
+    /// which leaves their text out; `None` when no PDF is.
     pub missing_fonts: Option<MissingFonts<'a>>,
 }
 
@@ -165,9 +164,9 @@ pub struct Options<'a> {
 /// the frontend gives the environment.
 pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
 
-/// What asks a PDF's worker for the regions its pages lack a font for, without
-/// waiting for the page at work.
-pub type MissingFonts<'a> = Box<dyn Fn() -> BTreeSet<Region> + 'a>;
+/// What asks the PDFs' workers for the warnings of fonts their pages lack,
+/// without waiting for the page at work.
+pub type MissingFonts<'a> = Box<dyn Fn() -> Vec<Diagnostic> + 'a>;
 
 /// What a planner plans for: the content of a view, the number the keys
 /// of its first document's images carry, and the file each document was
@@ -464,14 +463,14 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         closed.quit = true;
                         return Ok(closed);
                     }
-                    Effect::Relayout { reuse } => {
-                        closed.end.reuse = reuse;
+                    Effect::Relayout { lines } => {
+                        closed.end.lines = lines;
                         return Ok(closed);
                     }
                     // The rows are the same if the view cannot be opened.
                     Effect::Turn(turn) => {
                         closed.turn = Some(turn);
-                        closed.end.reuse = true;
+                        closed.end.lines = Lines::Same;
                         return Ok(closed);
                     }
                     Effect::Widths => closed.widths = true,

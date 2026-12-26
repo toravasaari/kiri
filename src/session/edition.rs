@@ -265,7 +265,7 @@ impl Aligned for Range<Pos> {
 pub(crate) fn documents<'a>(content: Content<'a>) -> Vec<&'a Document> {
     match content {
         Content::Document(document) => vec![document],
-        Content::Files(files) => files.iter().map(|file| &file.document).collect(),
+        Content::Files(files) => files.iter().map(|file| &*file.document).collect(),
     }
 }
 
@@ -301,7 +301,7 @@ mod tests {
     fn file(name: &str, source: &str) -> File {
         File {
             name: name.to_owned(),
-            document: parse(source),
+            document: parse(source).into(),
         }
     }
 

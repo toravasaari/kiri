@@ -281,7 +281,9 @@ mod tests {
         use crate::typeset::reading::engine::Reading;
         use crate::typeset::reading::page::Wide;
         let paths = crate::testing::documents();
-        let read = |path: &std::path::PathBuf| parse(&std::fs::read_to_string(path).unwrap());
+        let read = |path: &std::path::PathBuf| {
+            std::sync::Arc::new(parse(&std::fs::read_to_string(path).unwrap()))
+        };
         let documents: Vec<_> = paths.iter().map(read).collect();
         let reading = Inputs {
             reading: Some(Reading {
