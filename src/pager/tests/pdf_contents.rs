@@ -11,6 +11,7 @@ use super::*;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
 use crate::typeset::contents::{Contents, Given};
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 
 /// The frames of a PDF of three pages in a window of 120 columns, with the
@@ -246,8 +247,19 @@ fn a_followed_link_brings_the_current_entry_back_into_view_in_a_scrolled_bar() {
 
 #[test]
 fn escape_after_a_reload_does_not_bring_back_the_selected_link() {
-    let mut then = Then::new([Reloaded::Document(pages_tall(3, A4_HEIGHT))]);
     let entries = [("One", Some(0))];
+    // The bar stays after the reload: the new version has the bookmark too.
+    let mut reloaded = pages_tall(3, A4_HEIGHT);
+    reloaded.outline = Some(Bookmarks {
+        entries: vec![Given {
+            level: 1,
+            text: "One".to_owned(),
+            page: Some(0),
+            folded: false,
+        }],
+        more: false,
+    });
+    let mut then = Then::new([Reloaded::Document(reloaded)]);
     let typed: [&[u8]; 4] = [b"\t", b"t", b"r", b"\x1b"];
     let files = Some(&mut then as &mut dyn SourceFiles);
     let seen = listing_on(&entries, true, &typed, files, linked);
