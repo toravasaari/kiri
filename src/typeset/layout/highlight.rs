@@ -435,6 +435,14 @@ mod tests {
         }
     }
 
+    /// Names that the two-face grammars added in December 2026 are read by the
+    /// table, so that a fence names their grammar.
+    #[test]
+    fn a_fence_names_the_grammars_two_face_added_in_december() {
+        assert_eq!(find_syntax(Some("caddy")).name, "Caddyfile");
+        assert_eq!(find_syntax(Some("gradle-kotlin-dsl")).name, "Kotlin");
+    }
+
     #[test]
     fn picks_the_grammar_a_fence_name_stands_for() {
         let bash = "Bourne Again Shell (bash)";

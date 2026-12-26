@@ -159,7 +159,7 @@ fn every_row_points_to_a_visible_grammar_and_both_arrays_are_sorted() {
 
 #[test]
 fn leaves_out_a_language_that_shares_only_a_file_extension_with_a_grammar() {
-    for key in ["prolog", "cobol", "smalltalk", "vba", "mojo"] {
+    for key in ["prolog", "smalltalk", "vba", "mojo"] {
         assert!(name(key).is_none() && extension(key).is_none(), "{key}");
     }
 }

@@ -50,7 +50,7 @@ fn find(array: &[(&str, &'static str)], token: &str) -> Option<&'static str> {
         .map(|index| array[index].1)
 }
 
-static NAMES: [(&str, &str); 383] = [
+static NAMES: [(&str, &str); 389] = [
     ("aconf", "Apache Conf"),
     ("actionscript", "ActionScript"),
     ("actionscript3", "ActionScript"),
@@ -93,6 +93,8 @@ static NAMES: [(&str, &str); 383] = [
     ("c2hs-haskell", "Haskell"),
     ("cabal", "Cabal"),
     ("cabal-config", "Cabal"),
+    ("caddy", "Caddyfile"),
+    ("caddyfile", "Caddyfile"),
     ("cake", "C#"),
     ("cakescript", "C#"),
     ("cask", "Lisp"),
@@ -100,6 +102,7 @@ static NAMES: [(&str, &str); 383] = [
     ("classic-asp", "HTML (ASP)"),
     ("clojure", "Clojure"),
     ("cmake", "CMake"),
+    ("cobol", "COBOL"),
     ("coffee", "CoffeeScript"),
     ("coffee-script", "CoffeeScript"),
     ("coffeescript", "CoffeeScript"),
@@ -119,6 +122,7 @@ static NAMES: [(&str, &str); 383] = [
     ("cson", "CoffeeScript"),
     ("css", "CSS"),
     ("csv", "Comma Separated Values"),
+    ("cue", "CUE"),
     ("cycript", "JavaScript"),
     ("cython", "Python"),
     ("d", "D"),
@@ -180,6 +184,7 @@ static NAMES: [(&str, &str); 383] = [
     ("go", "Go"),
     ("golang", "Go"),
     ("gradle", "Groovy"),
+    ("gradle-kotlin-dsl", "Kotlin"),
     ("graphql", "GraphQL"),
     ("graphviz-(dot)", "Graphviz (DOT)"),
     ("groovy", "Groovy"),
@@ -210,6 +215,7 @@ static NAMES: [(&str, &str); 383] = [
     ("java-server-pages", "Java Server Page (JSP)"),
     ("javascript", "JavaScript"),
     ("javascript+erb", "JavaScript"),
+    ("jcl", "jcl"),
     ("jinja", "HTML (Jinja2)"),
     ("jq", "JQ"),
     ("jruby", "Ruby"),
@@ -436,7 +442,7 @@ static NAMES: [(&str, &str); 383] = [
     ("zsh", "Bourne Again Shell (bash)"),
 ];
 
-static EXTENSIONS: [(&str, &str); 369] = [
+static EXTENSIONS: [(&str, &str); 370] = [
     ("4dform", "JSON"),
     ("4dproject", "JSON"),
     ("_coffee", "CoffeeScript"),
@@ -544,6 +550,7 @@ static EXTENSIONS: [(&str, &str); 369] = [
     ("gmx", "XML"),
     ("god", "Ruby"),
     ("gpx", "XML"),
+    ("gradle.kts", "Kotlin"),
     ("grt", "Groovy"),
     ("grxml", "XML"),
     ("gtpl", "Groovy"),
