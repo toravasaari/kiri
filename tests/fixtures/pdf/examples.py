@@ -951,7 +951,7 @@ def title_page(document, number, pages):
     content += text(MARGIN, 293, 11, "Printing", b"B")
     content += text(175, 293, 11, "kiri --paging never examples/S11a-pdf.pdf", b"M")
 
-    content += text(MARGIN, 259, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
+    content += text(MARGIN, 259, 11, "S11b-long.pdf beside this file has 1000 pages: try :500 and Enter.")
     # How the files are made.
     content += text(MARGIN, 235, 11, "Made by", b"B")
     content += text(175, 235, 11, "tests/fixtures/pdf/examples.py", b"M")
