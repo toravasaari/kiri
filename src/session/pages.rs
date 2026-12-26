@@ -15,6 +15,7 @@ use crate::session::document::DocumentState;
 use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
+use crate::session::history::{Back, Spot};
 use crate::session::reveal::Show;
 use crate::session::state::{State, zoom_words};
 use crate::session::step::Effect;
@@ -72,10 +73,33 @@ impl State {
         self.document_mut().go_to_page(number, layout);
         self.set_zoom(zoom, Some((page, room)), layout, now)
     }
+
+    /// Takes the reader to the top of page `number`, counted from 0, as `v`
+    /// does, with the view settled first: the jump of a typed number, which
+    /// links and the outline will use too. The place the reader left goes to
+    /// the history, as a link's does.
+    pub(crate) fn jump_to_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
+        // A move: a `G` that still waits for pages is done waiting.
+        layout.view.settled();
+        let doc = self.document_mut();
+        // Taken before the jump: the view it is read off is the one left.
+        let left = doc.page_place(layout);
+        let view = doc.view;
+        doc.go_to_page(number, layout);
+        if let Some(place) = left {
+            // A lone PDF has one file, the first.
+            self.history.push(Back {
+                view,
+                file: 0,
+                place: Spot::Page(place),
+            });
+        }
+        vec![Effect::Relayout { reuse: false }]
+    }
 }
 
 /// Where in its page a place inside one is.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Within {
     /// This many rows below the top of a drawn page, of the rows it had then.
     Page(usize, usize),
@@ -92,7 +116,7 @@ enum Within {
 /// after one, a view that the end of a shorter document holds back would take
 /// that for the reader's place, and a place rounded anew at each width of a
 /// dragged window would wander.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PagePlace {
     anchor: Anchor,
     /// When `anchor` is inside a page: where in it.

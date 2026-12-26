@@ -153,11 +153,12 @@ impl Layout<'_> {
                 .iter()
                 .flat_map(|row| {
                     let max = width.saturating_sub(indent.len()).max(1);
-                    wrap::split(&[row.span(Style::default())], max)
-                })
-                .map(|mut spans| {
-                    spans.insert(0, Span::new(&indent, Style::default()));
-                    Line::new(spans)
+                    let chunks = wrap::split(&[row.span(Style::default())], max);
+                    let lines = chunks.into_iter().map(|mut spans| {
+                        spans.insert(0, Span::new(&indent, Style::default()));
+                        Line::new(spans)
+                    });
+                    with_place(lines.collect(), row)
                 })
                 .collect();
         };
@@ -206,9 +207,8 @@ impl Layout<'_> {
         for (source_line, row) in highlighted.into_iter().zip(&rows) {
             let source_line = row.give(source_line);
             let with_background = on_background(source_line, background);
-            for chunk in wrap::split(&with_background, inner.max(1)) {
-                lines.push(padded(chunk));
-            }
+            let chunks = wrap::split(&with_background, inner.max(1));
+            lines.extend(with_place(chunks.into_iter().map(padded).collect(), row));
         }
         if padding && ends.last {
             lines.push(padded(Vec::new()));
@@ -552,6 +552,19 @@ pub(super) fn on_background(line: Vec<Span>, background: Option<Color>) -> Vec<S
         .collect()
 }
 
+/// `lines`, which show `row`, the first with the place of the row when none
+/// of them carries the place of anything, as for an empty row: it would have
+/// none.
+fn with_place(mut lines: Vec<Line>, row: &Row) -> Vec<Line> {
+    let carries = |line: &Line| line.spans.iter().any(|span| !span.origins.is_empty());
+    if !lines.iter().any(carries)
+        && let Some(first) = lines.first_mut()
+    {
+        first.line_break = row.place().map(Box::new);
+    }
+    lines
+}
+
 /// The first column of the next tab stop after `column`: stops are four
 /// columns apart.
 fn tab_stop(column: usize) -> usize {
@@ -632,6 +645,34 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    /// The line ending that follows the row, as what one byte of a text
+    /// that stands for it shows; none when the code is not the document's.
+    pub(crate) fn line_break(&self) -> Option<Origin> {
+        let (text, _) = self.doc.as_ref()?;
+        let ending = self.ending.clone();
+        let origin = match ending.len() {
+            0 => return None,
+            1 => Origin::exact(*text, ending),
+            _ => Origin::whole(*text, ending),
+        };
+        Some(Origin {
+            shown: 0..1,
+            ..origin
+        })
+    }
+
+    /// The place of a row whose drawn lines carry none: the whole of the row
+    /// and its line ending, when the code is the document's and the row is
+    /// more than nothing.
+    pub(crate) fn place(&self) -> Option<Origin> {
+        let (text, line) = self.doc.as_ref()?;
+        let row = line.start..self.ending.end;
+        (!row.is_empty()).then(|| Origin {
+            shown: 0..1,
+            ..Origin::whole(*text, row)
+        })
+    }
+
     /// The row as a span in `style`.
     pub(super) fn span(&self, style: Style) -> Span {
         Span::new(&self.text, style).with_origins(self.origins.clone())

@@ -12,7 +12,7 @@ use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
 use crate::session::follow::{Opening, Return};
 use crate::session::frame::{Chrome, Layout, Shown, Status};
-use crate::session::history::{Ahead, Back};
+use crate::session::history::{Ahead, Back, Spot};
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, SearchCase};
 use crate::session::sources::{Session, SourceFile, ViewId, Watched};
@@ -1111,12 +1111,12 @@ fn state_with_views(document: &Document, count: usize) -> (State, Vec<ViewId>, V
 }
 
 /// A place in `document`, held for the version `state`'s base shows.
-fn place_in_base(state: &State, block: usize) -> Held<Anchor> {
+fn place_in_base(state: &State, block: usize) -> Spot {
     let anchor = Anchor::At {
         pos: crate::typeset::position::Pos::block(0, &[block]),
         lines: 0,
     };
-    Held::new(state.base.edition.as_ref().unwrap(), anchor)
+    Spot::Anchor(Held::new(state.base.edition.as_ref().unwrap(), anchor))
 }
 
 /// A state over a base showing `document`, which has its edition.
@@ -1285,7 +1285,7 @@ fn backspace_into_another_view_asks_to_turn_back_with_its_place() {
             panic!("a return")
         };
         assert_eq!(*view, ViewId::BASE);
-        assert_eq!(held.as_ref(), Some(&place));
+        assert_eq!(held.as_ref(), Some(&place.anchor()));
         // The view on top is left where it is now.
         assert_eq!(left.len(), 1);
         assert!(left[0].place.is_some());

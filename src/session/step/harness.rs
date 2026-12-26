@@ -77,6 +77,7 @@ const NAME: &str = "notes.md";
 /// What the test chose before the run starts.
 struct Setup {
     source: String,
+    document: Option<crate::typeset::model::Document>,
     window: WindowSize,
     inputs: Inputs,
     other: Option<Reading>,
@@ -85,7 +86,7 @@ struct Setup {
     reloadable: bool,
 }
 
-/// A run of the pager on a document of Markdown, driven by keys.
+/// A run of the pager on a document of Markdown, or one given, driven by keys.
 pub(crate) struct Harness {
     setup: Option<Setup>,
     world: Option<World>,
@@ -105,6 +106,7 @@ impl Harness {
         Self {
             setup: Some(Setup {
                 source: source.to_owned(),
+                document: None,
                 window,
                 inputs: Inputs::new(Capabilities::kitty(columns)),
                 other: None,
@@ -114,6 +116,12 @@ impl Harness {
             }),
             world: None,
         }
+    }
+
+    /// As `self`, on `document`, such as a text file or a CSV, in place of
+    /// the Markdown it began with.
+    pub(crate) fn document(self, document: crate::typeset::model::Document) -> Self {
+        self.set_up(|setup| setup.document = Some(document))
     }
 
     /// As `self`, with the terminal's capabilities `caps`.
@@ -345,6 +353,7 @@ impl World {
     fn start(setup: Setup) -> Self {
         let Setup {
             source,
+            document,
             window,
             mut inputs,
             other,
@@ -371,7 +380,7 @@ impl World {
             crate::typeset::driver::Content::Files(&[]),
             Tables::default(),
         );
-        views.read(Sheet::Base, parse(&source));
+        views.read(Sheet::Base, document.unwrap_or_else(|| parse(&source)));
         let other = other.filter(|_| inputs.reading.is_none());
         let run = run_of(facts, reads, now, &inputs);
         Self {

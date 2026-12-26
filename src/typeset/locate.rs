@@ -45,10 +45,10 @@ use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::typeset::block::{BlockInfo, Blocks, Header};
+use crate::typeset::block::{BlockId, BlockInfo, Blocks, Header};
 use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::locate::page::{BandRecord, PageRecord};
-use crate::typeset::position::Pos;
+use crate::typeset::position::{Pos, Within};
 use crate::typeset::reading::animated;
 use crate::typeset::reading::engine::{self, Parts};
 use crate::typeset::reading::page::ItemRef;
@@ -70,9 +70,14 @@ pub struct Map {
     /// `partition_point` on `hi`, which is right only so; an origin that broke
     /// it would drop matches without a word, so `new` checks it.
     texts: Vec<Shown>,
-    /// The lines that show no text, each at the place of its block, in the
-    /// order of the document.
+    /// The lines that show no text, each at the place of its block, and the
+    /// empty lines of code once more at their line breaks, in the order of
+    /// the document.
     points: Vec<(Pos, usize)>,
+    /// The line breaks of empty lines that no text of a page of reading mode
+    /// holds, each with its line. Only a lookup of a range inside the break
+    /// answers from them: they are not places of the lines or of a block.
+    line_breaks: Vec<(Range<Pos>, usize)>,
     /// The first line of each piece.
     starts: BTreeMap<BlockInfo, usize>,
     /// The blocks whose texts no line shows.
@@ -174,7 +179,9 @@ fn line_places(
         }
     }
     for (at, line) in points {
-        if rows.contains(line) {
+        // The line break of an empty line is not a place the line shows
+        // first or last: the line stays at its block's.
+        if rows.contains(line) && !matches!(at.within, Within::Text { .. }) {
             note(*line, at, at);
         }
     }
@@ -446,6 +453,7 @@ impl Map {
             blocks: blocks.clone(),
             texts: Vec::new(),
             points: Vec::new(),
+            line_breaks: Vec::new(),
             starts: BTreeMap::new(),
             hidden: blocks.hidden().cloned().collect(),
             pages: Vec::new(),
@@ -512,6 +520,7 @@ impl Map {
         self.tails.take();
         self.texts.retain(|shown| shown.rows.start < rows);
         self.points.retain(|(_, line)| *line < rows);
+        self.line_breaks.retain(|(_, line)| *line < rows);
         self.starts.retain(|_, line| *line < rows);
         self.shown_on.retain(|entry| entry.line < rows);
         self.measured.retain(|stretch| stretch.rows.start < rows);
@@ -549,6 +558,7 @@ impl Map {
         };
         self.texts.retain(|shown| !of_page(&shown.at));
         self.points.retain(|(_, line)| !rows.contains(line));
+        self.line_breaks.retain(|(_, line)| !rows.contains(line));
         self.measured.retain(|stretch| stretch.rows.start != first);
         let ids = (self.bands.iter())
             .filter(|band| rows.contains(&band.lines.start))
@@ -656,6 +666,11 @@ impl Map {
             if !shows {
                 self.points
                     .push((Pos::block(info.file(), info.path()), index));
+            }
+            if let Some(origin) = &line.line_break {
+                let (text, byte) = (origin.text as usize, origin.doc.start as usize);
+                let at = Pos::text(info.file(), info.path(), text, byte);
+                self.points.push((at, index));
             }
         }
         // What the new lines show comes first, for the smallest and the
@@ -783,6 +798,9 @@ impl Map {
                     with_text.insert(info);
                 }
             }
+            for (block, origin, row) in parts.line_breaks() {
+                self.add_line_break(block, &origin, first + row);
+            }
             for index in rows.clone() {
                 let Some(inner) = lines[index].inner else {
                     continue;
@@ -824,6 +842,15 @@ impl Map {
         let start = bands.first().map_or(0, |band| band.lines.start);
         let at = self.bands.partition_point(|band| band.lines.start < start);
         self.bands.splice(at..at, bands);
+    }
+
+    /// Adds the line break `origin` of `block`, of the empty line `line`.
+    fn add_line_break(&mut self, block: BlockId, origin: &Origin, line: usize) {
+        let info = self.blocks.get(block);
+        let text = origin.text as usize;
+        let at = |byte: u32| Pos::text(info.file(), info.path(), text, byte as usize);
+        self.line_breaks
+            .push((at(origin.doc.start)..at(origin.doc.end), line));
     }
 
     /// A number for a band: the next of `reuse`, or one that no band has had.
@@ -883,6 +910,9 @@ impl Map {
             let at = Pos::block(info.file(), info.path());
             widen(&at, &at);
             self.points.push((at, first + row));
+        }
+        for (block, origin, row) in &record.line_breaks {
+            self.add_line_break(*block, origin, first + row);
         }
         if let Some((lo, hi)) = bounds {
             let stretch = Stretch {
@@ -996,6 +1026,11 @@ impl Map {
                 break;
             }
             hits.push(Hit::line(*line));
+        }
+        for (found, line) in &self.line_breaks {
+            if found.start <= range.start && range.end <= found.end {
+                hits.push(Hit::line(*line));
+            }
         }
         if hits.is_empty() {
             return match (pictures, self.is_hidden(&range.start)) {
@@ -1215,6 +1250,14 @@ impl Map {
     /// The first line of `piece`.
     pub fn start(&self, piece: &BlockInfo) -> Option<usize> {
         self.starts.get(piece).copied()
+    }
+
+    /// The first line of the block at `path` of file `file`, when it has one
+    /// of its own, as a block without texts does.
+    pub(crate) fn block_line(&self, file: usize, path: &[usize]) -> Option<usize> {
+        (self.starts.iter())
+            .find(|(block, _)| (block.file(), block.path()) == (file, path))
+            .map(|(_, &line)| line)
     }
 
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is

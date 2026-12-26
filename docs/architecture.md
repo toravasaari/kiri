@@ -220,10 +220,11 @@ commands, each with its topic, keys, help text and action, and the keys
 are looked up there, and `src/session/panels/help.rs` lays out the help
 from them, by topic, in rows of keys and what they do, which
 `src/session/frame.rs` shows in a frame over the screen;
-`src/session/deck.rs` keeps the help, the search prompt, the colon and
-any document opened over the first as cards on a deck over the document,
-and `src/session/prompt.rs` keeps the search term as it is typed in the
-prompt's card, and
+`src/session/deck.rs` keeps the help, the search prompt, the colon, the
+number typed after it and any document opened over the first as cards on a
+deck over the document, `src/session/prompt.rs` keeps the search term or the
+number as it is typed, `src/session/go_to.rs` goes to the page or line of
+the number, and
 `src/session/search.rs` finds it in the document's text and asks the layout
 which of the matches are shown and on which lines (a match in a part that is
 not laid out yet is kept without a line, and gets it when the layout reaches
@@ -730,7 +731,8 @@ the place Backspace pressed again and again would come to; the status line
 gives the cells of each name, and the `…` of a cut path stands for the topmost
 view it hides. Those places are in the history (`src/session/history.rs`),
 each the view's own `Anchor` and the view it is of, moved over a reload by
-`Align`. Enter on any other link copies its URL with OSC 52
+`Align`; in a PDF it is the reader's place in its pages instead, which
+survives a zoom. Enter on any other link copies its URL with OSC 52
 (`src/present/clipboard.rs`), wrapped in tmux's passthrough where the images
 are. `Reading` also holds a cache of the pictures scaled for the layout, by
 image, its pixels and size, so that a layout scales only what is new. It holds

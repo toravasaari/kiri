@@ -265,6 +265,31 @@ impl Parts {
         seen
     }
 
+    /// The line breaks that no text of the page holds, of the empty last
+    /// lines of its code: each with its block, the break as `Seen::origin`
+    /// has a text, and the row of the page the empty line starts on.
+    pub fn line_breaks(&self) -> Vec<(BlockId, Origin, usize)> {
+        let found = self.all_items().filter_map(|(item, laid)| {
+            let (
+                Some(at),
+                Shape::Text {
+                    paragraph, y: in_y, ..
+                },
+            ) = (&laid.at, &laid.shape)
+            else {
+                return None;
+            };
+            let origin = paragraph.last_break.clone()?;
+            let top = item.band.map_or(0.0, |band| self.page.bands[band].top) + in_y;
+            let last = paragraph.lines().len().checked_sub(1);
+            let (from, height) = (last.and_then(|last| paragraph.line(last)))
+                .map_or((0.0, 1.0), |line| (line.top, line.height));
+            let rows = self.rows_between(top + from, top + from + height);
+            Some((self.block_of(at), origin, rows.start))
+        });
+        found.collect()
+    }
+
     /// The rows of each text that `seen`, which is [`Parts::seen`], says the
     /// page shows, in its order: [`Parts::rows_of`] of the bytes it shows,
     /// `None` for a picture and for a text on no line. They are found the

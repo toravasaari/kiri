@@ -34,6 +34,8 @@ pub struct PageRecord {
     /// The rows that show no text of their innermost block, each with that
     /// block, in order.
     pub(super) points: Vec<(BlockId, usize)>,
+    /// [`Parts::line_breaks`] of the page.
+    pub(super) line_breaks: Vec<(BlockId, Origin, usize)>,
     bands: Vec<BandRecord>,
 }
 
@@ -147,6 +149,7 @@ impl PageRecord {
             rows: lines.len(),
             texts,
             points,
+            line_breaks: parts.line_breaks(),
             bands,
         })
     }

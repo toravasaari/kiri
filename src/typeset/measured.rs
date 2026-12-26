@@ -8,6 +8,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::parse::parse;
+use crate::typeset::position::Pos;
 use crate::typeset::stretch;
 use crate::typeset::style::Line;
 use crate::typeset::wrap;
@@ -416,6 +417,22 @@ fn the_map_finds_the_line_of_a_place_in_a_stretch_that_is_only_measured() {
         let last = part.len();
         assert!(part.first_on(last / 2).is_some(), "{what}");
         assert_eq!(part.span_of(0..last), all.span_of(0..last), "{what}");
+    }
+}
+
+#[test]
+fn an_empty_line_in_a_measured_stretch_is_on_the_line_the_whole_layout_has_it_on() {
+    let code = "word\n\n".repeat(600);
+    let document = code_block(None, &code, true);
+    let (part, all) = (measured(&document), whole(&document));
+    assert!(part.measured().len() >= 3, "{:?}", part.measured());
+    // Every second line is empty, its bytes the one line break.
+    for line in 0..600 {
+        let at = 6 * line + 5;
+        let range = Pos::text(0, &[0], 0, at)..Pos::text(0, &[0], 0, at + 1);
+        let rows = |laid: &Laid| laid.drawn_rows(&range).map(|(_, rows)| rows);
+        assert_eq!(rows(&part), Ok(2 * line + 1..2 * line + 2), "line {line}");
+        assert_eq!(rows(&all), rows(&part), "line {line}");
     }
 }
 

@@ -145,6 +145,14 @@ impl<T> Held<T> {
         &mut self.value
     }
 
+    /// A value made of `f` of this one, in the versions this one is of.
+    pub(crate) fn map<U>(&self, f: impl FnOnce(&T) -> U) -> Held<U> {
+        Held {
+            versions: self.versions.clone(),
+            value: f(&self.value),
+        }
+    }
+
     /// The value when `edition` is the one it is of, and otherwise `None`.
     pub(crate) fn get(&self, edition: &Edition) -> Option<&T> {
         (self.versions == edition.versions()).then_some(&self.value)

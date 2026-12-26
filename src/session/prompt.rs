@@ -1,4 +1,5 @@
-//! The search prompt: the term as the reader types it on the status line.
+//! The search prompt and the number after a colon: the term as the reader
+//! types it on the status line.
 
 use crate::present::keys::Key;
 

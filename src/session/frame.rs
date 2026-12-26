@@ -165,8 +165,8 @@ impl Status<'_> {
                 status::prompt('/', term, width, &self.chrome.styles),
                 Vec::new(),
             ),
-            StatusLine::Colon => (
-                status::prompt(':', "", width, &self.chrome.styles),
+            StatusLine::Colon(term) => (
+                status::prompt(':', term, width, &self.chrome.styles),
                 Vec::new(),
             ),
             // While the contents bar, when the window shows one, has the focus,

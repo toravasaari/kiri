@@ -64,7 +64,7 @@ fn top_of(seen: &Seen) -> Option<usize> {
 /// Fails when `seen` shows a stand-in, which is a run of blank rows among
 /// the page's rows: a page is one row after another, and only a blank line
 /// between two pages, or the end of the document, is blank.
-fn no_stand_in(seen: &Seen, frame: usize) {
+pub(super) fn no_stand_in(seen: &Seen, frame: usize) {
     let rows = document_rows(seen);
     let shown = rows
         .iter()

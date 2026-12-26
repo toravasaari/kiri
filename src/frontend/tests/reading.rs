@@ -400,6 +400,61 @@ fn hint_for_a_diagram_nobody_drew(caps: &Capabilities) -> Option<String> {
     }
 }
 
+// The diagram is drawn before the pager opens, and the file is then shown as
+// its picture alone.
+#[cfg(feature = "mermaid")]
+#[test]
+fn a_drawn_diagram_file_keeps_the_lines_of_its_source_to_go_to() {
+    use crate::typeset::images::ImageKey;
+    let source = "flowchart TD\n  a --> b\n";
+    let settings = crate::config::choose(
+        &Default::default(),
+        &crate::config::Environment::default(),
+        &crate::config::Config::default(),
+    )
+    .with_theme(crate::frontend::sim::fixed_theme());
+    let looks = crate::typeset::images::Looks {
+        diagram_base: crate::typeset::images::diagram_look_for(
+            &settings.theme,
+            &Capabilities::kitty(40),
+            settings.diagram_background_panel,
+        ),
+        // The fonts of the sim's platform, which the look holds.
+        fonts: Some(std::sync::Arc::new(
+            crate::typeset::fonts::Fonts::reading_fixture(),
+        )),
+        ..Default::default()
+    };
+    let key = ImageKey::rendered("mermaid", source).with_look(looks.diagram_look_loading());
+    let picture = image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 0, 255]));
+    let ran = on_kitty(10)
+        .file("flow.mmd", source)
+        .settings(|settings| settings.paging = Paging::Always)
+        .loads_key(key, Duration::ZERO, Ok(Source::Raster(picture.into())))
+        .keys(1000, ":2\r")
+        .keys(2000, ":9\r")
+        .keys(3000, "q")
+        .kiri(&["flow.mmd"]);
+    ok(&ran);
+    let texts = ran.texts();
+    // `:2` goes to the diagram, which is all there is: nothing is refused.
+    assert!(
+        texts.iter().all(|text| !text.contains("not shown")),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().all(|text| !text.contains("no lines to go to")),
+        "{texts:?}"
+    );
+    // The message fades, so it is not on the last frame.
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("no line 9, the last is 2")),
+        "{texts:?}"
+    );
+}
+
 // The gate of `given::drawn` (`draws_fine_images`): where the pictures are
 // fine and no program draws a diagram, kiri says so; where they are too
 // coarse to carry a diagram, as in blocks, it shows the source and says

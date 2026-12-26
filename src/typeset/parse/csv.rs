@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use csv::{ByteRecord, Position};
 
-use crate::typeset::model::{Alignment, Block, Document, Place, Table};
+use crate::typeset::model::{Alignment, Block, Document, Place, SourceMap, Table};
+use crate::typeset::source_lines;
 pub use crate::typeset::source_rows::Separator;
 use crate::typeset::source_rows::{ColumnTexts, Found, SourceRows, reader};
 
@@ -55,7 +56,7 @@ pub fn parse(source: &str, separator: Separator) -> Result<Document, TooWide> {
 
 /// The table in `source`, which a capped view shows with at most
 /// `max_cells` cells, and a note of the rows it leaves out after it.
-fn parse_at_most(
+pub(crate) fn parse_at_most(
     source: &str,
     separator: Separator,
     max_cells: usize,
@@ -185,8 +186,12 @@ fn document(source: &str, separator: Separator, found: Found) -> Document {
         cap,
         texts,
     } = found;
+    let places = SourceMap::of(source_lines::count(source));
     if starts.len() == 1 {
-        return Document::default();
+        return Document {
+            places,
+            ..Document::default()
+        };
     }
     // The table keeps the source up to the end of its last row.
     let end = starts[starts.len() - 1];
@@ -202,7 +207,7 @@ fn document(source: &str, separator: Separator, found: Found) -> Document {
             grouped(left_out, '\u{a0}')
         )));
     }
-    let mut document = Document::new(blocks);
+    let mut document = Document { blocks, places };
     document.places.insert(vec![0], Place::file(source.len()));
     document
 }

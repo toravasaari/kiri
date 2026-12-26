@@ -22,6 +22,7 @@ use crate::typeset::model::{
     AlertKind, Alignment, Block, Document, Extent, Image, Inline, List, ListItem, Place, SourceMap,
     Table,
 };
+use crate::typeset::source_lines::{self, line_ends};
 
 /// Parses Markdown that may start with front matter.
 pub fn parse(source: &str) -> Document {
@@ -105,7 +106,7 @@ fn parse_with_options(
     let text = Text::new(source, front_matter_bytes);
     // The front matter, when there is any, is the first block.
     let first = usize::from(front_matter.is_some());
-    let mut places = SourceMap::default();
+    let mut places = SourceMap::of(source_lines::count(source));
     if front_matter.is_some() {
         let end = source[..front_matter_bytes]
             .trim_end_matches(['\n', '\r'])
@@ -211,17 +212,6 @@ struct Text<'a> {
     skipped: usize,
 }
 
-/// The byte after each line end of `text`: a line ends at `\n`, at `\r\n`
-/// and at a `\r` of its own, as comrak counts them.
-fn line_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
-    let bytes = text.as_bytes();
-    (bytes.iter().enumerate())
-        .filter(|&(at, &byte)| {
-            byte == b'\n' || (byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'))
-        })
-        .map(|(at, _)| at + 1)
-}
-
 impl<'a> Text<'a> {
     fn new(source: &'a str, skipped_bytes: usize) -> Self {
         let mut starts = vec![skipped_bytes];
@@ -274,7 +264,7 @@ pub fn file(source: &str, language: Option<&str>) -> Document {
 }
 
 fn code_block(source: &str, language: Option<&str>, whole_file: bool) -> Document {
-    let mut places = SourceMap::default();
+    let mut places = SourceMap::of(source_lines::count(source));
     places.insert(vec![0], Place::file(source.len()));
     Document {
         blocks: vec![Block::CodeBlock {

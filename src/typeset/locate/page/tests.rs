@@ -203,3 +203,20 @@ fn the_lines_that_stand_in_a_pages_place_are_as_many_blank_and_of_its_blocks() {
     // A stand-in is not a page, so it has no record of its own.
     assert_eq!(PageRecord::of(&stand_ins), None);
 }
+
+#[test]
+fn a_page_that_is_let_go_still_shows_the_break_of_an_empty_last_line() {
+    let document = parse("```\none\n\n```\n");
+    let stream = content(Content::Document(&document), &inputs());
+    let mut map = Map::new(&stream.lines, &stream.blocks);
+    // The code is `one` and an empty line, whose break is its second byte
+    // after `one`.
+    let range = Pos::text(0, &[0], 0, 4)..Pos::text(0, &[0], 0, 5);
+    let shown = map.drawn_rows(&stream.lines, &range).expect("shown").1;
+    assert!(!shown.is_empty(), "{shown:?}");
+    let record = Rc::new(PageRecord::of(&stream.lines).expect("one page"));
+    let stand_ins = PageRecord::stand_ins(record, &stream.lines);
+    map.relay_page(&stand_ins, 0..stand_ins.len());
+    let kept = map.drawn_rows(&stand_ins, &range).expect("shown").1;
+    assert_eq!(kept, shown);
+}

@@ -15,6 +15,25 @@ use crate::typeset::reading::text::{self, Brush, Run};
 use crate::typeset::style::{Origin, Origins};
 use crate::typeset::text::without_last_break;
 
+/// The last row of the code of a paragraph: where it starts in the
+/// paragraph's text, whether what is drawn of it carries a place, and the
+/// place it is given when not.
+struct LastRow {
+    start: usize,
+    carried: bool,
+    place: Origin,
+}
+
+impl LastRow {
+    /// The row's place, when `paragraph` draws nothing of the row.
+    fn place_in(self, paragraph: &text::Paragraph) -> Option<Origin> {
+        let end = paragraph.text().len();
+        let drawn =
+            self.carried && self.start < end && !paragraph.boxes(self.start..end).is_empty();
+        (!drawn).then_some(self.place)
+    }
+}
+
 /// Which part of its code one stretch of a code block that is cut shows: its
 /// bytes of the code, and whether it holds the block's first and last lines.
 ///
@@ -189,8 +208,9 @@ impl Flow<'_> {
         let size = look.size;
         let set = self.code_set(x, width);
         let padding = set.padding;
-        let runs = self.code_runs(language, code, 0, None).0;
-        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        let (runs, _, last) = self.code_runs(language, code, 0, None);
+        let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        paragraph.last_break = last.and_then(|last| last.place_in(&paragraph));
         let (_, natural) = paragraph.content_widths();
         let (banded, block_width) = set.frame(natural, width);
         let draw = move |flow: &mut Self| {
@@ -255,12 +275,13 @@ impl Flow<'_> {
         let stretch = &code[start..end];
         let open = self.open.take();
         let from = open.as_ref().and_then(|open| open.highlight.as_ref());
-        let (runs, after) = self.code_runs(language, stretch, start, from);
+        let (runs, after, last_row) = self.code_runs(language, stretch, start, from);
         let natural = match &open {
             Some(open) => open.natural,
             None => self.natural_width(code, &set.style),
         };
-        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        paragraph.last_break = last_row.and_then(|last| last.place_in(&paragraph));
         let (banded, block_width) = set.frame(natural, width);
         let padding = set.padding;
         self.open = (!last).then(|| Open::after(open.as_ref(), stretch, after, natural));
@@ -330,34 +351,31 @@ impl Flow<'_> {
         code: &str,
         offset: usize,
         from: Option<&highlight::Saved>,
-    ) -> (Vec<Run>, Option<highlight::Saved>) {
+    ) -> (Vec<Run>, Option<highlight::Saved>, Option<LastRow>) {
         let mut runs = Vec::new();
         let rows = code_rows(code, self.cursor.get().text(), offset);
         let (coloured, after) = self.highlight.lines_from(language, code, from);
+        // Where the last row starts in the text of the runs, and whether its
+        // runs carry the place of anything.
+        let (mut written, mut last_start, mut carried) = (0, 0, false);
         for (index, line) in coloured.into_iter().enumerate() {
             if index > 0 {
                 // The line break between two lines is the document's: the
                 // line ending, which is one byte as it is, or two, as a whole.
-                let from = (rows.get(index - 1)).and_then(|row| {
-                    let (text, _) = row.doc.as_ref()?;
-                    let ending = row.ending.clone();
-                    let origin = match ending.len() {
-                        1 => Origin::exact(*text, ending),
-                        _ => Origin::whole(*text, ending),
-                    };
-                    Some(Origins::from_origins([Origin {
-                        shown: 0..1,
-                        ..origin
-                    }]))
-                });
-                push_with(&mut runs, "\n", &Run::default(), from.unwrap_or_default());
+                let from = rows.get(index - 1).and_then(|row| row.line_break());
+                let from = Origins::from_origins(from);
+                push_with(&mut runs, "\n", &Run::default(), from);
+                written += 1;
             }
+            last_start = written;
+            written += line.iter().map(|run| run.text.len()).sum::<usize>();
             let lengths: Vec<usize> = line.iter().map(|run| run.text.len()).collect();
             let mut from = (rows
                 .get(index)
                 .map(|row| row.parts(&lengths))
                 .unwrap_or_default())
             .into_iter();
+            carried = from.as_slice().iter().any(|origins| !origins.is_empty());
             for run in line {
                 push_with(
                     &mut runs,
@@ -367,7 +385,15 @@ impl Flow<'_> {
                 );
             }
         }
-        (runs, after)
+        // No line break follows the last line in the runs, so one that draws
+        // nothing has no byte of the text on the page: its place is told
+        // apart from the runs.
+        let last = (rows.last().and_then(|row| row.place())).map(|place| LastRow {
+            start: last_start,
+            carried,
+            place,
+        });
+        (runs, after, last)
     }
 
     /// The language label of a code block `block_width` pixels wide whose

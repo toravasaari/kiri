@@ -220,6 +220,9 @@ pub struct Paragraph {
     from: Vec<Origin>,
     /// The same of each of the pictures, by number.
     picture_from: Vec<Option<Origin>>,
+    /// For code whose last line is empty, the line break that follows that
+    /// line, which no byte of the text stands for.
+    pub(crate) last_break: Option<Origin>,
 }
 
 /// The most style pushes that go into one piece of a text. parley takes at
@@ -456,6 +459,7 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         pictures,
         from,
         picture_from,
+        last_break: None,
     }
 }
 

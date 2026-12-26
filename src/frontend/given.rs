@@ -20,7 +20,8 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::Measured;
 use crate::typeset::input::Input;
-use crate::typeset::model::{Block, Document};
+use crate::typeset::model::{Block, Document, Place, SourceMap};
+use crate::typeset::source_lines;
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
@@ -318,8 +319,12 @@ pub(super) fn drawn(
         Some(Ok(image)) => {
             let name = given.name.clone();
             images.insert(ImageKey::from(name.as_str()).in_document(number), Ok(image));
+            // The file's lines are still there to go to, at the diagram's top.
+            let mut document = Document::new(vec![Block::ImageFile(name)]);
+            document.places = SourceMap::of(source_lines::count(source));
+            document.places.insert(vec![0], Place::file(source.len()));
             given.shown = Shown::Document {
-                document: Document::new(vec![Block::ImageFile(name)]),
+                document,
                 // The image is in the store; the file named is not an image.
                 images: false,
             };

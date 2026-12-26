@@ -3,6 +3,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::inputs::{FrontMatterStyle, Inputs};
 use crate::typeset::locate::page::PageRecord;
+use crate::typeset::model::Block;
 use crate::typeset::model::Document;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Within;
@@ -1491,4 +1492,88 @@ fn a_place_is_past_what_is_laid_out_only_after_laid_to() {
     assert!(map.past_laid(&at(11)), "after laid_to is past it");
     assert!(!map.not_laid_out(&(at(0)..at(10))));
     assert!(map.not_laid_out(&(at(0)..at(11))));
+}
+
+/// Sources whose code has empty lines: a file of text with `\n` and `\r\n`,
+/// a fenced block, and a file long enough to be laid out in stretches.
+fn with_empty_lines() -> Vec<(&'static str, Document)> {
+    use crate::typeset::parse::file;
+    let long = format!("{}two\n\n\nthree\n", "word\n\n".repeat(300));
+    vec![
+        ("a file", file("one\n\ntwo\n\n\nthree\n", None)),
+        (
+            "a file with returns",
+            file("one\r\n\r\ntwo\r\n\r\nthree\r\n", None),
+        ),
+        ("a fenced block", parse("```\none\n\ntwo\n\n\nthree\n```\n")),
+        ("a long file", file(&long, None)),
+    ]
+}
+
+#[test]
+fn what_search_finds_and_a_copy_gives_around_empty_lines_of_code() {
+    for (what, document) in with_empty_lines() {
+        for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+            let stream = content(
+                Content::Document(&document),
+                &inputs(engine, FrontMatterStyle::Hide),
+            );
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let texts = DocumentText::new([&document]);
+            let found = |term: &str| texts.find(term, false).pop().expect("found");
+            let (two, three) = (found("two"), found("three"));
+            let rows = |range: &Range<Pos>| map.drawn_rows(&stream.lines, range).expect("shown").1;
+            let (two_rows, three_rows) = (rows(&two), rows(&three));
+            // The match is on a row of its own, below the empty lines.
+            assert!(two_rows.start < three_rows.start, "{what} {engine:?}");
+            for (range, rows) in [(&two, two_rows), (&three, three_rows)] {
+                let parts = map.locate(&stream.lines, range).expect("located");
+                assert!(!parts.is_empty(), "{what} {engine:?}: {rows:?}");
+            }
+            let copy = texts.text(&(two.start.clone()..three.end.clone()));
+            let want = match what {
+                "a file with returns" => "two\r\n\r\nthree",
+                _ => "two\n\n\nthree",
+            };
+            assert_eq!(copy, want, "{what} {engine:?}");
+        }
+    }
+}
+
+#[test]
+fn an_empty_line_of_code_has_rows_of_its_own() {
+    use crate::typeset::parse::file;
+    let mut cases = with_empty_lines();
+    cases.push(("an empty last line", file("one\ntwo\n\n", None)));
+    cases.push(("an empty last line with returns", file("one\r\n\r\n", None)));
+    cases.push(("only an empty line", file("\n", None)));
+    for (what, document) in cases {
+        let Block::CodeBlock { code, .. } = &document.blocks[0] else {
+            panic!("{what}: code");
+        };
+        for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+            let stream = content(
+                Content::Document(&document),
+                &inputs(engine, FrontMatterStyle::Hide),
+            );
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let (mut at, mut before) = (0, None);
+            for (number, raw) in code.split_inclusive('\n').enumerate() {
+                let range = Pos::text(0, &[0], 0, at)..Pos::text(0, &[0], 0, at + raw.len());
+                at += raw.len();
+                let (_, rows) = map.drawn_rows(&stream.lines, &range).expect("shown");
+                let line = number + 1;
+                assert!(
+                    !rows.is_empty(),
+                    "{what} {engine:?}: line {line} at {rows:?}"
+                );
+                // A row of reading mode can hold parts of two lines.
+                match engine {
+                    Engine::Text(_) => assert!(Some(rows.start) > before, "{what}: {line}"),
+                    Engine::Reading(..) => assert!(Some(rows.start) >= before, "{what}: {line}"),
+                }
+                before = Some(rows.start);
+            }
+        }
+    }
 }

@@ -425,6 +425,31 @@ fn a_view_is_put_back_where_its_anchor_was_taken_in_the_same_lines() {
 }
 
 #[test]
+fn an_empty_line_of_code_at_the_top_stays_there_in_lines_made_again() {
+    let long = format!("```\n{}```\n", "word\n\n".repeat(300));
+    let short = "```\none\n\ntwo\n\n\nthree\n```\n\nafter\n";
+    for source in [short, long.as_str()] {
+        for reading in [false, true] {
+            // Nothing wraps at either width, so the lines are the same.
+            let (stream, map) = laid(source, reading, 40);
+            let (other, narrower) = laid(source, reading, 30);
+            assert_eq!(stream.lines.len(), other.lines.len());
+            let heights = vec![1; stream.lines.len()];
+            for top in 0..heights.len().min(40) {
+                let mut view = View::new(heights.clone(), 5);
+                view.go_to(top);
+                let anchor = view.anchor(&map, false);
+                for map in [&map, &narrower] {
+                    let mut again = View::new(heights.clone(), 5);
+                    again.restore(&anchor, map, true);
+                    assert_eq!(again.top(), view.top(), "{reading} top {top}: {anchor:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_start_and_the_end_stay_where_they_are_and_a_blank_top_line_may_move_to_the_next_block() {
     let (stream, map) = laid(SOURCE, false, 40);
     let heights = vec![1; stream.lines.len()];
@@ -1219,4 +1244,102 @@ fn the_view_stays_where_it_was_when_a_picture_in_the_lines_is_evicted() {
             assert_eq!(again.top(), view.top(), "reading {reading} top {top}");
         }
     }
+}
+
+/// Documents with empty lines of code: at the end, in the middle among
+/// lines that wrap, a file that is only a line break, and a long block.
+fn documents_with_empty_lines() -> Vec<(&'static str, crate::typeset::model::Document)> {
+    use crate::typeset::parse::{file, parse};
+    let wide = "a line of code with enough words in it to wrap in a narrow window";
+    let ending = "Before.\n\n```\none\n\n```\n\nAfter the block.\n\nLast.\n";
+    let middle = format!("```\n{wide}\n\n{wide}\n\n\nend\n\n```\n\nAfter.\n");
+    let whole = format!("{wide}\n\ntwo\n\n");
+    let long = format!("```\n{}\n```\n\nAfter.\n", "word\n\n".repeat(100));
+    vec![
+        ("ends empty", parse(ending)),
+        ("empty among wrapped", parse(&middle)),
+        ("a file that ends empty", file(&whole, None)),
+        ("a file of one line break", file("\n", None)),
+        ("long", parse(&long)),
+    ]
+}
+
+/// Apart from a lookup of a range inside an empty line's own break, the
+/// reader's place, and the rows that a block has, which the tint of a
+/// reload covers, are not moved by the places that empty lines have.
+#[test]
+fn empty_lines_of_code_move_neither_the_readers_place_nor_the_rows_of_a_block() {
+    use crate::typeset::caps::Capabilities;
+    use crate::typeset::driver::{Content, content};
+    use crate::typeset::inputs::Inputs;
+    use crate::typeset::position::Pos;
+    use crate::typeset::reading::page::Wide;
+    use std::fmt::Write as _;
+    let inputs = |reading: Option<Wide>, width: u16| match reading {
+        None => Inputs::new(Capabilities::kitty(width)),
+        Some(wide) => Inputs {
+            reading: Some(crate::typeset::reading::engine::Reading {
+                pictures: Default::default(),
+                glyphs: Default::default(),
+                fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
+                wide,
+                snap: false,
+            }),
+            ..Inputs::new(Capabilities {
+                cell_pixels: Some((10, 20)),
+                ..Capabilities::kitty(width)
+            })
+        },
+    };
+    let layouts = [
+        ("text 60", None, 60),
+        ("text 24", None, 24),
+        ("wrap 60", Some(Wide::Wrap), 60),
+        ("wrap 24", Some(Wide::Wrap), 24),
+        ("scroll 60", Some(Wide::Scroll), 60),
+    ];
+    let mut out = String::new();
+    for (name, document) in documents_with_empty_lines() {
+        let laid: Vec<_> = (layouts.iter())
+            .map(|&(what, reading, width)| {
+                let inputs = inputs(reading, width);
+                let stream = content(Content::Document(&document), &inputs);
+                let map = Map::new(&stream.lines, &stream.blocks);
+                (what, stream, map)
+            })
+            .collect();
+        for (what, stream, map) in &laid {
+            let count = stream.lines.len();
+            write!(out, "{name}, {what}: {count} lines, blocks").unwrap();
+            for number in 0..document.blocks.len() {
+                let range = Pos::block(0, &[number])..Pos::end(0, &[number]);
+                let rows = map.drawn_rows(&stream.lines, &range).map(|(_, rows)| rows);
+                write!(out, " {rows:?}").unwrap();
+            }
+            out.push('\n');
+            // Restored in its own lines, and in those of another width and
+            // of the other ways of showing wide code.
+            for (other, restored, onto) in &laid {
+                if what.split(' ').next() == Some("text") && !other.starts_with("text")
+                    || !what.starts_with("text") && other.starts_with("text")
+                {
+                    continue;
+                }
+                for exact in [true, false] {
+                    write!(out, "  to {other}, exact {exact}:").unwrap();
+                    let tops = (0..count).filter(|top| *top < 30 || top + 6 > count);
+                    for top in tops {
+                        let mut view = View::new(vec![1; count], 2);
+                        view.go_to(top);
+                        let anchor = view.anchor(map, false);
+                        let mut again = View::new(vec![1; restored.lines.len()], 2);
+                        again.restore(&anchor, onto, exact);
+                        write!(out, " {}", again.top()).unwrap();
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    insta::assert_snapshot!(out);
 }

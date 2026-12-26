@@ -24,7 +24,7 @@ use crate::session::fade::{
 };
 use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
-use crate::session::history::{Ahead, Back, History};
+use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
@@ -105,7 +105,7 @@ pub(crate) enum Waiting {
 pub(crate) struct State {
     /// How a search treats case.
     pub(crate) case: SearchCase,
-    /// The help, the search prompt and the colon, while they are open.
+    /// The help, the search prompt, the colon and the number, while they are open.
     pub(crate) deck: Deck,
     /// The state of the first document, which the deck's cards of
     /// documents are on top of.
@@ -113,8 +113,7 @@ pub(crate) struct State {
     /// Whether the status line tells that the last search found nothing,
     /// which it does until the next key.
     pub(crate) nowhere: bool,
-    /// The places the reader followed links from, which Backspace goes
-    /// back to.
+    /// The places the reader jumped from, which Backspace goes back to.
     pub(crate) history: History,
     /// The files going back left, which going forward opens again, the
     /// last to leave last.
@@ -622,7 +621,7 @@ impl State {
             Err(effects) => return effects,
         };
         match routed {
-            Routed::Taken if colon && !several => {}
+            Routed::Taken if colon && !several && !self.deck.number_open() => {}
             Routed::Taken => return Vec::new(),
             Routed::Find(term) => {
                 // The reader chose the document by searching it.
@@ -667,6 +666,7 @@ impl State {
                 return vec![Effect::Relayout { reuse: true }];
             }
             Some(Action::Search) => self.deck.open(Card::Prompt(Prompt::default())),
+            Some(Action::GoTo(number)) => return self.go_to_number(number, layout, now),
             Some(Action::Next) => self.step(Search::forward, now, layout),
             Some(Action::Previous) => self.step(Search::backward, now, layout),
             Some(Action::NextFile) => self.step_file(true, layout),
@@ -686,13 +686,7 @@ impl State {
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
-            Some(Action::Sideways(step)) => {
-                let doc = doc!(self);
-                if let Some(edition) = &doc.edition {
-                    let shown = layout.map;
-                    doc.bands_moved |= doc.bands.scroll(edition, shown, step);
-                }
-            }
+            Some(Action::Sideways(step)) => self.sideways(step, layout),
             Some(Action::SelectLink { back }) => self.select_link(layout, back),
             Some(Action::Back) => return self.back(layout),
             Some(Action::Forward) => return self.forward(layout, now),
@@ -704,6 +698,15 @@ impl State {
             Some(Action::Click { .. } | Action::Scroll { .. } | Action::Wheel { .. }) => {}
         }
         Vec::new()
+    }
+
+    /// Scrolls a wide block sideways, as the bands of the layout allow.
+    fn sideways(&mut self, step: crate::session::bands::Step, layout: &Layout) {
+        let doc = doc!(self);
+        if let Some(edition) = &doc.edition {
+            let shown = layout.map;
+            doc.bands_moved |= doc.bands.scroll(edition, shown, step);
+        }
     }
 
     /// Answers Enter on the stop selected on the screen: an animation
@@ -769,14 +772,8 @@ impl State {
         from: usize,
         layout: &mut Layout,
     ) {
-        let doc = doc!(self);
-        let Some(edition) = &doc.edition else {
+        let Some(back) = self.here(from, layout) else {
             return;
-        };
-        let back = Back {
-            view: doc.view,
-            file: from,
-            place: Held::new(edition, layout.view.anchor(layout.map, false)),
         };
         match self.move_to((file, id), layout) {
             // A jump ends the reader's own scroll of the bar, also when the
@@ -810,29 +807,17 @@ impl State {
         (file, id): (usize, Option<&str>),
         layout: &mut Layout,
     ) -> Result<(), Missing> {
-        let several = layout.status.files.several();
-        match id {
-            None => {
-                let line = if several {
-                    layout.status.files.start(file)
-                } else {
-                    0
-                };
-                layout.view.go_to(line);
-            }
-            Some(id) => self.reach(file, id, layout)?,
-        }
-        // As in a browser, Tab goes on from the target, not from the link
-        // that was followed: the first stop on the screen is the next.
-        let doc = doc!(self);
-        doc.links.selected = None;
-        if several {
-            doc.went = Some(Went {
-                file,
-                top: layout.view.top(),
-            });
-        }
-        Ok(())
+        let Some(id) = id else {
+            let line = if layout.status.files.several() {
+                layout.status.files.start(file)
+            } else {
+                0
+            };
+            layout.view.go_to(line);
+            self.arrived(file, layout);
+            return Ok(());
+        };
+        self.reach(file, id, layout)
     }
 
     /// Brings the view to the place named `id` in file `file`, on its top
@@ -841,27 +826,55 @@ impl State {
         let doc = doc!(self);
         let edition = doc.edition.as_ref().ok_or(Missing::Named)?;
         let named = edition.targets.named(file, id).ok_or(Missing::Named)?;
-        let bands = (&mut doc.bands, edition);
-        let seen = Seen {
-            map: layout.map,
-            lines: layout.lines,
-        };
-        match reveal(&named.range, Show::Top, seen, layout.view, bands) {
-            Ok(scrolled) => {
-                doc.bands_moved |= scrolled;
-                Ok(())
+        let range = named.range.clone();
+        // No other kind of `Hidden` reaches this today: a named range is
+        // a heading or an HTML block, whole, a heading inside an HTML
+        // block, or an empty place in a text, and the lines show
+        // those also when a heading is drawn as an image
+        // (`a_heading_drawn_as_an_image_is_a_target_too`) or an
+        // `<a id>` is in the alt text of a picture. The branch keeps
+        // the view and the history as they are if one does.
+        (self.move_to_range(file, &range, layout)).map_err(|_| Missing::Shown)
+    }
+
+    /// Brings the view to `range` of file `file`, on its top line, and says
+    /// why it cannot when it cannot. A layout that is not whole goes on to the
+    /// place, and the view with it.
+    pub(super) fn move_to_range(
+        &mut self,
+        file: usize,
+        range: &Range<Pos>,
+        layout: &mut Layout,
+    ) -> Result<(), Hidden> {
+        let doc = doc!(self);
+        if let Some(edition) = &doc.edition {
+            let bands = (&mut doc.bands, edition);
+            let seen = Seen {
+                map: layout.map,
+                lines: layout.lines,
+            };
+            match reveal(range, Show::Top, seen, layout.view, bands) {
+                Ok(scrolled) => doc.bands_moved |= scrolled,
+                Err(Hidden::NotLaidOut) => {}
+                Err(why) => return Err(why),
             }
-            // A layout that is not whole goes on to the place, and the view
-            // with it.
-            Err(Hidden::NotLaidOut) => Ok(()),
-            // No other kind of `Hidden` reaches this today: a named range is
-            // a heading or an HTML block, whole, a heading inside an HTML
-            // block, or an empty place in a text, and the lines show
-            // those also when a heading is drawn as an image
-            // (`a_heading_drawn_as_an_image_is_a_target_too`) or an
-            // `<a id>` is in the alt text of a picture. The branch keeps
-            // the view and the history as they are if one does.
-            Err(_) => Err(Missing::Shown),
+        }
+        self.arrived(file, layout);
+        Ok(())
+    }
+
+    /// What a jump to a place in file `file` leaves behind it: no selected
+    /// link, and the file the reader went to.
+    pub(super) fn arrived(&mut self, file: usize, layout: &Layout) {
+        // As in a browser, Tab goes on from the target, not from the link
+        // that was followed: the first stop on the screen is the next.
+        let doc = doc!(self);
+        doc.links.selected = None;
+        if layout.status.files.several() {
+            doc.went = Some(Went {
+                file,
+                top: layout.view.top(),
+            });
         }
     }
 
@@ -913,13 +926,13 @@ impl State {
 
     /// Where the reader is in file `from` of the view on top, as a place to
     /// come back to.
-    fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
+    pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
         Some(Back {
             view: doc.view,
             file: from,
-            place: Held::new(edition, layout.view.anchor(layout.map, false)),
+            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
         })
     }
 
@@ -986,7 +999,7 @@ impl State {
         }
     }
 
-    /// Answers Backspace: goes back to the place the last link was followed
+    /// Answers Backspace: goes back to the place the last jump was made
     /// from, in this view or in one below, and tells when there is none. A
     /// place in another view is the loop's to go to.
     fn back(&mut self, layout: &mut Layout) -> Vec<Effect> {
@@ -999,7 +1012,7 @@ impl State {
             }
             if back.view == self.base.view || self.deck.holds(back.view) {
                 let left = self.leaving(back.view, &passed, layout);
-                let place = Some(back.place);
+                let place = Some(back.place.anchor());
                 let view = back.view;
                 return vec![Effect::Turn(Turn::Back(Return { view, place, left }))];
             }
@@ -1042,7 +1055,7 @@ impl State {
                     false => passed
                         .iter()
                         .find(|back| back.view == view)
-                        .map(|back| back.place.value().clone()),
+                        .map(|back| back.place.anchor().value().clone()),
                 };
                 Left { view, place }
             })
@@ -1056,18 +1069,46 @@ impl State {
         self.ahead.extend(left);
     }
 
-    /// Goes back to `place` in the view on top.
-    fn back_here(&mut self, place: Held<Anchor>, layout: &mut Layout) -> Vec<Effect> {
+    /// Goes back to `place` in the view on top. An anchor is restored in the
+    /// layout on the screen. The reader's place in a PDF is put to the next
+    /// layout, which shows the page at the place as `v` does, and the view
+    /// is settled first, so a `G` that waits does not win over it.
+    fn back_here(&mut self, place: Spot, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
-        match doc.edition.as_ref().and_then(|edition| place.get(edition)) {
-            Some(anchor) => {
-                layout.view.restore(anchor, layout.map, false);
+        let effects = match place {
+            Spot::Anchor(held) => {
+                let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
+                anchor.map(|anchor| {
+                    layout.view.restore(anchor, layout.map, false);
+                    Vec::new()
+                })
+            }
+            Spot::Page(held) => {
+                let page = doc
+                    .edition
+                    .as_ref()
+                    .and_then(|edition| held.get(edition))
+                    .cloned();
+                page.map(|mut page| {
+                    // A move: a `G` that still waits for pages is done waiting.
+                    layout.view.settled();
+                    page.put(layout.view.top());
+                    doc.next.page = Some(held.map(|_| page));
+                    vec![Effect::Relayout { reuse: false }]
+                })
+            }
+        };
+        match effects {
+            Some(effects) => {
                 doc.went = None;
                 doc.bar.clear_free_scroll();
+                effects
             }
-            None => self.told = Some(Told::new("nothing to go back to")),
+            None => {
+                self.told = Some(Told::new("nothing to go back to"));
+                Vec::new()
+            }
         }
-        Vec::new()
     }
 
     /// Answers Tab, or Shift+Tab when `back`: selects the next stop, shows
@@ -1197,7 +1238,7 @@ impl State {
         let mut passed = Vec::new();
         while let Some(back) = self.history.pop() {
             if back.view == target {
-                place = Some(back.place);
+                place = Some(back.place.anchor());
                 break;
             }
             passed.push(back);
@@ -2052,7 +2093,7 @@ mod tests {
         let back = Back {
             view: ViewId::BASE,
             file: 0,
-            place: Held::new(&edition, anchor),
+            place: Spot::Anchor(Held::new(&edition, anchor)),
         };
         state.history.push(back.clone());
         let before = format!(

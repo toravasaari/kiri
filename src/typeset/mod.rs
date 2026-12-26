@@ -38,6 +38,7 @@ pub(crate) mod progress;
 pub mod reading;
 pub(crate) mod rendition;
 pub mod size;
+pub(crate) mod source_lines;
 pub mod source_rows;
 pub mod stretch;
 pub mod style;

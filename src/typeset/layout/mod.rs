@@ -956,6 +956,11 @@ impl Layout<'_> {
             let mut spans = Vec::new();
             let style = if header { &header_style } else { &body_style };
             self.inlines(&content, style, &mut spans);
+            // An empty cell of a CSV keeps its place, for a row of them to
+            // have a line that is gone to by its number.
+            if spans.is_empty() && table.source().is_some() {
+                spans.push(table::place_of_nothing(number));
+            }
             table::Content::Text(spans)
         })
     }

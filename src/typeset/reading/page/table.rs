@@ -7,6 +7,8 @@ use crate::typeset::reading::page::{
     Cell, FITS, Flow, Grid, Ink, Leaf, Shape, TableStyle, Wide, runs,
 };
 use crate::typeset::reading::text::{self, Paragraph};
+use crate::typeset::source_lines::draws_nothing;
+use crate::typeset::style::Origin;
 
 impl Flow<'_> {
     /// Lays a table out at `x`: as wide as its content up to the area's
@@ -332,8 +334,21 @@ impl Flow<'_> {
             Cell::Leaf(leaf) => {
                 self.text_is(leaf.text);
                 let ink = self.ink(width);
-                let paragraph =
+                let mut paragraph =
                     self.cell_text(grid, (row, column), &leaf.content, width, wrap, ink);
+                // A row whose cells draw nothing has no text on its line: the
+                // line of its first one keeps a byte of it as its place.
+                let blank = |cell: &Cell| {
+                    let nothing = |inline: &Inline| matches!(inline, Inline::Text(text) if draws_nothing(text));
+                    matches!(cell, Cell::Leaf(leaf) if leaf.content.iter().all(nothing))
+                };
+                if column == 0
+                    && let Some(number) = leaf.text
+                    && grid.rows[row].iter().all(blank)
+                {
+                    let text = u32::try_from(number).unwrap_or(u32::MAX);
+                    paragraph.last_break = Some(Origin::exact(text, 0..1));
+                }
                 self.y += self.text(paragraph, x);
             }
             Cell::Table(inner) => self.nested(inner, x, width, false),
