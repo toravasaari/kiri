@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::hidden::Place;
+use crate::typeset::inputs::TableRows;
 use crate::typeset::layout::{Layout, highlight};
 use crate::typeset::marking::{Highlighted, MARK, PICTURE, Piece, Turned, Under};
 use crate::typeset::model::AlertKind;
@@ -195,10 +196,14 @@ impl Layout<'_> {
             Some(color) => page.and(color.rgb(palette)),
             None => page,
         };
+        // Code has a background of its own, or is in no row of a table.
+        let striped = block.bg.is_none() && self.table_rows == TableRows::Zebra;
+        let stripe = (striped.then(|| self.stripe()).flatten()).map(|(stripe, _)| stripe);
         Under {
             seen,
             own,
             page,
+            stripe,
             ink,
         }
     }

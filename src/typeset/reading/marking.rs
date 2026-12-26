@@ -31,6 +31,8 @@ pub struct MarkedLook {
 pub(super) struct Ground {
     pub(super) color: Brush,
     pub(super) text: Brush,
+    /// The stripe that it may stand on instead, in a table.
+    pub(super) stripe: Option<Brush>,
 }
 
 impl Piece for Run {
@@ -75,7 +77,12 @@ impl Look {
     /// `runs`, which are all of the running text of a paragraph, a heading or
     /// the like in the colour `text`, with its hidden characters marked.
     pub(super) fn marked_text(&self, runs: Vec<Run>, text: Brush) -> Vec<Run> {
-        let (color, hidden) = (self.behind(), self.hidden);
+        let hidden = self.hidden;
+        let ground = Ground {
+            color: self.behind(),
+            text,
+            stripe: self.stripe,
+        };
         let Some(marking) = hidden.marking else {
             return runs;
         };
@@ -87,7 +94,7 @@ impl Look {
             // The chip of inline code is a background as `<mark>` has one.
             let chip = self.chip.filter(|_| run.code);
             run.background = run.background.or(chip);
-            hidden.colored(run, shown, Ground { color, text })
+            hidden.colored(run, shown, ground)
         })
     }
 
@@ -95,8 +102,12 @@ impl Look {
     /// code block, such as raw HTML, with its hidden characters marked as in
     /// code.
     pub(super) fn marked_source(&self, run: Run, text: Brush) -> Vec<Run> {
-        let color = self.behind();
-        (self.hidden).code(vec![run], Ground { color, text }, false)
+        let ground = Ground {
+            color: self.behind(),
+            text,
+            stripe: None,
+        };
+        (self.hidden).code(vec![run], ground, false)
     }
 }
 
@@ -124,6 +135,7 @@ impl MarkedLook {
             seen: behind,
             own: Some(behind),
             page: Some(color(ground.color)),
+            stripe: ground.stripe.map(color),
             ink: color(ground.text),
         };
         let text = color(run.color.unwrap_or(ground.text));

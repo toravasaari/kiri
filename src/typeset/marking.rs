@@ -53,6 +53,10 @@ pub struct Under {
     pub own: Option<Color>,
     /// What the text's block stands on, where it is known.
     pub page: Option<Color>,
+    /// The stripe that every second row of a table stands on instead, where
+    /// there is one: a cell is marked before its row is known, and the
+    /// turned text of a table is to look alike on all of them.
+    pub stripe: Option<Color>,
     /// The colour of the block's text, as near as it is known.
     pub ink: Color,
 }
@@ -76,16 +80,16 @@ impl Under {
     /// background with a little of `warning`, or on the page's where that
     /// does not stand out, as on the yellow of `<mark>`; else reversed.
     pub fn turned(self, warning: Option<Color>, text: Option<Color>) -> Turned {
+        let apart = |color: Color, others: [Option<Color>; 3]| {
+            (others.into_iter().flatten()).all(|other| color.stands_out_from(other))
+        };
         let on = |ground: Option<Color>, text| {
             let (background, text) = turned_colors(warning?, ground?, text)?;
-            let stands_out = background.stands_out_from(self.seen)
-                && self
-                    .page
-                    .is_none_or(|page| background.stands_out_from(page));
+            let stands_out = apart(background, [Some(self.seen), self.page, self.stripe]);
             stands_out.then_some(Turned::On { background, text })
         };
         (on(self.own, text).or_else(|| on(self.page, None))).unwrap_or(Turned::Reversed {
-            underline: !self.ink.stands_out_from(self.seen),
+            underline: !apart(self.ink, [Some(self.seen), self.stripe, None]),
         })
     }
 

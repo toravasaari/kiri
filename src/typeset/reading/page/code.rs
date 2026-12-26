@@ -466,6 +466,7 @@ impl Flow<'_> {
         Ground {
             color: self.look.code_block.unwrap_or(self.look.behind()),
             text,
+            stripe: None,
         }
     }
 

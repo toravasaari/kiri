@@ -613,6 +613,7 @@ mod rule {
     use super::*;
     use crate::testing::props_config;
     use crate::typeset::color::{Color, DISCERNIBLE};
+    use crate::typeset::reading::marking::brush as brush_of;
     use crate::typeset::reading::page::Look;
     use crate::typeset::reading::text::Run;
 
@@ -652,12 +653,15 @@ mod rule {
         );
         let turned = marked("\u{202E}x");
         let chip = look.chip.filter(|_| run.code);
-        let plain = run.background.or(chip).unwrap_or(look.behind());
-        prop_assert!(
-            color(turned.background.unwrap()).stands_out_from(color(plain))
-                || turned.underline != run.underline,
-            "{turned:?} on {plain:?}"
-        );
+        // In a table the page is a stripe on every second row.
+        for under in [Some(look.behind()), look.stripe].into_iter().flatten() {
+            let plain = run.background.or(chip).unwrap_or(under);
+            prop_assert!(
+                color(turned.background.unwrap()).stands_out_from(color(plain))
+                    || turned.underline != run.underline,
+                "{turned:?} on {plain:?}"
+            );
+        }
         Ok(())
     }
 
@@ -684,6 +688,18 @@ mod rule {
         }
     }
 
+    #[test]
+    fn turned_text_is_seen_on_the_stripe_of_a_table_too() {
+        // A pale green that is as near the stripe as the stripe is the page.
+        let mut look = default_look();
+        (look.page, look.text) = ([0xff; 3], [0; 3]);
+        look.stripe = Some([240; 3]);
+        look.hidden.warning = Some([108, 158, 128]);
+        if let Err(error) = holds(&look, &Run::default()) {
+            panic!("{error}");
+        }
+    }
+
     proptest! {
         #![proptest_config(props_config())]
 
@@ -692,12 +708,15 @@ mod rule {
             (page, text) in (brush(), brush()),
             warning in proptest::option::weighted(0.8, brush()),
             behind in proptest::option::weighted(0.2, brush()),
-            chip in proptest::option::of(brush()),
+            (chip, stripe) in (proptest::option::of(brush()), any::<bool>()),
             own in (proptest::option::of(brush()), proptest::option::of(brush())),
             (code, underline) in any::<(bool, bool)>(),
         ) {
             let mut look = default_look();
             (look.page, look.text, look.chip) = (page, text, chip);
+            // A little of the text's colour, as the theme mixes it.
+            let striped = color(page).mix(color(text), 0.06).unwrap();
+            look.stripe = brush_of(striped).filter(|_| stripe);
             (look.hidden.warning, look.hidden.behind) = (warning, behind);
             let run = Run {
                 color: own.0,

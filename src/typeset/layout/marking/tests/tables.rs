@@ -246,3 +246,21 @@ fn a_csv_without_such_characters_is_laid_out_as_with_them_kept() {
         }
     }
 }
+
+#[test]
+fn turned_text_is_seen_on_the_stripe_of_every_second_row_too() {
+    // A warning whose mix with the page is as near the stripe as the stripe
+    // is the page.
+    let mut inputs = on_a_page();
+    inputs.caps.background = Some(Color::Rgb(0xff, 0xff, 0xff));
+    inputs.caps.foreground = Some(Color::Rgb(0, 0, 0));
+    inputs.caps.dark_background = Some(false);
+    inputs.theme.alerts.warning = AlertColor::Color(Some(Color::Rgb(108, 158, 128)));
+    let source = "| a |\n|---|\n| b |\n| c \u{202E}d |\n";
+    for (rows, reversed) in [(TableRows::Zebra, true), (TableRows::Off, false)] {
+        inputs.table_rows = rows;
+        let spans = spans(source, &inputs);
+        let turned = spans.iter().find(|span| span.text.contains('d')).unwrap();
+        assert_eq!(turned.style.reverse, reversed, "{rows:?}");
+    }
+}

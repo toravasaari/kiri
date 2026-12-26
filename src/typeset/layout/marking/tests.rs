@@ -586,7 +586,7 @@ mod rule {
     use crate::typeset::theme::{CodeBackground, MarkTheme};
 
     /// What lies under the text, with the text where `@` is.
-    const UNDER: [&str; 10] = [
+    const UNDER: [&str; 11] = [
         "a @ d",
         "a `@` d",
         "a <kbd>@</kbd> d",
@@ -596,7 +596,9 @@ mod rule {
         "> [!WARNING]\n> a @ `d`",
         "> [!NOTE]\n> <mark>a @ d</mark>",
         "```\na @ d\n```",
+        // The second is on the stripe of every second row.
         "| a |\n|---|\n| b @ d |",
+        "| a |\n|---|\n| b |\n| c @ d |",
     ];
 
     fn rgb() -> impl Strategy<Value = Color> {
