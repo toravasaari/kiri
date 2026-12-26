@@ -372,8 +372,7 @@ pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a
     let Content::Document(document) = content else {
         return None;
     };
-    let pdf = matches!(document.blocks.first(), Some(Block::PdfPage(_)));
-    (pdf && inputs.caps.draws_images()).then_some(document)
+    (is_pdf(content) && inputs.caps.draws_images()).then_some(document)
 }
 
 /// The page of the view of `layout` that the status line numbers and that

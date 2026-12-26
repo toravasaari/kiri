@@ -382,3 +382,23 @@ fn an_image_file_that_could_not_be_looked_at_when_loaded_is_no_change_while_it_s
     let why = "No such file".to_owned();
     assert_eq!(watch(source, None).change(gone()), Change::Gone(why));
 }
+
+#[test]
+fn only_a_source_read_from_a_pdf_file_is_a_pdf() {
+    let mut session = Session::new(["a.pdf", "b.md", "-"]);
+    let [pdf, markdown, stdin] = ids(&session)[..] else {
+        unreachable!()
+    };
+    session.read_from(
+        pdf,
+        SourceFile {
+            input: Input::Pdf,
+            ..file("a.pdf", 1)
+        },
+    );
+    session.read_from(markdown, file("b.md", 1));
+    let is_pdf = |id| session.source(id).unwrap().is_pdf();
+    assert!(is_pdf(pdf));
+    assert!(!is_pdf(markdown));
+    assert!(!is_pdf(stdin));
+}
