@@ -511,3 +511,61 @@ fn running_text_without_styling_is_written_as_it_is() {
         "  # a\u{202E}b\n\n  c \u{E0041}d `e\u{200B}f` g <u\u{202E}>\n\n  > h\u{2067}i\n"
     );
 }
+
+/// `source` in `width` cells with inline code kept whole, as the text of
+/// its lines.
+fn with_code_whole(source: &str, width: u16, change: impl Fn(&mut Inputs)) -> Vec<String> {
+    let mut inputs = Inputs::new(Capabilities::kitty(width));
+    inputs.theme.inline_code_wrap = false;
+    change(&mut inputs);
+    let lines = layout(&parse(source), &inputs);
+    lines.iter().map(|line| text(&line.spans)).collect()
+}
+
+#[test]
+fn a_mark_in_inline_code_kept_whole_does_not_split_it() {
+    let source = "aaaaaaaaaaaaaaaaaaaaaaaaaa `foo \u{E0041} bar` end\n";
+    let lines = with_code_whole(source, 40, |_| {});
+    let lines: Vec<&str> = lines.iter().map(|line| line.trim()).collect();
+    assert_eq!(lines, ["aaaaaaaaaaaaaaaaaaaaaaaaaa", "foo ▯ bar\u{a0} end"]);
+}
+
+#[test]
+fn lines_break_at_marks_in_text_kept_whole_as_at_a_letter() {
+    // Where `~` is, a hidden character is marked as a letter would be; `{`
+    // and `}` turn the text between them, and take no cell. Text of a
+    // subscript is left out: small letters share cells, but not with a mark
+    // in another colour, so there it is wider than a letter.
+    let texts = [
+        "words `foo ~ bar` end of it",
+        "words `~ bar  ~ ` end `of ~` it",
+        "words `foo {bar baz} x` end",
+        "words `foo { bar ~ baz }` end",
+        "words <kbd>foo ~ bar</kbd> end",
+        "words <kbd>foo <b>b ~ c </b> <i> d{e f} </i></kbd> end",
+        "words <mark>`foo { bar`</mark> `b } c` end",
+        "words **`foo ~ bar`** *`b { c`* `d` end",
+    ];
+    for text in texts {
+        let hidden = (text.replace('~', "\u{E0041}"))
+            .replace('{', "\u{202E}")
+            .replace('}', "\u{202C}");
+        let letters = hidden.replace('\u{E0041}', "q");
+        for width in 4..50 {
+            for (padding, color) in [(true, true), (false, true), (true, false)] {
+                let look = |inputs: &mut Inputs| {
+                    inputs.theme.inline_code_padding = padding;
+                    inputs.caps.color = color;
+                };
+                let marked = with_code_whole(&hidden, width, look);
+                let plain = with_code_whole(&letters, width, |inputs| {
+                    look(inputs);
+                    inputs.hidden_characters = HiddenCharacters::Keep;
+                });
+                let marked: Vec<String> =
+                    marked.iter().map(|line| line.replace('▯', "q")).collect();
+                assert_eq!(marked, plain, "{text:?} at {width}, {padding} {color}");
+            }
+        }
+    }
+}

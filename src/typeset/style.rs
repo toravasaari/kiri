@@ -27,8 +27,12 @@ pub enum Spaces {
     /// Kept as written; the line can break at any of them.
     Keep,
     /// Kept as written; the line breaks at them only when the text they
-    /// join is longer than a line.
+    /// join is longer than a line. The spaces at the edges of a span join
+    /// nothing, so it can break at those.
     KeepTogether,
+    /// As `KeepTogether`, at the edges of the span too: the span is a part
+    /// of a text kept together, which goes on in the next one.
+    KeepTogetherToEdges,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

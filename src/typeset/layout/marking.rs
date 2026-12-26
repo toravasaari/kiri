@@ -12,6 +12,7 @@ use crate::typeset::layout::{Layout, highlight};
 use crate::typeset::marking::{Highlighted, MARK, PICTURE, Piece, turned_colors};
 use crate::typeset::model::AlertKind;
 use crate::typeset::style::{Line, Spaces, Span, Style};
+use crate::typeset::wrap;
 
 impl Piece for Span {
     fn text(&self) -> &str {
@@ -24,6 +25,10 @@ impl Piece for Span {
     /// Of running text, only inline code and a key keep their spaces.
     fn is_inline_code(&self) -> bool {
         self.style.spaces != Spaces::Collapse
+    }
+
+    fn before_cuts(self) -> Vec<Self> {
+        wrap::parts_together(self)
     }
 
     fn part(&self, bytes: Range<usize>) -> Self {

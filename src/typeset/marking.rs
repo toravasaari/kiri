@@ -64,6 +64,11 @@ pub trait Piece: Sized {
     fn text(&self) -> &str;
     /// Whether it is inline code or a key, when it is running text.
     fn is_inline_code(&self) -> bool;
+    /// The pieces it is made of before it is cut for the marks, so that a cut
+    /// moves no line break.
+    fn before_cuts(self) -> Vec<Self> {
+        vec![self]
+    }
     /// The bytes `bytes` of its text, in its style. Never asked of a picture.
     fn part(&self, bytes: Range<usize>) -> Self;
     /// Adds the text of `next`, in the style of this one.
@@ -122,7 +127,7 @@ impl Marking {
             return pieces;
         }
         let mut out = Vec::with_capacity(pieces.len() + cuts.len());
-        let mut left = pieces.into_iter();
+        let mut left = pieces.into_iter().flat_map(Piece::before_cuts);
         // The piece that the cuts have reached, and where it starts.
         let (mut piece, mut start) = (left.next(), 0);
         for cut in cuts {
