@@ -386,7 +386,7 @@ fn assert_html_entries_are_current(source: &str, expect: &[&str]) {
         let texts: Vec<&str> = contents.entries().iter().map(|e| e.text.as_str()).collect();
         assert_eq!(texts, expect, "{what}");
         let lines: Vec<usize> = (contents.entries().iter())
-            .map(|e| laid.line_of(&e.start).unwrap())
+            .map(|e| laid.line_of(e.start.as_ref().unwrap()).unwrap())
             .collect();
         if what == "cells" {
             assert!(lines.windows(2).all(|pair| pair[0] < pair[1]), "{lines:?}");
@@ -435,7 +435,9 @@ fn a_heading_deep_in_a_block_of_html_is_current_from_its_own_row_in_reading_mode
     let contents = contents([(None, &document)], &found);
     let laid = driver::laid(Content::Document(&document), &reading(60));
     let block = laid.line_of(&Pos::block(0, &[1])).unwrap();
-    let alpha = laid.line_of(&contents.entries()[1].start).unwrap();
+    let alpha = laid
+        .line_of(contents.entries()[1].start.as_ref().unwrap())
+        .unwrap();
     let last = laid.line_of(&Pos::block(0, &[2])).unwrap();
     assert!(block < alpha && alpha < last, "{block} {alpha} {last}");
     // The first row of the lines that the page's parts draw the element
@@ -529,7 +531,7 @@ fn the_entries_of_a_centred_wrapper_are_current_where_they_are_drawn_in_both_lay
     for (inputs, what) in [(cells(60), "cells"), (reading(60), "reading")] {
         let laid = driver::laid(Content::Document(&document), &inputs);
         let lines: Vec<usize> = (contents.entries().iter())
-            .map(|e| laid.line_of(&e.start).unwrap())
+            .map(|e| laid.line_of(e.start.as_ref().unwrap()).unwrap())
             .collect();
         assert!(lines[0] < lines[2], "{what}: {lines:?}");
         for (i, &line) in lines.iter().enumerate() {
@@ -570,11 +572,83 @@ fn every_line_of_files_with_html_headings_is_in_the_last_entry_at_or_above() {
     for inputs in [cells(60), reading(60)] {
         let laid = driver::laid(Content::Files(&files), &inputs);
         let lines: Vec<usize> = (contents.entries().iter())
-            .map(|entry| laid.line_of(&entry.start).unwrap())
+            .map(|entry| laid.line_of(entry.start.as_ref().unwrap()).unwrap())
             .collect();
         for top in 0..laid.len() {
             let last = lines.iter().rposition(|&line| line <= top);
             assert_eq!(contents.current(laid.map(), top), last, "top {top}");
         }
     }
+}
+
+/// A given entry at `level` named `text`, to page `page`.
+fn given(level: u8, text: &str, page: Option<usize>) -> Given {
+    Given {
+        level,
+        text: text.to_owned(),
+        page,
+        folded: false,
+    }
+}
+
+#[test]
+fn a_given_entry_goes_to_its_page_or_nowhere_and_keeps_its_own_fold_start() {
+    let contents = Contents::listed([
+        given(0, "Top\tof\u{1b}it", Some(2)),
+        Given {
+            folded: true,
+            ..given(9, "Lost", None)
+        },
+    ]);
+    let [first, lost] = contents.entries() else {
+        panic!("two entries");
+    };
+    assert_eq!((first.level, first.text.as_str()), (1, "Top of\u{fffd}it"));
+    assert_eq!(first.target, Target::Page(2));
+    assert_eq!((lost.level, &lost.target), (9, &Target::Nowhere));
+    assert!(lost.folded && !first.folded);
+}
+
+#[test]
+fn current_among_given_entries_is_the_last_of_those_on_the_latest_page_reached() {
+    // The blocks stand for the pages 0 to 2, in an outline that is not in
+    // their order.
+    let document = parse("p0\n\np1\n\np2\n");
+    let laid = driver::laid(Content::Document(&document), &cells(60));
+    let contents = Contents::listed([
+        given(1, "Third", Some(2)),
+        given(1, "First", Some(0)),
+        given(1, "Nowhere", None),
+        given(1, "Third again", Some(2)),
+        given(1, "Second", Some(1)),
+    ]);
+    let at = |page: usize| {
+        let line = laid.line_of(&Pos::block(0, &[page])).unwrap();
+        contents.current(laid.map(), line)
+    };
+    assert_eq!([at(0), at(1), at(2)], [Some(1), Some(4), Some(3)]);
+}
+
+#[test]
+fn a_given_entry_is_keyed_by_the_titles_to_it_with_a_number_where_two_are_the_same() {
+    let keys = |given: Vec<Given>| -> Vec<String> {
+        let contents = Contents::listed(given);
+        let keys = contents.entries().iter().map(|entry| entry.key.clone());
+        keys.map(Option::unwrap).collect()
+    };
+    let one = vec![
+        given(1, "A", None),
+        given(2, "Same", None),
+        given(2, "Same", None),
+        given(1, "B", None),
+        given(3, "Same", None),
+    ];
+    assert_eq!(
+        keys(one.clone()),
+        ["A", "A\nSame", "A\nSame\t2", "B", "B\nSame"]
+    );
+    // An entry that comes before does not move the keys of the others.
+    let mut longer = one.clone();
+    longer.insert(0, given(1, "Preface", None));
+    assert_eq!(keys(longer)[1..], keys(one));
 }

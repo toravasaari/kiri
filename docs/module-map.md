@@ -28,7 +28,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`cells.rs`](../src/typeset/cells.rs) | Which cells a piece of a link in pixels covers: the rule that reading mode's links use to find their cells, as functions of one piece and the size of a cell. Tests: `props.rs`, `tests.rs`. |
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
-| [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings as a flat list, and the heading the reader is in. Tests: `tests.rs`. |
+| [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings, or entries given as a list, as a flat list, and the entry the reader is in. Tests: `tests.rs`. |
 | [`diagnostic.rs`](../src/typeset/diagnostic.rs) | Diagnostics: what kiri found wrong while it read, loaded or drew a document, and shows the reader without stopping. |
 | [`driver.rs`](../src/typeset/driver.rs) | The driver of the layout: it walks what is to be laid out, one document or several files, and gives back the lines and the table of their blocks. Tests: `tests.rs`. |
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |

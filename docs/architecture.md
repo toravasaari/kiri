@@ -196,19 +196,20 @@ the links and embeds as ranges, with where each link goes by its address
 made as GitHub makes it (`src/typeset/anchors.rs`), and each `<h1>` to `<h6>`
 inside a block of HTML (by its `id`, else as a Markdown heading), and each `<a
 id>` and `<a name>` of HTML. The contents, the headings as a flat list of
-level, text and id (and, when several files are shown, each file above its
-headings), are made from those named places in `src/typeset/contents.rs`,
-which also finds which entry a line of a layout is in. The contents bar at the
-window's left (`src/session/sidebar.rs`) draws that list as a second area of
-lines, one row for each heading. With the focus in the bar (`t`), the arrow
-keys, `j` `k` `h` `l`, `g` `G` and Enter move the selection, fold and open
-entries and jump to the heading, as a link to it does, so Backspace comes
-back. A click in the document and a search give the focus back to the
-document, as a view opened over the window does. `Document::hashes()` gives
-the hash of every block and list item by path, for finding out what changed
-between two versions. The search looks in this text, and `Laid`
-(`src/typeset/laid.rs`, from `src/typeset/locate.rs`) finds where a range of
-it is shown, or why it is not.
+level, text and where Enter goes (and, when several files are shown, each file
+above its headings), are made from those named places in
+`src/typeset/contents.rs`, which also finds which entry a line of a layout is
+in; it also lists entries given to it, each with a level, a page and whether
+it starts folded. The contents bar at the window's left
+(`src/session/sidebar.rs`) draws that list as a second area of lines, one row
+for each heading. With the focus in the bar (`t`), the arrow keys, `j` `k` `h`
+`l`, `g` `G` and Enter move the selection, fold and open entries and jump to
+the heading, as a link to it does, so Backspace comes back. A click in the
+document and a search give the focus back to the document, as a view opened
+over the window does. `Document::hashes()` gives the hash of every block and
+list item by path, for finding out what changed between two versions. The
+search looks in this text, and `Laid` (`src/typeset/laid.rs`, from
+`src/typeset/locate.rs`) finds where a range of it is shown, or why it is not.
 
 The pager shows the same styled lines on the terminal's alternate screen.
 `src/session/view.rs` chooses the lines that fit in the window, a scaled

@@ -1,5 +1,5 @@
-//! The contents of the shown documents: their headings as a flat list, and
-//! the heading the reader is in.
+//! The contents of the shown documents: their headings, or entries given as
+//! a list, as a flat list, and the entry the reader is in.
 //!
 //! The list is made from the named places of [`Targets`], not from the
 //! documents again: a heading there has its id and its place, and this adds
@@ -11,8 +11,13 @@
 //! `contents` makes the list: one entry for each heading, with its file, its
 //! block path, its level, one line of plain text, its key and its `Target`,
 //! where Enter on it goes.
+//! `Contents::listed` makes it of entries given instead, each with a level,
+//! a text, a page and whether it starts folded, such as the bookmarks of a
+//! PDF; their levels may go past 6 and their pages need not be in order.
 //! `Contents::current` finds the entry that a line of either layout is in, by
 //! binary search. The state engine's `Edition` holds the list.
+
+use std::collections::HashMap;
 
 use crate::typeset::anchors::anchor_text;
 use crate::typeset::locate::Map;
@@ -27,6 +32,24 @@ pub enum Target {
     Top,
     /// The heading with this id.
     Heading(String),
+    /// The top of this page of a PDF, counted from 0.
+    Page(usize),
+    /// No place: the entry names a page the document does not have.
+    Nowhere,
+}
+
+/// An entry that is given, such as a bookmark of a PDF, and not read off
+/// headings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Given {
+    /// 1 for an entry at the top, and more under it.
+    pub level: u8,
+    pub text: String,
+    /// The page of the PDF it goes to, counted from 0; `None` without one
+    /// in the document.
+    pub page: Option<usize>,
+    /// Whether the entry starts folded.
+    pub folded: bool,
 }
 
 /// One line of the contents: a heading, or a file when several are shown.
@@ -37,9 +60,10 @@ pub struct Entry {
     pub path: Vec<usize>,
     /// Where the heading is: the block, or for a heading written in a
     /// block of HTML, the bytes of the element, from its start tag to the
-    /// end of its end tag; the start of the file for a file.
-    pub start: Pos,
-    /// 1 to 6 for a heading, 0 for a file.
+    /// end of its end tag; the start of the file for a file; the start of
+    /// the page for a given entry, and `None` for one without a place.
+    pub start: Option<Pos>,
+    /// 1 to 6 for a heading, more for a given entry, 0 for a file.
     pub level: u8,
     /// What the heading says, on one line; the name of a file.
     pub text: String,
@@ -49,12 +73,17 @@ pub struct Entry {
     /// own for each entry.
     pub key: Option<String>,
     pub target: Target,
+    /// Whether the entry is folded when it is first listed.
+    pub folded: bool,
 }
 
 /// The entries of the shown documents, in the order of the documents.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Contents {
     entries: Vec<Entry>,
+    /// The indexes of the entries that have a place, in the order of the
+    /// places.
+    order: Vec<usize>,
 }
 
 /// The contents of `files`, each a document and the name its header shows
@@ -72,11 +101,12 @@ pub fn contents<'a>(
             entries.push(Entry {
                 file,
                 path: Vec::new(),
-                start: Pos::block(file, &[]),
+                start: Some(Pos::block(file, &[])),
                 level: 0,
                 text: one_line(name),
                 key: None,
                 target: Target::Top,
+                folded: false,
             });
         }
         let headings: Vec<_> =
@@ -110,15 +140,18 @@ pub fn contents<'a>(
             Some(Entry {
                 file,
                 path: path.clone(),
-                start: named.range.start.clone(),
+                start: Some(named.range.start.clone()),
                 level,
                 text,
                 key: Some(named.id.clone()),
                 target: Target::Heading(named.id.clone()),
+                folded: false,
             })
         }));
     }
-    Contents { entries }
+    // The headings are listed in the order of the documents.
+    let order = (0..entries.len()).collect();
+    Contents { entries, order }
 }
 
 /// `text` on one line: the runs of white space are one space, and any
@@ -136,29 +169,77 @@ fn one_line(text: &str) -> String {
 }
 
 impl Contents {
+    /// The entries `given`, of a lone file, in the order they are given.
+    /// Each is keyed by the titles that lead to it, a line each, so that its
+    /// fold does not move to another entry when the list changes; a number
+    /// is added to the second and later of those with the same titles.
+    pub fn listed(given: impl IntoIterator<Item = Given>) -> Self {
+        let mut entries: Vec<Entry> = Vec::new();
+        // The level and key of the entries that the next one may be under.
+        let mut above: Vec<(u8, String)> = Vec::new();
+        let mut same: HashMap<String, usize> = HashMap::new();
+        for given in given {
+            let level = given.level.max(1);
+            while above.last().is_some_and(|(other, _)| *other >= level) {
+                above.pop();
+            }
+            let text = one_line(&given.text);
+            // `one_line` leaves no line break or tab in a title.
+            let mut key = match above.last() {
+                Some((_, parent)) => format!("{parent}\n{text}"),
+                None => text.clone(),
+            };
+            let count = same.entry(key.clone()).or_default();
+            *count += 1;
+            if *count > 1 {
+                key = format!("{key}\t{count}");
+            }
+            above.push((level, key.clone()));
+            entries.push(Entry {
+                file: 0,
+                path: Vec::new(),
+                start: given.page.map(|page| Pos::block(0, &[page])),
+                level,
+                text,
+                key: Some(key),
+                target: given.page.map_or(Target::Nowhere, Target::Page),
+                folded: given.folded,
+            });
+        }
+        let mut order: Vec<usize> = (0..entries.len())
+            .filter(|&at| entries[at].start.is_some())
+            .collect();
+        // A stable sort: entries of one page stay as given.
+        order.sort_by(|&a, &b| entries[a].start.cmp(&entries[b].start));
+        Self { entries, order }
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
     /// The entry the reader is in, with the first line of the view at
-    /// `top`: the last one that the lines of `map` show at or above it, as an index of
-    /// [`Contents::entries`]. `None` before the first one, and when there
-    /// are no entries.
+    /// `top`: of the entries that the lines of `map` show at or above it,
+    /// the last one in the order of the places, as an index of
+    /// [`Contents::entries`]. Entries at one place count in their listed
+    /// order. `None` before the first one, and when there are no entries.
     ///
-    /// The entries are in the order of the document, and so are the lines
-    /// that show them, in either layout, so it is a binary search: for
-    /// each probe, the line of an entry is asked of `map`. An entry that
-    /// no line shows yet, as in a layout that is not done, is after `top`.
-    /// A file entry is at the first line of the file's header, so the
-    /// reader is in the file from its header on; the blank line above the
-    /// header is still in the file before. With several files, the first
-    /// entry is the first file, so the top of the document is in it, and
-    /// `None` is only for a document whose first heading is below the top.
+    /// The places are in the order of the lines that show them, in either
+    /// layout, so it is a binary search: for each probe, the line of an
+    /// entry is asked of `map`. An entry that no line shows yet, as in a
+    /// layout that is not done, is after `top`. A file entry is at the first
+    /// line of the file's header, so the reader is in the file from its
+    /// header on; the blank line above the header is still in the file
+    /// before. With several files, the first entry is the first file, so the
+    /// top of the document is in it, and `None` is only for a document whose
+    /// first heading is below the top.
     pub fn current(&self, map: &Map, top: usize) -> Option<usize> {
-        let shown = self
-            .entries
-            .partition_point(|entry| map.line_of(&entry.start).is_some_and(|line| line <= top));
-        shown.checked_sub(1)
+        let shown = self.order.partition_point(|&at| {
+            (self.entries[at].start.as_ref())
+                .and_then(|start| map.line_of(start))
+                .is_some_and(|line| line <= top)
+        });
+        shown.checked_sub(1).map(|last| self.order[last])
     }
 }
 

@@ -418,7 +418,7 @@ impl State {
 /// The id that `target` names in its file, none for the start of the file.
 fn id_of(target: &Target) -> Option<&str> {
     match target {
-        Target::Top => None,
+        Target::Top | Target::Page(_) | Target::Nowhere => None,
         Target::Heading(id) => Some(id),
     }
 }
