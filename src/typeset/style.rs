@@ -488,7 +488,9 @@ pub struct LineLink {
     /// Whether its text is over the middles of those columns: otherwise they
     /// are its only for the middle of its text.
     pub over: bool,
-    pub target: LinkTarget,
+    /// Where the link goes, which all of its claims share: an address may be
+    /// long, and a page has many claims.
+    pub target: Rc<LinkTarget>,
 }
 
 /// One output line. Text of a size other than the normal one is drawn with

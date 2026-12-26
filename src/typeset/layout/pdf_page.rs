@@ -113,6 +113,7 @@ impl Layout<'_> {
 fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) -> Vec<LineLink> {
     let mut claims: Vec<LineLink> = (links.iter().enumerate())
         .flat_map(|(number, link)| {
+            let target = Rc::new(link.target.clone());
             (link.pieces.iter())
                 .flat_map(move |piece| piece_claims(piece, points, size, cell))
                 .map(move |(row, columns, over)| LineLink {
@@ -120,7 +121,7 @@ fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) 
                     row,
                     columns,
                     over,
-                    target: link.target.clone(),
+                    target: Rc::clone(&target),
                 })
         })
         .take(MOST_ON_ROWS)
