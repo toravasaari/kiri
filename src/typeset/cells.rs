@@ -11,6 +11,13 @@ mod tests;
 
 use std::ops::Range;
 
+/// The cells, of `most`, that the pixels `pixels` along one axis touch, when
+/// a cell has `cell` of them: from the cell of the first to that of the last.
+pub fn cells_over(pixels: Range<u32>, cell: u32, most: u16) -> Range<u16> {
+    let cells = |at: u32| u16::try_from(at).unwrap_or(u16::MAX).min(most);
+    cells(pixels.start / cell)..cells(pixels.end.div_ceil(cell))
+}
+
 /// The columns a piece covers, `left..right` in pixels, with cells `cell_width`
 /// wide: each column as `(column, over)`, where `over` says that the column's
 /// centre is over the piece. A piece over no column's centre claims only the

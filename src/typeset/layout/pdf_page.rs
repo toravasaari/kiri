@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
-use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
+use crate::typeset::cells::{cells_over, columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::images::build::line_width;
 use crate::typeset::images::page_links::{
     LINK_BLUE, LinkMarks, LinkTarget, MOST_LINKS, PageLink, Piece, joined,
@@ -225,8 +225,7 @@ fn cells_touched(
     let (first, last) = stretches.fold((u32::MAX, 0), |(first, last), (from, to)| {
         (first.min(from), last.max(to))
     });
-    let cells = |at: u32| u16::try_from(at).unwrap_or(u16::MAX).min(most);
-    cells(first.saturating_sub(reach) / cell)..cells((last + reach).div_ceil(cell))
+    cells_over(first.saturating_sub(reach)..last + reach, cell, most)
 }
 
 /// [`pixels`] as whole ones, at least one each way: the top left corner and

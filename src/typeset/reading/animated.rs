@@ -26,6 +26,7 @@ use image::{Rgba, RgbaImage, imageops};
 use super::engine::{PART_ROWS, Parts};
 use super::page::{Page, Shape};
 use super::pixels::Pixels;
+use crate::typeset::cells::cells_over;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::images::marks::{self, Mark};
@@ -235,15 +236,19 @@ impl Parts {
         if left >= right || top >= bottom {
             return None;
         }
-        let columns = left / cell_width..(right + cell_width - 1) / cell_width;
-        let rows = top / cell_height..(bottom + cell_height - 1) / cell_height;
+        let cells = |from: i64, to: i64, cell: u16, most: u32| {
+            let most = u16::try_from(most).unwrap_or(u16::MAX);
+            cells_over(from as u32..to as u32, u32::from(cell), most)
+        };
+        let columns = cells(left, right, self.cell.0, u32::from(self.columns_of(part)));
+        let rows = cells(top, bottom, self.cell.1, rows);
         Some(Rect {
-            x: (columns.start * cell_width) as u32,
-            y: (rows.start * cell_height) as u32,
-            width: ((columns.end - columns.start) * cell_width) as u32,
-            height: ((rows.end - rows.start) * cell_height) as u32,
-            columns: columns.start as u16..columns.end as u16,
-            rows: rows.start as u16..rows.end as u16,
+            x: u32::from(columns.start) * u32::from(self.cell.0),
+            y: u32::from(rows.start) * u32::from(self.cell.1),
+            width: u32::from(columns.end - columns.start) * u32::from(self.cell.0),
+            height: u32::from(rows.end - rows.start) * u32::from(self.cell.1),
+            columns,
+            rows,
         })
     }
 
