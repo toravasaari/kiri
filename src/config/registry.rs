@@ -802,7 +802,9 @@ settings! {
         With off, no frame is drawn on a link; with document, the frames \
         the PDF asks for, as it asks for them; with all, a thin frame on \
         every link, blue for a web address and magenta for a page of the \
-        document. document unless set. A to change it in the pager."), env Env::is("KIRI_PDF_LINKS");
+        document. A link that the PDF draws itself keeps that look with off too; \
+        all draws its frame over it. document unless set. A to change it in \
+        the pager."), env Env::is("KIRI_PDF_LINKS");
     }
     special {
         theme, key Some("theme"), effect Layout, medium Both,

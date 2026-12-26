@@ -1183,9 +1183,9 @@ flag first:
 - `all` draws a thin frame on every link: blue for a web address, magenta for
   a page of the document.
 
-With `off` and with `all`, a link that the PDF draws from its own appearance
-stream keeps the look that the PDF gives it, as with `document`: kiri draws
-no frame of its own over it.
+A link that the PDF draws from its own appearance stream keeps the look that
+the PDF gives it: with `off` and `document` kiri draws no frame of its own over
+it, and with `all` kiri's frame is drawn over it too.
 
 In the pager, `A` goes from `off` to `document` to `all` and back, for this
 run only, and shows the new value on the status line for a moment. With no PDF
