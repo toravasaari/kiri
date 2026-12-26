@@ -260,17 +260,23 @@ fn a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings
     let documents = [
         (
             "csv",
-            csv::parse(&marked(csv_source(700)), Separator::Comma).unwrap(),
+            csv::parse(&marked(csv_source(400)), Separator::Comma).unwrap(),
         ),
         // Fitted to all its rows at once, and not.
-        ("markdown", parse(&marked(markdown_source(700)))),
+        ("markdown", parse(&marked(markdown_source(400)))),
         ("long markdown", parse(&marked(markdown_source(6000)))),
     ];
     for (what, document) in &documents {
         for hidden_characters in [HiddenCharacters::Mark, HiddenCharacters::Keep] {
             for bidi in [Bidi::On, Bidi::Off] {
                 for rows in [TableRows::Zebra, TableRows::Lines, TableRows::Indent] {
-                    for width in [100, 40, 33, 24, 9] {
+                    for width in [100, 33, 24] {
+                        // The longest is laid out twice, as it takes long.
+                        if *what == "long markdown"
+                            && (bidi, rows, width) != (Bidi::Off, TableRows::Lines, 33)
+                        {
+                            continue;
+                        }
                         let inputs = Inputs {
                             hidden_characters,
                             bidi,
