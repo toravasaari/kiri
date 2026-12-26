@@ -87,6 +87,8 @@ mod tests {
     /// The whole list of names, with each raster image named by its usual
     /// extension: `jpg` for JPEG, `tiff` for TIFF and `pnm` for PNM. A change
     /// in what the crate calls a format shows here.
+    /// The raster formats of the feature `full` are in the list only with it.
+    #[cfg(feature = "full")]
     #[test]
     fn the_names_are_the_usual_ones() {
         let names: Vec<&str> = entries().into_iter().map(|(name, _)| name).collect();
