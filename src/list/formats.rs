@@ -74,6 +74,16 @@ fn write_document(out: &mut String) -> std::fmt::Result {
 mod tests {
     use super::*;
 
+    /// Every row that takes a picture or a PDF is listed by name, whatever
+    /// the help shows, so a picture the list leaves out cannot pass.
+    #[test]
+    fn every_picture_row_is_listed() {
+        let names: Vec<&str> = entries().into_iter().map(|(name, _)| name).collect();
+        for name in input::picture_names() {
+            assert!(names.contains(&name), "{name} is not listed: {names:?}");
+        }
+    }
+
     /// The whole list of names, with each raster image named by its usual
     /// extension: `jpg` for JPEG, `tiff` for TIFF and `pnm` for PNM. A change
     /// in what the crate calls a format shows here.
