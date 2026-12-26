@@ -512,6 +512,9 @@ fn a_match_on_a_line_with_a_control_character_is_marked() {
         for line in [
             format!("{control}word"),
             format!("a{control}{control} word {control}"),
+            // Returns that the line ending does not take, before it.
+            "word\r\r".to_owned(),
+            "a\r\rword\r\r".to_owned(),
         ] {
             let body = format!("one\n{line}\nend\n");
             for document in [

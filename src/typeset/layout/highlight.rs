@@ -242,9 +242,11 @@ impl Highlighter {
         Some(iter.collect())
     }
 
-    /// Adds `text`, without its line ending, to `spans` in `style`.
+    /// Adds `text`, without the newline that ends a line, to `spans` in
+    /// `style`. A `\r` is part of the line: the callers have taken the line
+    /// endings off and put `\n` back.
     fn push(&self, spans: &mut Vec<Span>, text: &str, style: SyntectStyle) {
-        let text = text.trim_end_matches(['\n', '\r']);
+        let text = text.strip_suffix('\n').unwrap_or(text);
         let fg = Color::Rgb(style.foreground.r, style.foreground.g, style.foreground.b);
         let fg = match self.background {
             Some(background) => fg.readable_on(background, READABLE),
@@ -304,6 +306,29 @@ pub fn background(theme: &str) -> Option<Option<Color>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rows of a code block show the text the highlighter is fed, byte
+    /// for byte, so the spans of a line are the line without its `\n`. A
+    /// `\r` left on it belongs to the line.
+    #[test]
+    fn the_spans_of_a_line_are_the_line_without_its_newline() {
+        let pieces = ["a", " ", "\"", "//", "/*", "*/", "#", ":", "\r", "\t"];
+        let theme = "base16-ocean.dark";
+        for language in [None, Some("rust"), Some("yaml"), Some("sh")] {
+            for first in pieces {
+                for second in pieces {
+                    for third in pieces {
+                        let line = format!("{first}{second}{third}");
+                        let mut highlighter = Highlighter::new(language, theme).unwrap();
+                        let spans = highlighter.feed(&format!("{line}\n"));
+                        let shown: String = spans[0].iter().map(|span| &*span.text).collect();
+                        let wanted = Span::new(&line, Style::default()).text;
+                        assert_eq!(shown, wanted, "{language:?} {line:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn colours_keywords_differently_from_names() {

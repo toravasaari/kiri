@@ -100,7 +100,11 @@ impl Leaves<Content> for Numbered<'_, '_> {
         let this = self.layout;
         let rows = code::code_rows(yaml, Some(number as u32), 0);
         let highlighted = if this.caps.styling && this.caps.color {
-            highlight::highlight(yaml, Some("yaml"), this.code_theme())
+            let shown: String = rows
+                .iter()
+                .map(|row| row.highlighted().to_owned() + "\n")
+                .collect();
+            highlight::highlight(&shown, Some("yaml"), this.code_theme())
         } else {
             None
         };
