@@ -278,3 +278,15 @@ fn a_printed_pdf_has_a_blank_line_under_its_header_as_other_files_do() {
     assert_eq!(after[0], "", "{text:?}");
     assert_ne!(after[1], "", "{text:?}");
 }
+
+#[test]
+fn without_keys_to_read_the_files_are_printed_with_the_pdfs_pages() {
+    let ran = mixed(paged(on_kitty(40), InitialLoad::Wait))
+        .worker(&drawing(&SIZES, ":"))
+        .pages_from_the_worker()
+        .no_keys()
+        .kiri(&["a.md", "one.pdf", "b.png"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(pictures(&ran.out), 4, "{:?}", ran.out);
+    assert!(plain(&ran.out).contains("one.pdf"), "{:?}", ran.out);
+}
