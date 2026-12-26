@@ -133,6 +133,12 @@ impl Destinations {
     }
 }
 
+/// The catalog of `pdf`, the dictionary that its parts are found from.
+pub(super) fn catalog(pdf: &Document) -> Option<Dict<'_>> {
+    let xref = pdf.xref();
+    xref.get::<Dict<'_>>(xref.root_id())
+}
+
 /// The names of a document's destinations, being read.
 struct Names<'d, 'a> {
     destinations: &'d Destinations,
@@ -163,8 +169,7 @@ impl<'d, 'a> Names<'d, 'a> {
     /// Reads the names of the catalog's `Dests` and then those of its tree
     /// of names, until a limit is met: the limits are of both together.
     fn read(mut self) -> Named {
-        let xref = self.pdf.xref();
-        let Some(catalog) = xref.get::<Dict<'a>>(xref.root_id()) else {
+        let Some(catalog) = catalog(self.pdf) else {
             return Named::default();
         };
         let old = catalog.get::<Dict<'a>>("Dests").unwrap_or_default();

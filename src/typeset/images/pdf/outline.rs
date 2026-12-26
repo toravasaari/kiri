@@ -13,7 +13,7 @@ use std::time::Instant;
 use hayro::hayro_syntax::Pdf as Document;
 use hayro::hayro_syntax::object::{Dict, ObjRef, String as Bytes};
 
-use super::destinations::{Action, Destinations, action};
+use super::destinations::{Action, Destinations, action, catalog};
 use super::text;
 use crate::typeset::contents::Given;
 use crate::typeset::images::bookmarks::{Bookmarks, DEEPEST, LONGEST_TITLE, MOST_ENTRIES};
@@ -92,9 +92,7 @@ impl Walk {
 
 /// The first entry of the outline of `pdf`, if it has one.
 fn first(pdf: &Document) -> Vec<(ObjRef, u8)> {
-    let xref = pdf.xref();
-    let catalog = xref.get::<Dict<'_>>(xref.root_id());
-    let outline = catalog.and_then(|catalog| catalog.get::<Dict<'_>>("Outlines"));
+    let outline = catalog(pdf).and_then(|catalog| catalog.get::<Dict<'_>>("Outlines"));
     let first = outline.and_then(|outline| outline.get_ref("First"));
     first.map(|first| (first, 1)).into_iter().collect()
 }
