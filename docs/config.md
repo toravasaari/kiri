@@ -145,6 +145,11 @@ html = "github"
 # one: "dim" shows it dim, "hide" leaves it out.
 html_tags = "dim"
 
+# How the pages of a PDF are shown; see PDF links below.
+[pdf]
+# How the links of a PDF are marked: "off", "document" or "all".
+links = "document"
+
 # Diagrams in code blocks, such as Mermaid, and formulas; see Diagrams
 # below.
 [diagrams]
