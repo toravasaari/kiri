@@ -17,7 +17,7 @@ use crate::images::Source;
 use crate::load::jobs::Loaded;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
-use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
+use crate::typeset::images::page_links::{LinkFrame, LinkTarget, PageLink, Piece};
 
 /// The link of page 1, on columns 10 to 20 of its row 2 at 100 %.
 fn link() -> PageLink {
@@ -580,7 +580,13 @@ fn a_changes_the_marks_of_the_links_on_the_pages_in_view_without_asking_the_work
                 let number = super::pdf_ahead::number(&key);
                 record.borrow_mut().push(number);
                 let links = match number {
-                    1 => vec![link()],
+                    1 => vec![PageLink {
+                        frame: Some(LinkFrame {
+                            width: 2.0,
+                            colour: [0, 255, 0],
+                        }),
+                        ..link()
+                    }],
                     _ => Vec::new(),
                 };
                 let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
@@ -589,14 +595,20 @@ fn a_changes_the_marks_of_the_links_on_the_pages_in_view_without_asking_the_work
         }));
     };
     let typed: [&[u8]; 5] = [b"x", b"x", b"A", b"x", b"q"];
-    let (seen, _) = drive_window(&document, window, &typed, None, come, || {});
-    let said = shown_in_status(&seen, &["PDF links: all", "no PDF here"]);
+    let (terminal, _) = drive_terminal(&document, None, window, &typed, None, come, || {});
+    let seen = terminal.seen();
+    let said = shown_in_status(seen, &["PDF links: all", "no PDF here"]);
     assert_eq!(said, ["PDF links: all"]);
     assert_eq!(
         *asked.borrow(),
         [1],
         "page 1 is asked once, and A asks nothing"
     );
+    // The page's picture is sent again, with other pixels: an id is made of
+    // them.
+    let sent = sent_ids(&String::from_utf8(terminal.out).unwrap());
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_ne!(sent[0], sent[1]);
 }
 
 /// What is written for a page with a link behind tmux as Tab selects the link
