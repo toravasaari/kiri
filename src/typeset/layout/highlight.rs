@@ -299,8 +299,8 @@ pub struct CodeLanguage {
 
 /// The visible grammars that a fence or a file can name, each with the
 /// names and file extensions that resolve to it. A token that resolves to
-/// another grammar is listed under that one, and plain text and a grammar
-/// with no token are left out.
+/// another grammar is listed under that one, a token with a space is left
+/// out, and plain text and a grammar with no token left are left out.
 pub fn code_languages() -> Vec<CodeLanguage> {
     let syntaxes = syntaxes();
     let table = languages::names()
@@ -314,6 +314,10 @@ pub fn code_languages() -> Vec<CodeLanguage> {
         BTreeMap::new();
     for (token, is_extension) in table.chain(own) {
         let token = token.to_lowercase();
+        // A list separated by spaces could not tell such a token apart.
+        if token.contains(char::is_whitespace) {
+            continue;
+        }
         let syntax = find_syntax(Some(token.as_str()));
         if syntax.hidden || syntax.name == PLAIN_TEXT {
             continue;

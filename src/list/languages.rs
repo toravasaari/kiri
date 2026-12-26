@@ -12,17 +12,6 @@ fn languages() -> Vec<CodeLanguage> {
     languages
 }
 
-/// The tokens that fit a list separated by spaces: those without a space,
-/// which such a list could not tell apart. The grammar's own name is in the
-/// first field of its line in any case.
-fn spaceless(tokens: &[String]) -> Vec<&str> {
-    tokens
-        .iter()
-        .map(String::as_str)
-        .filter(|token| !token.contains(char::is_whitespace))
-        .collect()
-}
-
 /// One line per language for a file or a pipe: the grammar's name, the
 /// names a fence can give it, and its file extensions, separated by tabs,
 /// the last two as lists separated by spaces.
@@ -34,8 +23,8 @@ pub fn language_lines() -> String {
             out,
             "{}\t{}\t{}",
             language.name,
-            spaceless(&language.names).join(" "),
-            spaceless(&language.extensions).join(" ")
+            language.names.join(" "),
+            language.extensions.join(" ")
         );
     }
     out
@@ -61,7 +50,7 @@ fn write_document(out: &mut String) -> std::fmt::Result {
     writeln!(out, "| --- | --- | --- |")?;
     for language in languages() {
         let code = |tokens: &[String]| {
-            spaceless(tokens)
+            tokens
                 .iter()
                 .map(|token| format!("`{token}`"))
                 .collect::<Vec<_>>()
@@ -76,4 +65,23 @@ fn write_document(out: &mut String) -> std::fmt::Result {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row is listed only when a fence or a file can name its language, so
+    /// no line is empty in both its names and its extensions.
+    #[test]
+    fn no_row_is_empty_in_both_fields() {
+        for line in language_lines().lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 3, "{line:?}");
+            assert!(
+                !(fields[1].is_empty() && fields[2].is_empty()),
+                "{line:?} names nothing"
+            );
+        }
+    }
 }
