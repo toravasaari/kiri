@@ -120,8 +120,8 @@ mod tests {
         }
     }
 
-    /// The document parses into one table with a row for each line, and each
-    /// row's first cell is the line's name, as a code span.
+    /// The document parses into one table with a row for each line: the name
+    /// in the first cell as a code span, and the phrase in the second.
     #[test]
     fn the_document_has_a_row_per_line() {
         use crate::typeset::model::{Block, Inline};
@@ -139,12 +139,22 @@ mod tests {
         let lines = format_lines();
         assert_eq!(rows.len(), lines.lines().count());
         for (row, line) in rows.iter().zip(lines.lines()) {
-            let name = line.split('\t').next().unwrap();
+            let mut fields = line.split('\t');
+            let name = fields.next().unwrap();
+            let phrase = fields.next().unwrap();
             let first = &row[0];
             assert!(
                 matches!(first.as_slice(), [Inline::Code(code)] if code == name),
                 "{first:?} for {name}"
             );
+            let shown: String = row[1]
+                .iter()
+                .map(|inline| match inline {
+                    Inline::Text(text) | Inline::Code(text) => text.as_str(),
+                    _ => "",
+                })
+                .collect();
+            assert_eq!(shown, phrase, "the phrase of {name}");
         }
     }
 }
