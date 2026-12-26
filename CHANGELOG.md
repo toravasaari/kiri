@@ -18,6 +18,11 @@ kiri stays at 0.x until its command line settles.
 
 - `pdf` is in the list of formats of `--format`.
 
+### Fixed
+
+- A search no longer crashes kiri on a line with a control character, such as
+  a form feed.
+
 ## [0.5.0] - 2026-12-25
 
 For kiri's PDF support, great effort has been put forth so that the files
