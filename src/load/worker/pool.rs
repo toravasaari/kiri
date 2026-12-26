@@ -16,7 +16,7 @@
 //!    the same rank the one that came first: a place that is freed goes to it.
 //! 4. No worker that works on a wanted page is ended for a place. One whose
 //!    page was stopped, and has run over a while, is ended when a wanted page
-//!    waits here ([`Seat::holds_up_a_page`]).
+//!    waits here, and no more of them than pages wait ([`Seat::gives_way`]).
 //!
 //! A handle does one request at a time, so the pages behind the one at work
 //! wait in its own queue and not here. They count all the same: when a handle
@@ -83,6 +83,9 @@ struct Places {
     idle: Vec<(u64, Running)>,
     /// One at most for a seat.
     waiting: Vec<Waiter>,
+    /// The seats whose worker is being ended for a page that waits, until its
+    /// place is given back.
+    ending: Vec<u64>,
     /// The number of the next seat, and of the next to wait.
     next: u64,
 }
@@ -154,6 +157,7 @@ impl Drop for Place {
             let queued = self.owner.queued();
             let mut places = lock(&places);
             places.held -= 1;
+            places.ending.retain(|seat| *seat != self.owner.number);
             places.queue(self.owner.number, queued);
             places.wake();
         }
@@ -386,12 +390,23 @@ impl Seat {
         drop(ended);
     }
 
-    /// Whether a page that is wanted waits for a place and only a worker at
-    /// work can give it one.
-    pub(super) fn holds_up_a_page(&self) -> bool {
-        let places = lock(&self.places);
-        let page = |waiter: &Waiter| matches!(waiter.rank, Rank::Page(_));
-        !places.any() && places.waiting.iter().any(page)
+    /// Whether this seat's worker, at work on a page that was stopped, is to be
+    /// ended for a page that is wanted and waits: no other place is free or
+    /// about to be. The caller then ends it, which is counted from now on, so
+    /// that no more workers end than pages wait.
+    pub(super) fn gives_way(&self) -> bool {
+        let mut places = lock(&self.places);
+        let number = self.owner.number;
+        if places.ending.contains(&number) {
+            return true;
+        }
+        let page = |waiter: &&Waiter| matches!(waiter.rank, Rank::Page(_));
+        let pages = places.waiting.iter().filter(page).count();
+        let gives = !places.any() && pages > places.ending.len();
+        if gives {
+            places.ending.push(number);
+        }
+        gives
     }
 
     /// Wakes this seat's request that waits, to look at whether it is over.

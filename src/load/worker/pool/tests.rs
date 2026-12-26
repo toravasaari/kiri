@@ -61,18 +61,8 @@ fn a_request_that_may_start_no_worker_does_not_wait_for_a_place() {
 /// Whether an open that waits in a full pool, and looks again only after an
 /// hour, gets a place once `freed` has happened to one of the workers.
 fn woken_once(freed: impl Fn(&Seat, Running)) -> bool {
-    let pool = WorkerPool::default();
+    let (pool, busy) = full(0);
     let hour = Duration::from_secs(3600);
-    let full: Vec<(Seat, Running)> = (0..MOST_ALIVE)
-        .map(|file| {
-            let seat = pool.seat(file);
-            let took = seat.take(true, || Rank::Page(0), || false);
-            let Took::Place(place) = took else {
-                panic!("no place for the worker {file}");
-            };
-            (seat, Running::without_process(place))
-        })
-        .collect();
     let (sender, receiver) = std::sync::mpsc::channel();
     let last = pool.seat(9);
     // Not joined: one that is not woken stays for the hour.
@@ -83,8 +73,8 @@ fn woken_once(freed: impl Fn(&Seat, Running)) -> bool {
     while pool.waiting() == 0 {
         std::thread::yield_now();
     }
-    let mut full = full.into_iter();
-    let (seat, running) = full.next().unwrap();
+    let mut busy = busy.into_iter();
+    let (seat, running) = busy.next().unwrap();
     freed(&seat, running);
     receiver.recv_timeout(Duration::from_secs(10)) == Ok(true)
 }
@@ -110,6 +100,50 @@ fn a_place_that_the_first_in_rank_leaves_wakes_the_next() {
         running.kill();
         lock(&seat.places).leave(u64::MAX);
     }));
+}
+
+/// A full pool, the seats of whose workers are at work, and as many pages of
+/// other handles as `pages` that wait for a place.
+fn full(pages: usize) -> (WorkerPool, Vec<(Seat, Running)>) {
+    let pool = WorkerPool::default();
+    let busy = (0..MOST_ALIVE)
+        .map(|file| {
+            let seat = pool.seat(file);
+            let took = seat.take(true, || Rank::Page(0), || false);
+            let Took::Place(place) = took else {
+                panic!("no place for the worker {file}");
+            };
+            (seat, Running::without_process(place))
+        })
+        .collect();
+    for page in 0..pages {
+        let number = pool.seat(page).owner.number;
+        let look = lock(&pool.0).look(number, Rank::Page(page), true, &Arc::default());
+        assert!(matches!(look, Look::Wait));
+    }
+    (pool, busy)
+}
+
+#[test]
+fn as_many_stopped_workers_end_as_pages_wait() {
+    for pages in 0..=MOST_ALIVE + 1 {
+        let (_pool, busy) = full(pages);
+        // None of them has ended yet when the next is asked.
+        let ends = busy.iter().filter(|(seat, _)| seat.gives_way()).count();
+        assert_eq!(ends, pages.min(MOST_ALIVE), "{pages} pages wait");
+    }
+}
+
+#[test]
+fn once_a_worker_that_gave_way_has_ended_another_may_give_way() {
+    let (pool, mut busy) = full(1);
+    let (seat, running) = busy.remove(0);
+    assert!(seat.gives_way());
+    running.kill();
+    assert!(!busy[0].0.gives_way(), "a place is free");
+    // Another request takes it, and the page waits on.
+    lock(&pool.0).held += 1;
+    assert!(busy[0].0.gives_way());
 }
 
 mod props;

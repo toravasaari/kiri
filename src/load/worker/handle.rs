@@ -842,7 +842,7 @@ impl Shared {
         *lock(&self.group) = running.group();
         let (mut running, answer) =
             self.request(running, &self.open, Expect::Pages, self.rules.open, &|| {
-                is_set(stop) && self.seat.holds_up_a_page()
+                is_set(stop) && self.seat.gives_way()
             })?;
         match answer {
             Answer::Pages { sizes, file } => {
@@ -897,9 +897,10 @@ impl Shared {
 
     /// Whether a request at work gives way to one that waits: `stop` is set,
     /// and one that is wanted waits in the queue, or a page of another
-    /// document for a place.
+    /// document for a place, which is asked first, since the pool counts the
+    /// workers that end for one.
     fn gives_way(&self, stop: Option<&AtomicBool>) -> bool {
-        is_set(stop) && (self.waits.any() || self.seat.holds_up_a_page())
+        is_set(stop) && (self.seat.gives_way() || self.waits.any())
     }
 
     /// Whether the request at work is given up for the handle's sake.
