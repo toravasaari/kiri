@@ -40,6 +40,16 @@ impl Drawing {
             file: None,
         }
     }
+
+    /// An error when the file is no longer as it was opened. A file written
+    /// while it was read may have given hayro other bytes, and what they
+    /// gave is not of the document opened.
+    fn unchanged(&self) -> Result<(), String> {
+        match &self.file {
+            Some((file, opened)) if identity(file)? != *opened => Err(FILE_CHANGED.into()),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl Work for Drawing {
@@ -85,19 +95,25 @@ impl Work for Drawing {
             || pdf.left_out(index),
             || pdf.links(index),
         );
-        // A file written while it was drawn may have given hayro other
-        // bytes, which are not the page of the document opened.
-        if let Some((file, opened)) = &self.file
-            && identity(file)? != *opened
-        {
-            return Err(FILE_CHANGED.into());
-        }
+        self.unchanged()?;
         page
     }
 
-    fn outline(&mut self, _: usize, _: Duration) -> Result<Bookmarks, String> {
-        Ok(Bookmarks::default())
+    fn outline(&mut self, from: usize, most: Duration) -> Result<Bookmarks, String> {
+        let pdf = self.pdf.as_mut().ok_or("no document is open")?;
+        let bookmarks = kept(|read| pdf.outline(from, most, read));
+        self.unchanged()?;
+        Ok(bookmarks)
     }
+}
+
+/// The entries that `read` gives. A panic of hayro ends the outline there:
+/// the entries before it are kept.
+fn kept(read: impl FnOnce(&mut Bookmarks)) -> Bookmarks {
+    let mut bookmarks = Bookmarks::default();
+    // The panic says nothing that is shown: the entries before it are.
+    let _ = caught(|| read(&mut bookmarks));
+    bookmarks
 }
 
 /// The page `draw` gives, with the regions `look` finds text left out of

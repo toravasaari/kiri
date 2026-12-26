@@ -109,6 +109,8 @@ The pure parts of loading images, with the store of what was loaded.
 |---|---|
 | [`destinations.rs`](../src/typeset/images/pdf/destinations.rs) | Where a link or a bookmark of a PDF goes: a page of the document, found from a destination or its name, or an address. Tests: `tests.rs`. |
 | [`links.rs`](../src/typeset/images/pdf/links.rs) | The links of a PDF's page, read from its annotations: the parts of the page as drawn that each covers, where it goes, and the frame it asks for. Tests: `tests.rs`. |
+| [`outline.rs`](../src/typeset/images/pdf/outline.rs) | The outline of a PDF, its bookmarks, read a slice at a time. Tests: `tests.rs`. |
+| [`text.rs`](../src/typeset/images/pdf/text.rs) | The text strings of a PDF as text: UTF-16, UTF-8 or the encoding PDF has of its own. Tests: `tests.rs`. |
 
 ### [`src/typeset/layout/`](../src/typeset/layout/mod.rs)
 

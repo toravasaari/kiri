@@ -16,6 +16,7 @@ use kiri::load::worker::client::ask;
 use kiri::load::worker::protocol::{
     Answer, Drawn, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
+use kiri::typeset::images::bookmarks::Bookmarks;
 
 use crate::cli_worker::{LONG, living, protocol_word, worker};
 use crate::common::{Scratch, fixtures};
@@ -309,6 +310,47 @@ fn the_worker_writes_the_good_links_of_a_hostile_page_and_the_page() {
 fn a_page_of_a_million_links_is_drawn_with_the_first_of_them() {
     let (links, drawn) = links_written("many-links.pdf");
     assert_eq!((links.len(), drawn), (2000, true));
+}
+
+/// A slice of the outline of `path` from its entry `from`, read for `most`
+/// by a worker of its own.
+fn outline(path: &Path, from: usize, most: Duration) -> Bookmarks {
+    let dir = Scratch::new("worker-pdf-outline");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, path);
+    let asked = Request::Outline { from, most };
+    match ask(&mut worker, &asked, 1, LONG).unwrap() {
+        Answer::Outline(read) => read,
+        answer => panic!("not an outline: {answer:?}"),
+    }
+}
+
+#[test]
+fn the_worker_reads_the_outline_from_the_entry_asked_for() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/S11a-pdf.pdf");
+    let whole = outline(&example, 0, LONG);
+    assert_eq!((whole.entries.len(), whole.more), (14, false));
+    assert_eq!(outline(&example, 9, LONG).entries, whole.entries[9..]);
+}
+
+#[test]
+fn the_worker_reads_a_hostile_outline_within_its_limits() {
+    let read = outline(&pdf("bad-outline.pdf"), 0, LONG);
+    assert_eq!((read.entries.len(), read.more), (35, false));
+}
+
+#[test]
+fn an_outline_of_a_file_that_changed_is_an_error() {
+    let dir = Scratch::new("worker-pdf-outline-changed");
+    let path = dir.join("changed.pdf");
+    std::fs::copy(pdf("bad-outline.pdf"), &path).unwrap();
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &path);
+    let file = std::fs::File::options().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut &file, b"\n").unwrap();
+    let most = Duration::from_millis(200);
+    let asked = ask(&mut worker, &Request::Outline { from: 0, most }, 1, LONG).unwrap();
+    assert_eq!(asked, Answer::Error("the file changed".into()));
 }
 
 /// A document of one page whose media box is `media_box`.

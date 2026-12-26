@@ -5,10 +5,10 @@ usage: python3 -I tests/fixtures/pdf/hostile.py [DIRECTORY]
 
 Each file is a few KB at most and uses no clock and no randomness, so the
 files are committed and this script only remakes them. The same zlib gives the
-same bytes on every run; the compressed files (bomb.pdf, bombs.pdf, many-links.pdf) differ in
-their compressed bytes between zlib and zlib-ng, which inflate to the same
-bytes, so a rerun with another zlib may show a diff in them: commit it only on
-purpose. The objects are written here, and the header, the object wrappers,
+same bytes on every run; the compressed files (bomb.pdf, bombs.pdf,
+many-links.pdf, bad-outline.pdf) differ in their compressed bytes between zlib
+and zlib-ng, which inflate to the same bytes, so a rerun with another zlib may
+show a diff in them: commit it only on purpose. The objects are written here, and the header, the object wrappers,
 the cross-reference table and the trailer in writer.py; nothing comes from
 another document.
 
@@ -28,6 +28,8 @@ another document.
 - bad-links.pdf: links that are none, such as one with an escape character
   in its address and one with NaN in its rectangle, a tree of names that
   loops, and two good links among them.
+- bad-outline.pdf: an outline whose entries loop and nest 40 levels deep,
+  with a control character in one title and a million characters in another.
 """
 import hashlib
 import os
@@ -191,6 +193,24 @@ def bad_links():
     return pdf(with_links(b"\n".join(links), names) + tree)
 
 
+def bad_outline(depth=40, longest=1000000):
+    """Three entries side by side: the first is its own child, the second
+    goes `depth` levels down, and the third is followed by the first."""
+    objects = page(b"0 0 1 rg 10 10 50 10 re f\n", box=b"0 0 200 100")
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>"
+    goes = b"/Dest [3 0 R /Fit]"
+    objects += [
+        b"<< /Type /Outlines /First 6 0 R >>",
+        b"<< /Title (\\357\\273\\277\\302\\2332Jevil) %s /First 6 0 R /Next 7 0 R >>" % goes,
+        b"<< /Title (%s) %s /First 9 0 R /Next 8 0 R >>" % (b"x" * longest, goes),
+        b"<< /Dest (nowhere) /First 5 0 R /Next 6 0 R >>",
+    ]
+    for level in range(depth):
+        below = 9 + min(level + 1, depth - 1)
+        objects.append(b"<< /Title (Level %d) /First %d 0 R /Next 7 0 R >>" % (level + 2, below))
+    return pdf_packed(objects)
+
+
 FILES = {
     "fanout.pdf": fanout,
     "bomb.pdf": bomb,
@@ -201,6 +221,7 @@ FILES = {
     "truncated.pdf": truncated,
     "many-links.pdf": many_links,
     "bad-links.pdf": bad_links,
+    "bad-outline.pdf": bad_outline,
 }
 
 

@@ -51,6 +51,23 @@ fn the_open_refuses_a_pdf_of_more_pages_than_the_ceiling() {
 }
 
 #[test]
+fn a_panic_in_the_outline_keeps_the_entries_before_it() {
+    use crate::typeset::contents::Given;
+
+    let entry = Given {
+        level: 1,
+        text: "Before".into(),
+        page: Some(0),
+        folded: false,
+    };
+    let read = kept(|read| {
+        read.entries.push(entry.clone());
+        panic!("the second entry");
+    });
+    assert_eq!((read.entries, read.more), (vec![entry], false));
+}
+
+#[test]
 fn a_look_or_links_that_panic_lose_no_page_that_drew() {
     use crate::typeset::images::page_links::{LinkTarget, Piece};
 
