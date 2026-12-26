@@ -37,7 +37,7 @@ pub fn takes_address(address: &str) -> bool {
 /// first of the links that are one stop with it: a PDF writes an address
 /// broken over two lines as two links. A link is one with the link before it
 /// when both go to the same place and it starts on the line that one ends on,
-/// or on the next: the pieces are no further apart, down the page, than the
+/// or on the next: the pieces are less far apart, down the page, than the
 /// shorter of them is tall.
 pub fn joined(links: &[PageLink]) -> Vec<usize> {
     let mut firsts = Vec::with_capacity(links.len());
@@ -153,6 +153,13 @@ mod tests {
     #[test]
     fn links_two_lines_apart_are_two() {
         assert_eq!(joined(&[link(2, 100.0), link(2, 128.0)]), [0, 1]);
+    }
+
+    #[test]
+    fn links_a_line_height_apart_are_two() {
+        // The first is 12 points tall and ends at 112.
+        assert_eq!(joined(&[link(2, 100.0), link(2, 124.0)]), [0, 1]);
+        assert_eq!(joined(&[link(2, 100.0), link(2, 123.0)]), [0, 0]);
     }
 
     #[test]

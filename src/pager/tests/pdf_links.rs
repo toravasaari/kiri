@@ -454,7 +454,8 @@ fn two_links_to_one_place_in_one_cell_are_one_stop() {
 #[test]
 fn after_a_reload_tab_starts_at_the_first_link_on_the_screen() {
     let (first, other) = ("https://kiri.example/", "https://other.example/");
-    // A third link, where Tab would go from `other` had the selection stayed.
+    // A third link, which is selected at the reload: had the selection stayed,
+    // or had Tab gone to the first link of the document, it would show `first`.
     let third = "https://third.example/";
     let mut then = Then::new([Reloaded::Document(pages_tall(3, A4_HEIGHT))]);
     let links = vec![
@@ -464,12 +465,14 @@ fn after_a_reload_tab_starts_at_the_first_link_on_the_screen() {
         placed(75.0, 260.0, web(third)),
     ];
     let files = Some(&mut then as &mut dyn SourceFiles);
-    let typed = [TAB, TAB, b"r", TAB];
+    // Three rows down, the first link is above the screen.
+    let typed = [TAB, TAB, TAB, b"j", b"j", b"j", b"r", TAB];
     let seen = following_pages(links, pages_tall(3, A4_HEIGHT), files, &typed);
     assert_eq!(then.asked, 1);
+    assert_eq!(tops(&seen).last().map(String::as_str), Some("p1 r3"));
     assert_eq!(
         shown_in_status(&seen, &[first, other, third]),
-        [first, other, first]
+        [first, other, third, other]
     );
 }
 

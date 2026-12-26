@@ -6,8 +6,9 @@
 //! not shown is opened as a view of its own; any other, an address away or a
 //! file that is not Markdown, is copied. A path is resolved against the
 //! directory of the file that has the link, and the files of the view are
-//! found by comparing paths as written: `./a.md` and `a.md` are one, but an absolute
-//! link to a file given by a relative path is not, nor is a symbolic link.
+//! found by comparing paths as written: `./a.md` and `a.md` are one, but an
+//! absolute link to a file given by a relative path is not, nor is a symbolic
+//! link.
 //!
 //! [`Turn`] is the effect that ends a layout so that the loop opens a view
 //! over the top one (`Opening`: the path, the anchor to arrive at and the place
