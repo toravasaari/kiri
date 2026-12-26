@@ -78,9 +78,9 @@ enum Keeps {
 }
 
 /// How a round ended, for what its layout becomes: whether the next round
-/// has the same lines, new ones or new ones for some files, whether a reload of follow mode found the document
-/// grown at its end, and whether a setting that every view is laid out by
-/// changed.
+/// has the same lines, new ones, or new ones for some files alone, whether a
+/// reload of follow mode found the document grown at its end, and whether a
+/// setting that every view is laid out by changed.
 #[derive(Default)]
 pub(crate) struct RoundEnd {
     pub lines: Lines,
