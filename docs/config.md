@@ -136,6 +136,12 @@ table_rows = "zebra"
 # or "both"; see Render errors below.
 render_errors = "both"
 
+# How hidden characters show: "mark" or "keep"; see Hidden characters below.
+hidden_characters = "mark"
+
+# Whether direction controls turn the text: "on" or "off"; see Bidi below.
+bidi = "on"
+
 # How the HTML in Markdown is read; see HTML in Markdown below.
 [markdown]
 # Which HTML to read: "github" (what GitHub shows) or "all" (`<u>`,
@@ -1134,6 +1140,36 @@ the [initial load](#initial-load) in the background, is reported on standard
 error once the pager has closed: the images and diagrams that still fail in
 the document as it is then, each once.
 
+## Hidden characters
+
+Some characters take no room on the screen, or change the direction the text
+after them runs in, such as a zero-width space or a tag character. The first of
+these that is given decides what kiri does with them:
+
+1. `--hidden-characters mark|keep`
+2. `KIRI_HIDDEN_CHARACTERS` with the same values, as for `KIRI_FRONT_MATTER`
+3. `hidden_characters` in the configuration file
+4. `mark`
+
+`mark` shows each such character as a highlighted `▯` in its place, and a run of
+them as one `▯`. A code block that holds one gets a line below it, such as
+`⚠ line 5: 14 hidden characters`. `keep` writes them as they are, with no
+highlight and no line. Printed or piped text is written as it is whatever this
+is set to, as is text without styling, such as `--mode plain`.
+
+## Bidi
+
+Direction controls, such as U+202E, turn the text after them, up to the end of
+the paragraph or line or the control that ends them. `on`, the default, lets them
+turn it and highlights the turned part. `off` does not turn the text: the control
+is then shown as `hidden_characters` says, a `▯` with `mark` and nothing with
+`keep`. Hebrew and Arabic run from right to left either way, as their letters do.
+
+```toml
+hidden_characters = "keep"
+bidi = "off"
+```
+
 ## HTML in Markdown
 
 Markdown may hold HTML, and kiri reads the tags it knows: `<div>` and `<p>` that
@@ -1246,6 +1282,8 @@ links = "all"
 | `KIRI_TABLE_ROWS` | Table row style; see [Table rows](#table-rows) |
 | `KIRI_DIAGRAMS` | Diagrams drawn or shown as code; see [Diagrams](diagrams.md) |
 | `KIRI_RENDER_ERRORS` | Where kiri shows why a diagram was not drawn; see [Render errors](#render-errors) |
+| `KIRI_HIDDEN_CHARACTERS` | How hidden characters show, `mark` or `keep`; see [Hidden characters](#hidden-characters) |
+| `KIRI_BIDI` | Whether direction controls turn the text, `on` or `off`; see [Bidi](#bidi) |
 | `NO_COLOR` | No colours, when set and not empty; see [no-color.org](https://no-color.org) |
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |

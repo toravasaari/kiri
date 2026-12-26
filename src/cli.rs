@@ -26,7 +26,7 @@ use kiri::term::Mode;
 use kiri::typeset::caps::Depth;
 use kiri::typeset::images::page_links::LinkMarks;
 use kiri::typeset::input::Input;
-use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
+use kiri::typeset::inputs::{Bidi, Headings, HiddenCharacters, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
 
 /// Render a Markdown document, or show an image, in the terminal.
@@ -193,6 +193,12 @@ pub struct Cli {
 
     #[arg(help = help_text("--render-errors"), long_help = long_help_text("--render-errors"), long, value_parser = named::<RenderErrors>(), value_name = "WHERE")]
     pub render_errors: Option<RenderErrors>,
+
+    #[arg(help = help_text("--hidden-characters"), long_help = long_help_text("--hidden-characters"), long, value_parser = named::<HiddenCharacters>(), value_name = "HOW")]
+    pub hidden_characters: Option<HiddenCharacters>,
+
+    #[arg(help = help_text("--bidi"), long_help = long_help_text("--bidi"), long, value_parser = named::<Bidi>(), value_name = "SWITCH")]
+    pub bidi: Option<Bidi>,
 
     /// Leave the mouse to the terminal in the pager
     ///
@@ -377,6 +383,8 @@ pub fn options(cli: &Cli) -> Options {
         table_rows: flag(cli.table_rows, "--table-rows"),
         diagrams: flag(cli.diagrams, "--diagrams"),
         render_errors: flag(cli.render_errors, "--render-errors"),
+        hidden_characters: flag(cli.hidden_characters, "--hidden-characters"),
+        bidi: flag(cli.bidi, "--bidi"),
         mouse: (flag(cli.mouse.then_some(true), "--mouse"))
             .or(flag(cli.no_mouse.then_some(false), "--no-mouse")),
         reading: (flag(cli.reading.then_some(true), "--reading"))

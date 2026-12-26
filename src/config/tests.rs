@@ -12,7 +12,9 @@ use crate::term::Mode;
 use crate::typeset::caps::Depth;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::page_links::LinkMarks;
-use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
+use crate::typeset::inputs::{
+    Bidi, FrontMatterStyle, Headings, HiddenCharacters, RenderErrors, TableRows,
+};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::theme::{Paper, Theme};
 
@@ -1063,6 +1065,30 @@ fn the_render_errors_key_takes_each_value() {
     assert_eq!(empty.render_errors, None);
 }
 
+#[test]
+fn the_hidden_characters_key_takes_each_value() {
+    check_key(
+        |config| config.hidden_characters,
+        &[
+            ("hidden_characters = \"mark\"\n", HiddenCharacters::Mark),
+            ("hidden_characters = \"keep\"\n", HiddenCharacters::Keep),
+        ],
+        &["hidden_characters = true\n"],
+    );
+}
+
+#[test]
+fn the_bidi_key_takes_each_value() {
+    check_key(
+        |config| config.bidi,
+        &[
+            ("bidi = \"on\"\n", Bidi::On),
+            ("bidi = \"off\"\n", Bidi::Off),
+        ],
+        &["bidi = 1\n"],
+    );
+}
+
 fn no_options() -> Options {
     Options::default()
 }
@@ -1147,6 +1173,8 @@ fn each_value_has_one_name() {
     check::<Headings>();
     check::<TableRows>();
     check::<RenderErrors>();
+    check::<HiddenCharacters>();
+    check::<Bidi>();
     check::<crate::term::Mode>();
     check::<bool>();
 }
@@ -1559,6 +1587,40 @@ fn kiri_render_errors_chooses_where_render_errors_go() {
 }
 
 #[test]
+fn kiri_hidden_characters_chooses_how_hidden_characters_show() {
+    check_variable(
+        |choices| &choices.hidden_characters,
+        "KIRI_HIDDEN_CHARACTERS",
+        &[
+            ("mark", HiddenCharacters::Mark),
+            ("keep", HiddenCharacters::Keep),
+        ],
+        Config {
+            hidden_characters: Some(HiddenCharacters::Keep),
+            ..Config::default()
+        },
+        (
+            "never",
+            "KIRI_HIDDEN_CHARACTERS: `never` is not mark or keep; left out",
+        ),
+    );
+}
+
+#[test]
+fn kiri_bidi_chooses_whether_direction_controls_turn_text() {
+    check_variable(
+        |choices| &choices.bidi,
+        "KIRI_BIDI",
+        &[("on", Bidi::On), ("off", Bidi::Off)],
+        Config {
+            bidi: Some(Bidi::Off),
+            ..Config::default()
+        },
+        ("never", "KIRI_BIDI: `never` is not on or off; left out"),
+    );
+}
+
+#[test]
 fn kiri_no_images_takes_a_switch_and_warns_about_any_other_value() {
     let choose = |value: &str, file: Option<ImageMode>| {
         let config = Config {
@@ -1632,6 +1694,9 @@ fn the_settings_have_their_defaults() {
     assert_eq!(choices.diagrams, default(true));
     let render_errors = Setting::new(RenderErrors::Both, Origin::Default);
     assert_eq!(choices.render_errors, render_errors);
+    let hidden = Setting::new(HiddenCharacters::Mark, Origin::Default);
+    assert_eq!(choices.hidden_characters, hidden);
+    assert_eq!(choices.bidi, Setting::new(Bidi::On, Origin::Default));
     assert!(choices.warnings.is_empty());
 }
 
@@ -1644,6 +1709,8 @@ fn the_flags_come_before_the_variables() {
         ("KIRI_TABLE_ROWS", "lines"),
         ("KIRI_DIAGRAMS", "on"),
         ("KIRI_RENDER_ERRORS", "stderr"),
+        ("KIRI_HIDDEN_CHARACTERS", "mark"),
+        ("KIRI_BIDI", "on"),
     ]);
     let options = Options {
         images: flag(ImageMode::Off, "--no-images"),
@@ -1652,6 +1719,8 @@ fn the_flags_come_before_the_variables() {
         table_rows: flag(TableRows::Off, "--table-rows"),
         diagrams: flag(false, "--diagrams"),
         render_errors: flag(RenderErrors::Inline, "--render-errors"),
+        hidden_characters: flag(HiddenCharacters::Keep, "--hidden-characters"),
+        bidi: flag(Bidi::Off, "--bidi"),
         ..Options::default()
     };
     let choices = choose(&options, &env, &Config::default());
@@ -1661,6 +1730,8 @@ fn the_flags_come_before_the_variables() {
     assert_eq!(Some(choices.table_rows), options.table_rows);
     assert_eq!(Some(choices.diagrams), options.diagrams);
     assert_eq!(Some(choices.render_errors), options.render_errors);
+    assert_eq!(Some(choices.hidden_characters), options.hidden_characters);
+    assert_eq!(Some(choices.bidi), options.bidi);
     // Without a word about the variable the flag stands in for.
     assert!(choices.warnings.is_empty(), "{:?}", choices.warnings);
     let options = Options {
@@ -1686,6 +1757,8 @@ fn the_settings_carry_the_values_of_the_choices() {
             ..DiagramsFile::default()
         },
         render_errors: Some(RenderErrors::Stderr),
+        hidden_characters: Some(HiddenCharacters::Keep),
+        bidi: Some(Bidi::Off),
         ..Config::default()
     };
     let (warnings, settings) = settings(&Options::default(), &env, &config);
@@ -1698,6 +1771,8 @@ fn the_settings_carry_the_values_of_the_choices() {
     assert_eq!(settings.table_rows, TableRows::Lines);
     assert!(!settings.diagrams);
     assert_eq!(settings.render_errors, RenderErrors::Stderr);
+    assert_eq!(settings.hidden_characters, HiddenCharacters::Keep);
+    assert_eq!(settings.bidi, Bidi::Off);
 }
 
 #[test]
@@ -3047,6 +3122,8 @@ fn a_value_is_shown_as_from_text_reads_it_back() {
     reads_back(Headings::ALL);
     reads_back(TableRows::ALL);
     reads_back(RenderErrors::ALL);
+    reads_back(HiddenCharacters::ALL);
+    reads_back(Bidi::ALL);
     reads_back(crate::typeset::reading::page::Wide::ALL);
     reads_back(HtmlLevel::ALL);
     reads_back(HtmlTags::ALL);
@@ -3108,6 +3185,8 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
         ("headings", "auto", None),
         ("table_rows", "zebra", None),
         ("render_errors", "both", None),
+        ("hidden_characters", "mark", None),
+        ("bidi", "on", None),
         ("mouse", "on", None),
         ("animation_plays", "3", None),
         ("reading", "on", None),

@@ -7,8 +7,8 @@
 //! Nothing here lays a document out or writes it; the layout reads these
 //! options.
 //!
-//! The choices are `FrontMatterStyle`, `Headings`, `TableRows` and
-//! `RenderErrors`. The helpers are `heading_look`, `heading_images`, which says
+//! The choices are `FrontMatterStyle`, `Headings`, `TableRows`,
+//! `RenderErrors`, `HiddenCharacters` and `Bidi`. The helpers are `heading_look`, `heading_images`, which says
 //! whether headings take images given the capabilities, and
 //! `front_matter_error`.
 
@@ -41,6 +41,10 @@ pub struct Inputs {
     /// Whether a diagram that could not be drawn tells why in the
     /// document.
     pub render_errors: RenderErrors,
+    /// Whether a hidden character is shown as a mark or written as it is.
+    pub hidden_characters: HiddenCharacters,
+    /// Whether direction controls turn the text.
+    pub bidi: Bidi,
     /// Reading mode, where the terminal draws images: the document's text
     /// in a proportional font. `None` for the text layout.
     pub reading: Option<engine::Reading>,
@@ -98,6 +102,27 @@ impl RenderErrors {
     pub fn stderr(self) -> bool {
         matches!(self, Self::Stderr | Self::Both)
     }
+}
+
+/// Whether a character that kiri hides, such as a zero-width space, is
+/// shown as a mark, or written as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiddenCharacters {
+    /// A highlighted `▯` in its place, with a message below a code block.
+    #[default]
+    Mark,
+    /// Written as they are, with no highlight and no message.
+    Keep,
+}
+
+/// Whether direction controls, such as U+202E, turn the text they are in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bidi {
+    /// The text between a control and its end turns.
+    #[default]
+    On,
+    /// The text does not turn.
+    Off,
 }
 
 /// How the rows of a table drawn as a box are told apart.
@@ -274,6 +299,8 @@ impl Inputs {
             headings: Headings::default(),
             table_rows: TableRows::default(),
             render_errors: RenderErrors::default(),
+            hidden_characters: HiddenCharacters::default(),
+            bidi: Bidi::default(),
             reading: None,
             zoom: DEFAULT_ZOOM,
             diagram_panel: true,

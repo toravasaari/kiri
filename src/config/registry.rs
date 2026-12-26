@@ -38,7 +38,7 @@ use crate::session::settings::{
 use crate::term::Mode;
 use crate::typeset::caps::Depth;
 use crate::typeset::images::page_links::LinkMarks;
-use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
+use crate::typeset::inputs::{Bidi, Headings, HiddenCharacters, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::page::Wide;
@@ -700,6 +700,20 @@ settings! {
         The places are inline (in the document, below its code), stderr (a \
         warning) or both; both unless set."), env Env::is("KIRI_RENDER_ERRORS");
 
+        /// Whether a hidden character is shown as a mark or written as it is.
+        hidden_characters: HiddenCharacters = HiddenCharacters::default();
+        key "hidden_characters", effect Layout, medium Both, scope General,
+        flag Some("--hidden-characters"), help Some("How characters that are hidden show\n\n\
+        mark (a highlighted mark in their place, with a message below a code \
+        block) or keep (written as they are); mark unless set."), env Env::is("KIRI_HIDDEN_CHARACTERS");
+
+        /// Whether direction controls turn the text they are in.
+        bidi: Bidi = Bidi::default();
+        key "bidi", effect Layout, medium Both, scope General,
+        flag Some("--bidi"), help Some("Whether direction controls turn the text\n\n\
+        on (the text between a control and its end turns) or off (it does not \
+        turn; with mark it shows a highlighted mark, with keep nothing); on unless set."), env Env::is("KIRI_BIDI");
+
         /// Whether the pager takes the mouse, to scroll on the wheel.
         mouse: bool = true;
         key "mouse", effect Display, medium Cells, scope Pager,
@@ -716,7 +730,7 @@ settings! {
         /// are drawn as images, in the system's fonts.
         reading: bool = true;
         key "reading", effect Layout, medium Pixels, scope General,
-        flag Some("--reading"), help Some("Experimental: the text in a proportional font, as a browser shows it\n\n\
+        flag Some("--reading"), help Some("Experimental: text in a proportional font, as a browser shows it\n\n\
         Headings, paragraphs, lists and quotes are drawn as images, so their \
         text cannot be selected or copied. It needs a terminal that draws \
         images, such as kitty; elsewhere the document shows as text. The \
