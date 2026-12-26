@@ -156,6 +156,15 @@ Options:
           
           [possible values: auto, on, off]
 
+      --pdf-links <HOW>
+          How the links of a PDF are marked
+          
+          With off, no frame is drawn on a link; with document, the frames the PDF asks for, as it
+          asks for them; with all, a thin frame on every link, blue for a web address and magenta
+          for a page of the document. document unless set. A to change it in the pager.
+          
+          [possible values: off, document, all]
+
       --initial-load <HOW>
           Whether the pager waits for images before it shows the document
           

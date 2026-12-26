@@ -35,6 +35,7 @@ These are the options kiri takes on the command line.
 | `--diagrams on\|off` | Diagrams in code blocks, such as Mermaid, and formulas, drawn or shown as code; `on` unless set |
 | `--diagram-timeout SECS` | How long a program may take to draw one diagram, in seconds; 20 unless set |
 | `--diagram-panel on\|off` | Whether a diagram in the other page's colours lies on a panel; `on` unless set |
+| `--pdf-links off\|document\|all` | How the links of a PDF are marked: no frame, the frames the PDF asks for, or a thin frame on every link; `document` unless set; see [PDF links](config.md#pdf-links) |
 | `--render-errors inline\|stderr\|both` | Why a diagram was not drawn: below its code, in a warning, or both; `both` unless set |
 | `--doctor` | Show what kiri finds out about the terminal and which settings it uses; see [The doctor report](doctor.md) |
 | `--raw` | With `--doctor`: the report as Markdown text, for a bug report |

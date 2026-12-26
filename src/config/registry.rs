@@ -37,6 +37,7 @@ use crate::session::settings::{
 };
 use crate::term::Mode;
 use crate::typeset::caps::Depth;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::DEFAULT_ZOOM;
@@ -140,6 +141,13 @@ macro_rules! settings {
             key $mfull:literal, effect $meffect:ident,
             medium $mmedium:ident, scope $mscope:ident, flag $mflag:expr, help $mhelp:expr, env $menv:expr;
         )*}
+        // The keys of the `[pdf]` table.
+        pdf {$(
+            $(#[$pdoc:meta])*
+            $pfield:ident in $pkey:ident: $ptype:ty = $pdefault:expr;
+            key $pfull:literal, effect $peffect:ident,
+            medium $pmedium:ident, scope $pscope:ident, flag $pflag:expr, help $phelp:expr, env $penv:expr;
+        )*}
         // The settings that are resolved by hand.
         special {$(
             $sfield:ident, key $skey:expr, effect $seffect:ident,
@@ -191,6 +199,18 @@ macro_rules! settings {
                 env: $menv,
             },)*
             $(Entry {
+                field: stringify!($pfield),
+                key: Some($pfull),
+                effect: SettingEffect::$peffect,
+                #[cfg(test)]
+                medium: Medium::$pmedium,
+                #[cfg(test)]
+                scope: Scope::$pscope,
+                flag: $pflag,
+                help: $phelp,
+                env: $penv,
+            },)*
+            $(Entry {
                 field: stringify!($sfield),
                 key: $skey,
                 effect: SettingEffect::$seffect,
@@ -226,6 +246,9 @@ macro_rules! settings {
             /// read.
             #[serde(default)]
             pub markdown: MarkdownFile,
+            /// The `[pdf]` table: how a PDF is shown.
+            #[serde(default)]
+            pub pdf: PdfFile,
         }
 
         /// The `[markdown]` table of the configuration file.
@@ -236,6 +259,17 @@ macro_rules! settings {
                 $(#[$mdoc])*
                 #[serde(default, deserialize_with = "file_value")]
                 pub $mkey: Option<$mtype>,
+            )*
+        }
+
+        /// The `[pdf]` table of the configuration file.
+        #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct PdfFile {
+            $(
+                $(#[$pdoc])*
+                #[serde(default, deserialize_with = "file_value")]
+                pub $pkey: Option<$ptype>,
             )*
         }
 
@@ -289,6 +323,10 @@ macro_rules! settings {
                 $(#[$ddoc])*
                 pub $dfield: Option<Setting<$dtype>>,
             )*
+            $(
+                $(#[$pdoc])*
+                pub $pfield: Option<Setting<$ptype>>,
+            )*
         }
 
         /// What the options, the environment and the configuration file
@@ -308,6 +346,10 @@ macro_rules! settings {
             $(
                 $(#[$mdoc])*
                 pub $mfield: Setting<$mtype>,
+            )*
+            $(
+                $(#[$pdoc])*
+                pub $pfield: Setting<$ptype>,
             )*
             /// The external command for each diagram language that has one,
             /// all from the configuration file.
@@ -340,6 +382,10 @@ macro_rules! settings {
                 $(#[$mdoc])*
                 pub $mfield: $mtype,
             )*
+            $(
+                $(#[$pdoc])*
+                pub $pfield: $ptype,
+            )*
             /// The external command for each diagram language that has one.
             pub diagram_commands: BTreeMap<String, Vec<String>>,
             /// The diagram languages whose program kiri is not to look for.
@@ -357,6 +403,7 @@ macro_rules! settings {
                         $(stringify!($tfield) => Some(Row::of(entry, &self.$tfield)),)*
                         $(stringify!($dfield) => Some(Row::of(entry, &self.$dfield)),)*
                         $(stringify!($mfield) => Some(Row::of(entry, &self.$mfield)),)*
+                        $(stringify!($pfield) => Some(Row::of(entry, &self.$pfield)),)*
                         _ => None,
                     })
                     .collect()
@@ -378,6 +425,7 @@ macro_rules! settings {
                     $($tfield: self.$tfield.value.clone(),)*
                     $($dfield: self.$dfield.value.clone(),)*
                     $($mfield: self.$mfield.value.clone(),)*
+                    $($pfield: self.$pfield.value.clone(),)*
                     diagram_commands: self.diagram_commands.clone(),
                     diagram_no_search: self.diagram_no_search.clone(),
                 }
@@ -399,6 +447,9 @@ macro_rules! settings {
                 })*
                 $(if self.$mfield != other.$mfield {
                     changed.push(stringify!($mfield));
+                })*
+                $(if self.$pfield != other.$pfield {
+                    changed.push(stringify!($pfield));
                 })*
                 // The margins are dropped from the theme when `margins` is
                 // off, so a change of `margins` is not a change of the theme
@@ -465,6 +516,13 @@ macro_rules! settings {
                     variable(env, $menv),
                     config.markdown.$mkey.clone(),
                     $mdefault,
+                    w,
+                ),)*
+                $($pfield: resolve(
+                    options.$pfield.clone(),
+                    variable(env, $penv),
+                    config.pdf.$pkey.clone(),
+                    $pdefault,
                     w,
                 ),)*
                 diagram_commands: config.diagrams.commands.clone(),
@@ -734,6 +792,17 @@ settings! {
         markdown_html_tags in html_tags: HtmlTags = HtmlTags::Dim;
         key "markdown.html_tags", effect Layout, medium Both, scope File,
         flag None, help None, env Env::NONE;
+    }
+    pdf {
+        /// How the links of a PDF are marked: none, the frames the PDF asks
+        /// for, or a thin frame on every link. `A` changes it for the run.
+        pdf_links in links: LinkMarks = LinkMarks::default();
+        key "pdf.links", effect Layout, medium Pixels, scope General,
+        flag Some("--pdf-links"), help Some("How the links of a PDF are marked\n\n\
+        With off, no frame is drawn on a link; with document, the frames \
+        the PDF asks for, as it asks for them; with all, a thin frame on \
+        every link, blue for a web address and magenta for a page of the \
+        document. document unless set. A to change it in the pager."), env Env::is("KIRI_PDF_LINKS");
     }
     special {
         theme, key Some("theme"), effect Layout, medium Both,

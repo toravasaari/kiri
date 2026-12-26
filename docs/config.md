@@ -1167,6 +1167,37 @@ html = "all"
 html_tags = "hide"
 ```
 
+## PDF links
+
+How the links of a PDF are marked is the key `links` in the `[pdf]` table of
+the configuration file, `pdf.links`. It has a flag and a variable too, the
+flag first:
+
+| Key | Flag | Variable | Example |
+|---|---|---|---|
+| `links` | `--pdf-links off\|document\|all` | `KIRI_PDF_LINKS` | `kiri --pdf-links all doc.pdf` |
+
+- `off` draws no frame on a link.
+- `document`, the default, draws the frame that the PDF asks for, in its
+  colour and width, on the links where the PDF asks for one.
+- `all` draws a thin frame on every link: blue for a web address, magenta for
+  a page of the document.
+
+With `off` and with `all`, a link that the PDF draws from its own appearance
+stream keeps the look that the PDF gives it, as with `document`: kiri draws
+no frame of its own over it.
+
+In the pager, `A` goes from `off` to `document` to `all` and back, for this
+run only, and shows the new value on the status line for a moment. With no PDF
+in the run, it shows `no PDF here`. Printed pages have the frames of the
+setting too. In the minimal build, which refuses every PDF, the setting does
+nothing.
+
+```toml
+[pdf]
+links = "all"
+```
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -1196,6 +1227,7 @@ html_tags = "hide"
 | `KIRI_IMAGE_COMPRESSION` | The zlib level, 0 to 9, for the images kiri sends through kitty's graphics protocol, instead of the default, 2, which is the same on this machine, behind tmux and over ssh; 0 does not compress them. A higher level takes longer and sends fewer bytes. Only the variable sets it, with no flag or key in the file; a value that is not 0 to 9 is ignored |
 | `KIRI_DIAGRAM_TIMEOUT` | How long a program may take to draw one diagram; see [Diagrams](#diagrams) |
 | `KIRI_DIAGRAM_BACKGROUND_PANEL` | Whether a diagram in the other page's colours lies on a panel; see [Diagrams](#diagrams) |
+| `KIRI_PDF_LINKS` | How the links of a PDF are marked: `off`, `document` or `all`; see [PDF links](#pdf-links) |
 | `KIRI_FRONT_MATTER` | Front matter render style; see [Front matter](#front-matter) |
 | `KIRI_HEADINGS` | How headings show; see [Headings](#headings) |
 | `KIRI_TABLE_ROWS` | Table row style; see [Table rows](#table-rows) |
