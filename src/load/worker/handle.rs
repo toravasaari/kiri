@@ -237,28 +237,21 @@ impl State {
     }
 
     /// Notes what came of a page.
-    fn note_page(&mut self, page: &Result<Drawn, Failure>) {
+    fn note_page(&mut self, page: &Result<Drawn, Failed>) {
         match page {
             Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
-            Err(why) => self.note_failure(why),
+            Err(failed) => self.note_failure(failed),
         }
     }
 
-    /// Notes what came of an open, which draws no page.
-    fn note_open(&mut self, pages: &Result<Pages, Failure>) {
-        if let Err(why) = pages {
-            self.note_failure(why);
-        }
-    }
-
-    /// Notes a request that failed as `why`: an end when it left no worker
-    /// (one that lives was put back), unless it was stopped or not tried; a
-    /// changed file instead of an end, whichever way it was found.
-    fn note_failure(&mut self, why: &Failure) {
-        match why {
+    /// Notes a request that `failed`: an end when its worker did not live,
+    /// unless it was stopped or not tried; a changed file instead of an end,
+    /// whichever way it was found.
+    fn note_failure(&mut self, failed: &Failed) {
+        match failed.why {
             Failure::Stopped | Failure::NotTried => {}
             Failure::Changed => self.changed = true,
-            _ if self.worker.is_none() => {
+            _ if !failed.lived => {
                 self.ended_workers = self.ended_workers.saturating_add(1);
             }
             _ => {}
@@ -266,8 +259,32 @@ impl State {
     }
 }
 
+/// A request that failed, and whether its worker lived, which was then put
+/// back: a worker that answers with an error does.
+struct Failed {
+    why: Failure,
+    lived: bool,
+}
+
+impl From<Failure> for Failed {
+    /// A failure that left no worker, or for which none started.
+    fn from(why: Failure) -> Failed {
+        Failed { why, lived: false }
+    }
+}
+
+impl Failed {
+    /// An error that the worker answered, in `line`.
+    fn answered(line: String) -> Failed {
+        Failed {
+            why: failure(How::Answered(line)),
+            lived: true,
+        }
+    }
+}
+
 /// What a worker is wanted for. The first slice of the outline has none of
-/// these: it is read by the worker that the open just before it left.
+/// these: it is read by the worker of the open just before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum For {
     /// To tell the pages of the document.
@@ -367,13 +384,11 @@ impl Handle {
         let stop = Arc::default();
         let mut reply = self.reply(&stop, reply);
         let task = self.asking(key, stop, outline, move |shared, _| {
-            let opened = shared.opened();
-            let failed = opened.as_ref().err().cloned();
-            reply.send(opened);
-            match failed {
-                Some(why) => Err(why),
-                None => shared.first_outline(most),
-            }
+            let opened = shared.open_worker();
+            let pages = opened.as_ref().map(|running| running.pages.clone());
+            reply.send(pages.map_err(Failure::clone));
+            // Not put back in between, where another could end it.
+            shared.first_outline(opened?, most)
         });
         self.lane.add(task.ahead());
     }
@@ -563,22 +578,26 @@ impl<T> Drop for Reply<T> {
 impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
-        let mut state = lock(&self.state);
-        let opened = self.worker(&mut state, For::Open).map(|running| {
-            let pages = running.pages.clone();
-            state.worker = Some(running);
-            pages
-        });
-        state.note_open(&opened);
-        opened
+        let running = self.open_worker()?;
+        let pages = running.pages.clone();
+        lock(&self.state).worker = Some(running);
+        Ok(pages)
     }
 
-    /// The first slice of the outline, read for `most` by the worker that has
-    /// just opened the document.
-    fn first_outline(&self, most: Duration) -> Result<Bookmarks, Failure> {
+    /// The worker that has opened the document, for an open.
+    fn open_worker(&self) -> Result<Running, Failure> {
         let mut state = lock(&self.state);
-        // The open left it, and only this thread takes it.
-        let running = state.worker.take().ok_or(Failure::NotTried)?;
+        let opened = self.worker(&mut state, For::Open).map_err(Failed::from);
+        if let Err(failed) = &opened {
+            state.note_failure(failed);
+        }
+        opened.map_err(|failed| failed.why)
+    }
+
+    /// The first slice of the outline, read for `most` by `running`, which
+    /// has just opened the document.
+    fn first_outline(&self, running: Running, most: Duration) -> Result<Bookmarks, Failure> {
+        let mut state = lock(&self.state);
         self.read_outline(&mut state, running, Slice { from: 0, most }, None)
     }
 
@@ -588,8 +607,9 @@ impl Shared {
         match self.worker(&mut state, For::Page) {
             Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
             Err(why) => {
-                state.note_failure(&why);
-                Err(why)
+                let failed = Failed::from(why);
+                state.note_failure(&failed);
+                Err(failed.why)
             }
         }
     }
@@ -609,7 +629,7 @@ impl Shared {
         // A slice has no page, so nothing is too tall for it.
         let (bytes, expect) = (request.to_bytes(), request.expect(0));
         let asked = self.request(running, &bytes, expect, self.rules.outline, stop);
-        let read = asked.and_then(|(running, answer)| match answer {
+        let read = (asked.map_err(Failed::from)).and_then(|(running, answer)| match answer {
             Answer::Outline(mut read) => {
                 // An entry of a page the document does not have goes nowhere.
                 let pages = running.pages.sizes.len();
@@ -621,17 +641,18 @@ impl Shared {
             }
             Answer::Error(line) => {
                 state.worker = Some(running);
-                Err(failure(How::Answered(line)))
+                Err(Failed::answered(line))
             }
             // The answer is refused as soon as its header is in.
-            Answer::Pages { .. } | Answer::Page(_) => Err(failure(How::Refused(
-                "no outline in answer to an outline".into(),
-            ))),
+            Answer::Pages { .. } | Answer::Page(_) => {
+                let why = "no outline in answer to an outline".into();
+                Err(failure(How::Refused(why)).into())
+            }
         });
-        if let Err(why) = &read {
-            state.note_failure(why);
+        if let Err(failed) = &read {
+            state.note_failure(failed);
         }
-        read
+        read.map_err(|failed| failed.why)
     }
 
     /// `page` drawn, unless `stop` is set and the rules give it up.
@@ -639,11 +660,11 @@ impl Shared {
         let mut state = lock(&self.state);
         let drawn = self.draw(&mut state, page, stop);
         state.note_page(&drawn);
-        drawn
+        drawn.map_err(|failed| failed.why)
     }
 
     /// [`Shared::page`], with what came of it not yet noted.
-    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
+    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<Drawn, Failed> {
         let request = Request::Page {
             page: page.number,
             width: page.width,
@@ -672,18 +693,18 @@ impl Shared {
                 }
                 Ok((running, Answer::Error(line))) => {
                     state.worker = Some(running);
-                    return Err(failure(How::Answered(line)));
+                    return Err(Failed::answered(line));
                 }
                 // The answer is refused as soon as its header is in.
                 Ok((_, Answer::Pages { .. } | Answer::Outline(_))) => {
-                    return Err(failure(How::Refused("no page in answer to a page".into())));
+                    return Err(failure(How::Refused("no page in answer to a page".into())).into());
                 }
                 // Once more, in a new worker, whose failure is final, when
                 // the worker had drawn pages before: what they left in the
                 // heap may be what passed its limit, and a kill may have
                 // come while it was idle, after `worker` found it alive.
                 Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
-                Err(why) => return Err(why),
+                Err(why) => return Err(why.into()),
             }
         }
     }
