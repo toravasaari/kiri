@@ -486,6 +486,7 @@ impl Sim {
         with: impl FnOnce(&mut PlatformFiles, &Capabilities) -> R,
     ) -> R {
         let world = Rc::new(World::new(self.disk, self.columns, self.rows));
+        world.pages_by_worker.set(self.pages_by_worker);
         let platform = SimPlatform::new(&world, self.caps.clone(), None);
         let settings = crate::config::choose(
             &Choices::default(),

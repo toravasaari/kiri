@@ -50,7 +50,12 @@ use crate::testing::Counter;
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
 pub fn layout(document: &Document, inputs: &Inputs) -> Vec<Line> {
-    document_stream(document, 0, inputs, stretch::LINES).lines
+    layout_numbered(document, 0, inputs)
+}
+
+/// [`layout`] of a document whose images' keys carry `number`.
+pub(crate) fn layout_numbered(document: &Document, number: usize, inputs: &Inputs) -> Vec<Line> {
+    document_stream(document, number, inputs, stretch::LINES).lines
 }
 
 /// `document` laid out as a lone document, with the blocks its lines come

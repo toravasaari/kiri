@@ -552,8 +552,8 @@ pub(super) fn page_files(
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
             // A PDF, which is alone, its pages drawn by its worker.
-            (true, _) if let Some(worker) = workers.get(number) => {
-                let (pages, counter) = ((&file.document, worker), (&held, &mut next));
+            (true, _) if !workers.is_empty() => {
+                let (pages, counter) = ((&file.document, number, &workers), (&held, &mut next));
                 print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }
             (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),

@@ -46,11 +46,22 @@ pub fn render_apart(
     (sending, next): (&Sending, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
+    render_numbered((document, 0), apart, inputs, (sending, next), out)
+}
+
+/// `render_apart`, of a document whose images' keys carry `number`.
+pub(crate) fn render_numbered(
+    (document, number): (&Document, usize),
+    apart: bool,
+    inputs: &Inputs,
+    (sending, next): (&Sending, &mut u32),
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     let mut lines = Vec::new();
     if apart {
         lines.push(style::Line::blank());
     }
-    lines.extend(driver::layout(document, inputs));
+    lines.extend(driver::layout_numbered(document, number, inputs));
     let page = output::Page::of(&inputs.theme);
     output::write_numbering(
         &lines,

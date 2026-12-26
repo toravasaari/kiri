@@ -3,18 +3,30 @@
 //! time by the worker and printed in order, a blank line apart. The workers
 //! and the pictures are fake (`Sim::worker`, `Sim::loads_page`).
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use super::on_kitty;
 use super::pdf::{SIZES, drawn_width, picture};
 use crate::config::Zoom;
 use crate::frontend::Failure;
+use crate::frontend::loads::Guard;
+use crate::frontend::print::{Held, print_pdf_pages};
+use crate::frontend::route::Show;
 use crate::frontend::sim::{Ran, Sim, by_page, drawing, opening, plain};
 use crate::images::{ImageError, Source};
+use crate::load::worker::handle::Rules;
+use crate::load::worker::limits::Limits;
+use crate::load::worker::protocol::Source as PdfSource;
+use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
+use crate::present::adapter::Sending;
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{PageRoom, page_rows};
+use crate::typeset::inputs::Inputs;
+use crate::typeset::model::{Block, Document, PdfPage};
 
 /// The fixture of three pages, which the fake workers stand in for.
 const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
@@ -416,4 +428,40 @@ fn printed_pages_have_the_frames_of_the_setting() {
     assert_ne!(off, printed(LinkMarks::Document, framed));
     assert_ne!(off, printed(LinkMarks::All, framed));
     assert_ne!(off, printed(LinkMarks::All, bare));
+}
+
+#[test]
+fn the_pages_of_document_2_are_drawn_by_its_worker_and_printed() {
+    let sim = Sim::new(40, 10)
+        .caps(Capabilities::kitty(40))
+        .pages_from_the_worker();
+    sim.with_files(|files, caps| {
+        let rules = Rules::of(Limits {
+            cpu: 1,
+            heap: 1 << 30,
+        });
+        let source = PdfSource::Path("b.pdf".into());
+        let worker = Share::fake(source, &drawing(&SIZES, ":"), rules).expect("a handle");
+        let document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+        let (sending, failed) = (Sending::default(), Cell::new(false));
+        let show = Show {
+            context: files.context,
+            sending: &sending,
+            settings: files.settings,
+            adjusted: files.adjusted,
+            lone: false,
+            failed: &failed,
+        };
+        let mut inputs = Inputs::new(caps.clone());
+        let held = Held::new(files.context.platform, sending);
+        let (mut next, mut out) = (0, Vec::new());
+        let workers = PdfWorkers::one(2, worker);
+        let pages = (&document, 2, &workers);
+        let counter = (&held, &mut next);
+        let mut guard = Guard::default();
+        let printed = print_pdf_pages(&show, pages, &mut inputs, counter, &mut guard, &mut out);
+        assert!(printed.is_ok_and(|written| written.is_ok()));
+        let out = String::from_utf8_lossy(&out);
+        assert!(out.contains("\x1b_G"), "no picture: {out:?}");
+    });
 }

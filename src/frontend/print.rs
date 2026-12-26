@@ -14,7 +14,6 @@ use std::cell::Cell;
 use std::io::{self, Write};
 
 use crate::images::{ImageKey, Images, Source};
-use crate::load::worker::share::Share;
 use crate::load::worker::workers::PdfWorkers;
 use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
@@ -96,8 +95,9 @@ pub(super) fn print_files(
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
             // A PDF, which is alone, its pages drawn by its worker.
             Shown::Document { ref document, .. } if let Some(worker) = &given.pdf => {
-                let counter = (&held, &mut next);
-                print_pdf_pages(show, (document, worker), inputs, counter, guard, &mut out)?
+                let workers = PdfWorkers::one(number, worker.clone());
+                let (pages, counter) = ((document, number, &workers), (&held, &mut next));
+                print_pdf_pages(show, pages, inputs, counter, guard, &mut out)?
             }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
@@ -154,7 +154,8 @@ pub(super) fn print_files(
     Ok(())
 }
 
-/// Prints the pages of `document`, a PDF's that `worker` draws, as `show`
+/// Prints the pages of `document`, a PDF's numbered `number` among the files,
+/// whose worker among `workers` draws them, as `show`
 /// says, one at a time and a blank line apart, with no header: each page is
 /// asked of the worker and waited for, printed with `next` numbering its
 /// pieces, checked as [`Held::check`] does, and let go before the next is
@@ -168,7 +169,7 @@ pub(super) fn print_files(
 /// the inner result.
 pub(super) fn print_pdf_pages(
     show: &Show,
-    (document, worker): (&Document, &Share),
+    (document, number, workers): (&Document, usize, &PdfWorkers),
     inputs: &mut Inputs,
     (held, next): (&Held, &mut u32),
     guard: &mut Guard,
@@ -182,15 +183,15 @@ pub(super) fn print_pdf_pages(
     // line between them, as in the layout.
     let mut before_drawn = false;
     for block in &document.blocks {
-        // Each page alone, in the first document, as the layout keys it.
+        // Each page alone, in its document, as the layout keys it.
         let page = Document::new(vec![block.clone()]);
-        let parts = [part(&page, None, 0)];
+        let parts = [part(&page, None, number)];
         let choices = (settings, adjusted, &inputs.caps);
         let drawn = load_parts_of(
             context,
             &parts,
             choices,
-            Some((room, PdfWorkers::one(0, worker.clone()))),
+            Some((room, workers.clone())),
             guard,
             |_| true,
         )?;
@@ -198,14 +199,14 @@ pub(super) fn print_pdf_pages(
         inputs.images.extend(drawn);
         // A page that could not be drawn is told here as well as in its place.
         let stderr = settings.render_errors.stderr();
-        for warning in inputs.images.warnings_in(0, stderr) {
+        for warning in inputs.images.warnings_in(number, stderr) {
             tell(context.platform, warning);
         }
         let drawn_now = keys
             .iter()
             .any(|key| matches!(inputs.images.get(key), Some(Ok(_))));
         let apart_now = apart && !joined(before_drawn, drawn_now);
-        written = print_page(&page, apart_now, inputs, (held, next), out);
+        written = print_page((&page, number), apart_now, inputs, (held, next), out);
         for key in &keys {
             inputs.images.remove(key);
             inputs.images.set_page_links(key, Vec::new());
@@ -222,7 +223,11 @@ pub(super) fn print_pdf_pages(
         before_drawn = drawn_now;
     }
     // Once for the document, after its pages.
-    for region in worker.missing_fonts() {
+    for region in workers
+        .get(number)
+        .into_iter()
+        .flat_map(|w| w.missing_fonts())
+    {
         tell(context.platform, Diagnostic::missing_font(region));
     }
     // Catches a signal that came after the last check.
@@ -232,18 +237,20 @@ pub(super) fn print_pdf_pages(
     }
 }
 
-/// Prints `page`, a document of one page of a PDF, after a blank line when
+/// Prints `page`, a document of one page of the PDF numbered `number`,
+/// after a blank line when
 /// `apart`, with `next` numbering its pieces, and checks its picture as
 /// [`Held::check`] does.
 fn print_page(
-    page: &Document,
+    (page, number): (&Document, usize),
     apart: bool,
     inputs: &Inputs,
     (held, next): (&Held, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<()> {
+    let sending = (held.sending(), next);
     let sent =
-        crate::present::render::render_apart(page, apart, inputs, (held.sending(), next), out)?;
+        crate::present::render::render_numbered((page, number), apart, inputs, sending, out)?;
     held.check(sent, &inputs.images, &inputs.caps, out)
 }
 
