@@ -294,6 +294,18 @@ fn enter_and_a_click_on_a_web_link_copy_its_address() {
 }
 
 #[test]
+fn an_address_broken_over_two_lines_is_one_stop() {
+    let (long, other) = ("https://kiri.example/long", "https://other.example/");
+    let links = vec![
+        placed(400.0, 30.0, web(long)),
+        placed(20.0, 48.0, web(long)),
+        placed(75.0, 200.0, web(other)),
+    ];
+    let seen = following(links, &[TAB, TAB, TAB]);
+    assert_eq!(shown_in_status(&seen, &[long, other]), [long, other, long]);
+}
+
+#[test]
 fn the_same_link_lines_apart_is_two_stops_and_so_is_another_target() {
     let (first, other) = ("https://kiri.example/", "https://other.example/");
     let links = vec![

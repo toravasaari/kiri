@@ -479,7 +479,9 @@ pub struct Band {
 /// it, or the blank line that stands in for the rows of a far page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineLink {
-    /// Which of the page's links it is, from 0 in the order of the file.
+    /// Which stop of the page's links it is of: the number, from 0 in the
+    /// order of the file, of the first of the links that are one with it
+    /// (`page_links::joined`).
     pub number: usize,
     /// The row of the page it is on.
     pub row: u16,

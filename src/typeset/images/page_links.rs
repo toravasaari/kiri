@@ -33,6 +33,33 @@ pub fn takes_address(address: &str) -> bool {
         && !address.chars().any(char::is_control)
 }
 
+/// For each of `links`, a page's in the order of the file, the number of the
+/// first of the links that are one stop with it: a PDF writes an address
+/// broken over two lines as two links. A link is one with the link before it
+/// when both go to the same place and it starts on the line that one ends on,
+/// or on the next: the pieces are no further apart, down the page, than the
+/// lower of them is tall.
+pub fn joined(links: &[PageLink]) -> Vec<usize> {
+    let mut firsts = Vec::with_capacity(links.len());
+    for (number, link) in links.iter().enumerate() {
+        let before = number.checked_sub(1).map(|at| (at, &links[at]));
+        let first = before
+            .filter(|(_, before)| before.target == link.target && near(before, link))
+            .map_or(number, |(at, _)| firsts[at]);
+        firsts.push(first);
+    }
+    firsts
+}
+
+/// Whether `next` starts on the line `link` ends on, or on the next one.
+fn near(link: &PageLink, next: &PageLink) -> bool {
+    let (Some(end), Some(start)) = (link.pieces.last(), next.pieces.first()) else {
+        return false;
+    };
+    let apart = end.top.max(start.top) - end.bottom.min(start.bottom);
+    apart < (end.bottom - end.top).min(start.bottom - start.top)
+}
+
 /// A link on a page of a PDF.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLink {

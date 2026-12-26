@@ -706,7 +706,9 @@ links of the document, listed as ranges of its text
 the order of the document, and the status line shows where a link goes. The
 links of a PDF's pages are stops too: they are taken from the layout's `Map`, as
 they come with the pages' pictures, and one inside the PDF goes to the top of
-its page. A reload clears the selection there. Two
+its page. A reload clears the selection there. Links of a page that follow one
+another, go to the same place and are on the same line or the next are one
+stop. Two
 rules are kept there, as they are how a terminal shows links: a link without
 an address is no stop, and links of one address that touch are one stop. A
 stop is shown where the layout places it (`Map::drawn`), which is the same for

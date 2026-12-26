@@ -19,7 +19,7 @@ use std::rc::Rc;
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
 use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
-use crate::typeset::images::page_links::{PageLink, Piece};
+use crate::typeset::images::page_links::{PageLink, Piece, joined};
 use crate::typeset::images::size::{PageRoom, Placement, Shows, Size, page_fit, page_rows};
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
@@ -111,8 +111,8 @@ impl Layout<'_> {
 /// in the order of the rows and then of the links. At most [`MOST_ON_ROWS`],
 /// those of the earlier links.
 fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) -> Vec<LineLink> {
-    let mut claims: Vec<LineLink> = (links.iter().enumerate())
-        .flat_map(|(number, link)| {
+    let mut claims: Vec<LineLink> = (links.iter().zip(joined(links)))
+        .flat_map(|(link, number)| {
             let target = Rc::new(link.target.clone());
             (link.pieces.iter())
                 .flat_map(move |piece| piece_claims(piece, points, size, cell))

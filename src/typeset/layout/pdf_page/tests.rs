@@ -155,9 +155,14 @@ fn a_cell_of_two_links_is_one_of_them_and_both_are_carried() {
     // The first is a sliver of the column 10 that is over no middle, the
     // second is over the middles of 10..20.
     let sliver = (75.0, 30.0, 76.0, 48.0);
-    set(&mut inputs, 1, vec![link(&[sliver]), link(&[WORD])]);
+    // Another place, or the two would be one stop.
+    let word = PageLink {
+        target: LinkTarget::Page(3),
+        ..link(&[WORD])
+    };
+    set(&mut inputs, 1, vec![link(&[sliver]), word]);
     let (lines, map) = laid(&pages(1), &inputs);
-    assert_eq!(runs(&lines), [(2, 10..20, "#page=2".to_owned())]);
+    assert_eq!(runs(&lines), [(2, 10..20, "#page=3".to_owned())]);
     assert_eq!(carried(&lines), [(2, 0, 2, 10..11), (2, 1, 2, 10..20)]);
     assert_eq!(
         map.link_hit(&lines, 2, 10),
