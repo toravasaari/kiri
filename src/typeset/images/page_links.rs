@@ -38,7 +38,7 @@ pub fn takes_address(address: &str) -> bool {
 /// broken over two lines as two links. A link is one with the link before it
 /// when both go to the same place and it starts on the line that one ends on,
 /// or on the next: the pieces are no further apart, down the page, than the
-/// lower of them is tall.
+/// shorter of them is tall.
 pub fn joined(links: &[PageLink]) -> Vec<usize> {
     let mut firsts = Vec::with_capacity(links.len());
     for (number, link) in links.iter().enumerate() {
@@ -110,4 +110,43 @@ pub struct LinkFrame {
     pub width: f32,
     /// Its colour: red, green and blue.
     pub colour: [u8; 3],
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A link to page `to`, 12 points tall with its top `top` points down.
+    fn link(to: usize, top: f32) -> PageLink {
+        PageLink {
+            pieces: vec![Piece {
+                left: 10.0,
+                top,
+                right: 60.0,
+                bottom: top + 12.0,
+            }],
+            target: LinkTarget::Page(to),
+            frame: None,
+        }
+    }
+
+    #[test]
+    fn links_to_one_place_on_one_line_or_the_next_are_one() {
+        assert_eq!(joined(&[link(2, 100.0), link(2, 100.0)]), [0, 0]);
+        assert_eq!(joined(&[link(2, 100.0), link(2, 114.0)]), [0, 0]);
+        // A third line goes on from the second.
+        let three = [link(2, 100.0), link(2, 114.0), link(2, 128.0)];
+        assert_eq!(joined(&three), [0, 0, 0]);
+    }
+
+    #[test]
+    fn links_two_lines_apart_are_two() {
+        assert_eq!(joined(&[link(2, 100.0), link(2, 128.0)]), [0, 1]);
+    }
+
+    #[test]
+    fn another_target_between_two_links_keeps_them_apart() {
+        let links = [link(2, 100.0), link(3, 100.0), link(2, 100.0)];
+        assert_eq!(joined(&links), [0, 1, 2]);
+    }
 }
