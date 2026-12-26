@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bbd48ff1cbe11bca877b6d3915d6c2805f0684ffe18b819bb679502175a8de9a # shrinks to items = [Wrapped { start: 150.0, first: 420.0, ends: [60.0, 60.0], justified: false }], outdent = false
+cc 33a783444413d91ac637dcc067a79aa6aa7b9129263235aee7d6941a6db950b3 # shrinks to items = [Entry { indent: 40.0, title: 150.0 }, Entry { indent: 40.0, title: 150.0 }], outdent = false

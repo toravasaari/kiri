@@ -39,17 +39,32 @@ pub fn takes_address(address: &str) -> bool {
 
 /// For each of `links`, a page's in the order of the file, the number of the
 /// first of the links that are one stop with it: a PDF writes an address
-/// broken over two lines as two links. A link is one with the link before it
-/// when both go to the same destination and it [`continues`] that one.
+/// broken over several lines as that many links. A link is one with the link
+/// before it when both go to the same destination and it goes on from that
+/// one ([`goes_on`]).
 pub fn joined(links: &[PageLink]) -> Vec<usize> {
     let mut firsts = Vec::with_capacity(links.len());
+    // The left edge that the stop under way has wrapped to.
+    let mut margin = None;
     for (number, link) in links.iter().enumerate() {
-        let before = number.checked_sub(1).map(|at| (at, &links[at]));
-        let first = before
-            .filter(|(_, before)| {
-                before.target == link.target && before.spot == link.spot && continues(before, link)
-            })
-            .map_or(number, |(at, _)| firsts[at]);
+        let step = number.checked_sub(1).and_then(|at| {
+            let before = &links[at];
+            let same = before.target == link.target && before.spot == link.spot;
+            let (end, start) = (before.pieces.last()?, link.pieces.first()?);
+            let step = same.then(|| goes_on(end, start, margin)).flatten()?;
+            Some((firsts[at], step))
+        });
+        let first = match step {
+            Some((first, Step::Along)) => first,
+            Some((first, Step::Wrap(left))) => {
+                margin = Some(left);
+                first
+            }
+            None => {
+                margin = None;
+                number
+            }
+        };
         firsts.push(first);
     }
     firsts
@@ -59,27 +74,35 @@ pub fn joined(links: &[PageLink]) -> Vec<usize> {
 /// round them apart.
 const SAME_EDGE: f32 = 1.0;
 
-/// Whether `next` goes on from where `link` ends: its first piece is next to
-/// the last one of `link` on the same line, no further from it than half their
-/// height, or on the next line, back towards the margin. The next line is less
-/// than the shorter piece's height further down. Back towards the margin is
-/// further left than the piece before, or at its left edge and ending sooner,
-/// as the rest of a line that was filled does: the same link under itself is
-/// another one. Where the margin is, the links do not record.
-fn continues(link: &PageLink, next: &PageLink) -> bool {
-    let (Some(end), Some(start)) = (link.pieces.last(), next.pieces.first()) else {
-        return false;
-    };
+/// How a piece of a link goes on from the one before it.
+enum Step {
+    /// Next to it on the same line.
+    Along,
+    /// On the next line, from the margin, whose left edge this is.
+    Wrap(f32),
+}
+
+/// How `start` goes on from `end`, the last piece of a stop that has wrapped
+/// to the left edge `margin`, if it has; `None` when it does not.
+///
+/// It goes on when it is next to `end` on the same line, no further from it
+/// than half their height, or on the next line, less than the shorter one's
+/// height further down, back at the margin: at `margin`, however far it
+/// reaches; further left than `end`; or at its left edge and ending sooner, as
+/// the rest of a line that was filled does. The same link under itself is
+/// another one, and where the text's margin is, the links do not record.
+fn goes_on(end: &Piece, start: &Piece, margin: Option<f32>) -> Option<Step> {
     let height = (end.bottom - end.top).min(start.bottom - start.top);
     let both = end.bottom.min(start.bottom) - end.top.max(start.top);
     if both > height / 2.0 {
         let gap = end.left.max(start.left) - end.right.min(start.right);
-        return gap < height / 2.0;
+        return (gap < height / 2.0).then_some(Step::Along);
     }
     let below = start.top > end.top && start.top - end.bottom < height;
+    let at_margin = margin.is_some_and(|margin| (start.left - margin).abs() < SAME_EDGE);
     let further_left = start.left < end.left - SAME_EDGE;
     let shorter = start.left < end.left + SAME_EDGE && start.right < end.right - SAME_EDGE;
-    below && (further_left || shorter)
+    (below && (at_margin || further_left || shorter)).then_some(Step::Wrap(start.left))
 }
 
 /// Which frames are drawn on the links of a PDF's page.
@@ -163,6 +186,9 @@ pub struct LinkFrame {
 }
 
 #[cfg(test)]
+mod props;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -237,6 +263,24 @@ mod tests {
         // The first is 12 points tall and ends at 112.
         assert!(!one([300.0, 100.0, 500.0], [40.0, 124.0, 100.0]));
         assert!(one([300.0, 100.0, 500.0], [40.0, 123.0, 100.0]));
+    }
+
+    #[test]
+    fn a_link_wrapped_over_more_lines_goes_on_at_the_margin_it_wrapped_to() {
+        let line = |top, left, right| link(2, left, top, right);
+        let ragged = [
+            line(100.0, 300.0, 500.0),
+            line(114.0, 40.0, 450.0),
+            line(128.0, 40.0, 480.0),
+        ];
+        assert_eq!(joined(&ragged), [0, 0, 0]);
+        let justified = [
+            line(100.0, 300.0, 500.0),
+            line(114.0, 40.0, 500.0),
+            line(128.0, 40.0, 500.0),
+            line(142.0, 40.0, 90.0),
+        ];
+        assert_eq!(joined(&justified), [0, 0, 0, 0]);
     }
 
     #[test]

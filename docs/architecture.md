@@ -717,12 +717,14 @@ dropped, the least recently drawn first, and come again when the page is
 drawn; a page with a picture keeps them even past it. A reload clears the
 selection there. Links of a page that follow one
 another in the file and go to the same destination, by its name or by its page
-and where on it, are one stop when the second goes on from the first, as an
-address broken over two lines does: next to it on the same line, or on the next
-line back towards the margin (`src/typeset/images/page_links.rs`). The frames
-of a page's links are in the placement of its picture, in pixels, and the
-encoder paints them as it makes the picture, so the kept picture stays without them. The box of the selected one is not painted
-into the page: `src/session/frame.rs` puts its place on the rows it touches
+and where on it, are one stop while each goes on from the one before, as an
+address broken over several lines does: next to it on the same line, or on the
+next line back at the margin, and once it has wrapped, at that margin however
+far the line reaches (`src/typeset/images/page_links.rs`). The frames of a
+page's links are in the placement of its picture, in pixels, and the encoder
+paints them as it makes the picture, so the kept picture stays without them.
+The box of the selected one is not painted into the page:
+`src/session/frame.rs` puts its place on the rows it touches
 (`ImageRow::selected`), and the encoder cuts those cells from the picture,
 draws the box on them (`src/present/encoder/selected.rs`) and lays them over
 the page as an inset, as it does a picture that plays, so that moving the

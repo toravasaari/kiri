@@ -94,7 +94,7 @@ The pure parts of loading images, with the store of what was loaded.
 | [`key.rs`](../src/typeset/images/key.rs) | `ImageKey`, `ReadingKey` and `PlacedKey`: the key into `Images`, the key of a part of a reading mode page, and the key of what a placement shows. |
 | [`marks.rs`](../src/typeset/images/marks.rs) | The marks drawn into an animated picture: a play button over its first frame when stopped, and a replay icon in the corner of its last frame once it has played. Tests: `tests.rs`. |
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
-| [`page_links.rs`](../src/typeset/images/page_links.rs) | The links of a PDF's page: where each is on the page, where it goes, and the frame the PDF asks for around it. |
+| [`page_links.rs`](../src/typeset/images/page_links.rs) | The links of a PDF's page: where each is on the page, where it goes, and the frame the PDF asks for around it. Tests: `props.rs`. |
 | [`pdf.rs`](../src/typeset/images/pdf.rs) | PDF pages: a document opened from its bytes, the size of each page, and a page drawn at the width it is shown, by hayro. Tests: `tests.rs`. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |
 | [`size.rs`](../src/typeset/images/size.rs) | How large an image is shown, in pixels and in terminal cells. Tests: `props.rs`, `tests.rs`. |
