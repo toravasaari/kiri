@@ -643,3 +643,106 @@ fn links_come_only_before_a_note_or_a_page() {
         assert!(refused(&heard, PAGE), "{}", String::from_utf8_lossy(after));
     }
 }
+
+/// Two entries, one closed and one of no page.
+fn bookmarks(more: bool) -> Bookmarks {
+    let entry = |level, text: &str, page, folded| Given {
+        level,
+        text: text.to_owned(),
+        page,
+        folded,
+    };
+    Bookmarks {
+        entries: vec![
+            entry(1, "Page  sizes", Some(6), true),
+            entry(2, "", None, false),
+        ],
+        more,
+    }
+}
+
+#[test]
+fn an_outline_is_a_line_for_each_entry_and_whether_it_goes_on() {
+    for (more, word) in [(true, "more"), (false, "whole")] {
+        let answer = Answer::Outline(bookmarks(more));
+        let bytes = written(&answer);
+        let written = format!("OUTLINE 33 2 {word}\n1 folded 7 Page  sizes\n2 open - \n");
+        assert_eq!(String::from_utf8_lossy(&bytes), written);
+        assert_eq!(
+            read(&bytes, Expect::Outline),
+            Ok((Some(answer), bytes.len()))
+        );
+        for end in 0..bytes.len() {
+            assert_eq!(complete(&bytes[..end], Expect::Outline), Ok(None), "{end}");
+        }
+    }
+    // One of no entries is an answer too.
+    let none = b"OUTLINE 0 0 whole\n";
+    let answer = Answer::Outline(Bookmarks::default());
+    assert_eq!(read(none, Expect::Outline), Ok((Some(answer), none.len())));
+}
+
+/// Whether the pager refuses an outline of `count` entries in `body`.
+fn outline_refused(count: usize, body: &str) -> bool {
+    let heard = format!("OUTLINE {} {count} whole\n{body}", body.len());
+    read(heard.as_bytes(), Expect::Outline).is_err()
+}
+
+#[test]
+fn entries_that_are_not_ones_are_refused() {
+    let longest = "é".repeat(LONGEST_TITLE);
+    assert!(!outline_refused(
+        1,
+        &format!("32 open {CEILING} {longest}\n")
+    ));
+    for line in [
+        "0 open 1 x\n".to_owned(),
+        "33 open 1 x\n".into(),
+        "1 closed 1 x\n".into(),
+        "1 open 0 x\n".into(),
+        format!("1 open {} x\n", CEILING + 1),
+        "1 open 1\n".into(),
+        "1 open 1 x".into(),
+        format!("1 open 1 {longest}é\n"),
+        "1 open 1 x\x1b]8;;evil\n".into(),
+        "1 open 1 x\r\n".into(),
+        "1 open 1 x\u{9b}\n".into(),
+        "1 open 1 x\n1 open 1 y\n".into(),
+        "\n".into(),
+        String::new(),
+    ] {
+        assert!(outline_refused(1, &line), "{line:?}");
+    }
+    assert!(outline_refused(0, "1 open 1 x\n"));
+}
+
+#[test]
+fn a_header_of_an_outline_that_claims_too_much_is_refused_before_its_body() {
+    for header in [
+        "OUTLINE 10 1\n".to_owned(),
+        "OUTLINE 10 1 some\n".into(),
+        "OUTLINE 10 1 more more\n".into(),
+        format!("OUTLINE 10 {} more\n", MOST_ENTRIES + 1),
+        "OUTLINE 100000000 1 more\n".into(),
+        "PAGES 0 0\n".into(),
+        "RGBA 4 1 1\n".into(),
+    ] {
+        assert!(refused(header.as_bytes(), Expect::Outline), "{header}");
+    }
+    assert!(refused(b"OUTLINE 0 0 whole\n", PAGE));
+    assert!(refused(b"OUTLINE 0 0 whole\n", Expect::Pages));
+}
+
+#[test]
+fn a_request_for_the_outline_reads_back() {
+    let request = Request::Outline {
+        from: 120,
+        most: Duration::from_millis(500),
+    };
+    assert_eq!(request.to_bytes(), b"outline 120 500\n");
+    let read = |line: &[u8]| read_request(line, &mut &b""[..], &mut |_| {});
+    assert_eq!(read(b"outline 120 500"), Ok(request));
+    for line in ["outline 1", "outline -1 5", "outline 1 0", "outline 1 5 5"] {
+        assert!(read(line.as_bytes()).is_err(), "{line}");
+    }
+}

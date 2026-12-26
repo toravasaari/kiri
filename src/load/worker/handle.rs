@@ -559,8 +559,8 @@ impl Shared {
                     return Err(failure(How::Answered(line)));
                 }
                 // The answer is refused as soon as its header is in.
-                Ok((_, Answer::Pages { .. })) => {
-                    return Err(failure(How::Refused("pages in answer to a page".into())));
+                Ok((_, Answer::Pages { .. } | Answer::Outline(_))) => {
+                    return Err(failure(How::Refused("no page in answer to a page".into())));
                 }
                 // Once more, in a new worker, whose failure is final, when
                 // the worker had drawn pages before: what they left in the
@@ -645,7 +645,9 @@ impl Shared {
                 Ok(running)
             }
             Answer::Error(line) => Err(failure(How::Answered(line))),
-            Answer::Page(_) => Err(failure(How::Refused("a page in answer to an open".into()))),
+            Answer::Page(_) | Answer::Outline(_) => Err(failure(How::Refused(
+                "no pages in answer to an open".into(),
+            ))),
         }
     }
 

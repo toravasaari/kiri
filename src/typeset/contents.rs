@@ -41,7 +41,7 @@ pub enum Target {
 
 /// An entry that is given, such as a bookmark of a PDF, and not read off
 /// headings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Given {
     /// 1 for an entry at the top, and more under it.
     pub level: u8,

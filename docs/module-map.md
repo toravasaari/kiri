@@ -85,6 +85,7 @@ The pure parts of loading images, with the store of what was loaded.
 | File | What it does |
 |---|---|
 | [`animation.rs`](../src/typeset/images/animation.rs) | The frames of an animated GIF, WebP or APNG, composed to full frames. Tests: `tests.rs`. |
+| [`bookmarks.rs`](../src/typeset/images/bookmarks.rs) | The outline of a PDF, its bookmarks, as it is read a slice at a time. |
 | [`build.rs`](../src/typeset/images/build.rs) | Pictures laid on the canvas of their cells, and the frames of an animated picture built off the loop. Tests: `tests.rs`. |
 | [`decode.rs`](../src/typeset/images/decode.rs) | Decoding image files, raster and SVG, each within a size limit. Tests: `tests.rs`. |
 | [`drawn.rs`](../src/typeset/images/drawn.rs) | Diagrams made into images as their renderer drew them. Tests: `tests.rs`. |

@@ -10,6 +10,7 @@
 //! open path 18\n/home/me/paper.pdf
 //! open bytes 52340\n%PDF-1.7…
 //! page 3 1200\n
+//! outline 0 200\n
 //! ```
 //!
 //! An answer is a header line, `KIND LENGTH WORD…`, and then `LENGTH`
@@ -39,12 +40,25 @@
 //! [`takes_address`](crate::typeset::images::page_links::takes_address)
 //! takes: of the web or of mail, not too long, with no control characters.
 //!
+//! `OUTLINE` answers a request for the outline: its entries from the one
+//! numbered as the request says, from 0, as many as the worker read in the
+//! milliseconds it says. `OUTLINE LENGTH COUNT more` means that the outline
+//! goes on after them, and `whole` in place of `more` that it does not. An
+//! entry is a line: its level, whether it starts `folded` or `open`, its page
+//! or `-` without one, and its title up to the end of the line:
+//!
+//! ```text
+//! 1 folded 7 Page sizes
+//! 2 open - An entry with no page
+//! ```
+//!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
 //! taller than it allows, or a length that is not the pixels' is refused. The
 //! links that come are checked again as they are read: their numbers and
 //! lengths against the limits of [`page_links`](crate::typeset::images::page_links),
-//! and their addresses against that rule.
+//! and their addresses against that rule. So are the entries of an outline,
+//! against [`bookmarks`](crate::typeset::images::bookmarks).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -52,10 +66,15 @@ use std::fmt::Write as _;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use image::RgbaImage;
 
+use crate::typeset::contents::Given;
 use crate::typeset::fonts::Region;
+use crate::typeset::images::bookmarks::{
+    Bookmarks, DEEPEST, LONGEST_TITLE, MOST_ENTRIES, takes_title,
+};
 use crate::typeset::images::page_links::{
     LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, WIDEST_FRAME,
     takes_address,
@@ -65,7 +84,7 @@ use crate::typeset::images::page_links::{
 /// uses another number refuses to start. It changes when a request or an answer
 /// that a worker or a pager knows changes, not when a kind is added that
 /// the other side may skip.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The error a worker answers a page with when the file is no longer the
 /// one it opened, which the pager tells as a file that changed.
@@ -93,6 +112,10 @@ const LONGEST_SIZE: usize = 64;
 /// for each of its pieces, and the rest.
 const LONGEST_LINK: usize = LONGEST_ADDRESS + MOST_PIECES * 4 * 50 + 128;
 
+/// The longest line of an entry of an outline: its title, of characters of up
+/// to 4 bytes, and the rest.
+const LONGEST_ENTRY: usize = LONGEST_TITLE * 4 + 32;
+
 /// The most pages a document kiri opens may have. An open that claims more
 /// is refused from its header, before its sizes come.
 pub const CEILING: usize = 100000;
@@ -104,6 +127,15 @@ const ERROR: &str = "ERROR";
 const FILE: &str = "FILE";
 const NOTE: &str = "NOTE";
 const LINKS: &str = "LINKS";
+const OUTLINE: &str = "OUTLINE";
+
+/// Whether an outline goes on after the entries of an answer.
+const MORE: &str = "more";
+const WHOLE: &str = "whole";
+
+/// How an entry of an outline starts.
+const FOLDED: &str = "folded";
+const OPEN: &str = "open";
 
 /// What the pager asks the worker.
 #[derive(Debug, PartialEq)]
@@ -113,6 +145,10 @@ pub enum Request {
     /// Draws page `page`, the first being 1, `width` pixels wide; answered
     /// with [`Answer::Page`].
     Page { page: usize, width: u32 },
+    /// Reads the outline from its entry `from`, the first being 0, for at
+    /// most `most`, in whole milliseconds; answered with
+    /// [`Answer::Outline`].
+    Outline { from: usize, most: Duration },
 }
 
 /// Where the document of an open is.
@@ -136,6 +172,8 @@ pub enum Answer {
     },
     /// A page, drawn.
     Page(Drawn),
+    /// A slice of the outline.
+    Outline(Bookmarks),
     /// Why the request could not be done, as one line of text.
     Error(String),
 }
@@ -208,6 +246,8 @@ pub enum Expect {
     Pages,
     /// A page `width` pixels wide and at most `tallest` tall.
     Page { width: u32, tallest: u32 },
+    /// A slice of the outline.
+    Outline,
 }
 
 impl Request {
@@ -222,6 +262,9 @@ impl Request {
             Request::Open(Source::Path(path)) => framed("open path", path.as_os_str().as_bytes()),
             Request::Open(Source::Bytes(bytes)) => framed("open bytes", bytes),
             Request::Page { page, width } => format!("page {page} {width}\n").into_bytes(),
+            Request::Outline { from, most } => {
+                format!("outline {from} {}\n", most.as_millis()).into_bytes()
+            }
         }
     }
 
@@ -234,6 +277,7 @@ impl Request {
                 width: *width,
                 tallest,
             },
+            Request::Outline { .. } => Expect::Outline,
         }
     }
 }
@@ -312,6 +356,13 @@ pub fn read_request(
                 _ => Err(unknown()),
             }
         }
+        ["outline", from, most] => match (number(from), positive(most)) {
+            (Some(from), Some(most)) => Ok(Request::Outline {
+                from,
+                most: Duration::from_millis(most),
+            }),
+            _ => Err(unknown()),
+        },
         _ => Err(unknown()),
     }
 }
@@ -356,6 +407,12 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
             writeln!(to, "{RGBA} {} {width} {height}", image.as_raw().len())?;
             to.write_all(image.as_raw())?;
         }
+        Answer::Outline(Bookmarks { entries, more }) => {
+            let body: String = entries.iter().map(entry_line).collect();
+            let rest = if *more { MORE } else { WHOLE };
+            writeln!(to, "{OUTLINE} {} {} {rest}", body.len(), entries.len())?;
+            to.write_all(body.as_bytes())?;
+        }
         Answer::Error(text) => {
             let text = one_line(text);
             writeln!(to, "{ERROR} {}", text.len())?;
@@ -384,6 +441,15 @@ fn link_line(link: &PageLink) -> String {
         LinkTarget::Address(address) => writeln!(line, " address {address}"),
     };
     line
+}
+
+/// The line of `entry` in the body of an outline, its newline included.
+fn entry_line(entry: &Given) -> String {
+    let fold = if entry.folded { FOLDED } else { OPEN };
+    let page = entry
+        .page
+        .map_or("-".to_owned(), |page| (page + 1).to_string());
+    format!("{} {fold} {page} {}\n", entry.level, entry.text)
 }
 
 /// How many bytes at the start of `heard` the first answer is, once it is
@@ -425,10 +491,10 @@ pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, Stri
             let (body, rest) = (whole.get(header.size..))
                 .and_then(|after| after.split_at_checked(header.length))
                 .ok_or("an answer shorter than its header says")?;
-            return linked_page(rest, page_links(body, count)?, expect);
+            return linked_page(rest, lines(body, count, "a link", page_link)?, expect);
         }
         Kind::Pages { count } => Answer::Pages {
-            sizes: page_sizes(body()?, count)?,
+            sizes: lines(body()?, count, "a page's size", page_size)?,
             file: None,
         },
         Kind::Page { width, height } => Answer::Page(
@@ -436,6 +502,10 @@ pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, Stri
                 .ok_or("a page of no size")?
                 .into(),
         ),
+        Kind::Outline { count, more } => Answer::Outline(Bookmarks {
+            entries: lines(body()?, count, "an entry of an outline", entry)?,
+            more,
+        }),
         Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body()?))),
         Kind::Unknown => {
             body()?;
@@ -492,25 +562,6 @@ fn linked_page(
     Ok(Some(Answer::Page(Drawn { links, ..page })))
 }
 
-/// The `count` links in `body`, one on each line, as [`link_line`] writes
-/// them.
-fn page_links(body: &[u8], count: usize) -> Result<Vec<PageLink>, String> {
-    let text = std::str::from_utf8(body).map_err(|_| "links that are not text")?;
-    let text = text
-        .strip_suffix('\n')
-        .ok_or("links that do not end in a newline")?;
-    // Not `lines`, which would take a carriage return off an address.
-    let links: Vec<PageLink> = (text.split('\n'))
-        .map(|line| {
-            page_link(line).ok_or_else(|| format!("not a link: \"{}\"", shown(line.as_bytes())))
-        })
-        .collect::<Result<_, _>>()?;
-    match links.len() == count {
-        true => Ok(links),
-        false => Err(format!("{} links for {count}", links.len())),
-    }
-}
-
 /// The link whose line is `line`, if it is one within the limits of a page's
 /// links.
 fn page_link(line: &str) -> Option<PageLink> {
@@ -563,6 +614,53 @@ fn link_frame(word: &str) -> Option<LinkFrame> {
     // NaN and infinity are outside the range too.
     let widths = width > 0.0 && width <= WIDEST_FRAME;
     (digits && widths).then_some(LinkFrame { width, colour })
+}
+
+/// The `count` things in `body`, one on each line, as `read` reads the line
+/// of one; `what` says in an error what a line is not. Not `str::lines`,
+/// which would take a carriage return off a line.
+fn lines<T>(
+    body: &[u8],
+    count: usize,
+    what: &str,
+    read: impl Fn(&str) -> Option<T>,
+) -> Result<Vec<T>, String> {
+    let text = std::str::from_utf8(body).map_err(|_| format!("not {what}: not text"))?;
+    let lines: Vec<&str> = match (text.is_empty(), text.strip_suffix('\n')) {
+        (true, _) => Vec::new(),
+        (false, Some(text)) => text.split('\n').collect(),
+        (false, None) => return Err(format!("not {what}: no newline at the end")),
+    };
+    if lines.len() != count {
+        return Err(format!("{} lines for {count}", lines.len()));
+    }
+    let read = |line: &str| {
+        read(line).ok_or_else(|| format!("not {what}: \"{}\"", shown(line.as_bytes())))
+    };
+    lines.into_iter().map(read).collect()
+}
+
+/// The entry of an outline whose line is `line`, if it is one within the
+/// limits.
+fn entry(line: &str) -> Option<Given> {
+    let mut words = line.splitn(4, ' ');
+    let level = number(words.next()?).filter(|level| (1..=DEEPEST).contains(level))?;
+    let folded = match words.next()? {
+        FOLDED => true,
+        OPEN => false,
+        _ => return None,
+    };
+    let page = match words.next()? {
+        "-" => None,
+        page => Some(number(page).filter(|page| (1..=CEILING).contains(page))? - 1),
+    };
+    let text = words.next().filter(|title| takes_title(title))?.to_owned();
+    Some(Given {
+        level,
+        text,
+        page,
+        folded,
+    })
 }
 
 /// Why an answer `kind`, which comes before one of `follows`, is refused
@@ -630,6 +728,11 @@ enum Kind {
     /// The links of a page, which follows with or without its note.
     Links {
         count: usize,
+    },
+    /// Entries of the outline, and whether it goes on after them.
+    Outline {
+        count: usize,
+        more: bool,
     },
     Unknown,
 }
@@ -732,12 +835,18 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
             longest(count * LONGEST_LINK)?;
             Ok(Kind::Links { count })
         }
-        (PAGES | RGBA | FILE | NOTE | LINKS, _) => Err(format!(
+        (OUTLINE, Expect::Outline) => {
+            let (count, more) = slice(words).ok_or_else(wrong)?;
+            longest(count * LONGEST_ENTRY)?;
+            Ok(Kind::Outline { count, more })
+        }
+        (PAGES | RGBA | FILE | NOTE | LINKS | OUTLINE, _) => Err(format!(
             "an answer {} to {}",
             header.kind,
             match expect {
                 Expect::Pages => "an open",
                 Expect::Page { .. } => "a page",
+                Expect::Outline => "an outline",
             }
         )),
         _ => Ok(Kind::Unknown),
@@ -762,33 +871,24 @@ fn file_identity(words: [&str; 5]) -> Option<FileIdentity> {
     })
 }
 
-/// The sizes in `body`, one page's on a line, of a document of `count`
-/// pages; there are as many as it has.
-fn page_sizes(body: &[u8], count: usize) -> Result<Vec<Size>, String> {
-    let text = std::str::from_utf8(body).map_err(|_| "page sizes that are not text")?;
-    let lines = text.strip_suffix('\n').map(|text| text.split('\n'));
-    let lines: Vec<&str> = match (text.is_empty(), lines) {
-        (true, _) => Vec::new(),
-        (false, Some(lines)) => lines.collect(),
-        (false, None) => return Err("page sizes that do not end in a newline".into()),
+/// How many entries a slice of an outline whose header's words are `words`
+/// has, and whether the outline goes on after them.
+fn slice(words: &[&str]) -> Option<(usize, bool)> {
+    let [count, rest @ (MORE | WHOLE)] = words else {
+        return None;
     };
-    if lines.len() != count {
-        return Err(format!("{} page sizes for {count} pages", lines.len()));
-    }
-    let length = |word: &str| {
-        word.parse()
-            .ok()
-            .filter(|&n: &f32| n.is_finite() && n > 0.0)
-    };
-    lines
-        .into_iter()
-        .map(
-            |line| match line.split(' ').map(length).collect::<Vec<_>>()[..] {
-                [Some(width), Some(height)] => Ok(Size { width, height }),
-                _ => Err(format!("not a page's size: \"{}\"", shown(line.as_bytes()))),
-            },
-        )
-        .collect()
+    let count = number(count).filter(|count| *count <= MOST_ENTRIES)?;
+    Some((count, *rest == MORE))
+}
+
+/// The size of a page whose line is `line`.
+fn page_size(line: &str) -> Option<Size> {
+    let (width, height) = line.split_once(' ')?;
+    let length = |word: &str| (word.parse().ok()).filter(|&n: &f32| n.is_finite() && n > 0.0);
+    Some(Size {
+        width: length(width)?,
+        height: length(height)?,
+    })
 }
 
 /// The number `word` is, written in decimal digits without a sign or a

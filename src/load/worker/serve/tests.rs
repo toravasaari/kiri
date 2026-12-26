@@ -7,6 +7,7 @@ use image::RgbaImage;
 
 use super::*;
 use crate::load::worker::protocol::{Drawn, Expect, complete, parse_answer};
+use crate::typeset::contents::Given;
 
 /// What happened, in order: the limits armed, the work's calls, the answers
 /// written.
@@ -56,6 +57,23 @@ impl Work for Fake {
         let height = width / 2 + index as u32;
         let pixel = image::Rgba([index as u8, 0, 0, 255]);
         Ok(RgbaImage::from_pixel(width, height, pixel).into())
+    }
+
+    fn outline(&mut self, from: usize, most: Duration) -> Result<Bookmarks, String> {
+        (self.log.borrow_mut()).push(format!("outline {from} {}", most.as_millis()));
+        let entry = |text: &str| Given {
+            level: 1,
+            text: text.to_owned(),
+            page: Some(1),
+            folded: false,
+        };
+        match from {
+            0 => Ok(Bookmarks {
+                entries: vec![entry("One")],
+                more: true,
+            }),
+            _ => Err("no more".into()),
+        }
     }
 }
 
@@ -126,9 +144,10 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
             }
             false => 1,
         };
-        let expect = match bytes.starts_with(b"PAGES") {
-            true => Expect::Pages,
-            false => Expect::Page {
+        let expect = match bytes {
+            _ if bytes.starts_with(b"PAGES") => Expect::Pages,
+            _ if bytes.starts_with(b"OUTLINE") => Expect::Outline,
+            _ => Expect::Page {
                 width,
                 tallest: 100_000,
             },
@@ -181,6 +200,25 @@ fn requests_are_answered_in_order_one_at_a_time() {
         "answer",
     ];
     assert_eq!(log, expected);
+}
+
+#[test]
+fn a_slice_of_the_outline_is_read_from_the_entry_asked_for() {
+    let mut requests = open("a.pdf");
+    requests.extend_from_slice(b"outline 0 200\noutline 1 500\n");
+    let (ended, answers, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    let Answer::Outline(slice) = &answers[1] else {
+        panic!("not an outline: {:?}", answers[1]);
+    };
+    assert_eq!((slice.entries.len(), slice.more), (1, true));
+    assert_eq!(answers[2], Answer::Error("no more".into()));
+    assert!(log.contains(&"outline 0 200".into()), "{log:?}");
+    assert!(log.contains(&"outline 1 500".into()), "{log:?}");
+    // With no document there is no outline to read.
+    let (_, answers, log) = served(b"outline 0 200\n");
+    assert_eq!(error(&answers[0]), "no document is open");
+    assert_eq!(log, ["limit", "answer"]);
 }
 
 #[test]

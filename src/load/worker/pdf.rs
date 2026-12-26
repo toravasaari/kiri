@@ -10,12 +10,14 @@ use std::any::Any;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::sync::Arc;
+use std::time::Duration;
 
 use image::RgbaImage;
 
 use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::fonts::{Fonts, Region};
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::page_links::PageLink;
 use crate::typeset::images::pdf::{A4, Pdf};
 
@@ -91,6 +93,10 @@ impl Work for Drawing {
             return Err(FILE_CHANGED.into());
         }
         page
+    }
+
+    fn outline(&mut self, _: usize, _: Duration) -> Result<Bookmarks, String> {
+        Ok(Bookmarks::default())
     }
 }
 
