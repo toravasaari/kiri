@@ -62,6 +62,31 @@ pub(crate) struct Held {
     pub(crate) states: u64,
 }
 
+impl Held {
+    /// The image `id`, scaled to cells of `cell` pixels and drawn with
+    /// `states` now, and sent, or about to be.
+    pub(crate) fn now(id: Identity, cell: (u16, u16), states: u64) -> Self {
+        Self {
+            id,
+            cell,
+            checked: true,
+            sent: true,
+            states,
+        }
+    }
+
+    /// Whether it is of the pixels as they are now, for cells of `cell`
+    /// pixels drawn with `states`; whether it is sent is not asked.
+    pub(crate) fn is_of(&self, cell: (u16, u16), states: u64) -> bool {
+        self.cell == cell && self.checked && self.states == states
+    }
+
+    /// [`Held::is_of`] for an image that was sent, which is shown as it is.
+    pub(crate) fn serves(&self, cell: (u16, u16), states: u64) -> bool {
+        self.sent && self.is_of(cell, states)
+    }
+}
+
 /// The images the terminal holds, by where and how large they are shown.
 #[derive(Debug, Default)]
 pub(crate) struct Ledger {
@@ -316,14 +341,24 @@ impl Ledger {
         ids
     }
 
+    /// Everything held for a placement.
+    fn all(&self) -> impl Iterator<Item = &Held> {
+        self.stills.values().chain(self.frames.values())
+    }
+
+    /// [`Ledger::all`], to change.
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut Held> {
+        self.stills.values_mut().chain(self.frames.values_mut())
+    }
+
     /// Whether some still or frame has `id`.
     pub(crate) fn holds(&self, id: Identity) -> bool {
-        (self.stills.values().chain(self.frames.values())).any(|held| held.id == id)
+        self.all().any(|held| held.id == id)
     }
 
     /// Whether some still or frame has `id` and it was sent.
     pub(crate) fn holds_sent(&self, id: Identity) -> bool {
-        (self.stills.values().chain(self.frames.values())).any(|held| held.id == id && held.sent)
+        self.all().any(|held| held.id == id && held.sent)
     }
 
     /// Every still and every frame kiri plays with `id` is sent. The parts
@@ -442,7 +477,7 @@ impl Ledger {
     /// The pixels of the images may have changed: each is scaled again
     /// when it is next shown.
     pub(crate) fn changed(&mut self) {
-        for held in self.stills.values_mut().chain(self.frames.values_mut()) {
+        for held in self.all_mut() {
             held.checked = false;
         }
     }
@@ -451,7 +486,7 @@ impl Ledger {
     /// again when it is next shown. The next frame is drawn whole, so the
     /// images replaced go then; an answer for them may never come.
     pub(crate) fn lost(&mut self) {
-        for held in self.stills.values_mut().chain(self.frames.values_mut()) {
+        for held in self.all_mut() {
             held.sent = false;
         }
         self.idle.clear();
@@ -463,8 +498,7 @@ impl Ledger {
     /// go with the next frame, as with [`Ledger::lost`].
     fn lost_some(&mut self, ids: &[Identity]) {
         self.release();
-        let held = self.stills.values_mut().chain(self.frames.values_mut());
-        for held in held.filter(|held| ids.contains(&held.id)) {
+        for held in self.all_mut().filter(|held| ids.contains(&held.id)) {
             held.sent = false;
         }
         self.idle.retain(|id, _| !ids.contains(id));
@@ -475,8 +509,7 @@ impl Ledger {
     /// with it is sent again when it is next shown. Unlike
     /// [`Ledger::lost_some`], its tries so far still count.
     pub(crate) fn unsent(&mut self, id: Identity) {
-        let held = self.stills.values_mut().chain(self.frames.values_mut());
-        for held in held.filter(|held| held.id == id) {
+        for held in self.all_mut().filter(|held| held.id == id) {
             held.sent = false;
         }
         self.idle.remove(&id);

@@ -382,15 +382,7 @@ impl Encoder {
                     }
                     _ => self.driven_id(placement, &picture, Some(&rect), images, caps, out)?,
                 };
-                let (columns, rows) = (rect.columns, rect.rows);
-                Ok((
-                    id,
-                    Some(Inset {
-                        image: inset,
-                        columns,
-                        rows,
-                    }),
-                ))
+                Ok((id, Some(inset_at(inset, rect))))
             }
             (Some((picture, index)), Playback::Redraw) => {
                 self.redrew = true;
@@ -506,13 +498,7 @@ impl Encoder {
                 self.sending.effort,
             )?,
         };
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         // The same pixels under another placement are held, or under one the
         // last layout placed, which the terminal still holds: not sent again.
         // Asked before `put_still` holds the new still as sent.
@@ -556,12 +542,9 @@ impl Encoder {
 
     /// [`Encoder::held`] for the `cell` and `states` worked out.
     fn held_with(&self, placement: &Placement, cell: (u16, u16), states: u64) -> Option<Identity> {
-        let old = self
-            .ledger
-            .still(placement)
-            .filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        old.filter(current).map(|held| held.id)
+        (self.ledger.still(placement))
+            .filter(|held| held.serves(cell, states))
+            .map(|held| held.id)
     }
 
     /// Walks the `lines`, of which the range `visible` is on the screen,
@@ -803,6 +786,15 @@ fn cells_of(rect: &Rect) -> Cells {
     Cells {
         columns: rect.columns.end - rect.columns.start,
         rows: rect.rows.end - rect.rows.start,
+    }
+}
+
+/// The image `image` as an inset over the cells of `rect`.
+fn inset_at(image: Identity, rect: Rect) -> Inset {
+    Inset {
+        image,
+        columns: rect.columns,
+        rows: rect.rows,
     }
 }
 

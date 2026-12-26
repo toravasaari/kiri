@@ -17,7 +17,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::frames::Frames;
-use super::{Encoder, Scaled, cells_of, frame_of, no_frames, still_marks_of};
+use super::{Encoder, Scaled, cells_of, frame_of, inset_at, no_frames, still_marks_of};
 use crate::present::adapter::{Adapter as _, Cells, Identity, Inset, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
@@ -66,8 +66,7 @@ impl Encoder {
         // picture that plays is an inset over it.
         let marks = self.still_marks(placement);
         let states = self.state_hash(placement, images, &marks);
-        let current = (self.ledger.still(placement))
-            .filter(|held| held.cell == cell && held.checked && held.states == states);
+        let current = (self.ledger.still(placement)).filter(|held| held.is_of(cell, states));
         if let Some(held) = current {
             return Ok(held.id);
         }
@@ -80,13 +79,7 @@ impl Encoder {
             frame_of(placement, caps),
             &marks,
         )?;
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         self.ledger.put_still(placement.clone(), held);
         self.last_scaled = Some((scaled.id, Rc::new(scaled.pixels)));
         Ok(scaled.id)
@@ -181,13 +174,7 @@ impl Encoder {
             return Ok((id, None));
         };
         let image = self.inline_inset_id(placement, (picture, index), &rect, images, caps)?;
-        let (columns, rows) = (rect.columns, rect.rows);
-        let inset = Inset {
-            image,
-            columns,
-            rows,
-        };
-        Ok((id, Some(inset)))
+        Ok((id, Some(inset_at(image, rect))))
     }
 
     /// The pixels of frame `index` of `picture` in `placement`, a frame
@@ -228,26 +215,35 @@ impl Encoder {
         let cell = cell_size(caps);
         let at = (placement.clone(), picture.clone(), index);
         let states = self.state_hash(placement, images, &self.marks);
-        let current = (self.ledger.frame(&at)).filter(|held| {
-            let kept = self.drawn_frames.contains_key(&held.id);
-            held.cell == cell && held.checked && held.states == states && kept
-        });
-        if let Some(held) = current {
-            return Ok(held.id);
+        if let Some(id) = self.inset_offered(self.ledger.frame(&at), cell, states) {
+            return Ok(id);
         }
         let pixels = (self.frame_pixels(placement, (&picture, index), images, caps))
             .ok_or_else(|| no_frames(&picture))?;
         let scaled = Scaled::of_frame(cells_of(rect), pixels, self.sending.image_run);
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         self.ledger.put_frame(at, held);
-        self.drawn_frames.insert(scaled.id, Rc::new(scaled.pixels));
-        Ok(scaled.id)
+        Ok(self.offer_inset(scaled))
+    }
+
+    /// The id of an inset the ledger has as `held`, when it is of the pixels
+    /// as they are now, for `cell` and `states`, and the adapter can still
+    /// ask for them.
+    fn inset_offered(
+        &self,
+        held: Option<&Held>,
+        cell: (u16, u16),
+        states: u64,
+    ) -> Option<Identity> {
+        held.filter(|held| held.is_of(cell, states) && self.drawn_frames.contains_key(&held.id))
+            .map(|held| held.id)
+    }
+
+    /// Keeps the pixels of the inset `scaled` for the adapter to ask for
+    /// until the next draw; its id.
+    fn offer_inset(&mut self, scaled: Scaled) -> Identity {
+        (self.drawn_frames).insert(scaled.id, Rc::new(scaled.pixels));
+        scaled.id
     }
 
     /// [`Encoder::inline_id`] for frame `index` of `picture`: its identity
@@ -267,22 +263,15 @@ impl Encoder {
         // The pixels are offered to the adapter, so they are kept while the
         // frame is the last one asked.
         let last = self.last_scaled.as_ref().map(|(id, _)| *id);
-        let current = (self.ledger.frame(&at)).filter(|held| {
-            held.cell == cell && held.checked && held.states == states && last == Some(held.id)
-        });
+        let current = (self.ledger.frame(&at))
+            .filter(|held| held.is_of(cell, states) && last == Some(held.id));
         if let Some(held) = current {
             return Ok(held.id);
         }
         let pixels = (self.frame_pixels(placement, (&picture, index), images, caps))
             .ok_or_else(|| no_frames(&picture))?;
         let scaled = Scaled::of_frame(Cells::of(placement.size), pixels, self.sending.image_run);
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
+        let held = Held::now(scaled.id, cell, states);
         self.ledger.put_frame(at, held);
         let pixels = Rc::new(scaled.pixels);
         self.drawn_frames.insert(scaled.id, Rc::clone(&pixels));
