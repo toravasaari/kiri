@@ -2105,6 +2105,10 @@ go.
   pager waits for keys, so that the frame that first shows it writes only
   its cells; at the cost of the terminal's memory for pictures never
   scrolled to. Only for terminals that keep their images.
+- Easier opening and closing of the levels of bookmarks in the contents bar,
+  and a setting for how deep they open.
+- Going forward after a jump within a document, as Backspace goes back; today
+  only a file left by going back opens again.
 
 ## Bugs
 
