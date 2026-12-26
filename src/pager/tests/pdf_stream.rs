@@ -3,7 +3,7 @@
 //! names a file and a page. What the tests of streams of pages share is here.
 
 use super::opening::BACKSPACE;
-use super::pdf_ahead::{ROWS, drive_tuned};
+use super::pdf_ahead::{ROWS, drive_content, drive_tuned};
 use super::pdf_place::{
     PORTRAIT, SHORT, TINY, arriving, arriving_with, pages_of, rested, top, tops,
 };
@@ -12,8 +12,11 @@ use super::sidebar::{marked, status_of};
 use super::*;
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
+use crate::session::far_pages::near_of;
 use crate::session::sidebar::Visibility;
+use crate::session::view::Anchor;
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
+use crate::typeset::position::Pos;
 
 /// A file `name` of `count` paragraphs, `name1` and on: each takes a line.
 pub(super) fn words(name: &str, count: usize) -> File {
@@ -364,4 +367,47 @@ fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
     let wide = typed.len() + 1;
     typed.extend(rested(&[b"", b"x"]));
     assert_eq!(narrowing(&typed, wide), before);
+}
+
+#[test]
+fn blocks_that_lay_out_no_line_do_not_make_the_near_range_short() {
+    // Sixty empty quotes, none of which has a line, and more than a window of
+    // short pages after them.
+    let quotes = File {
+        name: "q.md".to_owned(),
+        document: crate::typeset::parse::parse(&">\n\n".repeat(60)).into(),
+    };
+    let files = [quotes, pdf("p", &[(600.0, 200.0); 12])];
+    let session = Session::new(files.iter().map(|file| file.name.as_str()));
+    let content = (Content::Files(&files), Some(session), Visibility::Closed);
+    let window = (text(120), (120, 60));
+    let typed: [&[u8]; 4] = [b"x", b"", b"", b"q"];
+    let (terminal, _) = drive_content(content, None, window, &typed, None, arriving, || {});
+    let last = terminal.seen().last().unwrap().clone();
+    let rows: Vec<String> = last.rows.iter().map(|row| row.text()).collect();
+    let blank = |row: &String| row.trim().is_empty();
+    let stands_in = rows[..rows.len() - 1]
+        .windows(3)
+        .any(|three| three.iter().all(blank));
+    assert!(!stands_in, "{}", last.text());
+}
+
+#[test]
+fn a_place_deep_in_a_block_of_text_asks_for_no_more_than_a_window_of_pages() {
+    // Rows into a block that is no page are not rows of pages.
+    let files = [words("a", 1), pdf("p", &[SHORT; 200])];
+    let anchor = Anchor::At {
+        pos: Pos::block(0, &[0]),
+        lines: 5000,
+    };
+    let inputs = text(120);
+    let near = near_of(
+        Content::Files(&files),
+        (Some(&anchor), None),
+        (&inputs, 0),
+        23,
+    )
+    .expect("a PDF");
+    let (file, last) = *near.pages.end();
+    assert!(file == 1 && last < 20, "{:?}", near.pages);
 }

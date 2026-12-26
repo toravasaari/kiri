@@ -24,7 +24,7 @@ use crate::session::pages::{PageAt, has_drawn_pages, page_of};
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::page_rows;
-use crate::typeset::inputs::{FrontMatterStyle, Inputs, NearPages};
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::layout::page_failed;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
@@ -50,10 +50,11 @@ const SPARE: usize = 2;
 /// or the terminal draws no pictures, so that every page is its rows. `first`
 /// is the number the keys of the first document's pictures carry.
 ///
-/// The pages are those around the window in the order of the files. A block of
-/// a file that is no PDF counts as one row, hidden front matter as none, so
-/// that the range is never short of the window; the margin around it is
-/// counted in pages only, which the check of [`reaches_stand_in`] walks too.
+/// The pages are those around the window in the order of the files. A block
+/// that is no page counts no rows, as it may lay out no line, so that the
+/// range is never short of the window: it is then up to a window longer each
+/// way than it needs to be. The margin around it is counted in pages only,
+/// which the check of [`reaches_stand_in`] walks too.
 pub(crate) fn near_of(
     content: Content,
     (anchor, need): (Option<&Anchor>, Option<&Need>),
@@ -77,6 +78,11 @@ pub(crate) fn near_of(
             (at(pos), usize::try_from(*lines).unwrap_or(0), false)
         }
         _ => (0, 0, false),
+    };
+    // Rows into a block that is no page are no rows of pages.
+    let offset = match blocks.get(top).1 {
+        Block::PdfPage(_) => offset,
+        _ => 0,
     };
     let rows_of = |at: usize| {
         let (file, block) = blocks.get(at);
@@ -187,10 +193,10 @@ impl<'a> AllBlocks<'a> {
 }
 
 /// The rows a block takes in the range that is near: a page's rows as
-/// `inputs` show it, one if it has no size, and one for any other block, none
-/// for front matter that is hidden. A page that failed to draw is the lines of
-/// its reason, one or a few: it counts as one, so that the range is never
-/// short of the window. `keys` is the number of its document.
+/// `inputs` show it, one if it has no size, and none for any other block. A
+/// page that failed to draw is the lines of its reason, one or a few: it
+/// counts as one, so that the range is never short of the window. `keys` is
+/// the number of its document.
 fn block_rows(block: &Block, inputs: &Inputs, keys: usize) -> usize {
     match block {
         Block::PdfPage(page) => {
@@ -200,8 +206,7 @@ fn block_rows(block: &Block, inputs: &Inputs, keys: usize) -> usize {
                 false => page_rows(page.points(), room),
             }
         }
-        Block::FrontMatter(_) if inputs.front_matter == FrontMatterStyle::Hide => 0,
-        _ => 1,
+        _ => 0,
     }
 }
 
