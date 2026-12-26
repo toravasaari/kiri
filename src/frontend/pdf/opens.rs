@@ -59,6 +59,16 @@ impl Opening {
         })
     }
 
+    /// [`wait_for`] for this one.
+    pub(in crate::frontend) fn wait(
+        self,
+        platform: &dyn Platform,
+        guard: &mut Guard,
+    ) -> Result<Result<Pdf, String>, Failure> {
+        let opened = wait_for(platform, vec![self], guard)?.pop();
+        Ok(opened.unwrap_or_else(|| Err("the open was stopped".to_owned())))
+    }
+
     /// Asks for the open, unless it has been asked.
     pub(in crate::frontend) fn ask(&mut self) {
         if self.reply.is_none() {

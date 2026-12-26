@@ -26,6 +26,14 @@ fn refuses(line: &str) -> String {
     format!("printf 'ERROR {}\\n{line}'; cat > /dev/null", line.len())
 }
 
+/// A script of a fake worker of the file `name` that notes in `log` when it
+/// is started and each page it draws.
+fn noted(log: &Path, name: &str) -> String {
+    let log = log.display();
+    let page = format!("echo \"page {name} $number\" >> '{log}'");
+    format!("echo 'open {name}' >> '{log}'; {}", drawing(&SIZES, &page))
+}
+
 /// A window of 40 columns on the files `a.md`, `one.pdf` and `b.png`.
 fn mixed(sim: Sim) -> Sim {
     sim.file("a.md", "alpha\n")
@@ -152,6 +160,27 @@ fn ten_pdfs_are_opened_with_four_workers_at_once() {
     assert_eq!(alive.iter().max(), Some(&4), "{alive:?}");
 }
 
+/// Two PDFs printed by workers that note in the log.
+fn two_printed(dir: &Path) -> Sim {
+    let log = dir.join("log");
+    printed_sim()
+        .file_of("x.pdf", THREE_PAGES)
+        .file_of("y.pdf", THREE_PAGES)
+        .worker_of("x.pdf", &noted(&log, "x"))
+        .worker_of("y.pdf", &noted(&log, "y"))
+}
+
+#[test]
+fn printed_the_second_pdf_is_opened_after_the_firsts_last_page() {
+    let dir = Scratch::new("pdf-files");
+    let ran = two_printed(&dir).kiri(&["x.pdf", "y.pdf"]);
+    fine(&ran);
+    let log = std::fs::read_to_string(dir.join("log")).unwrap();
+    let want = "open x\npage x 1\npage x 2\npage x 3\nopen y\npage y 1\npage y 2\npage y 3\n";
+    assert_eq!(log, want);
+    assert_eq!(pictures(&ran.out), 6, "{:?}", ran.out);
+}
+
 /// Run on its own by [`ctrl_c_during_the_opens_ends_kiri`].
 #[test]
 #[ignore = "run in a process of its own"]
@@ -187,4 +216,29 @@ fn sigint_while_the_opens_wait() {
 #[test]
 fn ctrl_c_during_the_opens_ends_kiri() {
     super::wait::passes_alone_in("pdf_files", "sigint_while_the_opens_wait");
+}
+
+/// Run on its own by [`ctrl_c_between_printed_pages_opens_no_more_pdfs`]:
+/// SIGINT arrives as the last page of the first PDF is written.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigint_between_the_printed_pdfs() {
+    use crate::frontend::sim::Raise;
+    let dir = Scratch::new("pdf-files");
+    let ran = two_printed(&dir)
+        .raising(signal_hook::consts::SIGINT, Raise::Picture(3))
+        .kiri(&["x.pdf", "y.pdf"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Signal(2)))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(pictures(&ran.out), 3, "{:?}", ran.out);
+    let log = std::fs::read_to_string(dir.join("log")).unwrap();
+    assert!(!log.contains("open y"), "{log}");
+}
+
+#[test]
+fn ctrl_c_between_printed_pages_opens_no_more_pdfs() {
+    super::wait::passes_alone_in("pdf_files", "sigint_between_the_printed_pdfs");
 }

@@ -16,6 +16,7 @@ use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::load::worker::share::Share;
 use crate::session::look::Look;
+use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::Measured;
@@ -36,8 +37,9 @@ type Opens = Result<Opened, (PathBuf, String)>;
 
 /// The files `opened`, ready to show, in their order. The PDFs among them
 /// come first, so that their opens are asked side by side before any other
-/// file is parsed, and they are waited for after. A signal that comes
-/// meanwhile is the failure.
+/// file is parsed, and they are waited for after. Printed, with `paging =
+/// never`, they are left unopened: each is opened at its turn
+/// (`print_files`). A signal that comes meanwhile is the failure.
 pub(super) fn given_all(run: &Run, opened: Vec<Opens>) -> Result<Vec<Given>, Failure> {
     let mut opened: Vec<(usize, Opens)> = opened.into_iter().enumerate().collect();
     opened.sort_by_key(
@@ -53,7 +55,9 @@ pub(super) fn given_all(run: &Run, opened: Vec<Opens>) -> Result<Vec<Given>, Fai
     }
     given.sort_by_key(|(number, _)| *number);
     let mut given: Vec<Given> = given.into_iter().map(|(_, file)| file).collect();
-    take_opens(run, &mut given)?;
+    if run.adjusted.paging != Paging::Never {
+        take_opens(run, &mut given)?;
+    }
     Ok(given)
 }
 
@@ -91,8 +95,8 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
 
 /// The file `opened`, numbered `number` among the files, ready to show;
 /// `None` for text that is not shown, as the configuration file could not be
-/// read. The open of a PDF that is shown is asked for here, and waited for
-/// by [`take_opens`].
+/// read. The open of a PDF that is shown is asked for here, unless it is
+/// printed, and waited for by [`take_opens`].
 fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
     let (settings, caps, lone) = (&run.settings, &run.caps, run.lone);
     let reload =
@@ -123,7 +127,9 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
             };
             match opening {
                 Ok(mut opening) => {
-                    opening.ask();
+                    if run.adjusted.paging != Paging::Never {
+                        opening.ask();
+                    }
                     Shown::Pdf(opening)
                 }
                 Err(why) => Shown::Failed(format!("{name}: {why}")),

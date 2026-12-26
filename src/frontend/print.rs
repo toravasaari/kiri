@@ -35,8 +35,9 @@ use super::{Failure, Platform, tell};
 /// is read only then, so that no more than one is held at once. A file
 /// alone has no header. A warning about a file is told before it, and why
 /// the diagram of a diagram file was not drawn after it; a file that cannot
-/// be shown is told about at its place and noted in `failed`. A PDF prints
-/// under its header, a page at a time ([`print_pdf`]), and a signal that `guard`
+/// be shown is told about at its place and noted in `failed`. A PDF is
+/// opened when its turn comes and prints under its header, a page at a time
+/// ([`print_pdf`]), and a signal that `guard`
 /// catches meanwhile stops it and is the failure. Writing stops at a closed
 /// pipe, which is no failure.
 #[expect(clippy::too_many_lines)]
@@ -94,11 +95,17 @@ pub(super) fn print_files(
             }
             Shown::Read(read) => image(read, name, inputs, &mut out),
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
-            Shown::Pdf(_) => unreachable!("the opens are taken before printing"),
-            // A PDF, its pages drawn by its worker.
-            Shown::Document { ref document, .. } if let Some(worker) = &given.pdf => {
-                let workers = PdfWorkers::one(number, worker.clone());
-                let pages = (document, number, name.as_str(), &workers);
+            // A PDF, opened now, its pages drawn by its worker.
+            Shown::Pdf(opening) => {
+                let pdf = match opening.wait(platform, guard)? {
+                    Ok(pdf) => pdf,
+                    Err(why) => {
+                        told(platform, failed, format!("{name}: {why}"));
+                        continue;
+                    }
+                };
+                let workers = PdfWorkers::one(number, pdf.worker);
+                let pages = (&pdf.document, number, name.as_str(), &workers);
                 print_pdf(
                     show,
                     pages,
