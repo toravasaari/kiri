@@ -372,6 +372,7 @@ pub(crate) fn set_mode(effect: &Effect, inputs: &mut Inputs, other: &mut Option<
         // Laid out again with headings on rows or off, in both modes.
         Effect::SetSnap(snap) => in_both([&mut inputs.reading, other], |r| r.snap = *snap),
         Effect::SetZoom(zoom) => inputs.zoom = *zoom,
+        Effect::SetLinkMarks(marks) => inputs.link_marks = *marks,
         Effect::SwapReading => std::mem::swap(&mut inputs.reading, other),
         Effect::SetBackground(background) => inputs.theme.background = *background,
         _ => return false,

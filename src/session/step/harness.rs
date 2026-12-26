@@ -382,7 +382,7 @@ impl World {
         );
         views.read(Sheet::Base, document.unwrap_or_else(|| parse(&source)));
         let other = other.filter(|_| inputs.reading.is_none());
-        let run = run_of(facts, reads, now, &inputs);
+        let run = run_of(facts, (reads, false), now, &inputs);
         Self {
             state,
             session,
@@ -451,7 +451,7 @@ impl World {
         self.cells = self.inputs.caps.cell_pixels;
         // As the loop has it, a view can be read again when it has a file.
         let reads = self.session.reread(view_id).is_some();
-        self.run = run_of(self.facts, reads, self.started, &self.inputs);
+        self.run = run_of(self.facts, (reads, false), self.started, &self.inputs);
         self.laid = laid;
         self.view = Some(view);
         (self.sheet, self.view_id, self.rows, self.has_bar) = (sheet, view_id, rows, has_bar);

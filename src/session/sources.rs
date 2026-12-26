@@ -194,6 +194,11 @@ impl Source {
     pub fn path(&self) -> Option<&Path> {
         (self.file.as_ref().map(|file| file.path.as_path())).or(self.origin.as_deref())
     }
+
+    /// Whether the source is a lone PDF file, which is shown on its own.
+    pub(crate) fn is_pdf(&self) -> bool {
+        (self.file.as_ref()).is_some_and(|file| file.input == Input::Pdf)
+    }
 }
 
 /// What the reader sees: the sources it shows, in order.
@@ -287,6 +292,12 @@ impl Session {
     pub(crate) fn another_view(&mut self) -> ViewId {
         let shows = self.base().shows().to_vec();
         self.add_view(shows)
+    }
+
+    /// Whether the run shows a PDF, which `A` marks the links of: the document
+    /// laid out, `content`, is one, or a source is a lone PDF file.
+    pub(crate) fn shows_pdf(&self, content: Content) -> bool {
+        crate::session::pages::is_pdf(content) || self.sources.iter().any(Source::is_pdf)
     }
 
     /// The sources, in the order they were given.

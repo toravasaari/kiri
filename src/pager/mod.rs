@@ -330,9 +330,9 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         (self.tools.source).want(&inputs.images, laid.lines(), shown.visible());
         let loading = (self.tools.source.loads.rendering())
             .map(|(done, total)| format!("[rendering: {done}/{total}]"));
-        let job = self.session.reread(view);
+        let (job, pdf) = (self.session.reread(view), self.session.shows_pdf(content));
         let (facts, started) = (writer.facts(), self.tools.source.started);
-        let run = run_of(facts, job.is_some(), started, inputs);
+        let run = run_of(facts, (job.is_some(), pdf), started, inputs);
         let cells = inputs.caps.cell_pixels;
         // The layout is shown until it ends. When its view comes to lines
         // that are only measured, those are laid out, as many, and it is
@@ -421,13 +421,20 @@ pub(crate) fn columns_of(size: Option<WindowSize>, caps: &Capabilities) -> u16 {
 
 /// How the pager runs: whether it `can_reload`, when it `started`, and what
 /// the encoder's `adapter` facts and `inputs` say of the terminal.
-pub(crate) fn run_of(adapter: Facts, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
+pub(crate) fn run_of(
+    adapter: Facts,
+    (can_reload, pdf): (bool, bool),
+    started: Instant,
+    inputs: &Inputs,
+) -> Run {
     Run {
         can_reload,
         adapter,
         carrier: inputs.caps.carrier.clone(),
         started,
         fine_images: inputs.caps.draws_fine_images(),
+        pdf,
+        link_marks: inputs.link_marks,
     }
 }
 

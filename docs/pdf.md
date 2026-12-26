@@ -7,7 +7,8 @@ under the other in a column that scrolls.
 
 It is a quick look that saves opening a PDF reader, not a replacement for
 one: you cannot search the text or select it. A link can be clicked, or chosen
-with Tab and followed with Enter.
+with Tab and followed with Enter. `A` changes how the links are marked; see
+[PDF links](config.md#pdf-links).
 
 To try it, open [the example PDF](../examples/S11a-pdf.pdf). Its first page
 lists what to try:

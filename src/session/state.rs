@@ -43,6 +43,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{PageRoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::model::PdfPage;
@@ -85,6 +86,9 @@ pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text
 
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
+
+/// Told by `A` when no PDF is in the run.
+pub const NO_PDF_HERE: &str = "no PDF here";
 
 /// Where a reread that the files answer later stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -686,6 +690,7 @@ impl State {
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
+            Some(Action::PdfLinks) => return self.cycle_pdf_links(run, now),
             Some(Action::Sideways(step)) => self.sideways(step, layout),
             Some(Action::SelectLink { back }) => self.select_link(layout, back),
             Some(Action::Back) => return self.back(layout),
@@ -1378,6 +1383,25 @@ impl State {
         self.told = Some(Told::fading(said, now));
         vec![
             Effect::SetZoom(self.zoom),
+            Effect::Relayout { reuse: false },
+        ]
+    }
+
+    /// Answers `A`: the next way of marking the links of a PDF, for this run,
+    /// with a word for a moment; or that no PDF is in the run.
+    fn cycle_pdf_links(&mut self, run: &Run, now: Instant) -> Vec<Effect> {
+        if !run.pdf {
+            self.told = Some(Told::new(NO_PDF_HERE));
+            return Vec::new();
+        }
+        let (next, name) = match run.link_marks {
+            LinkMarks::Off => (LinkMarks::Document, "document"),
+            LinkMarks::Document => (LinkMarks::All, "all"),
+            LinkMarks::All => (LinkMarks::Off, "off"),
+        };
+        self.told = Some(Told::fading(format!("PDF links: {name}"), now));
+        vec![
+            Effect::SetLinkMarks(next),
             Effect::Relayout { reuse: false },
         ]
     }

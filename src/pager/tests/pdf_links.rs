@@ -3,6 +3,9 @@
 //! handle is left out: each page comes at the next read with a picture and
 //! its links. Following them: a click, Tab and Enter, and Backspace.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_window, pages_tall};
 use super::pdf_place::{arriving, number as page_of, rested, top};
 use super::pdf_zoom::text;
@@ -557,6 +560,41 @@ fn a_page_whose_picture_has_not_come_has_no_box() {
     let last = seen.last().unwrap();
     assert!(last.text().contains("dimmed"), "{}", last.text());
     assert_eq!(boxed(last), []);
+}
+
+#[test]
+fn a_changes_the_marks_of_the_links_on_the_pages_in_view_without_asking_the_worker() {
+    let document = pages_tall(1, A4_HEIGHT);
+    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let asked: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let record = asked.clone();
+    let come = move |terminal: &mut Fake, expecting: &Expecting| {
+        let (expecting, record) = (expecting.clone(), record.clone());
+        terminal.hook = Some(Box::new(move |_| {
+            for (key, arrival) in expecting.0.borrow_mut().drain(..) {
+                if arrival.stopped() {
+                    continue;
+                }
+                let number = super::pdf_ahead::number(&key);
+                record.borrow_mut().push(number);
+                let links = match number {
+                    1 => vec![link()],
+                    _ => Vec::new(),
+                };
+                let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                arrival.come_as(Ok(Loaded::Page { picture, links }));
+            }
+        }));
+    };
+    let typed: [&[u8]; 5] = [b"x", b"x", b"A", b"x", b"q"];
+    let (seen, _) = drive_window(&document, window, &typed, None, come, || {});
+    let said = shown_in_status(&seen, &["PDF links: all", "no PDF here"]);
+    assert_eq!(said, ["PDF links: all"]);
+    assert_eq!(
+        *asked.borrow(),
+        [1],
+        "page 1 is asked once, and A asks nothing"
+    );
 }
 
 /// The left button pressed and let go at `column` of `row`, counted from 1.

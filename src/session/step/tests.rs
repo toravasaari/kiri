@@ -24,6 +24,7 @@ use crate::typeset::color::Rgb;
 use crate::typeset::compare::Comparison;
 use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::inputs::NearPages;
@@ -46,6 +47,8 @@ fn run(now: Instant) -> Run {
         carrier: Carrier::none(),
         started: now,
         fine_images: true,
+        pdf: false,
+        link_marks: LinkMarks::Document,
     }
 }
 
@@ -726,6 +729,8 @@ fn m_on_a_terminal_without_images_only_says_why() {
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
         fine_images: false,
+        pdf: false,
+        link_marks: LinkMarks::Document,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {
@@ -745,6 +750,53 @@ fn w_flips_wide_blocks_and_lays_out_again() {
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
         assert_eq!(kinds(&typed(pager, "W", now)), ["flip wide", "relayout"]);
+    });
+}
+
+/// [`run`] of a run that shows a PDF, with the links marked as `link_marks`.
+fn pdf_run(link_marks: LinkMarks, now: Instant) -> Run {
+    Run {
+        pdf: true,
+        link_marks,
+        ..run(now)
+    }
+}
+
+#[test]
+fn a_changes_the_marks_of_the_links_of_a_pdf_says_so_and_lays_out_again() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let run = pdf_run(LinkMarks::Document, now);
+    with_pager(30, 5, &mut state, run, now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(
+            kinds(&typed(pager, "A", now)),
+            ["set link marks", "relayout"]
+        );
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: all"));
+        assert!(pager.state.told.as_ref().unwrap().fades.is_some());
+        // The next round has the marks the effect set.
+        pager.run.link_marks = LinkMarks::All;
+        assert_eq!(
+            kinds(&typed(pager, "A", now)),
+            ["set link marks", "relayout"]
+        );
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: off"));
+        pager.run.link_marks = LinkMarks::Off;
+        typed(pager, "A", now);
+        assert_eq!(told_of(pager).as_deref(), Some("PDF links: document"));
+    });
+}
+
+#[test]
+fn a_says_no_pdf_here_and_changes_nothing_without_a_pdf_in_the_run() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // Only the watches are polled, as after any key that changes nothing.
+        assert_eq!(kinds(&typed(pager, "A", now)), ["poll watches"]);
+        assert_eq!(told_of(pager).as_deref(), Some("no PDF here"));
     });
 }
 
@@ -933,6 +985,8 @@ fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
         fine_images: false,
+        pdf: false,
+        link_marks: LinkMarks::Document,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {

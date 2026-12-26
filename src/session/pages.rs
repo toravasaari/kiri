@@ -361,6 +361,11 @@ pub(crate) fn last_stop(
     map.line_of(&page_start(blocks.len() - 1))
 }
 
+/// Whether `content` is the document of a PDF, drawn or not.
+pub(crate) fn is_pdf(content: Content) -> bool {
+    matches!(content, Content::Document(document) if matches!(document.blocks.first(), Some(Block::PdfPage(_))))
+}
+
 /// The document of `content` when it is a PDF whose pages are drawn as
 /// pictures on a terminal of `inputs`.
 pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a Document> {

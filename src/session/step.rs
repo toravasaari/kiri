@@ -38,6 +38,7 @@ use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::model::Hashes;
 
 /// What the pager knows of the run that does not change while it shows a
@@ -63,6 +64,10 @@ pub(crate) struct Run {
     /// Whether the pictures are fine enough for reading mode, which needs
     /// them.
     pub(crate) fine_images: bool,
+    /// Whether the run shows a PDF, which `A` marks the links of.
+    pub(crate) pdf: bool,
+    /// How the links of a PDF are marked now, which `A` changes.
+    pub(crate) link_marks: LinkMarks,
 }
 
 impl Run {
@@ -269,6 +274,8 @@ pub(crate) enum Effect {
     /// the window changed, the focus came back, or the reader pressed
     /// Ctrl+L. A place that tmux does not tell stays as it was.
     AskPlace,
+    /// Sets how the links of a PDF are marked, from the run on.
+    SetLinkMarks(LinkMarks),
     /// Turn reading mode on or off.
     SwapReading,
     /// Switch wide blocks between wrapping and scrolling, in reading mode
@@ -312,6 +319,7 @@ impl Effect {
                 | Self::FlipWide
                 | Self::SetSnap(_)
                 | Self::SetZoom(_)
+                | Self::SetLinkMarks(_)
                 | Self::SetBackground(_)
                 | Self::Reload { .. }
                 | Self::Widths
@@ -348,6 +356,7 @@ impl Effect {
             Effect::FlipWide => "flip wide",
             Effect::SetSnap(_) => "set snap",
             Effect::SetZoom(_) => "set zoom",
+            Effect::SetLinkMarks(_) => "set link marks",
             Effect::SetBackground(_) => "set background",
             Effect::Reload { .. } => "reload",
             Effect::Widths => "widths",
