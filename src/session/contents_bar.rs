@@ -124,6 +124,10 @@ impl State {
             return;
         };
         layout.view.restore(&restored.anchor, layout.map, false);
+        if layout.shown.pages.is_some() {
+            // The lines may be others than those the jump was noted in.
+            doc.bar.note_place_top(layout.view.top());
+        }
         doc.went = restored.went;
         doc.links.selected = restored.link;
     }

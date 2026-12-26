@@ -302,6 +302,10 @@ impl DocumentState {
     /// shows no pages.
     pub(crate) fn keep_page(&mut self, layout: &Layout) -> Option<Anchor> {
         let held = self.page_place(layout);
+        if held.is_some() {
+            // A jump from the bar whose view has moved since is over.
+            self.bar.keep_reached(layout.view.top());
+        }
         let anchor = held.as_ref().map(|held| held.value().anchor());
         self.next.page = held;
         anchor
@@ -323,6 +327,7 @@ impl DocumentState {
         if let Some(edition) = &self.edition {
             let place = PagePlace::top_of(number, layout.view.top());
             self.next.page = Some(Held::new(edition, place));
+            self.bar.leave_reached();
         }
     }
 
@@ -346,6 +351,7 @@ impl DocumentState {
         {
             let end = PagePlace::end(layout.view.top());
             self.next.page = Some(Held::new(edition, end));
+            self.bar.leave_reached();
         }
     }
 }

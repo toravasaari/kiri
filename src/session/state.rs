@@ -1100,6 +1100,7 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
+                    doc.bar.leave_reached();
                     vec![Effect::Relayout { reuse: false }]
                 })
             }
@@ -1803,6 +1804,9 @@ impl State {
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
         doc.bar.note_view_top(top);
+        if layout.shown.pages.is_some() {
+            doc.bar.note_place_top(top);
+        }
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());

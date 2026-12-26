@@ -280,8 +280,30 @@ impl BarPlace {
     /// the last jump, which makes the heading it reached the current one
     /// while the view stays, and the reader's scroll of the list.
     pub(crate) fn moved(&mut self, top: usize) {
-        self.reached = self.reached_at(top);
+        self.keep_reached(top);
         self.scrolled = self.scrolled_at(top);
+    }
+
+    /// Keeps the last jump only while the view's top, now on the line `top`,
+    /// is where it left it.
+    pub(crate) fn keep_reached(&mut self, top: usize) {
+        self.reached = self.reached_at(top);
+    }
+
+    /// Notes that the view of a new layout, put at the reader's place in the
+    /// pages of a PDF, has its top on the line `top`: that is no move, so the
+    /// entry the last jump reached stays the current one. What moves the view
+    /// ends the jump before that ([`BarPlace::keep_reached`],
+    /// [`BarPlace::leave_reached`]).
+    pub(crate) fn note_place_top(&mut self, top: usize) {
+        if let Some(reached) = &mut self.reached {
+            reached.top = top;
+        }
+    }
+
+    /// Forgets the last jump: the view is going elsewhere, in the next layout.
+    pub(crate) fn leave_reached(&mut self) {
+        self.reached = None;
     }
 
     /// Notes a jump to the heading `entry`, which left the view's top on the
