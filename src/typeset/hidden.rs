@@ -103,18 +103,19 @@ pub fn marks(text: &str, place: Place<'_>, starts_file: bool) -> Marks {
 
 /// The notice lines of a code block, from the marks of each of its lines
 /// (numbered from 1): at most one line for the direction controls, then one
-/// for the hidden characters, each naming the lines it is on and, for the
-/// hidden characters, their total. Nothing when no line has a mark.
-pub fn notices(lines: &[(usize, Marks)]) -> Vec<String> {
+/// for the hidden characters, each naming the lines it is on, or the first of
+/// them and how many more there are, and, for the hidden characters, their
+/// total. Nothing when no line has a mark.
+pub fn notices(lines: impl IntoIterator<Item = (usize, Marks)>) -> Vec<String> {
     let mut turning = Vec::new();
     let mut hiding = Vec::new();
     let mut hidden_characters = 0;
     for (line, marks) in lines {
         if marks.replaced.iter().any(|r| r.kind == Kind::Direction) {
-            turning.push(*line);
+            turning.push(line);
         }
         if marks.hidden_characters > 0 {
-            hiding.push(*line);
+            hiding.push(line);
             hidden_characters += marks.hidden_characters;
         }
     }
@@ -135,15 +136,21 @@ pub fn notices(lines: &[(usize, Marks)]) -> Vec<String> {
     notices
 }
 
+/// How many line numbers, or runs of them, a notice names at most, so that a
+/// block with marks on many lines does not get a notice of many rows.
+const NAMED: usize = 5;
+
 /// "line 3", or "lines 3-7, 9" for the given line numbers: sorted, each once,
-/// and a run of consecutive numbers written as its first and last.
+/// and a run of consecutive numbers written as its first and last. Past
+/// `NAMED` of these, only how many lines are left: "lines 1, 3, 5, 7, 9 and 4
+/// more".
 fn line_label(numbers: &[usize]) -> String {
     let mut numbers = numbers.to_vec();
     numbers.sort_unstable();
     numbers.dedup();
     let mut parts = Vec::new();
     let mut index = 0;
-    while index < numbers.len() {
+    while index < numbers.len() && parts.len() < NAMED {
         let first = numbers[index];
         let mut last = first;
         index += 1;
@@ -158,7 +165,11 @@ fn line_label(numbers: &[usize]) -> String {
         });
     }
     let word = if numbers.len() == 1 { "line" } else { "lines" };
-    format!("{word} {}", parts.join(", "))
+    let more = match numbers.len() - index {
+        0 => String::new(),
+        left => format!(" and {left} more"),
+    };
+    format!("{word} {}{more}", parts.join(", "))
 }
 
 const FLAG: char = '\u{1F3F4}';
@@ -729,7 +740,7 @@ mod tests {
             (9, line_marks("\u{202E}")),
         ];
         assert_eq!(
-            notices(&lines),
+            notices(lines),
             [
                 "⚠ lines 3-7, 9: characters that turn the text",
                 "⚠ lines 3, 5: 16 hidden characters"
@@ -738,28 +749,38 @@ mod tests {
     }
 
     #[test]
+    fn a_notice_names_a_few_lines_and_counts_the_rest() {
+        let of = |count: usize| notices((0..count).map(|n| (2 * n + 1, line_marks("\u{200B}"))));
+        assert_eq!(of(5), ["⚠ lines 1, 3, 5, 7, 9: 5 hidden characters"]);
+        assert_eq!(
+            of(500),
+            ["⚠ lines 1, 3, 5, 7, 9 and 495 more: 500 hidden characters"]
+        );
+    }
+
+    #[test]
     fn a_single_line_and_a_single_character_are_singular() {
         assert_eq!(
-            notices(&[(3, line_marks("a\u{202E}b"))]),
+            notices([(3, line_marks("a\u{202E}b"))]),
             ["⚠ line 3: characters that turn the text"]
         );
         assert_eq!(
-            notices(&[(2, line_marks("a\u{200B}"))]),
+            notices([(2, line_marks("a\u{200B}"))]),
             ["⚠ line 2: 1 hidden character"]
         );
         let tagged = format!("a{}b", tags("gbg"));
         assert_eq!(
-            notices(&[(5, line_marks(&tagged))]),
+            notices([(5, line_marks(&tagged))]),
             ["⚠ line 5: 3 hidden characters"]
         );
     }
 
     #[test]
     fn a_block_without_marks_has_no_notice() {
-        assert!(notices(&[]).is_empty());
-        assert!(notices(&[(1, line_marks("plain"))]).is_empty());
+        assert!(notices([]).is_empty());
+        assert!(notices([(1, line_marks("plain"))]).is_empty());
         assert_eq!(
-            notices(&[(1, line_marks("a\u{202C}"))]),
+            notices([(1, line_marks("a\u{202C}"))]),
             ["⚠ line 1: characters that turn the text"]
         );
     }
