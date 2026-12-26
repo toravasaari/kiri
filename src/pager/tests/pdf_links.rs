@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_window, pages_tall};
+use super::pdf_ahead::{
+    A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_terminal, drive_window, pages_tall,
+};
 use super::pdf_place::{arriving, number as page_of, rested, top};
 use super::pdf_zoom::text;
 use super::sidebar::status_of;
@@ -595,6 +597,38 @@ fn a_changes_the_marks_of_the_links_on_the_pages_in_view_without_asking_the_work
         [1],
         "page 1 is asked once, and A asks nothing"
     );
+}
+
+/// What is written for a page with a link behind tmux as Tab selects the link
+/// and `after` is read then.
+fn selected_behind_tmux(after: &[&[u8]]) -> String {
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(&[TAB]))
+        .chain(after.iter().copied())
+        .chain([b"q".as_slice()])
+        .collect();
+    let mut inputs = text(COLUMNS);
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+    let window = (inputs, (COLUMNS, ROWS));
+    let document = pages_tall(1, A4_HEIGHT);
+    let (terminal, _) = drive_terminal(&document, None, window, &typed, None, links_come, || {});
+    String::from_utf8(terminal.out).unwrap()
+}
+
+#[test]
+fn the_box_of_the_selected_link_that_kitty_lost_is_sent_again_with_no_key() {
+    let sent = sent_ids(&selected_behind_tmux(&[]));
+    let id = *sent.last().unwrap();
+    assert_eq!(sent.iter().filter(|sent| **sent == id).count(), 1);
+    let lost = super::images::answer(id, false);
+    let sends = |after: &[&[u8]]| {
+        let out = selected_behind_tmux(after);
+        sent_ids(&out).iter().filter(|sent| **sent == id).count()
+    };
+    assert_eq!(sends(&[&lost]), 2);
+    // As any image: three tries, and no more.
+    assert_eq!(sends(&[&lost, &lost, &lost, &lost, &lost]), 4);
 }
 
 /// The left button pressed and let go at `column` of `row`, counted from 1.

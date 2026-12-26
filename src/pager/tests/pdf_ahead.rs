@@ -182,12 +182,27 @@ pub(super) fn drive_window(
 pub(super) fn drive_files(
     document: &Document,
     files: Option<&mut dyn SourceFiles>,
-    (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
+    (inputs, (columns, rows)): (Inputs, (u16, u16)),
     keys: &[&[u8]],
     budget: Option<usize>,
     setup: impl FnOnce(&mut Fake, &Expecting),
     start: impl FnOnce(),
 ) -> (Vec<Seen>, Inputs) {
+    let window = (inputs, (columns, rows));
+    let (terminal, inputs) = drive_terminal(document, files, window, keys, budget, setup, start);
+    (terminal.seen().to_vec(), inputs)
+}
+
+/// [`drive_files`], giving the terminal, with what was written to it.
+pub(super) fn drive_terminal(
+    document: &Document,
+    files: Option<&mut dyn SourceFiles>,
+    (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Fake, Inputs) {
     let runner = Expecting::default();
     let mut terminal = Fake::new(columns, rows, keys);
     setup(&mut terminal, &runner);
@@ -214,7 +229,7 @@ pub(super) fn drive_files(
     while driver.round().unwrap() {}
     drop(driver);
     loads.halt();
-    (terminal.seen().to_vec(), inputs)
+    (terminal, inputs)
 }
 
 /// A picture of a page of 800 by 400 pixels.

@@ -897,7 +897,11 @@ fn carry(
             terminal.flush()?;
         }
         Effect::Resend(id) => {
-            writer.send_again(id, terminal)?;
+            // What only a draw sends, such as the box of a selected link,
+            // would else wait for the frame to change.
+            if writer.send_again(id, terminal)? {
+                pager.draw_again();
+            }
             terminal.flush()?;
         }
         Effect::Nudge => {

@@ -2351,6 +2351,22 @@ fn behind_tmux_an_animation_of_the_text_layout_that_kitty_lost_is_sent_again() {
 }
 
 #[test]
+fn behind_tmux_a_picture_that_plays_in_a_part_of_a_page_is_sent_again_at_once() {
+    let played_after = |after: &[&[u8]]| {
+        let (document, mut inputs) = behind_tmux(Plays::Forever);
+        inputs.caps.cell_pixels = Some((10, 20));
+        inputs.reading = Some(super::reading::reading());
+        let reads = [&[b"", CLICK, b""], after, &[b"q"]].concat();
+        sent_ids(&played((document, inputs), &reads).0)
+    };
+    let sent = played_after(&[]);
+    // The part of the page, and the picture over it.
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let lost = super::images::answer(sent[1], false);
+    assert_eq!(played_after(&[&lost]), [sent[0], sent[1], sent[1]]);
+}
+
+#[test]
 fn behind_tmux_an_animation_is_sent_with_its_frames_and_told_to_play() {
     let reads: [&[u8]; 3] = [b"", CLICK, b"q"];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);

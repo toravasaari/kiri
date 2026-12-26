@@ -1140,8 +1140,9 @@ impl Writer<'_> {
         self.encoder.held_part()?.nudge(out)
     }
 
-    /// Sends image `id` again, as kitty answered it does not hold it.
-    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
+    /// Sends image `id` again, as kitty answered it does not hold it; whether
+    /// the frame has to be drawn again for that ([`Encoder::send_again`]).
+    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<bool> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 
