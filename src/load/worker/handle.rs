@@ -45,15 +45,14 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rustix::process::Pid;
-
 use super::client::{hear, tell};
 use super::failure::{Failure, How, failure};
 use super::limits::Limits;
 use super::protocol::{Answer, Drawn, Expect, FileIdentity, Request, Size, Source};
+use super::running::{Group, Running};
 use super::spawn::{self, Spawn};
 use crate::base::lock::lock;
-use crate::child::{Asked, Living};
+use crate::child::Asked;
 use crate::load::lane::consumer::{Ender, Waits};
 use crate::load::lane::{Lane, Step, Task};
 use crate::load::order::Order;
@@ -61,10 +60,6 @@ use crate::typeset::fonts::Region;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::page_links::LinkTarget;
-
-/// How long a worker whose output has closed is given to end by itself, so
-/// that the signal that ended it can be read.
-const GRACE: Duration = Duration::from_secs(1);
 
 /// How long the handle waits for an answer before it looks again at
 /// whether the request is still to be waited for.
@@ -189,9 +184,9 @@ struct Shared {
     /// Set by a reload: the request at work is given up, the worker ended,
     /// and the next open has a worker of its own.
     renew: AtomicBool,
-    /// The process group of the worker, from its start until it is reaped,
-    /// so that the owner can kill it at once.
-    group: Arc<Mutex<Option<Pid>>>,
+    /// The process group of the worker started last, so that the owner can
+    /// kill it at once.
+    group: Mutex<Group>,
     /// What only the handle's thread changes.
     state: Mutex<State>,
     /// The regions whose text the pages drawn of the baseline lack. It has a
@@ -281,19 +276,6 @@ enum For {
     Page,
 }
 
-/// A worker that lives, and what it has drawn.
-struct Running {
-    /// Always there until it is ended.
-    living: Option<Living>,
-    group: Arc<Mutex<Option<Pid>>>,
-    /// What its open answered; no pages until it has.
-    pages: Pages,
-    /// Whether it has drawn a page.
-    drew: bool,
-    /// The bytes of pixels it has drawn.
-    drawn: usize,
-}
-
 impl Handle {
     /// The handle of the worker of the document in `source`, kiri itself
     /// started with `limits`, whose requests go in the order `order`.
@@ -336,7 +318,7 @@ impl Handle {
             waits: lane.waits(),
             closing: Arc::default(),
             renew: AtomicBool::new(false),
-            group: Arc::default(),
+            group: Mutex::default(),
             state: Mutex::default(),
             missing: Mutex::default(),
         });
@@ -535,9 +517,7 @@ impl Drop for Handle {
     fn drop(&mut self) {
         self.shared.closing.store(true, Ordering::SeqCst);
         // Killed now, so that a request at work ends at once.
-        if let Some(group) = *lock(&self.shared.group) {
-            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-        }
+        lock(&self.shared.group).kill();
         drop(self.ender.take());
         let thread = self.thread.take();
         // The last owner may be a reply on the handle's own thread.
@@ -772,7 +752,8 @@ impl Shared {
             let why = format!("the worker cannot start: {error}");
             failure(How::Failed(std::io::Error::new(error.kind(), why)))
         })?;
-        let running = Running::new(living, &self.group);
+        let running = Running::new(living);
+        *lock(&self.group) = running.group();
         let (mut running, answer) =
             self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;
         match answer {
@@ -849,62 +830,6 @@ impl Shared {
         };
         running.kill();
         failure(how)
-    }
-}
-
-impl Running {
-    /// `living`, whose group the owner may kill until it is reaped.
-    fn new(living: Living, group: &Arc<Mutex<Option<Pid>>>) -> Running {
-        *lock(group) = i32::try_from(living.id()).ok().and_then(Pid::from_raw);
-        Running {
-            living: Some(living),
-            group: Arc::clone(group),
-            pages: Pages {
-                sizes: Vec::new(),
-                file: None,
-            },
-            drew: false,
-            drawn: 0,
-        }
-    }
-
-    fn living(&mut self) -> &mut Living {
-        self.living
-            .as_mut()
-            .expect("a running worker until it is ended")
-    }
-
-    /// Whether its worker has ended.
-    fn ended(&self) -> bool {
-        self.living.as_ref().is_none_or(Living::ended)
-    }
-
-    /// Its living worker, which the owner can no longer kill.
-    fn release(&mut self) -> Option<Living> {
-        *lock(&self.group) = None;
-        self.living.take()
-    }
-
-    /// Kills it at once.
-    fn kill(mut self) {
-        drop(self.release());
-    }
-
-    /// Ends one whose output has closed: how it ended, and what it said
-    /// while the request was at work.
-    fn end(mut self) -> How {
-        let Some(living) = self.release() else {
-            return How::Failed(std::io::Error::other("no worker"));
-        };
-        let (status, said) = living.end(GRACE);
-        How::Ended { status, said }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        // Before the worker is reaped, so that its id is not killed after.
-        drop(self.release());
     }
 }
 

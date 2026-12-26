@@ -489,6 +489,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn, with their links. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
+| [`running.rs`](../src/load/worker/running.rs) | A worker that lives, with the pages it opened and what it has drawn since. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
