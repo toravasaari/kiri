@@ -310,6 +310,9 @@ pub(crate) enum Effect {
 pub(crate) enum Lines {
     /// The same lines.
     Same,
+    /// New lines for the files whose pictures came or went, or whose pages
+    /// near the view are others, and the same lines for the rest.
+    Pictures,
     /// New lines.
     #[default]
     Anew,
@@ -775,7 +778,8 @@ fn settle(pager: &mut Pager, effects: &mut Vec<Effect>) {
 /// first, keeps its top line.
 fn loaded(pager: &mut Pager) -> Vec<Effect> {
     pager.state.document_mut().next.keep_top = true;
-    finish(pager, vec![Effect::Relayout { lines: Lines::Anew }])
+    let lines = Lines::Pictures;
+    finish(pager, vec![Effect::Relayout { lines }])
 }
 
 /// The last turn: if the window changed size the layout ends, and

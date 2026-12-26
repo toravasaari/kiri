@@ -510,6 +510,12 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
 
+### `src/pager/layouts/`
+
+| File | What it does |
+|---|---|
+| [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place: those whose pictures came or went since it was made, and the PDFs when other pages of them are near the view. Tests: `tests.rs`. |
+
 ### [`src/term/`](../src/term/mod.rs)
 
 The terminal itself: finding out what it can do, its window and the pager's screen. Tests: `pty.rs`, `testing.rs`.
