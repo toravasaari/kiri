@@ -220,6 +220,25 @@ impl Origins {
         }
     }
 
+    /// All that these show of the first text among them, as the whole that
+    /// `len` bytes show; none when they only stand in the place of text.
+    #[must_use]
+    pub fn as_whole(&self, len: usize) -> Origins {
+        let len = u32::try_from(len).unwrap_or(u32::MAX);
+        let first = self.0.iter().find(|origin| !origin.picture);
+        let Some(first) = first.filter(|_| len > 0) else {
+            return Origins::default();
+        };
+        let doc = (self.0.iter().filter(|origin| origin.text == first.text))
+            .fold(first.doc.clone(), |doc, origin| {
+                doc.start.min(origin.doc.start)..doc.end.max(origin.doc.end)
+            });
+        Self::from_origins([Origin {
+            shown: 0..len,
+            ..Origin::whole(first.text, doc)
+        }])
+    }
+
     /// Adds `origin`, which comes after the others, and joins it to the
     /// last one when it goes on from it as the same bytes of the same text.
     pub fn push(&mut self, origin: Origin) {
@@ -340,24 +359,8 @@ impl Span {
     /// of the document it shows as a whole.
     #[must_use]
     pub fn changed(mut self, text: String) -> Self {
-        let origins = std::mem::take(&mut self.origins.0);
+        self.origins = self.origins.as_whole(text.len());
         self.text = text;
-        let first = origins.iter().find(|origin| !origin.picture);
-        if let Some(first) = first {
-            let doc = (origins.iter().filter(|origin| origin.text == first.text))
-                .fold(first.doc.clone(), |doc, origin| {
-                    doc.start.min(origin.doc.start)..doc.end.max(origin.doc.end)
-                });
-            let len = u32::try_from(self.text.len()).unwrap_or(u32::MAX);
-            if len > 0 {
-                self.origins.push(Origin {
-                    shown: 0..len,
-                    doc,
-                    exact: false,
-                    ..first.clone()
-                });
-            }
-        }
         self
     }
 
@@ -373,7 +376,7 @@ impl Span {
 
     /// Adds `other`'s text, and what it shows of the document, after this
     /// span's.
-    fn join(&mut self, other: Span) {
+    pub fn join(&mut self, other: Span) {
         let at = self.text.len();
         self.text.push_str(&other.text);
         self.origins.join(other.origins, at);

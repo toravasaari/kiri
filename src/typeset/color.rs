@@ -5,6 +5,10 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::style::Style;
 use crate::typeset::theme::Theme;
 
+/// The contrast WCAG asks of text (level AA), which the tokens of code get on
+/// their background.
+pub const READABLE: f64 = 4.5;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Color {
     /// An entry of the terminal's 256-colour palette; 0-15 follow its theme.
