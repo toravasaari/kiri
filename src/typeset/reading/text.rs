@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use parley::fontique::GenericFamily;
 use parley::{
-    Affinity, Alignment, AlignmentOptions, BaseDirection, Cluster, Cursor, FontFamily,
-    FontFamilyName, FontStyle, FontWeight, InlineBox, Layout, LineHeight, OverflowWrap, Selection,
-    StyleProperty, TextWrapMode, VerticalAlign, WordBreak,
+    Alignment, AlignmentOptions, BaseDirection, BreakReason, Cluster, FontFamily, FontFamilyName,
+    FontStyle, FontWeight, InlineBox, Layout, LineHeight, OverflowWrap, StyleProperty,
+    TextWrapMode, VerticalAlign, WordBreak,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
@@ -120,6 +120,10 @@ pub struct Script {
     pub size: f32,
     pub drop: f32,
 }
+
+/// How wide the line break at the end of a line is in the box of a range that
+/// has it, as a share of the height of the font.
+const LINE_BREAK_WIDTH: f64 = 0.25;
 
 /// What parley wants in the text where a picture's box is.
 const OBJECT: char = '\u{FFFC}';
@@ -628,6 +632,87 @@ fn piece_of(
     })
 }
 
+/// The parts of the lines of `layout` that the text in `range` covers: on its
+/// first and last lines one for each run of it that is on its own on the
+/// line, and the whole of each line between them, with a little of the room
+/// after a line whose break is in the range.
+///
+/// The boxes are those of parley's `Selection::geometry`, but for the lines
+/// they are on, which parley takes from where a cursor at each end would
+/// stand. At the end of right-to-left text that starts a wrapped row, that is
+/// on the row above, and the last row would have no box.
+fn boxes_of(layout: &Layout<Brush>, range: Range<usize>) -> Vec<RangeBox> {
+    let cluster = |byte| Cluster::from_byte_index(layout, byte);
+    let Some(first) = cluster(range.start) else {
+        return Vec::new();
+    };
+    // A range ends before the character that its end is inside.
+    let end = cluster(range.end).map_or(usize::MAX, |cluster| cluster.text_range().start);
+    let range = first.text_range().start..end;
+    let last = match end {
+        usize::MAX => layout.lines().last().map(|line| line.text_range().end),
+        end => Some(end),
+    };
+    let Some(last) = last.and_then(|end| cluster(end.checked_sub(1)?)) else {
+        return Vec::new();
+    };
+    if range.is_empty() {
+        return Vec::new();
+    }
+    let first_line = first.path().line_index();
+    // With the line break of a line, the range goes on to the next.
+    let last_line = last.path().line_index() + usize::from(last.is_hard_line_break());
+    let mut boxes = Vec::new();
+    for number in first_line..=last_line {
+        let Some(line) = layout.get(number) else {
+            continue;
+        };
+        let mut add = |left: f64, right: f64| {
+            boxes.push(RangeBox {
+                line: number,
+                left: left as f32,
+                right: right as f32,
+            });
+        };
+        let metrics = line.metrics();
+        let start = f64::from(metrics.offset) + f64::from(metrics.inline_min_coord);
+        let line_break = match line.break_reason() {
+            BreakReason::Explicit => (line.text_range().end.checked_sub(1))
+                .and_then(cluster)
+                .map_or(0.0, |cluster| {
+                    let font = *cluster.run().font_metrics();
+                    (f64::from(font.ascent) + f64::from(font.descent)) * LINE_BREAK_WIDTH
+                }),
+            _ => 0.0,
+        };
+        if number != first_line && number != last_line {
+            add(start, start + f64::from(metrics.advance) + line_break);
+            continue;
+        }
+        let (mut left, mut at, mut covered) = (start, start, false);
+        for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+            let advance = f64::from(cluster.advance());
+            if range.contains(&cluster.text_range().start) {
+                covered = true;
+                at += advance;
+                continue;
+            }
+            if at != left {
+                add(left, at);
+            }
+            at += advance;
+            left = at;
+        }
+        if number != last_line || (covered && metrics.advance == 0.0) {
+            at += line_break;
+        }
+        if at != left {
+            add(left, at);
+        }
+    }
+    boxes
+}
+
 /// Whether `grapheme` is an emoji shown as a picture by default, or asked
 /// to be with U+FE0F; not one such as © that is text unless asked.
 fn is_emoji(grapheme: &str) -> bool {
@@ -757,20 +842,10 @@ impl Paragraph {
                 }
                 within = from - piece.start..to - piece.start;
             }
-            let selection = Selection::new(
-                Cursor::from_byte_index(layout, within.start, Affinity::Downstream),
-                Cursor::from_byte_index(layout, within.end, Affinity::Upstream),
-            );
-            boxes.extend(
-                selection
-                    .geometry(layout)
-                    .into_iter()
-                    .map(|(rect, line)| RangeBox {
-                        line: line + piece.first_line,
-                        left: rect.x0 as f32,
-                        right: rect.x1 as f32,
-                    }),
-            );
+            boxes.extend(boxes_of(layout, within).into_iter().map(|part| RangeBox {
+                line: part.line + piece.first_line,
+                ..part
+            }));
         }
         boxes
     }
