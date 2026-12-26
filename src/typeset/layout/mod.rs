@@ -848,9 +848,14 @@ impl Layout<'_> {
         let noun = crate::typeset::diagrams::names::noun(language);
         let text = format!("✗ {noun} could not be drawn: {reason}");
         let style = self.style(Style::fg(self.look.error));
+        self.below_code_message(&text, style, width)
+    }
+
+    /// `text` in `style` as lines below the code block of `width` cells:
+    /// each line of it wrapped on its own and keeping its indent, such as a
+    /// pointer to the column of a mistake in the line above.
+    fn below_code_message(&self, text: &str, style: Style, width: usize) -> Vec<Line> {
         let (indent, max) = self.below_code(width);
-        // Each line of the reason wrapped on its own and keeping its indent,
-        // such as a pointer to the column of a mistake in the line above.
         let mut lines = Vec::new();
         for line in text.lines() {
             let text = line.trim_start();
