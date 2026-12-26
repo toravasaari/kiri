@@ -66,8 +66,10 @@ impl Laid {
             begin_pictures(inputs, unit.keys..unit.keys + 1);
             let run = Run::at(Checkpoint::of_file(file, 0));
             let kept = std::mem::replace(&mut progress.run, run);
-            let near = progress.near.clone();
-            progress.near = (near.clone()).map(|near| moved(near, old.start, 0));
+            // A view past the file is near none of its new lines.
+            let near = progress.near.take();
+            let here = near.clone().filter(|near| near.start < old.end);
+            progress.near = here.map(|near| moved(near, old.start, 0));
             let mut new = Vec::new();
             lay(progress, &shown[..=file], inputs, (blocks, &mut new), until);
             progress.near = near;
@@ -172,14 +174,10 @@ fn put_in_place(
     kept.saved.splice(from..to, run.saved);
     let parts = |of: usize| kept.parts.partition_point(|part| part.from.file < of);
     let (from, to) = (parts(file), parts(after));
-    let (behind, fresh) = (std::mem::take(&mut kept.behind), run.parts.len());
+    // A layout stops where its lines are settled, so no page waits to be let
+    // go by its number among the parts.
+    debug_assert!(kept.behind.is_empty() && run.behind.is_empty());
     kept.parts.splice(from..to, run.parts);
-    // The pages that wait to be let go, by their new numbers.
-    let before = behind.iter().copied().filter(|&part| part < from);
-    let inside = run.behind.iter().map(|&part| part + from);
-    let past = behind.iter().filter(|&&part| part >= to);
-    let past = past.map(|&part| at(part, to, from + fresh));
-    kept.behind = before.chain(inside).chain(past).collect();
     // The new stretches have their highlighting to take on.
     kept.colours.next = kept.colours.next.min(from);
     kept.frontier = match kept.done {

@@ -1,9 +1,13 @@
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
 use super::*;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::driver;
+use crate::typeset::driver::{self, Colouring};
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::model::File;
-use crate::typeset::parse::parse;
+use crate::typeset::parse::{file as text_file, parse};
+use crate::typeset::reading::engine::Reading;
 
 fn file(name: &str, source: &str) -> File {
     File {
@@ -107,4 +111,108 @@ fn a_file_laid_out_in_part_is_where_the_layout_goes_on_from() {
     assert!((20..40).contains(&laid.len()), "{} lines", laid.len());
     laid.extend(content, &inputs, usize::MAX);
     assert_eq!(laid.len(), whole);
+}
+
+/// Paragraphs of `pages` pages of reading mode and some more.
+fn long(pages: usize) -> String {
+    "A paragraph.\n\n".repeat(pages * 1500 + 300)
+}
+
+/// The lines of the pages of reading mode that are laid out.
+fn laid_pages(laid: &mut Laid) -> Vec<Range<usize>> {
+    let (_, _, progress) = laid.stepping().expect("a layout in steps");
+    let pages = progress.run.parts.iter().filter(|part| part.laid);
+    pages.map(|part| part.lines.clone()).collect()
+}
+
+/// Of the pages of two files, those far from the view are let go though the
+/// newest of the file laid out again was the newest of its own layout, and
+/// those near the view stay, wherever the view is in the lines as they are
+/// after it.
+#[test]
+fn the_far_pages_of_the_files_are_let_go_and_the_near_ones_stay() {
+    let reading = Inputs {
+        reading: Some(Reading::fixture()),
+        ..inputs()
+    };
+    let short = [file("a.md", "One\n"), file("b.md", &long(3))];
+    let files = [file("a.md", &long(3)), file("b.md", &long(3))];
+    let count = driver::laid_measured(Content::Files(&short), 0, &reading).len();
+    // The view is far down the second file when the first one grows.
+    let view = count - 100..count - 50;
+    let mut laid = Laid::begin_measured(Content::Files(&short), 0, &reading);
+    laid.keeps_near(view.clone());
+    laid.extend(Content::Files(&short), &reading, usize::MAX);
+    laid.show(Content::Files(&short), &reading, view.clone());
+    assert!(laid.lay_again(Content::Files(&files), &reading, [0], |_| usize::MAX));
+    let grown = laid.len() - count;
+    let near = view.start + grown..view.end + grown;
+    let pages = laid_pages(&mut laid);
+    assert!(!pages.is_empty());
+    assert!(
+        pages.iter().all(|page| keeps(page, &near)),
+        "{near:?}: {pages:?}"
+    );
+
+    // The view is at the start of the second file, which is laid out again.
+    let start = grown + 1;
+    let near = start + 10..start + 50;
+    laid.keeps_near(near.clone());
+    laid.show(Content::Files(&files), &reading, near.clone());
+    assert!(laid.lay_again(Content::Files(&files), &reading, [1], |_| usize::MAX));
+    laid.show(Content::Files(&files), &reading, start..start);
+    let pages = laid_pages(&mut laid);
+    let first = pages.iter().any(|page| page.contains(&near.start));
+    assert!(first, "{near:?}: {pages:?}");
+}
+
+/// Two files of code that is coloured by what is before it.
+fn code() -> [File; 2] {
+    let text = "/* a comment\nlet x = 1;\n*/ let y = 2;\n".repeat(250);
+    ["a.rs", "b.rs"].map(|name| File {
+        name: name.to_owned(),
+        document: text_file(&text, Some("rust")).into(),
+    })
+}
+
+/// Does the background work of `laid` to its end for a view at its start, with
+/// one second for the colours on a clock that goes on by `tick` each time it
+/// is read.
+fn worked(laid: &mut Laid, content: Content, inputs: &Inputs, tick: Duration) {
+    let clock = Cell::new(Instant::now());
+    let now = || {
+        clock.set(clock.get() + tick);
+        clock.get()
+    };
+    let colouring = Colouring {
+        budget: Duration::from_secs(1),
+        now: &now,
+    };
+    while laid.pending(0..10, colouring.budget) {
+        laid.work(content, inputs, 0..10, colouring);
+    }
+}
+
+/// Whether the colours of every stretch of `laid` are known from what is
+/// before it.
+fn coloured(laid: &mut Laid) -> bool {
+    let (_, _, progress) = laid.stepping().expect("a layout in steps");
+    let parts = &progress.run.parts;
+    assert!(parts.len() > 4, "{} stretches", parts.len());
+    parts.iter().all(|part| part.truth().is_some())
+}
+
+/// The code of a file laid out again gets its colours, though the work had
+/// come past it.
+#[test]
+fn the_colours_go_on_from_the_file_laid_out_again() {
+    let (files, inputs) = (code(), inputs());
+    let content = Content::Files(&files);
+    let mut laid = driver::laid_measured(content, 0, &inputs);
+    worked(&mut laid, content, &inputs, Duration::ZERO);
+    assert!(coloured(&mut laid));
+    laid.lay_again(content, &inputs, [0], |_| usize::MAX);
+    assert!(!coloured(&mut laid));
+    worked(&mut laid, content, &inputs, Duration::ZERO);
+    assert!(coloured(&mut laid));
 }
