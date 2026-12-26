@@ -2,10 +2,10 @@
 //! printed under its header as it comes, an image file is read only then, and
 //! kitty is checked to hold the images that were sent.
 //!
-//! `print_files` prints the files, and `print_pdf_pages` the pages of a PDF,
-//! one at a time. `print_pdf_pages` and `Held`, whose `check` makes sure that
-//! kitty holds the images that were sent, are used by the pager's print
-//! fallback too.
+//! `print_files` prints the files, `print_pdf` a PDF under its header, and
+//! `print_pdf_pages` its pages, one at a time. `print_pdf` and `Held`, whose
+//! `check` makes sure that kitty holds the images that were sent, are used by
+//! the pager's print fallback too.
 //!
 //! What does not belong here is the choice to print instead of paging
 //! (`src/session/plan.rs`) nor the rendering itself (`src/present/render.rs`).
