@@ -391,6 +391,87 @@ fn a_reload_clears_the_selected_link() {
     assert!(!status.contains(address), "{status}");
 }
 
+#[test]
+fn a_link_that_arrives_before_the_selected_one_leaves_the_selection() {
+    // Page 1's picture and link come only after page 2's link is selected.
+    let (selected, late) = ("https://kiri.example/", "https://late.example/");
+    let document = pages_tall(2, A4_HEIGHT);
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(&[TAB, b"x", b"x", SHIFT_TAB]))
+        .chain([b"q".as_slice()])
+        .collect();
+    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let (seen, _) = drive_window(
+        &document,
+        window,
+        &typed,
+        None,
+        |terminal, asked| {
+            let asked = asked.clone();
+            let mut reads = 0;
+            terminal.hook = Some(Box::new(move |_| {
+                reads += 1;
+                let waiting: Vec<_> = asked.0.borrow_mut().drain(..).collect();
+                for (key, arrival) in waiting {
+                    let (link, at) = match super::pdf_ahead::number(&key) {
+                        1 => (late, 15),
+                        _ => (selected, 1),
+                    };
+                    if reads < at {
+                        asked.0.borrow_mut().push((key, arrival));
+                        continue;
+                    }
+                    if arrival.stopped() {
+                        continue;
+                    }
+                    let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                    let links = vec![placed(75.0, 30.0, web(link))];
+                    arrival.come_as(Ok(Loaded::Page { picture, links }));
+                }
+            }));
+        },
+        || {},
+    );
+    // The second page's link stays selected when the first page's comes, and
+    // Shift+Tab from it then goes to that one.
+    assert_eq!(shown_in_status(&seen, &[selected, late]), [selected, late]);
+}
+
+#[test]
+fn two_links_to_one_place_in_one_cell_are_one_stop() {
+    let (same, other) = ("https://kiri.example/", "https://other.example/");
+    let links = vec![
+        placed(75.0, 30.0, web(same)),
+        placed(75.0, 30.0, web(same)),
+        placed(75.0, 200.0, web(other)),
+    ];
+    let seen = following(links, &[TAB, TAB, TAB]);
+    assert_eq!(shown_in_status(&seen, &[same, other]), [same, other, same]);
+}
+
+#[test]
+fn after_a_reload_tab_starts_at_the_first_link_on_the_screen() {
+    let (first, other) = ("https://kiri.example/", "https://other.example/");
+    // A third link, where Tab would go from `other` had the selection stayed.
+    let third = "https://third.example/";
+    let mut then = Then::new([Reloaded::Document(pages_tall(3, A4_HEIGHT))]);
+    let links = vec![
+        placed(75.0, 30.0, web(first)),
+        placed(75.0, 30.0, web(first)),
+        placed(75.0, 200.0, web(other)),
+        placed(75.0, 260.0, web(third)),
+    ];
+    let files = Some(&mut then as &mut dyn SourceFiles);
+    let typed = [TAB, TAB, b"r", TAB];
+    let seen = following_pages(links, pages_tall(3, A4_HEIGHT), files, &typed);
+    assert_eq!(then.asked, 1);
+    assert_eq!(
+        shown_in_status(&seen, &[first, other, third]),
+        [first, other, first]
+    );
+}
+
 /// The left button pressed and let go at `column` of `row`, counted from 1.
 fn click(column: u16, row: u16) -> Vec<u8> {
     format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m").into_bytes()
