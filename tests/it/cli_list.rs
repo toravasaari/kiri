@@ -1,4 +1,4 @@
-//! `kiri --list-emojis` end to end.
+//! The `--list-` options end to end: each list in a pipe, a file and a terminal.
 
 use std::process::Output;
 
