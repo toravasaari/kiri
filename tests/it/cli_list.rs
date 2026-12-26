@@ -227,7 +227,12 @@ fn code_themes_are_one_line_each_with_dark_or_light() {
 /// usage error.
 #[test]
 fn each_list_option_conflicts_with_the_other_options() {
-    let lists = ["--list-emojis", "--list-code-themes", "--list-formats"];
+    let lists = [
+        "--list-emojis",
+        "--list-code-themes",
+        "--list-formats",
+        "--list-languages",
+    ];
     for list in lists {
         let mut others: Vec<Vec<&str>> = vec![
             vec!["README.md"],
@@ -290,4 +295,40 @@ fn formats_are_one_line_each_with_the_phrase() {
     for line in lines {
         assert_eq!(line.split('\t').count(), 2, "{line:?}");
     }
+}
+
+/// `kiri --list-languages` in a pipe: one line per language, its grammar's
+/// name, the names a fence can give it and its file extensions, the names
+/// and the extensions each separated by spaces. The lines are sorted by the
+/// name without regard to case, and there is no heading line.
+#[test]
+fn languages_are_one_line_each_with_names_and_extensions() {
+    let out = list_option("--list-languages", &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    let rust = lines
+        .iter()
+        .find(|line| line.starts_with("Rust\t"))
+        .unwrap_or_else(|| panic!("no Rust line: {stdout}"));
+    let fields: Vec<&str> = rust.split('\t').collect();
+    assert!(fields[1].split(' ').any(|name| name == "rust"), "{rust:?}");
+    assert!(fields[2].split(' ').any(|ext| ext == "rs"), "{rust:?}");
+    for line in &lines {
+        let fields: Vec<_> = line.split('\t').collect();
+        assert_eq!(fields.len(), 3, "{line:?}");
+        assert!(!fields[0].is_empty(), "{line:?}");
+    }
+    let names: Vec<String> = lines
+        .iter()
+        .map(|line| line.split('\t').next().unwrap().to_lowercase())
+        .collect();
+    assert!(
+        names.windows(2).all(|pair| pair[0] <= pair[1]),
+        "not sorted"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("Plain Text\t")),
+        "{stdout}"
+    );
 }

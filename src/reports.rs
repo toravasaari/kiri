@@ -103,6 +103,12 @@ pub(crate) fn list(real: &Real, cli: &Cli) -> Option<Result<(), Failure>> {
             kiri::list::format_lines(),
             kiri::list::format_document(),
         )
+    } else if cli.list_languages {
+        (
+            "kiri --list-languages",
+            kiri::list::language_lines(),
+            kiri::list::language_document(),
+        )
     } else {
         return None;
     };

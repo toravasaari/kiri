@@ -8,6 +8,7 @@
 //! which kiri gives to F#, is not taken by a grammar that merely lists it
 //! as an extension.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use syntect::highlighting::{
@@ -287,6 +288,54 @@ pub fn code_themes() -> impl Iterator<Item = &'static str> {
     themes().themes.keys().map(String::as_str)
 }
 
+/// A grammar as `--list-languages` lists it: its name, and the names and
+/// file extensions that `find_syntax` resolves to it, in lower case and
+/// sorted.
+pub struct CodeLanguage {
+    pub name: &'static str,
+    pub names: Vec<String>,
+    pub extensions: Vec<String>,
+}
+
+/// The visible grammars that a fence or a file can name, each with the
+/// names and file extensions that resolve to it. A token that resolves to
+/// another grammar is listed under that one, and plain text and a grammar
+/// with no token are left out.
+pub fn code_languages() -> Vec<CodeLanguage> {
+    let syntaxes = syntaxes();
+    let table = languages::names()
+        .map(|(key, _)| (key, false))
+        .chain(languages::extensions().map(|(key, _)| (key, true)));
+    let own = syntaxes.syntaxes().iter().flat_map(|syntax| {
+        let extensions = syntax.file_extensions.iter().map(|e| (e.as_str(), true));
+        std::iter::once((syntax.name.as_str(), false)).chain(extensions)
+    });
+    let mut by_grammar: BTreeMap<&'static str, (BTreeSet<String>, BTreeSet<String>)> =
+        BTreeMap::new();
+    for (token, is_extension) in table.chain(own) {
+        let token = token.to_lowercase();
+        let syntax = find_syntax(Some(token.as_str()));
+        if syntax.hidden || syntax.name == PLAIN_TEXT {
+            continue;
+        }
+        let (names, extensions) = by_grammar.entry(syntax.name.as_str()).or_default();
+        if is_extension {
+            extensions.insert(token);
+        } else {
+            names.insert(token);
+        }
+    }
+    by_grammar
+        .into_iter()
+        .map(|(name, (names, extensions))| CodeLanguage {
+            name,
+            names: names.into_iter().collect(),
+            extensions: extensions.into_iter().collect(),
+        })
+        .filter(|language| !(language.names.is_empty() && language.extensions.is_empty()))
+        .collect()
+}
+
 /// Text colour of a bundled theme; `None` if there is no such theme.
 pub fn foreground(theme: &str) -> Option<Option<Color>> {
     let theme = themes().themes.get(theme)?;
@@ -444,6 +493,27 @@ mod tests {
     #[test]
     fn rejects_unknown_themes() {
         assert!(highlight("a", None, "no-such-theme").is_none());
+    }
+
+    /// Every name and extension that `--list-languages` lists resolves, through
+    /// `find_syntax`, to the grammar of its own row, and no row is plain text.
+    #[test]
+    fn every_listed_name_and_extension_resolves_to_its_row() {
+        let languages = code_languages();
+        assert!(!languages.is_empty());
+        for language in &languages {
+            assert_ne!(language.name, PLAIN_TEXT);
+            for name in &language.names {
+                assert_eq!(find_syntax(Some(name)).name, language.name, "{name}");
+            }
+            for extension in &language.extensions {
+                assert_eq!(
+                    find_syntax(Some(extension)).name,
+                    language.name,
+                    "{extension}"
+                );
+            }
+        }
     }
 
     #[test]

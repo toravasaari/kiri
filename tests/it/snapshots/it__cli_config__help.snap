@@ -40,6 +40,12 @@ Options:
           A terminal shows them as a table; a pipe or a file gets one line per format, with its
           phrase after it.
 
+      --list-languages
+          List the languages of code blocks, with their names
+          
+          A terminal shows them as a table; a pipe or a file gets one line per language, with its
+          names and file extensions after it.
+
       --completions <SHELL>
           Write the shell completion script to standard output
           

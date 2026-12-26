@@ -32,6 +32,17 @@ pub(super) fn extension(token: &str) -> Option<&'static str> {
     find(&EXTENSIONS, token)
 }
 
+/// Every name of the table with its grammar, in the table's order.
+pub(super) fn names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    NAMES.iter().copied()
+}
+
+/// Every file extension of the table with its grammar, in the table's
+/// order.
+pub(super) fn extensions() -> impl Iterator<Item = (&'static str, &'static str)> {
+    EXTENSIONS.iter().copied()
+}
+
 fn find(array: &[(&str, &'static str)], token: &str) -> Option<&'static str> {
     array
         .binary_search_by_key(&token, |(key, _)| key)
