@@ -298,12 +298,18 @@ fn links_written(name: &str) -> (Vec<String>, bool) {
 
 #[test]
 fn the_worker_writes_the_good_links_of_a_hostile_page_and_the_page() {
-    let good = [
-        "1:000000 1 10 80 60 90 page 1",
-        "1:000000 1 10 80 60 90 address https://good.example/",
-    ];
-    let good = good.map(str::to_owned).to_vec();
-    assert_eq!(links_written("bad-links.pdf"), (good, true));
+    let (links, drawn) = links_written("bad-links.pdf");
+    let [to_page, to_web] = <[String; 2]>::try_from(links).expect("two links");
+    // The last word of a link to a page is the number of its destination,
+    // whose value is the worker's own.
+    let (to_page, spot) = to_page.rsplit_once(' ').expect("words");
+    assert!(spot.parse::<u64>().is_ok(), "{spot}");
+    assert_eq!(to_page, "1:000000 1 10 80 60 90 page 1");
+    assert_eq!(
+        to_web,
+        "1:000000 1 10 80 60 90 address https://good.example/"
+    );
+    assert!(drawn);
 }
 
 #[test]
