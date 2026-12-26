@@ -33,7 +33,7 @@ use crate::present::output::Writer;
 use crate::session::loading;
 use crate::session::sources::Reread;
 use crate::session::state::{State, Waiting};
-use crate::session::step::{Effect, Msg, Pager, Reply, step};
+use crate::session::step::{Effect, Lines, Msg, Pager, Reply, step};
 use crate::typeset::driver::Content;
 use crate::typeset::images::{ImageKey, Placeholder};
 
@@ -178,7 +178,7 @@ impl Closed {
     /// The layout as it ends when the files answer a reread later: the same
     /// lines go on being shown.
     pub(super) fn waits(mut self) -> Self {
-        self.end.reuse = true;
+        self.end.lines = Lines::Same;
         self
     }
 }

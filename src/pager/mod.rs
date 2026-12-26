@@ -66,7 +66,7 @@ use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
-use crate::session::step::{Effect, Msg, Pager, Resized, Run, step};
+use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
@@ -463,14 +463,14 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         closed.quit = true;
                         return Ok(closed);
                     }
-                    Effect::Relayout { reuse } => {
-                        closed.end.reuse = reuse;
+                    Effect::Relayout { lines } => {
+                        closed.end.lines = lines;
                         return Ok(closed);
                     }
                     // The rows are the same if the view cannot be opened.
                     Effect::Turn(turn) => {
                         closed.turn = Some(turn);
-                        closed.end.reuse = true;
+                        closed.end.lines = Lines::Same;
                         return Ok(closed);
                     }
                     Effect::Widths => closed.widths = true,

@@ -37,6 +37,7 @@ use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::{REST, State, Waiting};
+use crate::session::step::Lines;
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
@@ -70,12 +71,12 @@ enum Keeps {
 }
 
 /// How a round ended, for what its layout becomes: whether the next round
-/// has the same lines, whether a reload of follow mode found the document
+/// has the same lines or new ones, whether a reload of follow mode found the document
 /// grown at its end, and whether a setting that every view is laid out by
 /// changed.
 #[derive(Default)]
 pub(crate) struct RoundEnd {
-    pub reuse: bool,
+    pub lines: Lines,
     pub grown: bool,
     pub modes: bool,
 }
@@ -210,14 +211,14 @@ impl Layouts {
         inputs: &Inputs,
     ) {
         let RoundEnd {
-            reuse,
+            lines,
             grown,
             modes,
         } = end;
         #[cfg(test)]
         driver::lines_noted(laid.len());
         let near = inputs.near_pages.clone();
-        if reuse {
+        if lines == Lines::Same {
             return self.keep(sheet, (caps, near), laid);
         }
         if grown {

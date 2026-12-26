@@ -13,7 +13,7 @@ use crate::session::outline::READING;
 use crate::session::pages::page_in_view;
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
-use crate::session::step::Effect;
+use crate::session::step::{Effect, Lines};
 use crate::typeset::contents::{Contents, Target};
 
 /// Told when the contents bar is asked for and the document has no headings.
@@ -228,7 +228,7 @@ impl State {
             }
             self.sidebar.visibility = Visibility::Closed;
             self.key_area = Role::Document;
-            return vec![Effect::Relayout { reuse: false }];
+            return vec![Effect::Relayout { lines: Lines::Anew }];
         }
         if self.waits_for_outline(layout.status.width) {
             self.sidebar.visibility = Visibility::Closed;
@@ -280,7 +280,7 @@ impl State {
             self.told = Some(Told::new(READING));
             return Vec::new();
         }
-        vec![Effect::Relayout { reuse: false }]
+        vec![Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// A press or a release ends a drag of the border or of the thumb. It
@@ -333,7 +333,7 @@ impl State {
             Key::Drag { column, .. } if self.sidebar.dragging => {
                 self.sidebar.drag(column, layout.status.width);
                 if self.bar_columns(layout.status.width) != layout.status.contents {
-                    return vec![Effect::Relayout { reuse: false }];
+                    return vec![Effect::Relayout { lines: Lines::Anew }];
                 }
             }
             // The scroll bar's thumb follows the pointer's row, wherever

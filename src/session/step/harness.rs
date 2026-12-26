@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-use super::{Effect, Msg, Pager, Resized, Run, step};
+use super::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::pager::idle::{self, Again};
 use crate::pager::layouts::{Layouts, RoundEnd, Views};
 use crate::pager::ready::{self, Ready};
@@ -831,13 +831,13 @@ impl Tools<'_> {
                         closed.quit = true;
                         return closed;
                     }
-                    Effect::Relayout { reuse } => {
-                        closed.end.reuse = reuse;
+                    Effect::Relayout { lines } => {
+                        closed.end.lines = lines;
                         return closed;
                     }
                     Effect::Turn(turn) => {
                         closed.turn = Some(turn);
-                        closed.end.reuse = true;
+                        closed.end.lines = Lines::Same;
                         return closed;
                     }
                     Effect::Widths => closed.widths = true,

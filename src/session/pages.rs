@@ -19,7 +19,7 @@ use crate::session::frame::Layout;
 use crate::session::history::{Back, Spot};
 use crate::session::reveal::Show;
 use crate::session::state::{State, zoom_words};
-use crate::session::step::Effect;
+use crate::session::step::{Effect, Lines};
 use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom};
@@ -80,7 +80,7 @@ impl State {
     pub(super) fn preview_page(&mut self, number: usize, layout: &mut Layout) -> Vec<Effect> {
         layout.view.settled();
         self.document_mut().go_to_page(number, layout);
-        vec![Effect::Relayout { reuse: false }]
+        vec![Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// Takes the reader to the top of page `number`, counted from 0, as `v`
@@ -105,7 +105,7 @@ impl State {
                 place: Spot::Page(place),
             });
         }
-        vec![Effect::Relayout { reuse: false }]
+        vec![Effect::Relayout { lines: Lines::Anew }]
     }
 }
 

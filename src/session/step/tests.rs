@@ -197,7 +197,7 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
     effects
         .iter()
         .map(|effect| match effect {
-            Effect::Relayout { reuse: true } => "relayout, same lines",
+            Effect::Relayout { lines: Lines::Same } => "relayout, same lines",
             Effect::Turn(Turn::Open(_)) => "turn: open",
             Effect::Turn(Turn::Back(_)) => "turn: back",
             other => other.kind(),
