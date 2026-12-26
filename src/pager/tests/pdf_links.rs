@@ -129,7 +129,8 @@ fn a_page_narrower_than_the_window_after_a_resize_has_its_link_where_it_is() {
     }
 }
 
-/// The address of the hyperlink on the cell at `column` of row `row`, from 1.
+/// The address of the hyperlink on the cell at `column`, counted from 0, of
+/// row `row`, counted from 1.
 fn link_at(seen: &Seen, row: usize, column: usize) -> Option<&str> {
     seen.rows[row - 1].cells.get(column)?.style.link.as_deref()
 }

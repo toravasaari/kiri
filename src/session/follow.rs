@@ -2,11 +2,11 @@
 //! the files shown: no file system is asked.
 //!
 //! A link that goes to a place in the file it is in, or to another file of
-//! the view, or to a page of a PDF, is a jump; one to a Markdown file that is not shown is opened
-//! as a view of its own; any other, an address away or a file that is not
-//! Markdown, is copied. A path is resolved against the directory
-//! of the file that has the link, and the files of the view are found by
-//! comparing paths as written: `./a.md` and `a.md` are one, but an absolute
+//! the view, or to a page of a PDF, is a jump; one to a Markdown file that is
+//! not shown is opened as a view of its own; any other, an address away or a
+//! file that is not Markdown, is copied. A path is resolved against the
+//! directory of the file that has the link, and the files of the view are
+//! found by comparing paths as written: `./a.md` and `a.md` are one, but an absolute
 //! link to a file given by a relative path is not, nor is a symbolic link.
 //!
 //! [`Turn`] is the effect that ends a layout so that the loop opens a view
@@ -32,7 +32,7 @@ pub(crate) enum Follow {
     Open { path: PathBuf, id: Option<String> },
     /// Copies the address: an address away, a file that is not shown.
     Copy(String),
-    /// To the top of page `_0` of the PDF, counted from 0.
+    /// To the top of page N of the PDF, counted from 0.
     Page(usize),
 }
 

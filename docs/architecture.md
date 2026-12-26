@@ -703,20 +703,20 @@ kitty opens as it does a link in text; in a band the cells move with the
 scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
 links of the document, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
-the order of the document, and the status line shows where a link goes. The
-links of a PDF's pages are stops too: they are taken from the layout's `Map`, as
-they come with the pages' pictures, and one inside the PDF goes to the top of
-its page. A reload clears the selection there. Links of a page that follow one
+the order of the document, and the status line shows where a link goes. Two
+rules are kept there, as they are how a terminal shows links: a link without an
+address is no stop, and links of one address that touch are one stop. The links
+of a PDF's pages are stops too: they are taken from the layout's `Map`, as they
+come with the pages' pictures, and one inside the PDF goes to the top of its
+page. A reload clears the selection there. Links of a page that follow one
 another, go to the same place and are on the same line or the next are one
-stop. Two
-rules are kept there, as they are how a terminal shows links: a link without
-an address is no stop, and links of one address that touch are one stop. A
-stop is shown where the layout places it (`Map::drawn`), which is the same for
-a link that wraps, so there is no `Rc` to identify it by, and a stop no line
-shows, such as a link in a heading drawn as an image, is not there to select.
-A link in a part the layout has not laid out yet is a stop without a line, in
-its place in the order, until it is laid out (an animation there is not, as it
-takes its key from its lines). The selected stop is a range kept with its
+stop. A stop is shown where the layout places it (`Map::drawn`), which is the
+same for a link that wraps, so there is no `Rc` to identify it by, and a stop
+no line shows, such as a link in a heading drawn as an image, is not there to
+select. A link in a part the layout has not laid out yet is a stop without a
+line, in its place in the order, until it is laid out (an animation there is
+not, as it takes its key from its lines). The selected stop is a range kept
+with its
 version, so it stays the same after a reload, a resize or `M`; it is drawn in
 reverse video in text and with a frame in a page by the layout, as a
 highlight. Tab also reaches a stop in a band scrolled out of view, and scrolls

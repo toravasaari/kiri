@@ -50,8 +50,8 @@ impl Map {
             let Within::Link { number, .. } = shown.lo.within else {
                 return None;
             };
-            // A link on several lines has a stretch for each, one after
-            // another.
+            // A link on several lines has a stretch for each, and `texts` is
+            // sorted, so they are one after another: the first is taken.
             if last.replace(&shown.lo) == Some(&shown.lo) {
                 return None;
             }

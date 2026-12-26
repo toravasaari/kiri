@@ -35,15 +35,16 @@
 //!
 //! After the frame, its width and its colour, come the number of pieces and
 //! the left, top, right and bottom of each in points of the page as it is
-//! drawn. An address goes on to the end of the line, and has no control
-//! characters.
+//! drawn. An address goes on to the end of the line, and is one that
+//! [`takes_address`](crate::typeset::images::page_links::takes_address)
+//! takes: of the web or of mail, not too long, with no control characters.
 //!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
 //! taller than it allows, or a length that is not the pixels' is refused. The
 //! links that come are checked again as they are read: their numbers and
 //! lengths against the limits of [`page_links`](crate::typeset::images::page_links),
-//! and their addresses against its rule for one.
+//! and their addresses against that rule.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
