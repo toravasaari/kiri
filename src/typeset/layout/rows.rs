@@ -26,7 +26,7 @@ use crate::typeset::layout::table::{CellText, Content, Heights, Part, Wants, dra
 use crate::typeset::layout::{Cells, stamp, with_margin};
 use crate::typeset::model::Inline;
 use crate::typeset::model::Table;
-use crate::typeset::source_rows::{SourceRows, cell};
+use crate::typeset::source_rows::{SourceRows, cell as made};
 use crate::typeset::stretch;
 use crate::typeset::stretch::Rows;
 use crate::typeset::style::{Line, Measured, Span, Style};
@@ -202,7 +202,11 @@ impl Cells<'_> {
                 let last = source.columns().saturating_sub(1);
                 let rows = stretch.from + 1..stretch.end + 1;
                 source.texts(rows, |_, column, cell| {
-                    counts.push(heights.cell(column, CellText::Text(cell)));
+                    let text = match layout.marks_cell(cell) {
+                        true => CellText::Spans(layout.cell_spans(&made(cell), &Style::default())),
+                        false => CellText::Text(cell),
+                    };
+                    counts.push(heights.cell(column, text));
                     if column == last {
                         end_row(&mut counts, last + 1);
                     }
@@ -217,10 +221,12 @@ impl Cells<'_> {
                         stretch.rows(),
                         first,
                         |_, inlines, _, _| match &inlines {
-                            Cow::Borrowed(inlines) if let Some(text) = plain(inlines) => {
+                            Cow::Borrowed(inlines) if let Some(text) = layout.plain(inlines) => {
                                 CellText::Text(text)
                             }
-                            inlines => CellText::Spans(layout.spans(inlines, &Style::default())),
+                            inlines => {
+                                CellText::Spans(layout.cell_spans(inlines, &Style::default()))
+                            }
                         },
                     );
                 let body = grid.rows.into_iter().skip(usize::from(grid.header_row));
@@ -262,16 +268,6 @@ enum Ask<'t> {
     /// The text, and whether the cell is in the header.
     Plain(&'t str, bool),
     Laid(Content),
-}
-
-/// The text of a cell that is only that, plain: no inline but a text, or
-/// none.
-fn plain(cell: &[Inline]) -> Option<&str> {
-    match cell {
-        [] => Some(""),
-        [Inline::Text(text)] => Some(text),
-        _ => None,
-    }
 }
 
 impl Cells<'_> {
@@ -342,10 +338,10 @@ impl Layout<'_> {
         let grid = table_grid(table, |_, inlines, header, _| {
             let style = if header { &header_style } else { &body_style };
             match &inlines {
-                Cow::Borrowed(inlines) if let Some(text) = plain(inlines) => {
+                Cow::Borrowed(inlines) if let Some(text) = self.plain(inlines) => {
                     Ask::Plain(text, header)
                 }
-                inlines => Ask::Laid(Content::Text(self.spans(inlines, style))),
+                inlines => Ask::Laid(Content::Text(self.cell_spans(inlines, style))),
             }
         });
         let mut wants = Wants::new(grid.columns().max(table.alignments.len()));
@@ -358,7 +354,7 @@ impl Layout<'_> {
                     "" => Vec::new(),
                     text => vec![Inline::Text(text.to_owned())],
                 };
-                Content::Text(self.spans(&inlines, styled(header)))
+                Content::Text(self.cell_spans(&inlines, styled(header)))
             }
             Ask::Laid(content) => content,
         };
@@ -400,16 +396,31 @@ impl Layout<'_> {
                 0 => &header_style,
                 _ => &body_style,
             };
-            wants.add_text(column, text, || self.spans(&cell(text), style));
+            let spans = || self.cell_spans(&made(text), style);
+            match self.marks_cell(text) {
+                true => wants.add(column, &Cell::from(spans())),
+                false => wants.add_text(column, text, spans),
+            }
         });
         self.cursor.set(cursor);
     }
 
-    /// The spans the layout makes of `inlines` in `style`.
-    fn spans(&self, inlines: &[Inline], style: &Style) -> Vec<Span> {
+    /// The text of a cell that is only that, plain: no inline but a text, or
+    /// none, and no character in it that is marked.
+    fn plain<'t>(&self, cell: &'t [Inline]) -> Option<&'t str> {
+        match cell {
+            [] => Some(""),
+            [Inline::Text(text)] => (!self.marks_cell(text)).then_some(text),
+            _ => None,
+        }
+    }
+
+    /// The spans the layout makes of `inlines`, all of a text of a cell, in
+    /// `style`, with its hidden characters marked.
+    pub(super) fn cell_spans(&self, inlines: &[Inline], style: &Style) -> Vec<Span> {
         let mut spans = Vec::new();
         self.inlines(inlines, style, &mut spans);
-        spans
+        self.marked_text(spans)
     }
 }
 
@@ -465,6 +476,10 @@ mod tests {
         "ｱ",
         "\u{7f}",
         "a\u{1b}[31mb",
+        "a\u{e0041}b \u{e0042}\u{e0043}",
+        "\u{e0041}\u{e0042}",
+        "\u{202e}abc\u{202c} d\u{2069}",
+        "\u{e0041}\u{202e}\u{e0042}日\u{fe0f}\u{fe0f}本",
     ];
 
     /// A CSV of `rows` rows of `columns` columns of `FIELDS`, some short and

@@ -574,6 +574,36 @@ fn without_a_warning_colour_turned_inline_code_is_the_pages_colour_on_the_texts(
     assert_eq!(colors, (Some(look.page), Some(look.text)));
 }
 
+#[test]
+fn the_cells_of_a_table_are_marked_in_the_page_and_in_a_band() {
+    use {Bidi::*, HiddenCharacters::*};
+    // Wrapped in the page, and wider than it in a band that scrolls.
+    let row = |first: &str, other: &str| format!("| {first} |{}\n", other.repeat(40));
+    let source = [
+        row("a\u{E0041}b", " h |"),
+        row("---", "---|"),
+        row("c\u{202E}d", " wide |"),
+    ]
+    .concat();
+    for (settings, header, cell) in [
+        ((Mark, On), "a▯b", "c\u{202E}d"),
+        ((Mark, Off), "a▯b", "c▯d"),
+        ((Keep, On), "a\u{E0041}b", "c\u{202E}d"),
+        ((Keep, Off), "a\u{E0041}b", "cd"),
+    ] {
+        for wide in [Wide::Wrap, Wide::Scroll] {
+            let mut inputs = with(kitty(80), settings);
+            inputs.reading = Some(Reading {
+                wide,
+                ..Reading::fixture()
+            });
+            let shown = all_texts(&source, &inputs);
+            assert!(shown.contains(&header.to_owned()), "{settings:?} {shown:?}");
+            assert!(shown.contains(&cell.to_owned()), "{settings:?} {shown:?}");
+        }
+    }
+}
+
 /// The rule of the highlight, whatever lies under it and whatever the
 /// colours are: a mark can be read on its own background, and turned text
 /// does not look like the same text when it is not turned.

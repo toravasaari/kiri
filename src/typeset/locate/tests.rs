@@ -1604,6 +1604,64 @@ fn a_search_finds_a_marked_character_of_running_text() {
 }
 
 #[test]
+fn a_search_finds_a_marked_character_in_a_cell_of_a_table() {
+    use crate::typeset::inputs::Bidi;
+    use crate::typeset::parse::csv::{self, Separator};
+    let markdown = "| a\u{E0041}b | c |\n|---|---|\n| one tw\u{202E}o | `th\u{200B}ree` |\n";
+    let csv_source = "a\u{E0041}b,c\none tw\u{202E}o,th\u{200B}ree\n";
+    let html = "<table><tr><th>a\u{E0041}b</th></tr><tr><td>one tw\u{202E}o</td></tr>\
+                <tr><td>th\u{200B}ree</td></tr></table>\n";
+    let documents = [
+        ("markdown", parse(markdown)),
+        ("csv", csv::parse(csv_source, Separator::Comma).unwrap()),
+        ("html", parse(html)),
+    ];
+    for (what, document) in &documents {
+        let texts = DocumentText::new([document]);
+        // In a box, and stacked.
+        let engines = [
+            Engine::Text(40),
+            Engine::Text(12),
+            Engine::Reading(60, Wide::Wrap),
+        ];
+        for engine in engines {
+            let inputs = Inputs {
+                bidi: Bidi::Off,
+                ..inputs(engine, FrontMatterStyle::Hide)
+            };
+            let stream = content(Content::Document(document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            for term in [
+                "\u{E0041}",
+                "\u{202E}",
+                "a\u{E0041}b",
+                "tw\u{202E}o",
+                "h\u{200B}r",
+            ] {
+                let found = texts.find(term, false);
+                assert_eq!(found.len(), 1, "{what}: {term:?}");
+                assert_eq!(texts.text(&found[0]), term);
+                let parts = map.locate(&stream.lines, &found[0]).unwrap_or_default();
+                assert!(!parts.is_empty(), "{what} {engine:?}: {term:?}");
+                // A blank of no width is marked in inline code only.
+                let marked = *what == "markdown" || !term.contains('\u{200B}');
+                if let Engine::Text(_) = engine
+                    && marked
+                {
+                    let line =
+                        &stream.lines[map.start(&parts[0].piece).unwrap() + parts[0].rows.start];
+                    let shown = crate::typeset::style::text(&line.spans);
+                    assert!(
+                        shown.contains('▯'),
+                        "{what} {engine:?}: {term:?}: {shown:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn an_empty_line_of_code_has_rows_of_its_own() {
     use crate::typeset::parse::file;
     let mut cases = with_empty_lines();

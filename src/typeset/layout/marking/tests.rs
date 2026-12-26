@@ -570,6 +570,9 @@ fn lines_break_at_marks_in_text_kept_whole_as_at_a_letter() {
     }
 }
 
+/// The hidden characters in the cells of tables.
+mod tables;
+
 /// The rule of the highlight, whatever lies under it and whatever the
 /// colours are: a mark can be read on its own background, and turned text
 /// does not look like the same text when it is not turned.
@@ -583,7 +586,7 @@ mod rule {
     use crate::typeset::theme::{CodeBackground, MarkTheme};
 
     /// What lies under the text, with the text where `@` is.
-    const UNDER: [&str; 9] = [
+    const UNDER: [&str; 10] = [
         "a @ d",
         "a `@` d",
         "a <kbd>@</kbd> d",
@@ -593,6 +596,7 @@ mod rule {
         "> [!WARNING]\n> a @ `d`",
         "> [!NOTE]\n> <mark>a @ d</mark>",
         "```\na @ d\n```",
+        "| a |\n|---|\n| b @ d |",
     ];
 
     fn rgb() -> impl Strategy<Value = Color> {

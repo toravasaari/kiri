@@ -250,7 +250,13 @@ impl Marking {
     /// Whether `text`, all of a paragraph or of a line of code, is shown in
     /// another way than it is written.
     pub fn changes(self, text: &str, place: Place<'_>, starts_file: bool) -> bool {
-        !self.cuts(text, place, starts_file).is_empty()
+        !text.is_ascii() && !self.cuts(text, place, starts_file).is_empty()
+    }
+
+    /// Whether `text`, all of a paragraph or of a cell of a table and with no
+    /// inline code in it, is shown in another way than it is written.
+    pub fn changes_text(self, text: &str) -> bool {
+        self.changes(text, Place::Text { code: &[] }, false)
     }
 
     /// Whether `line`, a line of code, is shown in another way than it is

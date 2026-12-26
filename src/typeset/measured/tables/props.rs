@@ -52,6 +52,12 @@ const FIELDS: &[&str] = &[
     "❤\u{fe0f}",
     "ｱ",
     "\u{7f}",
+    "a\u{e0041}b",
+    "\u{e0041}\u{e0042}",
+    "\u{202e}abc\u{202c}d",
+    "\u{202e}",
+    "\u{e0041}\u{202e}\u{e0042}日\u{fe0f}\u{fe0f}本",
+    "long\u{e0041}word\u{2067}without\u{e0041}spaces\u{2069}123",
 ];
 
 /// A field of up to three pieces of `FIELDS`, quoted when one of them is.

@@ -5,8 +5,9 @@
 //! text (`text.rs`) only when asked for.
 //!
 //! `ColumnTexts` is what the fields of each column are: the cells of the widest
-//! and of its longest word, and the rows with a tab or another control. The
-//! pager's layout chooses the widths of a long CSV's columns from it.
+//! and of its longest word, and the rows with a tab, another control or a
+//! character that turns or hides text. The pager's layout chooses the widths of
+//! a long CSV's columns from it.
 //! `Separator` is the one that splits the fields. The CSV parser
 //! (`src/typeset/parse/csv.rs`) finds the starts and, in the same pass, the
 //! column texts, and builds one, so the model and the text use no parser
@@ -22,6 +23,7 @@ use std::sync::Arc;
 use csv::{Reader, ReaderBuilder, StringRecord};
 use unicode_width::UnicodeWidthStr;
 
+use crate::typeset::hidden::{self, Place};
 use crate::typeset::model::Inline;
 
 #[cfg(test)]
@@ -95,8 +97,9 @@ pub struct ColumnTexts {
     pub widest: Vec<usize>,
     pub word: Vec<usize>,
     /// The rows, the header's 0, with a field that holds a tab or another
-    /// control character, which a span shows otherwise, and the columns of
-    /// such fields.
+    /// control character, which a span shows otherwise, or characters that
+    /// turn or hide text, which the layout may mark, and the columns of such
+    /// fields.
     pub other: Vec<usize>,
     pub other_columns: Vec<usize>,
 }
@@ -127,6 +130,10 @@ impl ColumnTexts {
             false => std::str::from_utf8(field)
                 .ok()
                 .filter(|text| !text.chars().any(char::is_control))
+                .filter(|text| {
+                    let marks = hidden::marks(text, Place::Text { code: &[] }, false);
+                    marks.replaced.is_empty()
+                })
                 .map(|text| {
                     (
                         text.width(),

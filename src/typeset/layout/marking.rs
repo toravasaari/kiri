@@ -44,6 +44,12 @@ impl Piece for Span {
     }
 }
 
+/// Whether `span` is the mark in the place of hidden characters, not a sign
+/// like it that the document has.
+pub(super) fn is_mark(span: &Span) -> bool {
+    span.text == MARK && span.origins.iter().all(|origin| !origin.exact)
+}
+
 impl Layout<'_> {
     /// `spans`, which are one line of code, highlighted or not, with its
     /// hidden characters marked. `starts_file` says that the line is the first
@@ -79,6 +85,13 @@ impl Layout<'_> {
             }
             None => spans,
         }
+    }
+
+    /// Whether `text`, all of the text of a cell of a table, is drawn with a
+    /// mark or a highlight or without some of its characters, so that it is
+    /// not counted as the plain text that it is.
+    pub(super) fn marks_cell(&self, text: &str) -> bool {
+        (self.marking).is_some_and(|marking| marking.changes_text(text))
     }
 
     /// `spans`, which are a line of source shown outside a code block, such
