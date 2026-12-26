@@ -278,30 +278,38 @@ impl Links {
     /// holds its start.
     fn position(&self, edition: &Edition, all: &[Placed]) -> Option<usize> {
         let range = self.selected.as_ref()?.get(edition)?;
-        (all.iter().position(|placed| placed.stop.range == *range)).or_else(|| {
-            let holds = |placed: &Placed| {
-                placed.stop.range.start <= range.start && range.start < placed.stop.range.end
-            };
-            all.iter().position(holds)
-        })
+        chosen(range, all, |placed| &placed.stop)
+            .next()
+            .map(|(at, _)| at)
     }
 
     /// [`Links::selected`] among `stops` with their lines looked for, where
     /// only the selected one's are looked for.
     pub fn selected_of(&self, edition: &Edition, stops: Vec<Stop>, seen: Seen) -> Option<Placed> {
         let range = self.selected.as_ref()?.get(edition)?;
-        let exact = stops.iter().filter(|stop| stop.range == *range);
-        let holding = (stops.iter())
-            .filter(|stop| stop.range.start <= range.start && range.start < stop.range.end);
-        exact
-            .chain(holding)
-            .find_map(|stop| place(stop.clone(), seen))
+        chosen(range, &stops, |stop| stop).find_map(|(_, stop)| place(stop.clone(), seen))
     }
 
     /// The selected stop among `all`, when it is one.
     pub fn selected<'a>(&self, edition: &Edition, all: &'a [Placed]) -> Option<&'a Placed> {
         self.position(edition, all).map(|at| &all[at])
     }
+}
+
+/// The items whose stop is the one selected as `range`, each with its place
+/// in `items`: first those of exactly that range, then those whose range
+/// holds its start.
+fn chosen<'a, T>(
+    range: &'a Range<Pos>,
+    items: &'a [T],
+    stop: impl Fn(&T) -> &Stop + Copy + 'a,
+) -> impl Iterator<Item = (usize, &'a T)> + 'a {
+    let exact = (items.iter().enumerate()).filter(move |(_, item)| stop(item).range == *range);
+    let holding = (items.iter().enumerate()).filter(move |(_, item)| {
+        let held = &stop(item).range;
+        held.start <= range.start && range.start < held.end
+    });
+    exact.chain(holding)
 }
 
 #[cfg(test)]

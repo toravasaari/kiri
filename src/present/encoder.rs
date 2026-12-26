@@ -851,8 +851,8 @@ fn as_sent(
 }
 
 /// What a still's pixels come to when they are done: [`as_sent`], and the
-/// identity they are sent under, from `run` too. The loop ends [`Scaled::new`] with it, and
-/// [`still`] makes the lane's stills with it.
+/// identity they are sent under, from `run` too. The loop ends
+/// [`Scaled::new`] with it, and [`still`] makes the lane's stills with it.
 fn seal(
     pixels: RgbaImage,
     size: Size,
