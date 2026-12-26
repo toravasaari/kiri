@@ -249,13 +249,17 @@ fn each_list_option_conflicts_with_the_other_options() {
         );
         for other in others {
             let dir = Scratch::new("list-conflicts");
-            let out = command(&dir).arg(list).args(&other).output().unwrap();
-            let stderr = text(&out.stderr);
-            assert_eq!(out.status.code(), Some(2), "{list} {other:?}: {stderr}");
-            assert!(
-                stderr.contains("cannot be used with"),
-                "{list} {other:?}: {stderr}"
-            );
+            // In both orders: the list first, and the other arguments first.
+            let mut forward = vec![list];
+            forward.extend(other.iter().copied());
+            let mut backward: Vec<&str> = other.clone();
+            backward.push(list);
+            for args in [forward, backward] {
+                let out = command(&dir).args(&args).output().unwrap();
+                let stderr = text(&out.stderr);
+                assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+                assert!(stderr.contains("cannot be used with"), "{args:?}: {stderr}");
+            }
         }
     }
 }

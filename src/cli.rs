@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
-use clap::{Command, Parser, ValueEnum};
+use clap::{ArgGroup, Command, Parser, ValueEnum};
 use clap_complete::Shell as BuiltIn;
 use kiri::config::{
     FrontMatter, ImageBudget, ImageMemory, Megabytes, Named, Options, Origin, Passthrough, Setting,
@@ -41,7 +41,15 @@ use kiri::typeset::reading::page::Wide;
     after_help = "Images and diagrams are drawn only in terminals that support \
                   kitty's graphics protocol with Unicode placeholders, such as \
                   kitty 0.28 or later and Ghostty 1.0 or later; elsewhere images \
-                  show their alt text and diagrams their code."
+                  show their alt text and diagrams their code.",
+    // The --list- options show no file and no other report, and one list
+    // at a time.
+    group(
+        ArgGroup::new("list")
+            .multiple(false)
+            .args(["list_emojis", "list_code_themes", "list_formats", "list_languages"])
+            .conflicts_with_all(["files", "format", "doctor", "raw", "completions"])
+    )
 )]
 pub struct Cli {
     /// Markdown, text, CSV or TSV, an image, a Mermaid diagram, or a directory
@@ -62,42 +70,42 @@ pub struct Cli {
     ///
     /// The report also shows which settings kiri uses. It is Markdown when
     /// written to a file.
-    #[arg(long, conflicts_with_all = ["files", "format"])]
+    #[arg(long, conflicts_with_all = ["files", "format", "list"])]
     pub doctor: bool,
 
     /// List the emoji shortcodes, such as :smile:
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// emoji.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_code_themes", "list_formats", "list_languages"])]
+    #[arg(long)]
     pub list_emojis: bool,
 
     /// List the code block themes, for code_theme_dark and code_theme_light
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// theme, with dark or light after it.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis", "list_formats", "list_languages"])]
+    #[arg(long)]
     pub list_code_themes: bool,
 
     /// List the values of --format
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// format, with its phrase after it.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis", "list_code_themes", "list_languages"])]
+    #[arg(long)]
     pub list_formats: bool,
 
     /// List the languages of code blocks, with their names
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// language, with its names and file extensions after it.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor", "raw", "completions", "list_emojis", "list_code_themes", "list_formats"])]
+    #[arg(long)]
     pub list_languages: bool,
 
     /// Write the shell completion script to standard output
     ///
     /// Install it for bash with eval "$(kiri --completions bash)" in
     /// ~/.bashrc, or save it as a file in the shell's completion directory.
-    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw", "list_emojis", "list_code_themes", "list_formats", "list_languages"])]
+    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw", "list"])]
     pub completions: Option<Completions>,
 
     /// With --doctor: the report as Markdown, also in a terminal
