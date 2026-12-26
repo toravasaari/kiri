@@ -368,3 +368,44 @@ fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
         assert!(loads.asking(&pdf::outline_key(1)), "not asked for");
     });
 }
+
+#[test]
+fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
+    use crate::load::jobs::{Answer, Loaded};
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::workers::PdfWorkers;
+
+    let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
+    sim.with_files(|files, caps| {
+        let worker = || {
+            let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+            let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+            Share::fake(source, "true", rules).expect("a handle")
+        };
+        files.pdf = [(0, worker()), (1, worker())]
+            .into_iter()
+            .collect::<PdfWorkers>();
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let mut images = crate::images::Images::new();
+        let job = |document| crate::session::sources::Reread {
+            document,
+            ..doc_pdf()
+        };
+        for document in [0, 1] {
+            files.reread(&job(document), None, &mut images, &mut loads, caps);
+        }
+        let (older, newer) = (runner.take().1, runner.take().1);
+        let open = |why: &str| {
+            let reopened: Reopened = Err(why.to_owned());
+            Ok(Loaded::Answer(Answer::new(reopened)))
+        };
+        older.come_as(open("the older"));
+        assert!(!files.answer_came(&mut loads), "the older answer is taken");
+        newer.come_as(open("the newer"));
+        assert!(files.answer_came(&mut loads));
+        let (_, reloaded) = files.answered(&job(1), None, &mut images, &mut loads, caps);
+        assert!(matches!(&reloaded, Reloaded::Failed(why) if why == "the newer"));
+    });
+}

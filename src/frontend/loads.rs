@@ -733,8 +733,11 @@ impl PlatformFiles<'_> {
                         .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
                     Err(error) => Err(error.to_string()),
                 };
-                let look = self.opening.remove(&document).flatten();
-                self.opened.insert(document, (look, opened));
+                // The open of a reread that a newer one took the place of is
+                // nobody's.
+                if let Some(look) = self.opening.remove(&document) {
+                    self.opened.insert(document, (look, opened));
+                }
             } else if pdf::is_outline(&answered.key) {
                 let read = answered.answer.ok();
                 let read = read.and_then(|answer| answer.get::<Bookmarks>().cloned());
