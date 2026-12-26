@@ -408,8 +408,8 @@ fn printed_pages_have_the_frames_of_the_setting() {
         fine(&ran);
         ran.out
     };
-    let framed = r"LINKS 30 1\n3:ff0000 1 10 10 90 30 page 2\n";
-    let bare = r"LINKS 23 1\n- 1 10 10 90 30 page 2\n";
+    let framed = r"LINKS 32 1\n3:ff0000 1 10 10 90 30 page 2 0\n";
+    let bare = r"LINKS 25 1\n- 1 10 10 90 30 page 2 0\n";
     let off = printed(LinkMarks::Off, framed);
     assert_eq!(off, printed(LinkMarks::Off, bare));
     assert_eq!(off, printed(LinkMarks::Document, bare));

@@ -538,7 +538,7 @@ mod tests {
     fn a_page_job_is_drawn_by_the_handle_of_its_context() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();
-        let linked = format!(r"printf 'LINKS 19 1\n- 1 1 2 3 4 page 2\n'; {DRAW}");
+        let linked = format!(r"printf 'LINKS 21 1\n- 1 1 2 3 4 page 2 0\n'; {DRAW}");
         let worker = page_worker(&linked);
         let job = Job::page(3, 8, Some(worker.clone()));
         threads.run(vec![queued(job, 7)], &sender);
