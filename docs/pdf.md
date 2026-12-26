@@ -204,7 +204,7 @@ the PDF. The pager keeps the other three.
 | CPU time | 10 seconds for each page, and for opening | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Time on the clock | 10 seconds to open, 30 for a page | The pager ends the worker |
+| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
 
