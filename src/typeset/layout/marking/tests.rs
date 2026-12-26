@@ -229,3 +229,30 @@ fn the_message_below_a_whole_file_starts_and_wraps_where_its_code_does() {
         }
     }
 }
+
+#[test]
+fn the_language_label_is_marked_as_code_and_has_no_message_of_its_own() {
+    use {Bidi::*, HiddenCharacters::*};
+    let source = "```js\u{202E}\u{200B}x\nlet a = 1;\n```\n";
+    for (hidden_characters, bidi, label) in [
+        (Mark, On, "js\u{202E}▯x"),
+        (Mark, Off, "js▯▯x"),
+        (Keep, On, "js\u{202E}\u{200B}x"),
+        (Keep, Off, "js\u{200B}x"),
+    ] {
+        let inputs = Inputs {
+            hidden_characters,
+            bidi,
+            ..inputs()
+        };
+        let lines = layout(&parse(source), &inputs);
+        assert_eq!(texts(&lines), [label, "let a = 1;"]);
+        // The label's row is as wide as the box.
+        let widths: Vec<usize> = (lines.iter())
+            .map(|line| crate::typeset::wrap::width(&line.spans))
+            .collect();
+        assert!(widths.iter().all(|width| *width == widths[1]), "{widths:?}");
+        let marks = those(&lines[0].spans, |span| span.style.bg == Some(WARNING));
+        assert_eq!(marks.chars().count(), label.matches('▯').count());
+    }
+}

@@ -120,6 +120,40 @@ fn each_pair_of_the_two_settings_draws_code_its_own_way() {
 }
 
 #[test]
+fn the_language_label_is_marked_as_code_and_has_no_message_of_its_own() {
+    use {Bidi::*, HiddenCharacters::*};
+    // A label over a block that stands in the page, and one over a band.
+    for code in ["let a = 1;".to_owned(), "word ".repeat(60)] {
+        let source = format!("```js\u{202E}\u{200B}x\n{code}\n```\n");
+        for (settings, label, marked) in [
+            ((Mark, On), "js\u{202E}▯x", vec!["\u{202E}", "▯", "x"]),
+            ((Mark, Off), "js▯▯x", vec!["▯", "▯"]),
+            ((Keep, On), "js\u{202E}\u{200B}x", vec![]),
+            ((Keep, Off), "js\u{200B}x", vec![]),
+        ] {
+            let mut inputs = with(kitty(80), settings);
+            inputs.reading = Some(Reading {
+                wide: Wide::Scroll,
+                ..Reading::fixture()
+            });
+            let pages = pages(&source, &inputs);
+            let parts = |paragraph: &Paragraph| {
+                let marked: Vec<String> = (paragraph.backgrounds().iter())
+                    .map(|(range, _)| paragraph.text()[range.clone()].to_owned())
+                    .collect();
+                (paragraph.text().to_owned(), marked)
+            };
+            let mut all = texts(&pages[0], parts);
+            all.extend((pages[0].page.bands.iter()).filter_map(|band| band.label_as(parts)));
+            assert_eq!(all.len(), 2, "{all:?}");
+            let found = all.iter().find(|(text, _)| text.starts_with("js"));
+            let marked = marked.into_iter().map(str::to_owned).collect();
+            assert_eq!(found, Some(&(label.to_owned(), marked)), "{settings:?}");
+        }
+    }
+}
+
+#[test]
 fn a_mark_is_a_box_in_the_warnings_colour_with_the_panels_in_it() {
     let source = "```\na\u{200B}b\n```\n";
     assert_eq!(

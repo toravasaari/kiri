@@ -343,6 +343,12 @@ struct Label {
 }
 
 impl Band {
+    /// What `of` makes of its label, when it has one.
+    #[cfg(test)]
+    pub(super) fn label_as<T>(&self, of: impl Fn(&Paragraph) -> T) -> Option<T> {
+        self.label.as_ref().map(|label| of(&label.paragraph))
+    }
+
     /// The furthest it scrolls, in pixels.
     pub fn most(&self) -> f32 {
         (self.width - self.visible).max(0.0)

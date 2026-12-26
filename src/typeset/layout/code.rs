@@ -252,9 +252,9 @@ impl Layout<'_> {
     }
 
     /// The top padding line of a code block `width` cells wide, with
-    /// `language` at its right end, one cell from the edge as the code is
-    /// at the left. `None` when the name does not fit with a cell on each
-    /// side.
+    /// `language`, its hidden characters marked as in code, at its right end,
+    /// one cell from the edge as the code is at the left. `None` when the
+    /// name does not fit with a cell on each side.
     fn language_label(
         &self,
         language: &str,
@@ -275,14 +275,16 @@ impl Layout<'_> {
             },
             ..background.clone()
         };
-        let name = [Span::new(language, label.clone())];
+        let name = self.marked_code(vec![Span::new(language, label)], false);
         let used = wrap::width(&name) + 2;
         if used > width {
             return None;
         }
         let mut spans = Vec::new();
         push(&mut spans, &" ".repeat(width - used + 1), &background);
-        push(&mut spans, language, &label);
+        for part in &name {
+            push(&mut spans, &part.text, &part.style);
+        }
         push(&mut spans, " ", &background);
         Some(Line::new(spans))
     }

@@ -401,10 +401,7 @@ impl Flow<'_> {
         from: Option<&highlight::Saved>,
     ) -> (Vec<Run>, Option<highlight::Saved>, Option<LastRow>) {
         let (code, offset) = (&source.code[bytes.clone()], bytes.start);
-        let ground = Ground {
-            color: self.look.code_block.unwrap_or(self.look.page),
-            text: self.look.code_text,
-        };
+        let ground = self.ground(self.look.code_text);
         let mut runs = Vec::new();
         let rows = code_rows(code, self.cursor.get().text(), offset);
         let (coloured, after) = self.highlight.lines_from(source.language, code, from);
@@ -451,11 +448,20 @@ impl Flow<'_> {
         (runs, after, last)
     }
 
+    /// What the text of a code block in the colour `text` stands on.
+    fn ground(&self, text: Brush) -> Ground {
+        Ground {
+            color: self.look.code_block.unwrap_or(self.look.page),
+            text,
+        }
+    }
+
     /// The language label of a code block `block_width` pixels wide whose
-    /// box starts at `top`, in the padding above the code, in one line of its
-    /// own height, so that a long first line never runs under it. A band
-    /// draws it at its own corner, whatever the offset, and not scrolled with
-    /// the code: it is given back then.
+    /// box starts at `top`, its hidden characters marked as in code, in the
+    /// padding above the code, in one line of its own height, so that a long
+    /// first line never runs under it. A band draws it at its own corner,
+    /// whatever the offset, and not scrolled with the code: it is given back
+    /// then.
     fn label(
         &mut self,
         language: &str,
@@ -471,7 +477,8 @@ impl Flow<'_> {
             color,
             ..text::Look::PLAIN
         };
-        let label = text::lay_out(self.fonts, &[Run::new(language)], &style, block_width);
+        let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
+        let label = text::lay_out(self.fonts, &runs, &style, block_width);
         let label_y = top + ((padding - label.height()) / 2.0).max(0.0);
         if banded {
             return Some(Label {
