@@ -216,3 +216,17 @@ fn the_colours_go_on_from_the_file_laid_out_again() {
     worked(&mut laid, content, &inputs, Duration::ZERO);
     assert!(coloured(&mut laid));
 }
+
+/// A file laid out again has the whole time for colours, as a new layout has,
+/// though the layout had used its own.
+#[test]
+fn the_time_for_colours_starts_again() {
+    let (files, inputs) = (code(), inputs());
+    let content = Content::Files(&files);
+    let mut laid = driver::laid_measured(content, 0, &inputs);
+    worked(&mut laid, content, &inputs, Duration::from_secs(1));
+    assert!(!coloured(&mut laid));
+    laid.lay_again(content, &inputs, [1], |_| usize::MAX);
+    worked(&mut laid, content, &inputs, Duration::ZERO);
+    assert!(coloured(&mut laid));
+}

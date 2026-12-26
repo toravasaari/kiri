@@ -22,6 +22,7 @@
 //! goes on from there: the files after it are laid out again too.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use crate::typeset::driver::{Content, Unit, add_unit, units};
 use crate::typeset::inputs::Inputs;
@@ -76,6 +77,8 @@ impl Laid {
             let new = (std::mem::replace(&mut progress.run, kept), new);
             put_in_place(progress, &shown, file, lines, (old, new));
         }
+        // As a new layout has, it has all its time for the colours.
+        progress.run.colours.spent = Duration::ZERO;
         self.remade();
         true
     }
