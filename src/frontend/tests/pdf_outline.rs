@@ -323,3 +323,31 @@ fn a_fold_past_the_first_slice_stays_when_the_pdf_is_read_again() {
     assert_eq!(bars(&ran).last().unwrap(), &last);
     assert_eq!(slices(&dir).len(), 6);
 }
+
+#[test]
+fn a_first_slice_that_ends_its_worker_is_not_asked_again() {
+    for toc in [Toc::On, Toc::Auto] {
+        let dir = Scratch::new("pdf-outline");
+        let sim = shown(120, &worker(&dir, "exit 1"))
+            .settings(move |settings| settings.toc = toc)
+            .keys(1000, "t")
+            .keys(2000, "t")
+            .keys(6000, "q");
+        let ran = run(sim);
+        assert_eq!(slices(&dir), ["outline 0"], "{toc:?}");
+        let last = ran.shown().last().unwrap().text();
+        assert!(last.contains("no headings to list"), "{last}");
+    }
+}
+
+#[test]
+fn a_pdf_read_again_asks_once_for_an_outline_that_ends_its_worker() {
+    let dir = Scratch::new("pdf-outline");
+    let sim = shown(120, &worker(&dir, "exit 1"))
+        .settings(|settings| settings.toc = Toc::On)
+        .write(900, "three-pages.pdf", "%PDF-1.4 written again")
+        .keys(1000, "r")
+        .keys(6000, "q");
+    run(sim);
+    assert_eq!(slices(&dir), ["outline 0", "outline 0"]);
+}

@@ -150,9 +150,9 @@ const UNREAD: Bookmarks = Bookmarks {
 
 /// The first slice of the outline of the PDF that `worker` has opened, for
 /// the first view in the pager, which waits for it. One that does not come in
-/// time, or that failed, is an outline of which nothing is read yet: the
-/// contents bar does not open by itself for it, so that the pages do not
-/// become narrower just after they are shown.
+/// time is an outline of which nothing is read yet: the contents bar does not
+/// open by itself for it, so that the pages do not become narrower just after
+/// they are shown.
 pub(super) fn first_outline(worker: &Share) -> Bookmarks {
     let (sender, receiver) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
@@ -164,13 +164,23 @@ pub(super) fn first_outline(worker: &Share) -> Bookmarks {
         drop(sender.send(read));
     });
     match receiver.recv_timeout(OUTLINE_WAIT) {
-        Ok(read) => read.unwrap_or(UNREAD),
+        Ok(read) => first_of(read),
         Err(_) => {
             // The pages may take the worker from it then.
             stop.store(true, Ordering::SeqCst);
             UNREAD
         }
     }
+}
+
+/// The outline whose first slice came to `read`. One that failed is taken for
+/// a document without an outline: the same slice would end the next worker
+/// too. One that was stopped has failed at nothing, and can be read yet.
+fn first_of(read: Result<Bookmarks, WorkerFailure>) -> Bookmarks {
+    read.unwrap_or_else(|why| match why {
+        WorkerFailure::Stopped => UNREAD,
+        _ => Bookmarks::default(),
+    })
 }
 
 /// The key of the work that reads a slice of the outline of the PDF, of which
@@ -280,7 +290,7 @@ pub(super) fn reopening(worker: Share) -> Ask {
         let opened = heard(&pages, stop).ok_or_else(stopped)?;
         let read = heard(&outline, stop).ok_or_else(stopped)?;
         let reopened: Reopened =
-            (opened.map_err(|why| open_failure(&why))).map(|pages| (pages, read.unwrap_or(UNREAD)));
+            (opened.map_err(|why| open_failure(&why))).map(|pages| (pages, first_of(read)));
         Ok(Answer::new(reopened))
     })
 }
