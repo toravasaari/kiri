@@ -247,6 +247,9 @@ fn assert_the_same(laid: &Laid, anew: &Laid, content: Content, what: &str) {
     for (file, header) in laid.blocks().headers() {
         assert_eq!(anew.blocks().headers().get(file), Some(header), "{what}");
     }
+    if laid.is_whole() {
+        assert_eq!(laid.blocks().headers(), anew.blocks().headers(), "{what}");
+    }
     let (map, other) = (laid.map(), anew.map());
     for line in 0..laid.len() {
         assert_eq!(map.first_on(line), other.first_on(line), "{what}: {line}");
