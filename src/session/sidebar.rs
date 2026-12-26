@@ -15,8 +15,9 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the entry's key. `Folds::start` folds, once, the
-//! entries that start folded. It is a field of `Sidebar`, kept for the
+//! sources have it and the entry's key. `Folds::follow` lets go of
+//! those that a new list has no more and folds, once, the entries that start
+//! folded. It is a field of `Sidebar`, kept for the
 //! session, so a file opened again keeps its folds, and pruned for the files
 //! of an edition that is made again.
 //!
@@ -223,10 +224,19 @@ impl Folds {
         }
     }
 
+    /// Makes the folds follow `contents`, new entries of the files called
+    /// `names` (by file number), as after a file was read again or more of
+    /// its outline came. A fold of the reader's stays until the reader opens
+    /// the entry, or a whole list of its file has no such entry.
+    pub(crate) fn follow(&mut self, names: &[String], contents: &Contents) {
+        self.keep(names, contents);
+        self.start(names, contents);
+    }
+
     /// Folds the entries of `contents` that start folded, each once for the
     /// session: one the reader has opened is not folded again when the
     /// document is read again. `names` are the files' by number.
-    pub(crate) fn start(&mut self, names: &[String], contents: &Contents) {
+    fn start(&mut self, names: &[String], contents: &Contents) {
         for entry in contents.entries().iter().filter(|entry| entry.folded) {
             let name = names.get(entry.file).map_or("", String::as_str);
             let started = self.started.entry(name.to_owned()).or_default();
@@ -239,8 +249,12 @@ impl Folds {
     /// Lets go of the folds of the headings that the files called `names`
     /// (by file number) no longer have in `contents`, as after a file was
     /// read again. The folds of files that are not among `names` are not
-    /// touched: they are of documents that are not shown now.
-    pub(crate) fn keep(&mut self, names: &[String], contents: &Contents) {
+    /// touched: they are of documents that are not shown now. A partial list
+    /// lets go of none: the entry may be in the part that is not read yet.
+    fn keep(&mut self, names: &[String], contents: &Contents) {
+        if contents.is_partial() {
+            return;
+        }
         self.folded.retain(|name, keys| {
             let files: Vec<usize> = (names.iter().enumerate())
                 .filter(|(_, other)| *other == name)
@@ -946,6 +960,9 @@ mod tests_coloured;
 
 #[cfg(test)]
 mod tests_files;
+
+#[cfg(test)]
+mod tests_folds;
 
 #[cfg(test)]
 mod tests_scrollbar;

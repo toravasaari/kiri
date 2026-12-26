@@ -593,13 +593,16 @@ fn given(level: u8, text: &str, page: Option<usize>) -> Given {
 
 #[test]
 fn a_given_entry_goes_to_its_page_or_nowhere_and_keeps_its_own_fold_start() {
-    let contents = Contents::listed([
-        given(0, "Top\tof\u{1b}it", Some(2)),
-        Given {
-            folded: true,
-            ..given(9, "Lost", None)
-        },
-    ]);
+    let contents = Contents::listed(
+        [
+            given(0, "Top\tof\u{1b}it", Some(2)),
+            Given {
+                folded: true,
+                ..given(9, "Lost", None)
+            },
+        ],
+        false,
+    );
     let [first, lost] = contents.entries() else {
         panic!("two entries");
     };
@@ -615,13 +618,16 @@ fn current_among_given_entries_is_the_last_of_those_on_the_latest_page_reached()
     // their order.
     let document = parse("p0\n\np1\n\np2\n");
     let laid = driver::laid(Content::Document(&document), &cells(60));
-    let contents = Contents::listed([
-        given(1, "Third", Some(2)),
-        given(1, "First", Some(0)),
-        given(1, "Nowhere", None),
-        given(1, "Third again", Some(2)),
-        given(1, "Second", Some(1)),
-    ]);
+    let contents = Contents::listed(
+        [
+            given(1, "Third", Some(2)),
+            given(1, "First", Some(0)),
+            given(1, "Nowhere", None),
+            given(1, "Third again", Some(2)),
+            given(1, "Second", Some(1)),
+        ],
+        false,
+    );
     let at = |page: usize| {
         let line = laid.line_of(&Pos::block(0, &[page])).unwrap();
         contents.current(laid.map(), line)
@@ -631,7 +637,7 @@ fn current_among_given_entries_is_the_last_of_those_on_the_latest_page_reached()
 
 /// The keys of `given` as entries.
 fn keys(given: Vec<Given>) -> Vec<String> {
-    let contents = Contents::listed(given);
+    let contents = Contents::listed(given, false);
     let keys = contents.entries().iter().map(|entry| entry.key.clone());
     keys.map(Option::unwrap).collect()
 }

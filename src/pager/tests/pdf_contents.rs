@@ -63,7 +63,7 @@ fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) ->
         folded: false,
     });
     let edition = driver.state.document_mut().edition.as_mut().unwrap();
-    edition.contents = Contents::listed(given);
+    edition.contents = Contents::listed(given, false);
     driver.state.sidebar.preview = preview;
     while driver.round().unwrap() {}
     drop(driver);

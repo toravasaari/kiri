@@ -86,6 +86,8 @@ pub struct Contents {
     /// The indexes of the entries that have a place, in the order of the
     /// places.
     order: Vec<usize>,
+    /// Whether the list goes on past these entries, which were not read.
+    partial: bool,
 }
 
 /// The contents of `files`, each a document and the name its header shows
@@ -153,7 +155,11 @@ pub fn contents<'a>(
     }
     // The headings are listed in the order of the documents.
     let order = (0..entries.len()).collect();
-    Contents { entries, order }
+    Contents {
+        entries,
+        order,
+        partial: false,
+    }
 }
 
 /// The key of a given entry made of `parts`: their hash, since the titles
@@ -182,8 +188,9 @@ impl Contents {
     /// The entries `given`, of a lone file, in the order they are given.
     /// Each is keyed by the titles that lead to it, so that its fold does not
     /// move to another entry when the list changes, and by a count for the
-    /// second and later of those with the same titles.
-    pub fn listed(given: impl IntoIterator<Item = Given>) -> Self {
+    /// second and later of those with the same titles. `partial` is whether
+    /// the list goes on past them.
+    pub fn listed(given: impl IntoIterator<Item = Given>, partial: bool) -> Self {
         let mut entries: Vec<Entry> = Vec::new();
         // The level and key of the entries that the next one may be under.
         let mut above: Vec<(u8, String)> = Vec::new();
@@ -217,7 +224,17 @@ impl Contents {
             .collect();
         // A stable sort: entries of one page stay as given.
         order.sort_by(|&a, &b| entries[a].start.cmp(&entries[b].start));
-        Self { entries, order }
+        Self {
+            entries,
+            order,
+            partial,
+        }
+    }
+
+    /// Whether the list goes on past the entries: an entry that is not among
+    /// them may still be in the document.
+    pub fn is_partial(&self) -> bool {
+        self.partial
     }
 
     pub fn entries(&self) -> &[Entry] {

@@ -147,35 +147,40 @@ fn an_entry_that_starts_folded_is_folded_once_and_stays_as_the_reader_left_it() 
         page: Some(0),
         folded,
     };
-    let contents = Contents::listed([
-        given(1, "Closed", true),
-        given(2, "Under", false),
-        given(1, "Open", false),
-        given(2, "Under", false),
-    ]);
+    let contents = Contents::listed(
+        [
+            given(1, "Closed", true),
+            given(2, "Under", false),
+            given(1, "Open", false),
+            given(2, "Under", false),
+        ],
+        false,
+    );
     let names = a_md();
     let mut folds = Folds::default();
     let folded = |folds: &Folds| -> Vec<bool> {
         let entries = contents.entries().iter();
         entries.map(|e| folds.is_folded("a.md", e)).collect()
     };
-    folds.start(&names, &contents);
+    folds.follow(&names, &contents);
     assert_eq!(folded(&folds), [true, false, false, false]);
     // Opened by the reader, it is not closed again, as at a reload.
     folds.fold("a.md", &contents.entries()[0], false);
-    folds.keep(&names, &contents);
-    folds.start(&names, &contents);
+    folds.follow(&names, &contents);
     assert_eq!(folded(&folds), [false, false, false, false]);
 }
 
 #[test]
 fn the_indent_of_deep_entries_stops_growing() {
-    let contents = Contents::listed((1..=20).map(|level| Given {
-        level,
-        text: "x".to_owned(),
-        page: Some(0),
-        folded: false,
-    }));
+    let contents = Contents::listed(
+        (1..=20).map(|level| Given {
+            level,
+            text: "x".to_owned(),
+            page: Some(0),
+            folded: false,
+        }),
+        false,
+    );
     let lines = rows(
         &contents,
         (&Folds::default(), &a_md()),
@@ -202,7 +207,7 @@ fn the_folds_of_headings_that_are_gone_are_dropped() {
         folds.fold("a.md", entry, true);
     }
     let after = contents_of("# One\n\n## Three\n\n## Four\n");
-    folds.keep(&["a.md".to_owned()], &after);
+    folds.follow(&["a.md".to_owned()], &after);
     let folded: Vec<bool> = after
         .entries()
         .iter()

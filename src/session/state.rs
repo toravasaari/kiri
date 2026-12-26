@@ -1863,8 +1863,7 @@ impl State {
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
-        self.sidebar.folds.keep(&new.names, &new.contents);
-        self.sidebar.folds.start(&new.names, &new.contents);
+        self.sidebar.folds.follow(&new.names, &new.contents);
         doc!(self).edition = Some(new);
     }
 
