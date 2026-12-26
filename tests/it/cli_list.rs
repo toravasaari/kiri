@@ -205,17 +205,27 @@ fn code_themes_are_one_line_each_with_dark_or_light() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     let stdout = text(&out.stdout);
     let lines: Vec<_> = stdout.lines().collect();
-    assert_eq!(lines.len(), 7, "{stdout}");
+    assert_eq!(lines.len(), 28, "{stdout}");
     for expected in [
         "base16-eighties.dark\tdark",
-        "base16-mocha.dark\tdark",
-        "base16-ocean.dark\tdark",
         "base16-ocean.light\tlight",
+        "GitHub\tlight",
         "InspiredGitHub\tlight",
+        "OneHalfDark\tdark",
+        "OneHalfLight\tlight",
         "Solarized (dark)\tdark",
         "Solarized (light)\tlight",
     ] {
         assert!(lines.contains(&expected), "{expected:?} missing: {stdout}");
+    }
+    // The four themes left out of the list are not offered.
+    for left_out in ["ansi", "base16", "base16-256", "DarkNeon"] {
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.split('\t').next() == Some(left_out)),
+            "{left_out} listed"
+        );
     }
     for line in lines {
         assert_eq!(line.split('\t').count(), 2, "{line:?}");

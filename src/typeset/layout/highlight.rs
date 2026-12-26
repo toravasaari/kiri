@@ -12,15 +12,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use syntect::highlighting::{
-    FontStyle, HighlightIterator, HighlightState, Style as SyntectStyle, ThemeSet,
+    FontStyle, HighlightIterator, HighlightState, Style as SyntectStyle, Theme,
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
+use two_face::theme::EmbeddedLazyThemeSet;
 
 mod languages;
 
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::style::{Span, Style, push};
+use crate::typeset::theme::CODE_THEMES;
 
 /// The contrast WCAG asks of text (level AA), which code tokens get.
 const READABLE: f64 = 4.5;
@@ -39,9 +41,23 @@ fn syntaxes() -> &'static SyntaxSet {
     SYNTAXES.get_or_init(two_face::syntax::extra_newlines)
 }
 
-fn themes() -> &'static ThemeSet {
-    static THEMES: OnceLock<ThemeSet> = OnceLock::new();
-    THEMES.get_or_init(ThemeSet::load_defaults)
+fn themes() -> &'static EmbeddedLazyThemeSet {
+    static THEMES: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
+    THEMES.get_or_init(two_face::theme::extra)
+}
+
+/// The bundled theme called `name`. Each theme is parsed the first time it is
+/// asked for, so a document pays only for the themes it uses. `None` unless
+/// `name` is one of `CODE_THEMES`.
+fn bundled_theme(name: &str) -> Option<&'static Theme> {
+    if !CODE_THEMES.contains(&name) {
+        return None;
+    }
+    let name = EmbeddedLazyThemeSet::theme_names()
+        .iter()
+        .copied()
+        .find(|theme| theme.as_name() == name)?;
+    Some(themes().get(name))
 }
 
 /// The grammar for a fence's language: the table's names first, then
@@ -140,7 +156,7 @@ impl Highlighter {
     /// colour is hard to read on the theme's background is made lighter or
     /// darker, in its own hue, until it reaches WCAG's contrast for text.
     pub fn new(language: Option<&str>, theme_name: &str) -> Option<Self> {
-        let theme = themes().themes.get(theme_name)?;
+        let theme = bundled_theme(theme_name)?;
         let colours = syntect::highlighting::Highlighter::new(theme);
         let state = HighlightState::new(&colours, ScopeStack::new());
         let syntax = find_syntax(language);
@@ -285,7 +301,7 @@ pub fn highlight(code: &str, language: Option<&str>, theme_name: &str) -> Option
 /// The names of the bundled code themes, in order: what `background` and
 /// `foreground` take.
 pub fn code_themes() -> impl Iterator<Item = &'static str> {
-    themes().themes.keys().map(String::as_str)
+    crate::typeset::theme::CODE_THEMES.into_iter()
 }
 
 /// A grammar as `--list-languages` lists it: its name, and the names and
@@ -341,7 +357,7 @@ pub fn code_languages() -> Vec<CodeLanguage> {
 
 /// Text colour of a bundled theme; `None` if there is no such theme.
 pub fn foreground(theme: &str) -> Option<Option<Color>> {
-    let theme = themes().themes.get(theme)?;
+    let theme = bundled_theme(theme)?;
     Some(
         theme
             .settings
@@ -352,7 +368,7 @@ pub fn foreground(theme: &str) -> Option<Option<Color>> {
 
 /// Background colour of a bundled theme; `None` if there is no such theme.
 pub fn background(theme: &str) -> Option<Option<Color>> {
-    let theme = themes().themes.get(theme)?;
+    let theme = bundled_theme(theme)?;
     Some(
         theme
             .settings
@@ -519,10 +535,31 @@ mod tests {
         }
     }
 
+    /// The code themes are two-face's themes less the four that are left out
+    /// on purpose; a library update that adds a theme shows here.
     #[test]
-    fn bundles_the_code_themes_a_theme_can_name() {
-        let bundled: Vec<&str> = themes().themes.keys().map(String::as_str).collect();
-        assert_eq!(bundled, crate::typeset::theme::CODE_THEMES);
+    fn offers_two_faces_themes_but_the_four_left_out() {
+        let left_out = ["ansi", "base16", "base16-256", "DarkNeon"];
+        let mut theirs: Vec<&str> = two_face::theme::EmbeddedLazyThemeSet::theme_names()
+            .iter()
+            .map(|name| name.as_name())
+            .filter(|name| !left_out.contains(name))
+            .collect();
+        theirs.sort_unstable();
+        let mut offered = crate::typeset::theme::CODE_THEMES.to_vec();
+        offered.sort_unstable();
+        assert_eq!(offered, theirs);
+        assert_eq!(offered.len(), 28);
+    }
+
+    #[test]
+    fn every_code_theme_loads_and_others_do_not() {
+        for theme in crate::typeset::theme::CODE_THEMES {
+            assert!(Highlighter::new(None, theme).is_some(), "{theme}");
+        }
+        for name in ["ansi", "base16", "base16-256", "DarkNeon", "InspiredGithub"] {
+            assert!(highlight("a", None, name).is_none(), "{name}");
+        }
     }
 
     /// Fence languages that are not code, or are plain text on purpose.
