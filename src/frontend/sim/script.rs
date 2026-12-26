@@ -85,6 +85,8 @@ pub(crate) struct Sim {
     pub(super) open_within: Option<Duration>,
     /// Whether the pages of a PDF are asked of its worker.
     pub(super) pages_by_worker: bool,
+    /// How long a later slice of the outline of a PDF takes.
+    pub(super) slices_take: Duration,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
     /// Why the settings file failed to load, when it did: kiri then runs
@@ -139,6 +141,7 @@ impl Sim {
             worker: None,
             open_within: None,
             pages_by_worker: false,
+            slices_take: Duration::ZERO,
             changes: Vec::new(),
             settings_failure: None,
             reading_named: false,
@@ -339,6 +342,14 @@ impl Sim {
     /// [`Sim::worker`], rather than brought by [`Sim::loads_page`].
     pub(crate) fn pages_from_the_worker(mut self) -> Self {
         self.pages_by_worker = true;
+        self
+    }
+
+    /// A slice of the outline of a PDF that the pager asks for, one after the
+    /// first, comes `after` it was asked for, on the virtual clock: it is
+    /// under way until then.
+    pub(crate) fn slices_take(mut self, after: Duration) -> Self {
+        self.slices_take = after;
         self
     }
 
@@ -567,6 +578,7 @@ impl Sim {
             worker,
             open_within,
             pages_by_worker,
+            slices_take,
             changes,
             settings_failure,
             reading_named,
@@ -581,6 +593,7 @@ impl Sim {
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
         world.pages_by_worker.set(pages_by_worker);
+        world.slices_take.set(slices_take);
         for (key, after, image) in loads {
             world.will_load(key, after, image);
         }

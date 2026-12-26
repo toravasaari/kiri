@@ -42,3 +42,13 @@ fn a_slice_past_the_most_entries_is_cut_to_the_room_left() {
         assert!(!edition.reads_on(), "from {first}");
     }
 }
+
+#[test]
+fn nothing_is_wanted_of_the_outline_of_a_pdf_that_is_being_read_again() {
+    let mut state = showing(2);
+    assert_eq!(state.outline_wanted(120), Some(2));
+    for waiting in [Waiting::Asked, Waiting::Came] {
+        state.rereading = waiting;
+        assert_eq!(state.outline_wanted(120), None);
+    }
+}

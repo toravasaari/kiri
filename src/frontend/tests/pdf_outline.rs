@@ -1,6 +1,9 @@
 //! The outline of a PDF in the contents bar: the first slice of it is read
 //! before the first view, and with the pages when the PDF is read again. The
-//! fake worker answers as its script says, on the clock of the machine.
+//! fake worker answers as its script says, on the clock of the machine, and a
+//! later slice comes as late on the virtual clock as [`Sim::slices_take`] says.
+
+use std::time::Duration;
 
 use super::{on_kitty, paged};
 use crate::frontend::sim::{NO_OUTLINE, Ran, Sim, opening, outline_answer, pages_answer, requests};
@@ -216,32 +219,55 @@ fn without_the_bar_only_the_first_slice_is_read_and_t_reads_on() {
     assert_eq!(slices(&dir).len(), 3);
 }
 
+/// How long a slice after the first is under way in the tests that do
+/// something meanwhile.
+const UNDER_WAY: Duration = Duration::from_millis(1000);
+
+/// [`shown`] with an outline that comes [`by_twos`], the slices after the
+/// first [`UNDER_WAY`] each: the second from about 0 to 1000 ms.
+fn slowly(dir: &Scratch) -> Sim {
+    shown(120, &worker(dir, &by_twos())).slices_take(UNDER_WAY)
+}
+
 #[test]
-fn a_bar_that_is_closed_stops_the_reading_and_goes_on_from_there() {
+fn the_pager_answers_keys_while_a_slice_is_under_way() {
     let dir = Scratch::new("pdf-outline");
-    // The bar is closed after the second slice is asked for.
-    let ran = run(shown(120, &worker(&dir, &by_twos()))
-        .keys(150, "T")
-        .keys(5000, "T")
-        .keys(9000, "q"));
+    let ran = run(slowly(&dir).keys(500, "G").keys(600, "q"));
+    let last = ran.shown().last().unwrap();
+    assert!(last.text().contains("3/3"), "{}", last.text());
+    assert_eq!(bar(last), ["▾ Alpha", "    Beta", "  …"]);
+    assert_eq!(slices(&dir), ["outline 0", "outline 2"]);
+}
+
+#[test]
+fn a_bar_closed_while_a_slice_is_under_way_reads_no_more_after_it() {
+    let dir = Scratch::new("pdf-outline");
+    run(slowly(&dir).keys(500, "T").keys(9000, "q"));
+    assert_eq!(slices(&dir), ["outline 0", "outline 2"]);
+}
+
+#[test]
+fn a_bar_opened_again_while_a_slice_is_under_way_does_not_ask_for_it_twice() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run(slowly(&dir).keys(400, "T").keys(600, "T").keys(9000, "q"));
     assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
     assert_eq!(slices(&dir), ["outline 0", "outline 2", "outline 4"]);
 }
 
 #[test]
-fn a_bar_that_stays_closed_ends_the_reading_after_the_slice_in_hand() {
+fn a_bar_opened_again_after_the_slice_came_goes_on_from_its_end() {
     let dir = Scratch::new("pdf-outline");
-    let sim = shown(120, &worker(&dir, &by_twos()));
-    run(sim.keys(150, "T").keys(5000, "q"));
-    assert_eq!(slices(&dir), ["outline 0", "outline 2"]);
+    let ran = run(slowly(&dir).keys(500, "T").keys(5000, "T").keys(9000, "q"));
+    assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
+    assert_eq!(slices(&dir), ["outline 0", "outline 2", "outline 4"]);
 }
 
 #[test]
-fn a_slice_of_the_file_before_it_was_read_again_is_not_added_to_the_new_one() {
+fn a_pdf_read_again_while_a_slice_is_under_way_has_its_outline_read_from_the_start() {
     let dir = Scratch::new("pdf-outline");
-    let ran = run(shown(120, &worker(&dir, &by_twos()))
-        .write(140, "three-pages.pdf", "%PDF-1.4 written again")
-        .keys(150, "r")
+    let ran = run(slowly(&dir)
+        .write(400, "three-pages.pdf", "%PDF-1.4 written again")
+        .keys(500, "r")
         .keys(9000, "q"));
     assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
     let asked = [

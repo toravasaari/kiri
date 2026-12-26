@@ -286,6 +286,17 @@ impl Runner for Noting {
     }
 }
 
+/// What `r` asks the files to read again of the PDF `doc.pdf`.
+fn doc_pdf() -> crate::session::sources::Reread {
+    let session = crate::session::sources::Session::new(["doc.pdf"]);
+    crate::session::sources::Reread {
+        source: session.sources()[0].id(),
+        path: PathBuf::from("doc.pdf"),
+        input: crate::typeset::input::Input::Pdf,
+        document: 1,
+    }
+}
+
 /// Reads the PDF `source` again through the files, as `r` does, with a
 /// runner that notes each stop: what the reread answered, and for each stop
 /// whether the reload was asked before it.
@@ -293,16 +304,7 @@ fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Ve
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
     use crate::load::worker::share::Share;
-    use crate::session::sources::{Reread, Session};
-    use crate::typeset::input::Input;
 
-    let session = Session::new(["doc.pdf"]);
-    let job = Reread {
-        source: session.sources()[0].id(),
-        path: PathBuf::from("doc.pdf"),
-        input: Input::Pdf,
-        document: 1,
-    };
     Sim::new(40, 10)
         .file("doc.pdf", "%PDF-1.4")
         .with_files(|files, caps| {
@@ -316,7 +318,7 @@ fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Ve
             let mut loads = Loads::with(Box::new(runner));
             files.pdf = Some(share);
             let mut images = crate::images::Images::new();
-            let (_, reloaded) = files.reread(&job, None, &mut images, &mut loads, caps);
+            let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
             let asked = asked.borrow().clone();
             (reloaded, asked)
         })
@@ -338,4 +340,29 @@ fn a_pdf_from_standard_input_that_cannot_be_read_again_has_its_pages_stopped_too
     let (reloaded, asked) = reread_noting(source);
     assert!(matches!(reloaded, Reloaded::Failed(_)));
     assert_eq!(asked.first(), Some(&false), "stops noted: {asked:?}");
+}
+
+#[test]
+fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
+    use crate::load::testing::Expecting;
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
+    sim.with_files(|files, caps| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        files.pdf = Some(Share::fake(source, "true", rules).expect("a handle"));
+        // Nothing runs, so the slice stays under way.
+        let mut loads = Loads::with(Box::new(Expecting::default()));
+        let mut images = crate::images::Images::new();
+        files.read_outline(2, &mut loads);
+        assert!(loads.asking(&pdf::outline_key()));
+        let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
+        assert!(matches!(reloaded, Reloaded::Pending));
+        assert!(!loads.asking(&pdf::outline_key()), "still under way");
+        // The new outline can be asked for.
+        files.read_outline(2, &mut loads);
+        assert!(loads.asking(&pdf::outline_key()), "not asked for");
+    });
 }
