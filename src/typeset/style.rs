@@ -1,5 +1,6 @@
 //! Styled text: the unit between layout and output.
 
+use crate::typeset::controls::{Special, shown};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -301,15 +302,7 @@ impl Span {
     /// sequences to the terminal. Newlines stay: they mark hard line breaks
     /// for the wrapper, which consumes them.
     pub fn new(text: &str, style: Style) -> Self {
-        let text = text
-            .chars()
-            .map(|c| match c {
-                '\n' => '\n',
-                '\t' => ' ',
-                c if c.is_control() => char::REPLACEMENT_CHARACTER,
-                c => c,
-            })
-            .collect();
+        let text = shown(text, Special::Kept, Special::Space);
         Self {
             text,
             style,

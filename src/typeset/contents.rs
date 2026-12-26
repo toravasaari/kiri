@@ -17,6 +17,7 @@
 //! `Contents::current` finds the entry that a line of either layout is in, and
 //! `Contents::at_page` the one a page is in, by binary search. The state engine's `Edition` holds the list.
 
+use crate::typeset::controls::{Special, shown};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -176,10 +177,7 @@ fn key_of(parts: &impl Hash) -> String {
 fn one_line(text: &str) -> String {
     let words: Vec<String> = text
         .split_whitespace()
-        .map(|word| {
-            let safe = |c: char| if c.is_control() { '\u{fffd}' } else { c };
-            word.chars().map(safe).collect()
-        })
+        .map(|word| shown(word, Special::Replacement, Special::Replacement))
         .collect();
     words.join(" ")
 }

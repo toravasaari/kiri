@@ -12,6 +12,7 @@ pub mod cells;
 pub mod color;
 pub mod compare;
 pub mod contents;
+pub mod controls;
 pub mod diagnostic;
 pub mod diagrams;
 pub mod driver;

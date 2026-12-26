@@ -2,20 +2,14 @@
 //! standard error cannot act on the terminal: done before a warning is
 //! written.
 
+use crate::typeset::controls::{Special, shown};
+
 /// `text` with every control character except newline and tab replaced by
 /// U+FFFD. Text told on standard error may quote a document, such as an image
 /// path or a formula's source, which must not send escape sequences to the
 /// terminal.
 pub fn printable(text: &str) -> String {
-    (text.chars())
-        .map(|c| {
-            if c.is_control() && c != '\n' && c != '\t' {
-                char::REPLACEMENT_CHARACTER
-            } else {
-                c
-            }
-        })
-        .collect()
+    shown(text, Special::Kept, Special::Kept)
 }
 
 #[cfg(test)]

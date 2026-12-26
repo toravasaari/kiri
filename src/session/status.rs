@@ -2,6 +2,7 @@
 //! pager is on, the document's name, how far down it the view is, and the keys
 //! for help and quitting.
 
+use crate::typeset::controls::{Special, shown};
 use std::time::Duration;
 
 use unicode_width::UnicodeWidthStr;
@@ -1246,12 +1247,7 @@ fn badge_only(width: usize, styles: &Styles) -> Vec<Span> {
 /// `text` with each control character replaced, so that it takes as many
 /// cells as it is measured to.
 fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            c if c.is_control() => char::REPLACEMENT_CHARACTER,
-            c => c,
-        })
-        .collect()
+    shown(text, Special::Replacement, Special::Replacement)
 }
 
 pub(crate) mod path;

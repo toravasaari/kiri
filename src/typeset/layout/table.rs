@@ -1,5 +1,6 @@
 //! Tables drawn with box-drawing characters, or stacked when too narrow.
 
+use crate::typeset::controls::{Special, shown};
 use std::ops::Range;
 
 use unicode_width::UnicodeWidthStr;
@@ -446,13 +447,7 @@ pub fn plain_width(text: &str) -> Option<usize> {
 /// `text` as a span shows it: a tab as a space and another control
 /// character as the replacement character (`Span::new`).
 fn shown_as_span(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\t' => ' ',
-            c if c.is_control() => char::REPLACEMENT_CHARACTER,
-            c => c,
-        })
-        .collect()
+    shown(text, Special::Replacement, Special::Space)
 }
 
 /// The width of the table drawn as a box without wrapping.

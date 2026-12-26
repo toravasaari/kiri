@@ -1,5 +1,6 @@
 //! Code blocks and the colours code takes from its highlighting theme.
 
+use crate::typeset::controls::{Special, shown_char};
 use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::block::BlockId;
@@ -622,7 +623,7 @@ fn expand_tabs_with(line: &str) -> Spread {
     let (mut column, mut part) = (0, 0);
     for (at, c) in line.char_indices() {
         let start = replaced.as_ref().map_or(out.len(), String::len);
-        let changed = c.is_control() && c != '\t' && c != '\n';
+        let changed = shown_char(c, Special::Kept, Special::Kept) != c;
         if changed && replaced.is_none() {
             replaced = Some(out.clone());
         }

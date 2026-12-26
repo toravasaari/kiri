@@ -1,5 +1,6 @@
 //! Word wrapping for styled text.
 
+use crate::typeset::controls::{Special, shown};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -278,12 +279,7 @@ pub fn starts(text: &str, max: usize, mut start: impl FnMut(usize)) {
     }
     // A span shows a control character as a character of its own, a cell
     // wide, which the text is wrapped as.
-    let shown: String = (text.chars())
-        .map(|c| match c.is_control() {
-            true => char::REPLACEMENT_CHARACTER,
-            false => c,
-        })
-        .collect();
+    let shown = shown(text, Special::Replacement, Special::Replacement);
     let mut chars = text.chars();
     let (mut used, mut at) = (0, 0);
     for grapheme in shown.graphemes(true) {
