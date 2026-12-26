@@ -1358,6 +1358,32 @@ fn a_layout_in_steps_lets_go_of_what_it_did_not_show_when_it_is_whole() {
     assert!(laid.extend(content, &inputs, usize::MAX));
 }
 
+/// What a layout of several files does not show again of a file goes when that
+/// file is laid out, whatever is left of the others.
+#[test]
+fn a_layout_of_files_in_steps_ends_the_notes_of_each_file_with_the_file() {
+    use crate::typeset::images::ImageKey;
+    let files = ["a.md", "b.md"].map(|name| File {
+        name: name.to_owned(),
+        document: parse("One\n\nTwo\n").into(),
+    });
+    let content = Content::Files(&files);
+    let inputs = inputs();
+    for document in 0..2 {
+        let key = ImageKey::from("a.png").in_document(document);
+        (inputs.images).note_still(&key, (2, 2), "an earlier note".to_owned());
+    }
+    inputs.images.end_notes(0..2);
+    let mut laid = Laid::begin(content, 0, &inputs);
+    // The first file has six lines, and the second starts with a blank one.
+    laid.extend(content, &inputs, 8);
+    assert!(!laid.is_whole());
+    assert_eq!(inputs.images.notes_in(0..1).len(), 0);
+    assert_eq!(inputs.images.notes_in(1..2).len(), 1);
+    laid.extend(content, &inputs, usize::MAX);
+    assert_eq!(inputs.images.notes().len(), 0);
+}
+
 /// The band of an image that loads covers the lines of the code above
 /// it, those of every stretch: the pen that lays the last stretch out
 /// knows how many rows the stretches before it made.

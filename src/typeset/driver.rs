@@ -17,8 +17,8 @@
 //! with a blank line between pieces; a code block of more than 128 lines in
 //! the cell layout, and in the pager's a table of more than 128 rows, is
 //! handed over in stretches, which join without one. The driver settles the
-//! loading bands per file, and ends a layout, when the pictures that reading
-//! mode did not show are let go. `Laid::extend(until)` goes on until there
+//! loading bands per file, and ends each file, when the notes of the pictures
+//! that it did not show are dropped. `Laid::extend(until)` goes on until there
 //! are `until` lines, and `driver::laid` lays out to the end in one step.
 //!
 //! The table of blocks is filled before anything is laid out, by a walk of each
@@ -797,7 +797,8 @@ fn hide_front_matter(
     }
 }
 
-/// Ends a layout: the notes of the images it did not show are dropped.
+/// Ends the layout of `documents`: the notes of the images it did not show
+/// are dropped.
 pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
 }

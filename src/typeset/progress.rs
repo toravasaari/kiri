@@ -361,6 +361,9 @@ pub(super) fn advance(
                 },
             );
         if finished {
+            // What the file did not say again goes now: the notes of a file
+            // that is laid out again apart from the others end with it too.
+            end(inputs, unit.keys..unit.keys + 1);
             let next = run.now.file + 1;
             run.now = Checkpoint::of_file(next, lines.len());
         }
@@ -369,8 +372,6 @@ pub(super) fn advance(
     if run.now.file >= shown.len() && !run.done {
         run.done = true;
         run.frontier = None;
-        let from = progress.first + progress.at;
-        end(inputs, from..from + shown.len());
     } else if !run.done {
         run.frontier = frontier_after(&shown, &run.now);
     }
