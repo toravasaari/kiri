@@ -336,3 +336,40 @@ fn languages_are_one_line_each_with_names_and_extensions() {
         "{stdout}"
     );
 }
+
+/// A usage error names the options that were typed and no other list option:
+/// `--format md --list-emojis` names `--list-emojis`, not the other three.
+#[test]
+fn a_usage_error_names_only_the_list_option_typed() {
+    let lists = [
+        "--list-emojis",
+        "--list-code-themes",
+        "--list-formats",
+        "--list-languages",
+    ];
+    for list in lists {
+        let others = lists.iter().filter(|other| **other != list);
+        let mut cases: Vec<Vec<&str>> = vec![
+            vec!["--format", "md", list],
+            vec!["--doctor", list],
+            vec!["--raw", list],
+            vec!["--completions", "bash", list],
+            vec!["README.md", list],
+        ];
+        cases.extend(others.map(|other| vec![list, *other]));
+        for args in cases {
+            let dir = Scratch::new("list-error-names");
+            let out = command(&dir).args(&args).output().unwrap();
+            let stderr = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+            let error = stderr.split("\n\nUsage").next().unwrap();
+            for other in lists.iter().filter(|other| **other != list) {
+                let named = args.contains(other);
+                assert!(
+                    named || !error.contains(other),
+                    "{args:?} names {other}: {error}"
+                );
+            }
+        }
+    }
+}
