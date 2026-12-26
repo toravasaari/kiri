@@ -18,7 +18,7 @@ use image::{RgbaImage, imageops};
 
 use super::{
     Command, Encoder, Overlays, Pages, Scaled, canvas, cells_of, counted, fit_frame, frame_of,
-    held_of, line_of, no_frames, selected_number,
+    held_of, line_width, no_frames, selected_number,
 };
 use crate::present::adapter::{
     Adapter as _, Cells, Identity, Plan, Play, Prepare, RowPlan, Slices,
@@ -266,7 +266,7 @@ impl Encoder {
                 };
                 let chosen = selected_number(placement, &here);
                 let this = here.iter().position(|(other, _)| &other.key == picture);
-                let line = line_of(cell);
+                let line = line_width(cell.1);
                 let others = (selected.as_ref().zip(chosen))
                     .filter(|(_, number)| Some(*number) != this)
                     .map(|((rgb, _), number)| (number, *rgb, line));

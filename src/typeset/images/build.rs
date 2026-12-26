@@ -353,11 +353,17 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
     }
 }
 
+/// The width in pixels of a frame's line on cells `cell_height` pixels high:
+/// a twentieth of the height, and at least a pixel.
+pub fn line_width(cell_height: u16) -> u32 {
+    ((u32::from(cell_height) + 10) / 20).max(1)
+}
+
 /// A frame of `rgb` along the edge of the cells of the canvas `pixels` in
-/// `rows`, as wide as a twentieth of the cell's height, and at least a
-/// pixel: the cells that a marked image is on, outlined.
+/// `rows`, as wide as [`line_width`]: the cells that a marked image is on,
+/// outlined.
 pub fn framed(pixels: &mut RgbaImage, cell_height: u16, (rgb, rows): ([u8; 3], Range<u16>)) {
-    let line = ((u32::from(cell_height) + 10) / 20).max(1);
+    let line = line_width(cell_height);
     let (width, height) = pixels.dimensions();
     let top = u32::from(rows.start) * u32::from(cell_height);
     let bottom = (u32::from(rows.end) * u32::from(cell_height)).min(height);

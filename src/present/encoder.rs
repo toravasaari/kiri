@@ -30,7 +30,7 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::{Signature, StillJob, framed, on_canvas};
+use crate::typeset::images::build::{Signature, StillJob, framed, line_width, on_canvas};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
@@ -723,11 +723,6 @@ impl Encoder {
 fn selected_number(placement: &Placement, here: &[(Pic, f32)]) -> Option<usize> {
     let picture = placement.frame.as_ref()?.picture.as_ref()?;
     here.iter().position(|(pic, _)| &pic.key == picture)
-}
-
-/// The thickness of a frame round an image on cells of `cell` pixels.
-fn line_of(cell: (u16, u16)) -> u32 {
-    ((u32::from(cell.1) + 10) / 20).max(1)
 }
 
 /// The pages of reading mode, by their id, and what is drawn over parts of

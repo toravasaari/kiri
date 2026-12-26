@@ -15,7 +15,7 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use super::frames::{self, Frames};
-use super::{Overlays, Pages, fit, fit_frame, line_of, seal, selected_number};
+use super::{Overlays, Pages, fit, fit_frame, line_width, seal, selected_number};
 use crate::present::adapter::{
     self, Body, Cells, Identity, Kind, Outgoing, PrepareStill, PreparedStill,
 };
@@ -72,7 +72,7 @@ impl Scaled {
                 // The frame goes round the picture that is selected.
                 let chosen = selected_number(placement, &parts.in_part(slice, &pictures));
                 let outline = (frame.as_ref().zip(chosen))
-                    .map(|((rgb, _), number)| (number, *rgb, line_of(cell)));
+                    .map(|((rgb, _), number)| (number, *rgb, line_width(cell.1)));
                 outlined = outline.is_some() && !parts.in_part(slice, &pictures).is_empty();
                 match parts.in_part(slice, &pictures).is_empty() {
                     true => parts.draw(slice, overlay),
