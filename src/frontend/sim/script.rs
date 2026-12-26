@@ -302,14 +302,26 @@ impl Sim {
     /// Has the next load of page `number` of the PDF at `width` pixels,
     /// the key the planner gives it, come `after` it started, as `image`.
     pub(crate) fn loads_page(
-        mut self,
+        self,
         number: usize,
         width: u32,
         after: Duration,
         image: Result<Source, ImageError>,
     ) -> Self {
+        self.loads_page_of(0, (number, width), after, image)
+    }
+
+    /// [`Sim::loads_page`] for the PDF that is the document numbered
+    /// `document`.
+    pub(crate) fn loads_page_of(
+        mut self,
+        document: usize,
+        (number, width): (usize, u32),
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
         let key = ImageKey::Page {
-            document: 0,
+            document,
             number,
             width,
         };
