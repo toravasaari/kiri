@@ -220,7 +220,8 @@ pub(super) fn print_pdf_pages(
     let (context, settings, adjusted) = (show.context, show.settings, show.adjusted);
     guard.catch(context.platform.interrupt());
     let room = inputs.page_room();
-    let (mut apart, mut written) = (false, Ok(()));
+    // Among files the first page is a blank line under the header.
+    let (mut apart, mut written) = (!show.lone, Ok(()));
     // Whether the page before was drawn: a drawn page after it has no blank
     // line between them, as in the layout.
     let mut before_drawn = false;

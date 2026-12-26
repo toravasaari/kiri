@@ -261,3 +261,20 @@ fn sigint_between_the_printed_pdfs() {
 fn ctrl_c_between_printed_pages_opens_no_more_pdfs() {
     super::wait::passes_alone_in("pdf_files", "sigint_between_the_printed_pdfs");
 }
+
+#[test]
+fn a_printed_pdf_has_a_blank_line_under_its_header_as_other_files_do() {
+    let ran = mixed(printed_sim())
+        .worker(&drawing(&SIZES, ":"))
+        .kiri(&["a.md", "one.pdf"]);
+    fine(&ran);
+    let text = plain(&ran.out);
+    let after: Vec<&str> = (text.lines())
+        .skip_while(|line| !line.contains("one.pdf"))
+        .skip(2)
+        .take(2)
+        .map(str::trim)
+        .collect();
+    assert_eq!(after[0], "", "{text:?}");
+    assert_ne!(after[1], "", "{text:?}");
+}
