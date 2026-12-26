@@ -37,7 +37,7 @@ use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Lines, Run};
-use crate::session::view::{Anchor, Motion, View};
+use crate::session::view::{Anchor, Motion, Need, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
@@ -315,11 +315,10 @@ pub(crate) fn zoom_words(percent: u16) -> String {
 /// and waits for the layout when the view is not whole.
 ///
 /// The rule this holds: a jump that waited for its target ends in the same
-/// state as the same jump made when everything was already laid out. That
-/// state is the view's top row, the file the status line names, the
-/// contents bar's entry and what the next key does. The top the jump keeps
-/// is the one it has once the view has landed (see
-/// [`DocumentState::moved`]), not the one it had when the jump was made.
+/// state as the same jump made with everything laid out: the top row, the
+/// status line's file, the contents bar, and what every later input does.
+/// So a jump has no top while the view waits, and gets it in the round that
+/// lays the place out (see [`DocumentState::land`]).
 fn go_to_file(file: usize, layout: &mut Layout) {
     let files = layout.status.files;
     // A start that is laid goes to now, but with lines of its window not laid
@@ -499,9 +498,7 @@ impl State {
             .and_then(|(edition, held)| held.get(edition).cloned());
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
-        let mut view = View::at(heights.clone(), rows, old.top())
-            .covering(covers)
-            .carrying_landed(old.landed_mark());
+        let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
         view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
@@ -509,9 +506,23 @@ impl State {
             doc.next.put_at(view.top());
         }
         // A jump the layout was still reaching goes on in the new one: it
-        // names a place, which the old lines do not say.
-        if let Some(need) = need {
-            view.carry(need);
+        // names a place, which the old lines do not say. A whole layout has
+        // the place, and the jump ends here: it will not be laid out further.
+        match need {
+            Some(Need::Place(pos)) if whole => {
+                if let Some(line) = map.line_of(&pos) {
+                    view.go_to(line);
+                }
+            }
+            Some(Need::Reveal(range, show)) if whole => {
+                if let Some(edition) = &doc.edition {
+                    let bands = (&mut doc.bands, edition);
+                    // A range that the lines do not show has nowhere to go.
+                    let _ = reveal(&range, show, Seen { map, lines }, &mut view, bands);
+                }
+            }
+            Some(need) => view.carry(need),
+            None => {}
         }
         let Some(changes) = doc.next.changes.take() else {
             return view;
@@ -961,7 +972,7 @@ impl State {
         Some(Back {
             view: doc.view,
             file: from,
-            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
+            place: Spot::Anchor(Held::new(edition, layout.view.aim(layout.map))),
         })
     }
 
@@ -1761,6 +1772,11 @@ impl State {
             return;
         };
         go_to_file(file, layout);
+        // A jump ends the reader's own scroll of the bar, also one that the
+        // view waits for, and would else end where it was.
+        if layout.view.waits_for_place() {
+            doc!(self).bar.clear_free_scroll();
+        }
         doc!(self).went = Some(Went {
             file,
             top: layout.view.top_once_landed(),
@@ -1821,15 +1837,18 @@ impl State {
         }
         let doc = doc!(self);
         let top = layout.view.top();
+        let stands = layout.view.top_once_landed();
         if let Some(went) = &mut doc.went {
-            went.top = went.top.map(|_| top);
+            went.top = stands;
         }
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
         doc.bar.note_view_top(top);
         if layout.shown.pages.is_some() {
-            doc.bar.note_place_top(top);
+            doc.bar.note_place_top(stands);
         }
+        // This layout may have the place the view waited for.
+        doc.land(layout.view);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());
@@ -1845,6 +1864,14 @@ impl State {
             drop(text);
             doc.search = Some(again);
         }
+    }
+
+    /// The layout put `view` where a jump waited to take it: the jump has
+    /// its top there, and a scroll of the bar made meanwhile stays.
+    pub(crate) fn landed(&mut self, view: &View) {
+        let doc = doc!(self);
+        doc.bar.note_view_top(view.top());
+        doc.land(view);
     }
 
     /// Goes on after the layout `shown` was laid out further than it was when

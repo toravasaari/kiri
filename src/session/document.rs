@@ -187,28 +187,14 @@ pub(crate) struct Reached {
     pub(crate) top: Option<usize>,
 }
 
-/// Where the view stands, for the jumps that keep a place in it: its top,
-/// the top it took at a place it waited for since the last move (see
-/// [`View::take_landed`]), and whether it waits for a place now.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Stand {
-    pub(crate) top: usize,
-    pub(crate) landed: Option<usize>,
-    pub(crate) waits: bool,
-}
-
-/// What a jump keeps of its top: `Some(top)` of the jump while the view
-/// stands where it left it, and `None` for a jump that waited for its place
-/// (`jump` is `None`) while the view still waits for it. A jump that waited
-/// keeps the top the view landed on, and ends when the view moves from it
-/// or stops waiting.
-fn settled(jump: Option<usize>, stand: Stand) -> Option<Option<usize>> {
-    match jump {
-        Some(left) => (left == stand.top).then_some(Some(left)),
-        None => match stand.landed {
-            Some(landed) => (landed == stand.top).then_some(Some(stand.top)),
-            None => stand.waits.then_some(None),
-        },
+/// Whether a jump whose top is `top` still stands in `view`: one that waits
+/// for its place (`None`) while the view still waits for it, and one that
+/// has its top while the view is on it and waits for nothing. A jump takes
+/// its top when the view lands (see [`DocumentState::land`]).
+fn stands(top: Option<usize>, view: &View) -> bool {
+    match top {
+        Some(top) => view.need().is_none() && top == view.top(),
+        None => view.waits_for_place(),
     }
 }
 
@@ -303,15 +289,12 @@ impl BarPlace {
         }
     }
 
-    /// Forgets what the view's move from the line it was on, to `top`, ends:
-    /// the last jump, which makes the heading it reached the current one
-    /// while the view stays, and the reader's scroll of the list.
-    pub(crate) fn moved(&mut self, stand: Stand) {
-        self.reached = (self.reached).and_then(|reached| {
-            let top = settled(reached.top, stand)?;
-            Some(Reached { top, ..reached })
-        });
-        self.scrolled = self.scrolled_at(stand.top);
+    /// Forgets what the move of `view` ends: the last jump, which makes the
+    /// heading it reached the current one while the view stays, and the
+    /// reader's scroll of the list.
+    pub(crate) fn moved(&mut self, view: &View) {
+        self.reached = (self.reached).filter(|reached| stands(reached.top, view));
+        self.scrolled = self.scrolled_at(view.top());
     }
 
     /// Keeps the last jump only while the view's top, now on the line `top`,
@@ -325,9 +308,9 @@ impl BarPlace {
     /// entry the last jump reached stays the current one. What moves the view
     /// ends the jump before that ([`BarPlace::keep_reached`],
     /// [`BarPlace::leave_reached`]).
-    pub(crate) fn note_place_top(&mut self, top: usize) {
+    pub(crate) fn note_place_top(&mut self, top: Option<usize>) {
         if let Some(reached) = &mut self.reached {
-            reached.top = reached.top.map(|_| top);
+            reached.top = top;
         }
     }
 
@@ -666,18 +649,25 @@ impl DocumentState {
     /// Forgets the last move to a file, and lets go of the reader's place in
     /// the pages of a PDF, once `view` has moved from where each of them left
     /// it.
-    pub(crate) fn moved(&mut self, view: &mut View) {
-        let stand = Stand {
-            top: view.top(),
-            landed: view.take_landed(),
-            waits: view.waits_for_place(),
-        };
-        self.went = (self.went).and_then(|went| {
-            let top = settled(went.top, stand)?;
-            Some(Went { top, ..went })
-        });
+    pub(crate) fn moved(&mut self, view: &View) {
+        self.went = self.went.filter(|went| stands(went.top, view));
         self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
-        self.bar.moved(stand);
+        self.bar.moved(view);
+    }
+
+    /// Gives the jumps that waited for their place the top of the view, when
+    /// it waits for none any more: they are then as jumps made with the
+    /// place laid out.
+    pub(crate) fn land(&mut self, view: &View) {
+        let Some(top) = view.top_once_landed() else {
+            return;
+        };
+        if let Some(went) = &mut self.went {
+            went.top.get_or_insert(top);
+        }
+        if let Some(reached) = &mut self.bar.reached {
+            reached.top.get_or_insert(top);
+        }
     }
 
     /// The stops of the layout, in the order of the document: the links

@@ -909,7 +909,7 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             };
         }
         if !reported {
-            pager.state.document_mut().moved(&mut *pager.layout.view);
+            pager.state.document_mut().moved(pager.layout.view);
             pager.state.settle_bar(pager.layout);
         }
     }

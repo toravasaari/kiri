@@ -107,7 +107,7 @@ impl State {
         let Some(edition) = &doc.edition else {
             return;
         };
-        let place = Held::new(edition, layout.view.anchor(layout.map, false));
+        let place = Held::new(edition, layout.view.aim(layout.map));
         let (went, link) = (doc.went, doc.links.selected.clone());
         doc.bar.save_view(place, went, link);
     }
@@ -126,9 +126,11 @@ impl State {
         layout.view.restore(&restored.anchor, layout.map, false);
         if layout.shown.pages.is_some() {
             // The lines may be others than those the jump was noted in.
-            doc.bar.note_place_top(layout.view.top());
+            doc.bar.note_place_top(layout.view.top_once_landed());
         }
         doc.went = restored.went;
+        // A jump kept while the view waited has its place by now.
+        doc.land(layout.view);
         doc.links.selected = restored.link;
     }
 

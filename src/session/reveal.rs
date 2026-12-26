@@ -106,6 +106,12 @@ pub(crate) fn reveal(
         return Ok(false);
     }
     bring(view, show, lines.clone(), at.lines.len());
+    // With less than a window of lines laid after it, the view may have
+    // stopped short of where it goes on a whole layout: it waits for the
+    // place, as for a range that is not laid.
+    if lines.start + view.rows() > at.lines.len() {
+        view.wait_for(range.clone(), show);
+    }
     // A range in a band scrolls the band to it, and selects it.
     let band = parts.iter().find_map(|part| part.band.as_ref());
     // A page that is let go knows no band's pixels: the band is scrolled to

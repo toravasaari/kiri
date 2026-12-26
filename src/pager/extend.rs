@@ -162,6 +162,15 @@ pub(super) fn went_on(
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.
     if let Some((start, range)) = &place {
+        // A page laid out far from the view is let go at once: the place in
+        // it is its real line only once the pages near it are laid out.
+        if let Some(line) = laid.map().line_of(start) {
+            let shown = laid.show(content, inputs, self::near(line, rows));
+            for lines in &shown {
+                ready::to_window(laid, lines.clone(), &inputs.caps, rows);
+            }
+            changed.extend(shown);
+        }
         arrived(laid, view, (start, range.as_ref()), rows);
     }
     if waited && view.need().is_none() {
@@ -217,7 +226,6 @@ fn arrived(
             view.settled();
         }
     }
-    view.note_landed();
 }
 
 /// Lays `laid`, which was just made or kept, out as far as the first frame
