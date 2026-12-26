@@ -44,8 +44,19 @@ impl Share {
         script: &str,
         rules: super::handle::Rules,
     ) -> std::io::Result<Self> {
-        let spawn = super::spawn::script(script);
         let seat = super::pool::WorkerPool::default().seat(0);
+        Share::fake_in(source, script, rules, seat)
+    }
+
+    /// [`Share::fake`], with `seat` in a pool.
+    #[cfg(test)]
+    pub(crate) fn fake_in(
+        source: Source,
+        script: &str,
+        rules: super::handle::Rules,
+        seat: Seat,
+    ) -> std::io::Result<Self> {
+        let spawn = super::spawn::script(script);
         let handle = Handle::start_with(source, spawn, rules, seat, Order::default())?;
         Ok(Share::new(handle))
     }

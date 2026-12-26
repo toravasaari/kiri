@@ -25,6 +25,7 @@ use crate::load::jobs::{Answer, Ask};
 use crate::load::worker::failure::{Failure as WorkerFailure, by_signal};
 use crate::load::worker::handle::{Pages, Slice};
 use crate::load::worker::limits::{self, Limits};
+use crate::load::worker::pool::WorkerPool;
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::load::worker::workers::PdfWorkers;
@@ -133,7 +134,9 @@ pub(super) fn open(
         heap: run.settings.max_worker_heap.bytes(),
     };
     let platform = run.context.platform;
-    let worker = match platform.worker(source, limits) {
+    // A pool of its own, since a PDF is shown alone.
+    let seat = WorkerPool::default().seat(0);
+    let worker = match platform.worker(source, limits, seat) {
         Ok(worker) => worker,
         Err(error) => return Ok(Err(format!("the worker cannot start: {error}"))),
     };

@@ -6,6 +6,7 @@ use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
 use crate::load::worker::limits::Limits;
+use crate::load::worker::pool::Seat;
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::present::adapter::{Cells, Identity, Sending};
@@ -261,7 +262,7 @@ impl Platform for SimPlatform {
 
     /// A fake worker that the script says what it does, in place of kiri's
     /// own, which in a test is the test's program.
-    fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
+    fn worker(&self, source: Source, limits: Limits, seat: Seat) -> io::Result<Share> {
         use crate::load::worker::handle::Rules;
         let rules = Rules {
             open: self.open_within.unwrap_or(Rules::of(limits).open),
@@ -272,7 +273,7 @@ impl Platform for SimPlatform {
             Source::Bytes(_) => None,
         };
         let script = own.map_or(&self.worker, |(_, script)| script);
-        Share::fake(source, script, rules)
+        Share::fake_in(source, script, rules, seat)
     }
 
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {

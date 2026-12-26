@@ -218,7 +218,7 @@ impl WorkerPool {
 
 /// A handle's own part in the pool. The handle takes its idle worker out
 /// before it ends ([`Seat::end_idle`]).
-pub(crate) struct Seat {
+pub struct Seat {
     places: Arc<Mutex<Places>>,
     number: u64,
     file: usize,

@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
 use crate::load::worker::limits::Limits;
-use crate::load::worker::pool::WorkerPool;
+use crate::load::worker::pool::Seat;
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::present::adapter::{Cells, Identity, Sending};
@@ -125,11 +125,10 @@ pub trait Platform {
         Interrupt::catch()
     }
     /// The handle of the worker that opens and draws the PDF in `source`,
-    /// kiri itself started with `limits`: no worker starts until the first
-    /// request.
-    fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
-        // A pool of its own, since a PDF is shown alone.
-        Share::start(source, limits, WorkerPool::default().seat(0))
+    /// kiri itself started with `limits`, with `seat` in the run's pool: no
+    /// worker starts until the first request.
+    fn worker(&self, source: Source, limits: Limits, seat: Seat) -> io::Result<Share> {
+        Share::start(source, limits, seat)
     }
     /// What a wait for loads waits with: with `keys`, for Space and Enter
     /// too, `None` without a terminal to read them from.
