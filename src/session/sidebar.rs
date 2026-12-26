@@ -249,10 +249,12 @@ impl Folds {
             if files.is_empty() {
                 return true;
             }
-            keys.retain(|key| {
-                (contents.entries().iter())
-                    .any(|entry| files.contains(&entry.file) && entry.key == *key)
-            });
+            // A set, as an outline may have thousands of folded entries.
+            let listed: BTreeSet<&Option<String>> = (contents.entries().iter())
+                .filter(|entry| files.contains(&entry.file))
+                .map(|entry| &entry.key)
+                .collect();
+            keys.retain(|key| listed.contains(key));
             !keys.is_empty()
         });
     }

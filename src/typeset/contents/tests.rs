@@ -629,26 +629,42 @@ fn current_among_given_entries_is_the_last_of_those_on_the_latest_page_reached()
     assert_eq!([at(0), at(1), at(2)], [Some(1), Some(4), Some(3)]);
 }
 
+/// The keys of `given` as entries.
+fn keys(given: Vec<Given>) -> Vec<String> {
+    let contents = Contents::listed(given);
+    let keys = contents.entries().iter().map(|entry| entry.key.clone());
+    keys.map(Option::unwrap).collect()
+}
+
 #[test]
-fn a_given_entry_is_keyed_by_the_titles_to_it_with_a_number_where_two_are_the_same() {
-    let keys = |given: Vec<Given>| -> Vec<String> {
-        let contents = Contents::listed(given);
-        let keys = contents.entries().iter().map(|entry| entry.key.clone());
-        keys.map(Option::unwrap).collect()
-    };
+fn a_given_entry_is_keyed_by_the_titles_to_it_and_by_a_number_where_two_are_the_same() {
     let one = vec![
         given(1, "A", None),
         given(2, "Same", None),
         given(2, "Same", None),
         given(1, "B", None),
         given(3, "Same", None),
+        given(1, "Same", None),
     ];
-    assert_eq!(
-        keys(one.clone()),
-        ["A", "A\nSame", "A\nSame\t2", "B", "B\nSame"]
-    );
+    let of_one = keys(one.clone());
+    let different: std::collections::BTreeSet<&String> = of_one.iter().collect();
+    assert_eq!(different.len(), one.len(), "{of_one:?}");
     // An entry that comes before does not move the keys of the others.
     let mut longer = one.clone();
     longer.insert(0, given(1, "Preface", None));
-    assert_eq!(keys(longer)[1..], keys(one));
+    assert_eq!(keys(longer)[1..], of_one);
+    // Under another title, or as another of two alike, it is another entry.
+    let mut renamed = one;
+    renamed[0].text = "C".to_owned();
+    let of_renamed = keys(renamed);
+    assert_eq!(of_renamed[3..], of_one[3..]);
+    assert!((0..3).all(|at| of_renamed[at] != of_one[at]));
+}
+
+#[test]
+fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
+    let title = "x".repeat(300);
+    let deep = (1..=32).map(|level| given(level, &title, None)).collect();
+    let longest = keys(deep).iter().map(String::len).max();
+    assert!(longest <= Some(32), "{longest:?}");
 }

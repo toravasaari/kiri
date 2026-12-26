@@ -18,6 +18,7 @@
 //! binary search. The state engine's `Edition` holds the list.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::typeset::anchors::anchor_text;
 use crate::typeset::locate::Map;
@@ -69,8 +70,9 @@ pub struct Entry {
     pub text: String,
     /// What keeps the entry's fold, with the file's name: the id of a
     /// heading, as a link to `#id` names it, which is empty for a heading
-    /// without text; `None` for a file. So `(file, key)` is a key of its
-    /// own for each entry.
+    /// without text; a number made of the titles that lead to a given entry;
+    /// `None` for a file. So `(file, key)` is a key of its own for each
+    /// entry.
     pub key: Option<String>,
     pub target: Target,
     /// Whether the entry is folded when it is first listed.
@@ -154,6 +156,14 @@ pub fn contents<'a>(
     Contents { entries, order }
 }
 
+/// The key of a given entry made of `parts`: their hash, since the titles
+/// themselves take a hundred megabytes in a long and deep outline.
+fn key_of(parts: &impl Hash) -> String {
+    let mut hasher = DefaultHasher::new();
+    parts.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
 /// `text` on one line: the runs of white space are one space, and any
 /// other control character is U+FFFD, as `Span::new` has it, so that a
 /// drawer that writes the text as it is sends no escape to the terminal.
@@ -170,9 +180,9 @@ fn one_line(text: &str) -> String {
 
 impl Contents {
     /// The entries `given`, of a lone file, in the order they are given.
-    /// Each is keyed by the titles that lead to it, a line each, so that its
-    /// fold does not move to another entry when the list changes; a number
-    /// is added to the second and later of those with the same titles.
+    /// Each is keyed by the titles that lead to it, so that its fold does not
+    /// move to another entry when the list changes, and by a count for the
+    /// second and later of those with the same titles.
     pub fn listed(given: impl IntoIterator<Item = Given>) -> Self {
         let mut entries: Vec<Entry> = Vec::new();
         // The level and key of the entries that the next one may be under.
@@ -184,15 +194,11 @@ impl Contents {
                 above.pop();
             }
             let text = one_line(&given.text);
-            // `one_line` leaves no line break or tab in a title.
-            let mut key = match above.last() {
-                Some((_, parent)) => format!("{parent}\n{text}"),
-                None => text.clone(),
-            };
+            let mut key = key_of(&(above.last().map(|(_, parent)| parent), &text));
             let count = same.entry(key.clone()).or_default();
             *count += 1;
             if *count > 1 {
-                key = format!("{key}\t{count}");
+                key = key_of(&(&key, *count));
             }
             above.push((level, key.clone()));
             entries.push(Entry {
