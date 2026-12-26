@@ -384,7 +384,7 @@ impl Encoder {
                     }
                     _ => self.driven_id(placement, &picture, Some(&rect), images, caps, out)?,
                 };
-                Ok((id, Some(inset_at(inset, rect))))
+                Ok((id, Some(inset_at(inset, rect.columns, rect.rows))))
             }
             (Some((picture, index)), Playback::Redraw) => {
                 self.redrew = true;
@@ -791,12 +791,12 @@ fn cells_of(rect: &Rect) -> Cells {
     }
 }
 
-/// The image `image` as an inset over the cells of `rect`.
-fn inset_at(image: Identity, rect: Rect) -> Inset {
+/// The image `image` as an inset over the cells of `columns` and `rows`.
+fn inset_at(image: Identity, columns: Range<u16>, rows: Range<u16>) -> Inset {
     Inset {
         image,
-        columns: rect.columns,
-        rows: rect.rows,
+        columns,
+        rows,
     }
 }
 

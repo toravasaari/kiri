@@ -10,7 +10,7 @@ use std::io::{self, Write};
 
 use image::{RgbaImage, imageops};
 
-use super::{Encoder, Scaled, fit};
+use super::{Encoder, Scaled, fit, inset_at};
 use crate::present::adapter::{Adapter as _, Cells, Inset};
 use crate::present::ledger::Held;
 use crate::typeset::caps::Capabilities;
@@ -36,11 +36,7 @@ impl Encoder {
     ) -> io::Result<Option<Inset>> {
         let cell = cell_size(caps);
         let states = hash_of(link);
-        let inset = |image| Inset {
-            image,
-            columns: link.columns.clone(),
-            rows: link.rows.clone(),
-        };
+        let inset = |image| inset_at(image, link.columns.clone(), link.rows.clone());
         // Each row of the page asks, so the ledger is asked before the page
         // is scaled.
         let held = self.ledger.selected(placement);

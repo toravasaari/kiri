@@ -174,7 +174,7 @@ impl Encoder {
             return Ok((id, None));
         };
         let image = self.inline_inset_id(placement, (picture, index), &rect, images, caps)?;
-        Ok((id, Some(inset_at(image, rect))))
+        Ok((id, Some(inset_at(image, rect.columns, rect.rows))))
     }
 
     /// The pixels of frame `index` of `picture` in `placement`, a frame
