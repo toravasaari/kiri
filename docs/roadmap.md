@@ -470,6 +470,8 @@ Its open items need G7.3.1.
 
 - A document opens where the reader left it.
 
+#### 4.6.17 Going to a page or a line by its number (done)
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
@@ -2103,6 +2105,10 @@ go.
   pager waits for keys, so that the frame that first shows it writes only
   its cells; at the cost of the terminal's memory for pictures never
   scrolled to. Only for terminals that keep their images.
+- Easier opening and closing of the levels of bookmarks in the contents bar,
+  and a setting for how deep they open.
+- Going forward after a jump within a document, as Backspace goes back; today
+  only a file left by going back opens again.
 
 ## Bugs
 
