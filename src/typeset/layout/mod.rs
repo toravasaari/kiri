@@ -30,6 +30,7 @@ mod image_block;
 mod image_file;
 mod inlines;
 mod list;
+mod marking;
 mod pdf_page;
 mod quote;
 pub(crate) mod rows;
@@ -57,6 +58,7 @@ use crate::typeset::images::{Looks, diagram_look_for};
 use crate::typeset::inputs::{
     FrontMatterStyle, Headings, Inputs, NearPages, RenderErrors, TableRows,
 };
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Block, Inline, Table};
 use crate::typeset::rendition::{self, PictureState, RenditionKind};
 use crate::typeset::stretch::Tables;
@@ -193,6 +195,7 @@ impl Derived {
             near_pages: near_pages.as_ref(),
             zoom: *zoom,
             link_marks: *link_marks,
+            marking: inputs.marking(),
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -234,6 +237,8 @@ pub(crate) struct Cells<'a> {
 pub(crate) struct PageInputs<'a> {
     pub look: &'a Look,
     pub code: CodeColors,
+    /// How the characters that turn or hide text are marked, if they are.
+    pub marking: Option<Marking>,
     pub stripes: bool,
     /// Whether front matter is shown as code, and not as a table.
     pub front_matter_as_code: bool,
@@ -364,6 +369,7 @@ impl Cells<'_> {
         PageInputs {
             look: layout.look,
             code: layout.code_colors(),
+            marking: layout.marking,
             stripes: layout.table_rows != TableRows::Off,
             front_matter_as_code: layout.front_matter == FrontMatterStyle::Code,
             images: layout.images,
@@ -575,6 +581,8 @@ pub(crate) struct Layout<'a> {
     zoom: u16,
     /// The frames drawn on the links of a PDF's pages.
     link_marks: LinkMarks,
+    /// How the characters that turn or hide text are marked, if they are.
+    marking: Option<Marking>,
 }
 
 /// Where the block being laid out is, and the table that records the
@@ -676,7 +684,7 @@ impl Layout<'_> {
                     return lines;
                 }
                 let mut lines = self.code_block(language, code, *whole_file, width);
-                self.code_end((language, code), width, 0, &mut lines);
+                self.code_end((language, code, *whole_file), width, 0, &mut lines);
                 lines
             }
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),

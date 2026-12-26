@@ -1,0 +1,107 @@
+//! The marks of hidden characters in reading mode: their colours, and the
+//! runs that they cut.
+//!
+//! What is marked, and where the runs are cut for it, is in
+//! `typeset/marking.rs`, which the cell layout shares.
+
+use std::ops::Range;
+
+use crate::typeset::color::Color;
+use crate::typeset::hidden::Place;
+use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, turned_colors};
+use crate::typeset::reading::text::{Brush, Run};
+
+/// How a page shows hidden characters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkedLook {
+    /// What is marked; `None` when all is written as it is.
+    pub marking: Option<Marking>,
+    /// The colour of the marks and of the message below a code block, which
+    /// the background of turned text has a little of. `None` reverses them.
+    pub warning: Option<Brush>,
+}
+
+/// What marked text stands on: the colour behind it, and the colour of its
+/// text where a run has none of its own.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Ground {
+    pub(super) color: Brush,
+    pub(super) text: Brush,
+}
+
+impl Piece for Run {
+    fn text(&self) -> &str {
+        match self.picture {
+            Some(_) => PICTURE,
+            None => &self.text,
+        }
+    }
+
+    fn part(&self, bytes: Range<usize>) -> Self {
+        Run {
+            text: self.text[bytes.clone()].to_owned(),
+            from: self.from.part(bytes),
+            ..self.clone()
+        }
+    }
+
+    fn append(&mut self, next: Self) {
+        self.join(next);
+    }
+
+    fn into_mark(self) -> Self {
+        Run {
+            text: MARK.to_owned(),
+            from: self.from.as_whole(MARK.len()),
+            ..self
+        }
+    }
+}
+
+impl MarkedLook {
+    /// `runs`, which are one line of code on `ground`, with its hidden
+    /// characters marked. `starts_file` says that the line is the first of a
+    /// file.
+    pub(super) fn code(self, runs: Vec<Run>, ground: Ground, starts_file: bool) -> Vec<Run> {
+        let Some(marking) = self.marking else {
+            return runs;
+        };
+        marking.apply(runs, Place::Code, starts_file, |run, shown| {
+            self.colored(run, shown, ground)
+        })
+    }
+
+    /// `run`, highlighted as `shown`, on `ground`: turned text on a background
+    /// with a little of the warning colour, and a mark in the whole of it.
+    /// Without the colour the run is reversed, in the colour behind it on a
+    /// box in the colour of the text, whatever colour it had.
+    fn colored(self, run: Run, shown: Highlighted, ground: Ground) -> Run {
+        let (color, background) = match (shown, self.warning) {
+            (_, None) => (ground.color, ground.text),
+            (Highlighted::Mark, Some(warning)) => (ground.color, warning),
+            (Highlighted::Turned, Some(warning)) => {
+                let text = run.color.unwrap_or(ground.text);
+                turned(warning, ground.color, text).unwrap_or((ground.color, ground.text))
+            }
+        };
+        Run {
+            color: Some(color),
+            background: Some(background),
+            ..run
+        }
+    }
+}
+
+/// The colours of `text`, turned, on `ground`: its own, and the background.
+fn turned(warning: Brush, ground: Brush, text: Brush) -> Option<(Brush, Brush)> {
+    let color = |[red, green, blue]: Brush| Color::Rgb(red, green, blue);
+    let brush = |color| match color {
+        Color::Rgb(red, green, blue) => Some([red, green, blue]),
+        Color::Palette(_) => None,
+    };
+    let (background, text) = turned_colors(color(warning), color(ground), Some(color(text)))?;
+    Some((brush(text?)?, brush(background)?))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1541,6 +1541,39 @@ fn what_search_finds_and_a_copy_gives_around_empty_lines_of_code() {
 }
 
 #[test]
+fn a_search_finds_a_marked_character_by_the_character_it_is() {
+    use crate::typeset::inputs::{Bidi, HiddenCharacters};
+    let source = "```\none\nab\u{200B}cd\u{202E}ef\u{202C}\n```\n";
+    let document = parse(source);
+    let texts = DocumentText::new([&document]);
+    for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+        let columns = |settings: (HiddenCharacters, Bidi), term: &str| {
+            let inputs = Inputs {
+                hidden_characters: settings.0,
+                bidi: settings.1,
+                ..inputs(engine, FrontMatterStyle::Hide)
+            };
+            let stream = content(Content::Document(&document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let found = texts.find(term, false);
+            assert_eq!(found.len(), 1, "{term:?}");
+            // What is copied is the document's, not the marks.
+            assert_eq!(texts.text(&found[0]), term);
+            map.locate(&stream.lines, &found[0])
+        };
+        let marked = (HiddenCharacters::Mark, Bidi::Off);
+        for term in ["\u{200B}", "\u{202E}", "b\u{200B}c", "cd\u{202E}ef"] {
+            let parts = columns(marked, term).unwrap_or_default();
+            assert!(!parts.is_empty(), "{engine:?}: {term:?}");
+        }
+        // Text round a control that is left out is found as well.
+        let left_out = (HiddenCharacters::Keep, Bidi::Off);
+        let parts = columns(left_out, "cd\u{202E}ef").unwrap_or_default();
+        assert!(!parts.is_empty(), "{engine:?}");
+    }
+}
+
+#[test]
 fn an_empty_line_of_code_has_rows_of_its_own() {
     use crate::typeset::parse::file;
     let mut cases = with_empty_lines();

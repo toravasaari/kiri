@@ -83,6 +83,10 @@ const LOOK: Look = Look {
         foreground: Some([0; 3]),
         background: Some([0xff, 0xff, 0]),
     },
+    hidden: MarkedLook {
+        marking: None,
+        warning: Some([0xd2, 0x99, 0x22]),
+    },
     size: 16.0,
     text: [0xdd; 3],
     headings: [[0xee; 3]; 6],

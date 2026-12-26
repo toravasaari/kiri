@@ -18,7 +18,7 @@ use crate::typeset::reading::page::Wide;
 use crate::typeset::style::Line;
 
 /// A kitty terminal of `width` cells, whose cells are 10 by 20 pixels.
-pub(super) fn kitty(width: u16) -> Capabilities {
+pub(in crate::typeset) fn kitty(width: u16) -> Capabilities {
     Capabilities {
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(width)
@@ -27,7 +27,7 @@ pub(super) fn kitty(width: u16) -> Capabilities {
 
 /// Inputs for a terminal of `caps` in reading mode, with the fixture fonts
 /// and no images.
-pub(super) fn inputs(caps: Capabilities) -> Inputs {
+pub(in crate::typeset) fn inputs(caps: Capabilities) -> Inputs {
     Inputs {
         reading: Some(Reading::fixture()),
         ..Inputs::new(caps)

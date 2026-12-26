@@ -1,0 +1,248 @@
+//! The marks of hidden characters put into styled text: where a text is cut,
+//! what becomes of each part, and the settings that decide it.
+//!
+//! `hidden.rs` finds the characters of a text that turn it or hide in it, and
+//! knows no settings. `Marking` applies the two settings to what it finds, and
+//! [`Marking::apply`] cuts the styled pieces of a text by it: the spans of the
+//! cell layout and the runs of reading mode, which are both a [`Piece`]. The
+//! layout gives the colours. It runs after the highlighting, which has to read
+//! the text as it was written.
+//!
+//! The pieces are those of a whole line of code or a whole paragraph, since a
+//! control may turn text that is in other pieces than its own, and characters
+//! that hide in two pieces are one mark. A picture among the pieces is one
+//! character of the text, U+FFFC, and is never cut.
+
+use std::ops::Range;
+
+use crate::typeset::color::{Color, READABLE};
+use crate::typeset::hidden::{self, Kind, Marks, Place};
+use crate::typeset::inputs::{Bidi, HiddenCharacters};
+
+/// What is drawn in the place of hidden characters.
+pub const MARK: &str = "▯";
+
+/// What a picture among the pieces of a text is in the text.
+pub const PICTURE: &str = "\u{FFFC}";
+
+/// How much of the warning colour is in the background of turned text.
+const TURNED: f32 = 0.3;
+
+/// The background of turned text on `ground`, and `text` as it is readable
+/// there; `None` when the two colours cannot be mixed, as palette colours
+/// cannot.
+pub fn turned_colors(
+    warning: Color,
+    ground: Color,
+    text: Option<Color>,
+) -> Option<(Color, Option<Color>)> {
+    let background = ground.mix(warning, TURNED)?;
+    let text = text.map(|text| text.readable_on(background, READABLE));
+    Some((background, text))
+}
+
+/// How a layout shows the characters that turn or hide text. A layout has none
+/// when it writes every one as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marking {
+    hidden_characters: HiddenCharacters,
+    bidi: Bidi,
+}
+
+/// How a piece of a text is highlighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Highlighted {
+    /// Text that a direction control turns.
+    Turned,
+    /// The mark in the place of hidden characters.
+    Mark,
+}
+
+/// A piece of styled text, which knows what of the document it shows.
+pub trait Piece: Sized {
+    /// Its text; [`PICTURE`] when it is a picture.
+    fn text(&self) -> &str;
+    /// The bytes `bytes` of its text, in its style. Never asked of a picture.
+    fn part(&self, bytes: Range<usize>) -> Self;
+    /// Adds the text of `next`, in the style of this one.
+    fn append(&mut self, next: Self);
+    /// [`MARK`] in its style, which shows the whole of what the piece shows of
+    /// the document.
+    fn into_mark(self) -> Self;
+}
+
+/// What becomes of a part of a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Becomes {
+    Written,
+    Mark,
+    /// Left out of what is drawn.
+    Nothing,
+}
+
+/// A part of a text, all of which is shown one way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Cut {
+    bytes: Range<usize>,
+    becomes: Becomes,
+    turned: bool,
+}
+
+impl Marking {
+    /// How the characters show with the two settings; `None` when they are
+    /// all written as they are, without a highlight.
+    pub fn new(hidden_characters: HiddenCharacters, bidi: Bidi) -> Option<Self> {
+        let as_written = (hidden_characters, bidi) == (HiddenCharacters::Keep, Bidi::On);
+        (!as_written).then_some(Self {
+            hidden_characters,
+            bidi,
+        })
+    }
+
+    /// `pieces`, which are all of the text of a paragraph or of a line of
+    /// code, with its hidden characters shown as the settings say, and
+    /// `style` giving the turned text and the marks their colours. `place` and
+    /// `starts_file` are as [`hidden::marks`] takes them, `place` for the text
+    /// of the pieces put together ([`text_of`]).
+    pub fn apply<P: Piece>(
+        self,
+        pieces: Vec<P>,
+        place: Place<'_>,
+        starts_file: bool,
+        style: impl Fn(P, Highlighted) -> P,
+    ) -> Vec<P> {
+        // No such character is ASCII, and most text is.
+        if pieces.iter().all(|piece| piece.text().is_ascii()) {
+            return pieces;
+        }
+        let cuts = self.cuts(&text_of(&pieces), place, starts_file);
+        if cuts.is_empty() {
+            return pieces;
+        }
+        let mut out = Vec::with_capacity(pieces.len() + cuts.len());
+        let mut left = pieces.into_iter();
+        // The piece that the cuts have reached, and where it starts.
+        let (mut piece, mut start) = (left.next(), 0);
+        for cut in cuts {
+            let mut mark: Option<P> = None;
+            while let Some(now) = &piece {
+                let end = start + now.text().len();
+                let bytes = cut.bytes.start.max(start)..cut.bytes.end.min(end);
+                if !bytes.is_empty() {
+                    let whole = bytes == (start..end);
+                    let part = match whole {
+                        true => piece.take(),
+                        false => Some(now.part(bytes.start - start..bytes.end - start)),
+                    };
+                    match (cut.becomes, part, &mut mark) {
+                        (Becomes::Written, Some(part), _) => out.push(match cut.turned {
+                            true => style(part, Highlighted::Turned),
+                            false => part,
+                        }),
+                        (Becomes::Mark, Some(part), Some(mark)) => mark.append(part),
+                        (Becomes::Mark, part, None) => mark = part,
+                        _ => {}
+                    }
+                }
+                if end > cut.bytes.end {
+                    break;
+                }
+                (piece, start) = (left.next(), end);
+            }
+            out.extend(mark.map(|mark| style(mark.into_mark(), Highlighted::Mark)));
+        }
+        out
+    }
+
+    /// Whether `line`, a line of code, is shown in another way than it is
+    /// written.
+    pub fn changes_code(self, line: &str, starts_file: bool) -> bool {
+        !self.cuts(line, Place::Code, starts_file).is_empty()
+    }
+
+    /// The text that [`Marking::apply`] makes of `line`, a line of code.
+    pub fn code_text(self, line: &str, starts_file: bool) -> String {
+        let cuts = self.cuts(line, Place::Code, starts_file);
+        if cuts.is_empty() {
+            return line.to_owned();
+        }
+        (cuts.into_iter())
+            .map(|cut| match cut.becomes {
+                Becomes::Written => &line[cut.bytes],
+                Becomes::Mark => MARK,
+                Becomes::Nothing => "",
+            })
+            .collect()
+    }
+
+    /// The lines that go below `code`, a whole code block, about the
+    /// characters marked in it: at most one of each kind, and none when the
+    /// characters are kept.
+    pub fn notices(self, code: &str, starts_file: bool) -> Vec<String> {
+        if self.hidden_characters == HiddenCharacters::Keep || code.is_ascii() {
+            return Vec::new();
+        }
+        let lines = (code.lines().enumerate()).map(|(index, line)| {
+            let marks = hidden::marks(line, Place::Code, starts_file && index == 0);
+            (index + 1, marks)
+        });
+        hidden::notices(lines)
+    }
+
+    /// The parts that `text` is cut in, in order and all of it; none when
+    /// it is shown as it is written.
+    fn cuts(self, text: &str, place: Place<'_>, starts_file: bool) -> Vec<Cut> {
+        let Marks {
+            turned, replaced, ..
+        } = hidden::marks(text, place, starts_file);
+        let marked = self.hidden_characters == HiddenCharacters::Mark;
+        let turns = self.bidi == Bidi::On;
+        let turned = if marked && turns { turned } else { Vec::new() };
+        let replaced: Vec<(Range<usize>, Becomes)> = (replaced.into_iter())
+            .filter_map(|replaced| {
+                let becomes = match replaced.kind {
+                    Kind::Hidden if marked => Becomes::Mark,
+                    Kind::Direction if marked && !turns => Becomes::Mark,
+                    Kind::Direction if !turns => Becomes::Nothing,
+                    _ => return None,
+                };
+                Some((replaced.range, becomes))
+            })
+            .collect();
+        if turned.is_empty() && replaced.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = vec![0, text.len()];
+        edges.extend(turned.iter().flat_map(|range| [range.start, range.end]));
+        edges.extend(
+            replaced
+                .iter()
+                .flat_map(|(range, _)| [range.start, range.end]),
+        );
+        edges.sort_unstable();
+        edges.dedup();
+        let (mut turned, mut replaced) = (turned.iter().peekable(), replaced.iter().peekable());
+        (edges.windows(2))
+            .map(|edge| {
+                let bytes = edge[0]..edge[1];
+                while turned.next_if(|range| range.end <= bytes.start).is_some() {}
+                while (replaced.next_if(|(range, _)| range.end <= bytes.start)).is_some() {}
+                Cut {
+                    turned: (turned.peek()).is_some_and(|range| range.start <= bytes.start),
+                    becomes: (replaced.peek())
+                        .filter(|(range, _)| range.start <= bytes.start)
+                        .map_or(Becomes::Written, |(_, becomes)| *becomes),
+                    bytes,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The text of `pieces` put together, as [`Marking::apply`] reads it.
+pub fn text_of<P: Piece>(pieces: &[P]) -> String {
+    pieces.iter().map(Piece::text).collect()
+}
+
+#[cfg(test)]
+mod tests;

@@ -163,6 +163,14 @@ impl Run {
         }
     }
 
+    /// Adds the text of `next`, and what it shows of the document, after this
+    /// run's, in this run's style.
+    pub fn join(&mut self, next: Run) {
+        let at = self.text.len();
+        self.text.push_str(&next.text);
+        self.from.join(next.from, at);
+    }
+
     /// A picture in a line.
     pub fn picture(picture: InlinePicture, link: Option<Rc<str>>) -> Self {
         Self {

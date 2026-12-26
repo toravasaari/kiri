@@ -28,6 +28,7 @@ pub mod layers;
 pub mod layout;
 pub mod loading;
 pub mod locate;
+pub mod marking;
 #[cfg(test)]
 mod measured;
 pub mod model;

@@ -256,12 +256,10 @@ fn push_from(runs: &mut Vec<Run>, text: &str, style: &Run, doc: Doc) {
 }
 
 /// Adds `run` to `runs`, to the last run when it has its style.
-fn push_run(runs: &mut Vec<Run>, run: Run) {
+pub(super) fn push_run(runs: &mut Vec<Run>, run: Run) {
     match runs.last_mut() {
         Some(last) if last.picture.is_none() && run.picture.is_none() && same_style(last, &run) => {
-            let at = last.text.len();
-            last.text.push_str(&run.text);
-            last.from.join(run.from, at);
+            last.join(run);
         }
         _ => runs.push(run),
     }

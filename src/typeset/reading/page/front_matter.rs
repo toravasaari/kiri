@@ -3,6 +3,7 @@
 
 use crate::typeset::grid::{Leaves, front_matter_grid};
 use crate::typeset::model::{FrontMatter, Inline};
+use crate::typeset::reading::page::code::Source;
 use crate::typeset::reading::page::{Flow, FrontMatterShown, Leaf};
 use crate::typeset::text::{self, FrontMatterTexts};
 
@@ -25,7 +26,12 @@ impl Flow<'_> {
             _ => {
                 // The source is the text of front matter that has no keys
                 // and values; shown in place of them, it shows none.
-                self.code(Some(&front_matter.language), &front_matter.source, x, width);
+                let source = Source {
+                    language: Some(&front_matter.language),
+                    code: &front_matter.source,
+                    whole_file: false,
+                };
+                self.code(source, x, width);
             }
         }
     }

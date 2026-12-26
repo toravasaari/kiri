@@ -17,6 +17,7 @@ use crate::typeset::color::Color;
 use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size;
 use crate::typeset::images::{CodeLook, HeadingLook, Images, LevelLook};
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Block, Document, FrontMatter, FrontMatterError};
 use crate::typeset::reading::{DEFAULT_ZOOM, engine};
 use crate::typeset::theme::{Look, Theme};
@@ -309,6 +310,12 @@ impl Inputs {
             link_marks: LinkMarks::default(),
             fonts: None,
         }
+    }
+
+    /// How the characters that turn or hide text are marked; `None` when
+    /// they are written as they are, as all are in output without styling.
+    pub fn marking(&self) -> Option<Marking> {
+        Marking::new(self.hidden_characters, self.bidi).filter(|_| self.caps.styling)
     }
 
     /// The room a PDF page is shown in: what the layout, the pager's plan,

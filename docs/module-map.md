@@ -42,6 +42,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`layers.rs`](../src/typeset/layers.rs) | Highlights over the lines of a layout: what the state engine wants shown on a range of the document, and how both layouts paint it. |
 | [`loading.rs`](../src/typeset/loading.rs) | The pixels of what stands in for an image while it loads: the image the block showed before, dimmed, and a thin moving band below it. |
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
+| [`marking.rs`](../src/typeset/marking.rs) | The marks of hidden characters put into styled text: where a text is cut, what becomes of each part, and the settings that decide it. Tests: `tests.rs`. |
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
 | [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
 | [`placements.rs`](../src/typeset/placements.rs) | The walk over laid lines that gives each image placed once, in view first and then by distance. Tests: `tests.rs`. |
@@ -139,6 +140,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
+| [`marking.rs`](../src/typeset/layout/marking.rs) | The marks of hidden characters in the cell layout: their colours, and the message below a code block that has some. Tests: `tests.rs`. |
 | [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. Tests: `tests.rs`. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
@@ -199,6 +201,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`inlines.rs`](../src/typeset/reading/inlines.rs) | The inline layout of reading mode: the runs of styled text that a paragraph's inlines make, with the pictures that stand in them. |
 | [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, made of the boxes of the matches and the frame of the selected link. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
+| [`marking.rs`](../src/typeset/reading/marking.rs) | The marks of hidden characters in reading mode: their colours, and the runs that they cut. Tests: `tests.rs`. |
 | [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts, drawn as pictures: reading mode's text has no symbols font to take them from. |
 | [`page.rs`](../src/typeset/reading/page.rs) | A run of a document's text blocks laid out as a page, as GitHub sets them, with their margins collapsing between blocks as in CSS. Tests: `finds.rs`, `summary.rs`, `tests.rs`. |
 | [`paint.rs`](../src/typeset/reading/paint.rs) | Laid-out text drawn as pixels: its glyphs' outlines, through skrifa, filled with tiny-skia. Tests: `tests.rs`. |

@@ -123,7 +123,14 @@ impl<'a> Setting<'a> {
     /// The setting of pages laid out with `inputs` in `area`.
     pub(crate) fn new(inputs: &'a PageInputs<'a>, area: Area) -> Self {
         let caps = inputs.caps;
-        let look = page_look(inputs.look, &inputs.code, inputs.stripes, caps, area.size);
+        let look = page_look(
+            inputs.look,
+            &inputs.code,
+            inputs.marking,
+            inputs.stripes,
+            caps,
+            area.size,
+        );
         Self {
             inputs,
             cell: cell_size(caps),
