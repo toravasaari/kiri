@@ -377,7 +377,9 @@ pub(crate) fn last_stop(
     map.line_of(&page_start(blocks.len() - 1))
 }
 
-/// Whether `content` is the document of a PDF, drawn or not.
+/// Whether `content` is the document of a PDF, drawn or not. This is of
+/// what was read, its first block a page; `Source::is_pdf` is of the file a
+/// source is read from.
 pub(crate) fn is_pdf(content: Content) -> bool {
     matches!(content, Content::Document(document) if matches!(document.blocks.first(), Some(Block::PdfPage(_))))
 }

@@ -196,6 +196,8 @@ impl Source {
     }
 
     /// Whether the source is a lone PDF file, which is shown on its own.
+    /// This is of the source, whatever is laid out at the moment;
+    /// `pages::is_pdf` is of a document that was read.
     pub(crate) fn is_pdf(&self) -> bool {
         (self.file.as_ref()).is_some_and(|file| file.input == Input::Pdf)
     }
