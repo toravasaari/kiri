@@ -450,16 +450,9 @@ impl Cells<'_> {
         // starts at what the first byte of the row shows.
         let mut starts = Vec::new();
         let mut at = stretch.offset;
-        let highlighted = run.highlighter.is_some();
         for raw in stretch.code.split_inclusive('\n') {
             let line = raw.strip_suffix('\n').unwrap_or(raw);
             let line = line.strip_suffix('\r').unwrap_or(line);
-            // The highlighter shows a line without any carriage return at
-            // its end.
-            let line = match highlighted {
-                true => line.trim_end_matches('\r'),
-                false => line,
-            };
             if line.contains('\t') {
                 let spread = expand_tabs_with(line);
                 let origins = &spread.origins;
@@ -721,7 +714,7 @@ impl Row {
     }
 
     /// The row's text as the highlighter reads it.
-    fn highlighted(&self) -> &str {
+    pub(super) fn highlighted(&self) -> &str {
         self.highlighted.as_deref().unwrap_or(&self.text)
     }
 

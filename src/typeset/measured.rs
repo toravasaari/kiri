@@ -502,8 +502,8 @@ fn the_starts_of_wrapped_lines_are_where_split_cuts_the_text() {
 
 #[test]
 fn a_line_that_ends_in_two_carriage_returns_is_measured_as_it_is_laid_out() {
-    // The highlighter drops every carriage return at the end of a line; a
-    // file shown as text keeps all but the one of its line ending.
+    // One return is the line ending's; the other is part of the line,
+    // highlighted or not.
     let code: String = (0..2000)
         .map(|line| format!("{}\r\r\n", "x".repeat(40 + line % 30)))
         .collect();

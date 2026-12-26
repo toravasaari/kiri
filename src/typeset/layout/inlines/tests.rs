@@ -105,6 +105,26 @@ fn what_a_span_shows_of_the_document_is_what_the_text_it_names_says() {
     assert!(exact > 5000 && others > 20, "{exact} {others}");
 }
 
+/// A highlighted row with a `\r` in it, which a span shows as another
+/// character, still says what of the document each of its spans shows.
+#[test]
+fn a_highlighted_line_with_carriage_returns_keeps_what_it_shows() {
+    let document = crate::typeset::parse::file("// a\rb\r\r\nfn c() {}\r\r\n", Some("rust"));
+    let stream = content(
+        Content::Document(&document),
+        &inputs(80, FrontMatterStyle::Table),
+    );
+    let mut shown = String::new();
+    for span in stream.lines.iter().flat_map(|line| &line.spans) {
+        if span.text.trim().is_empty() {
+            continue;
+        }
+        assert!(!span.origins.is_empty(), "{:?}", span.text);
+        shown.push_str(&span.text);
+    }
+    assert!(shown.contains('\u{fffd}'), "{shown:?}");
+}
+
 /// What of a text the lines show, by the number of the block and of the
 /// text: for each byte how a line shows it, if one does.
 fn shown_bytes(
