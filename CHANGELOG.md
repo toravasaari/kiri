@@ -13,6 +13,9 @@ kiri stays at 0.x until its command line settles.
 - Links in a PDF: click them or choose them with Tab, and `A` changes how they
   are marked.
 - The bookmarks of a PDF in the contents bar.
+- Options that list what a value can be: `--list-code-themes` for the code
+  block themes, `--list-formats` for `--format` and `--list-languages` for the
+  languages of code blocks.
 
 ### Changed
 
