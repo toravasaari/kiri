@@ -458,7 +458,7 @@ fn header_widths(name: &str, inputs: &Inputs) -> Vec<usize> {
     use crate::typeset::model::File;
     let shown = [File {
         name: name.into(),
-        document: parse("Text\n"),
+        document: parse("Text\n").into(),
     }];
     let stream = crate::typeset::driver::files(&shown, inputs);
     (stream.lines.iter())
@@ -491,7 +491,7 @@ fn headed(names: &[&str], inputs: &Inputs) -> (Vec<Line>, Map) {
     let shown: Vec<File> = (names.iter())
         .map(|name| File {
             name: (*name).into(),
-            document: parse("Text\n"),
+            document: parse("Text\n").into(),
         })
         .collect();
     let stream = crate::typeset::driver::files(&shown, inputs);

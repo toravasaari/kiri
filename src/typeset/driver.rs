@@ -578,7 +578,7 @@ impl Content<'_> {
     pub fn share_at(&self, pos: &Pos) -> Option<u8> {
         let documents: Vec<&Document> = match self {
             Content::Document(document) => vec![document],
-            Content::Files(files) => files.iter().map(|file| &file.document).collect(),
+            Content::Files(files) => files.iter().map(|file| &*file.document).collect(),
         };
         let sizes = (documents.iter())
             .map(|document| document.places.source_size().unwrap_or(0))

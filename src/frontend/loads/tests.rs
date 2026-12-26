@@ -241,11 +241,11 @@ fn the_parts_of_an_opened_view_are_numbered_from_its_first_and_look_beside_their
     let files = [
         crate::typeset::model::File {
             name: "a.md".to_owned(),
-            document: one,
+            document: one.into(),
         },
         crate::typeset::model::File {
             name: "b.md".to_owned(),
-            document: two,
+            document: two.into(),
         },
     ];
     let paths = vec![Some(Path::new("muu/a.md")), None];

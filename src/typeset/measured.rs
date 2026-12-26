@@ -533,7 +533,7 @@ fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jum
     let two = Document::new(blocks);
     let file = |name: &str| File {
         name: name.to_owned(),
-        document: code_block(Some("rust"), &code, true),
+        document: code_block(Some("rust"), &code, true).into(),
     };
     let files = vec![file("a.rs"), file("b.rs")];
     let inputs = inputs();

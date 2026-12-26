@@ -15,6 +15,7 @@
 
 use std::cell::Cell;
 use std::io::{self, Write};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
@@ -233,7 +234,7 @@ pub(super) fn page_files(
                 // The header names the file already.
                 let reason = without_path(why.clone(), &given.path);
                 error = Some(why);
-                Document::new(vec![Block::Error(reason)])
+                Document::new(vec![Block::Error(reason)]).into()
             }
             Shown::Read(image) => {
                 let key = ImageKey::from(name.as_str()).in_document(number);
@@ -253,12 +254,12 @@ pub(super) fn page_files(
                 for warning in inputs.images.warnings_in(number, stderr) {
                     warned.push(told_line(lone, &name, warning));
                 }
-                document
+                document.into()
             }
-            Shown::Diagram { document, .. } => document,
+            Shown::Diagram { document, .. } => document.into(),
             // Plain output, the only one to get text as it is, has no
             // pager, nor do images read as they are shown.
-            Shown::AsIs(text) => crate::typeset::parse::code(&text, None),
+            Shown::AsIs(text) => crate::typeset::parse::code(&text, None).into(),
             Shown::Image { .. } => unreachable!("an image file in the pager is read or measured"),
         };
         errors.push(error);
@@ -276,7 +277,8 @@ pub(super) fn page_files(
         let parts = [part(document, origins[0].as_deref(), 0)];
         let content = Content::Document(document);
         if surely_paged(context, content, &parts, settings, adjusted, inputs) {
-            files[0].document.outline = Some(pdf::first_outline(worker, 0));
+            // Nothing else holds the document yet, so nothing is copied.
+            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
         }
     }
     // The pager's status line names a lone file, and each of several, after
@@ -556,7 +558,7 @@ pub(super) fn page_files(
         let printed = match (one, image) {
             // A PDF, which is alone, its pages drawn by its worker.
             (true, _) if !workers.is_empty() => {
-                let pages = (&file.document, number, file.name.as_str(), &workers);
+                let pages = (&*file.document, number, file.name.as_str(), &workers);
                 let counter = (&held, &mut next);
                 print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }

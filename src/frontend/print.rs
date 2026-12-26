@@ -108,7 +108,7 @@ pub(super) fn print_files(
                 for warning in inputs.images.warnings_in(number, stderr) {
                     tell(platform, told_line(lone, &name, warning));
                 }
-                let file = crate::typeset::model::File { name, document };
+                let file = crate::typeset::model::File::new(name, document);
                 let printed = print_file(
                     &file,
                     (number, apart, lone),
@@ -125,7 +125,7 @@ pub(super) fn print_files(
             }
             // What could not be drawn is told after it.
             Shown::Diagram { document, .. } => {
-                let file = crate::typeset::model::File { name, document };
+                let file = crate::typeset::model::File::new(name, document);
                 print_file(
                     &file,
                     (number, apart, lone),
@@ -281,10 +281,7 @@ fn print_as_is(
     if lone {
         return held.platform.stdout().write_all(text.as_bytes());
     }
-    let file = crate::typeset::model::File {
-        name,
-        document: Document::default(),
-    };
+    let file = crate::typeset::model::File::new(name, Document::default());
     crate::present::render::render_file(&file, number, apart, inputs, (held.sending(), next), out)
         .and_then(|_| out.write_all(text.as_bytes()))
 }

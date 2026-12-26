@@ -331,7 +331,7 @@ fn the_number_is_of_the_file_the_status_line_names_also_again() {
         .into_iter()
         .map(|(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect();
     let mut terminal = Fake::new(40, 10, &[b":n", b":3\r", b":12\r"]);

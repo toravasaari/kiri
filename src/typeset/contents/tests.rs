@@ -98,7 +98,7 @@ fn a_control_character_in_a_heading_is_the_replacement_character() {
 fn an_empty_heading_has_a_key_unlike_the_entry_of_its_file() {
     let files = [File {
         name: "a.md".to_owned(),
-        document: parse("#\n\n# ![](a.png)\n"),
+        document: parse("#\n\n# ![](a.png)\n").into(),
     }];
     let contents = of_files(&files);
     let keys: Vec<_> = (contents.entries().iter())
@@ -145,7 +145,7 @@ fn csv_and_plain_text_have_no_entries() {
 fn files() -> Vec<File> {
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     vec![
         file("a.md", "# A one\n\n## A two\n"),
@@ -155,9 +155,9 @@ fn files() -> Vec<File> {
 }
 
 fn of_files(files: &[File]) -> Contents {
-    let found = targets(files.iter().map(|f| &f.document));
+    let found = targets(files.iter().map(|f| &*f.document));
     contents(
-        files.iter().map(|f| (Some(f.name.as_str()), &f.document)),
+        files.iter().map(|f| (Some(f.name.as_str()), &*f.document)),
         &found,
     )
 }
@@ -558,7 +558,7 @@ fn a_heading_with_an_id_is_listed_once_with_its_text() {
 fn every_line_of_files_with_html_headings_is_in_the_last_entry_at_or_above() {
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     let files = [
         file(

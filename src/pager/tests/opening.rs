@@ -894,11 +894,11 @@ fn path_over_two_files(before: usize, after: usize, rows: u16, keys: &[&[u8]]) -
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: with_rows("Alpha.", before),
+            document: with_rows("Alpha.", before).into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: with_rows("[go](docs/other.md) in b.", after),
+            document: with_rows("[go](docs/other.md) in b.", after).into(),
         },
     ];
     let mut then = opens([rows_of(3)]);

@@ -223,11 +223,11 @@ fn a_term_is_not_found_in_the_name_in_the_header_of_a_file() {
     let files = [
         File {
             name: "notes-needle.md".to_owned(),
-            document: parse("First file.\n"),
+            document: parse("First file.\n").into(),
         },
         File {
             name: "second.md".to_owned(),
-            document: parse("A needle in the second file.\n"),
+            document: parse("A needle in the second file.\n").into(),
         },
     ];
     for engine in [Engine::Text(80), Engine::Reading(80, Wide::Wrap)] {

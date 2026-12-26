@@ -298,11 +298,11 @@ fn a_match_that_turns_out_not_to_be_shown_is_gone_when_the_layout_reaches_it() {
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: parse("A paragraph with a needle.\n"),
+            document: parse("A paragraph with a needle.\n").into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: parse("---\ntitle: a needle\n---\n\nAnother needle.\n"),
+            document: parse("---\ntitle: a needle\n---\n\nAnother needle.\n").into(),
         },
     ];
     let content = Content::Files(&files);
@@ -635,11 +635,11 @@ fn a_change_that_turns_out_not_to_be_shown_is_gone_when_the_layout_reaches_it() 
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: parse("A paragraph.\n"),
+            document: parse("A paragraph.\n").into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: parse("---\ntitle: a needle\n---\n\nAnother paragraph.\n"),
+            document: parse("---\ntitle: a needle\n---\n\nAnother paragraph.\n").into(),
         },
     ];
     let content = Content::Files(&files);
@@ -718,11 +718,11 @@ fn a_current_match_that_turns_out_not_to_be_shown_becomes_the_next_by_place() {
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: parse("A paragraph with a needle.\n"),
+            document: parse("A paragraph with a needle.\n").into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: parse("---\ntitle: a needle\n---\n\nAnother needle.\n"),
+            document: parse("---\ntitle: a needle\n---\n\nAnother needle.\n").into(),
         },
     ];
     let content = Content::Files(&files);

@@ -21,7 +21,7 @@ pub(super) fn two_files() -> Vec<File> {
         .into_iter()
         .map(|(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect()
 }
@@ -160,7 +160,7 @@ fn files(counts: &[(&str, usize)]) -> Vec<File> {
         .iter()
         .map(|&(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect()
 }
@@ -470,13 +470,14 @@ fn linked(link: &str, keys: &[&[u8]]) -> Vec<Vec<String>> {
     let files = [
         File {
             name: "docs/a.md".to_owned(),
-            document: crate::typeset::parse::parse(&format!("{link}\n\nAlpha.\n")),
+            document: crate::typeset::parse::parse(&format!("{link}\n\nAlpha.\n")).into(),
         },
         File {
             name: "docs/b.md".to_owned(),
             document: crate::typeset::parse::parse(&format!(
                 "Bravo.\n\n{filler}# Second\n\nUnder it.\n\n{filler}"
-            )),
+            ))
+            .into(),
         },
     ];
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
@@ -751,11 +752,11 @@ fn second_in(
     let shown = [
         File {
             name: "a.md".to_owned(),
-            document: numbers(3),
+            document: numbers(3).into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: crate::typeset::parse::parse(markdown),
+            document: crate::typeset::parse::parse(markdown).into(),
         },
     ];
     let mut terminal = Fake::new(40, 7, reads);
@@ -879,13 +880,14 @@ fn the_bar_marks_the_heading_on_the_first_row_below_the_sticky_row() {
     let shown = [
         File {
             name: "a.md".to_owned(),
-            document: crate::typeset::parse::parse("# A\n\nText.\n"),
+            document: crate::typeset::parse::parse("# A\n\nText.\n").into(),
         },
         File {
             name: "b.md".to_owned(),
             document: crate::typeset::parse::parse(&format!(
                 "# One\n\n{filler}# Two\n\n{filler}{filler}{filler}"
-            )),
+            ))
+            .into(),
         },
     ];
     let marked_with_two_second = |downs: usize| {

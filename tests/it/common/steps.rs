@@ -57,7 +57,7 @@ pub fn ranges(content: Content) -> Vec<Range<Pos>> {
         Content::Files(files) => files
             .iter()
             .enumerate()
-            .map(|(number, file)| (number, &file.document))
+            .map(|(number, file)| (number, &*file.document))
             .collect(),
     };
     let mut found = Vec::new();
