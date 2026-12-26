@@ -292,7 +292,8 @@ texts, so that a PDF cannot send commands to your terminal through them.
 The links of a page go before its picture, as an answer of their own. The pager
 refuses an answer with more links than a page may have, or with an address that
 is not of the web or of mail, is too long or has a control character in it, or
-with a frame wider than 36 points.
+with a frame wider than 36 points. It leaves out a link to a page that the
+document does not have.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's

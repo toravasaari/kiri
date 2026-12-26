@@ -33,6 +33,7 @@
 //! starts the counts again; a worker that lives still answers a change of
 //! the file itself.
 
+use crate::typeset::images::page_links::LinkTarget;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -541,6 +542,10 @@ impl Shared {
                     // The regions are the handle's to keep; the links go with
                     // the picture.
                     lock(&self.missing).extend(std::mem::take(&mut page.missing));
+                    // A link to a page the document does not have is none.
+                    let pages = running.pages.sizes.len();
+                    (page.links)
+                        .retain(|link| !matches!(link.target, LinkTarget::Page(to) if to > pages));
                     running.drew = true;
                     running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
                     // Past the mark, the next request starts a new worker.
