@@ -1,5 +1,5 @@
-//! Syntax highlighting for code blocks, with the grammars of two-face and
-//! the themes of syntect.
+//! Syntax highlighting for code blocks, with the grammars and the themes of
+//! two-face.
 //!
 //! A fence's language is looked up in three steps: the names of the
 //! generated table in `languages.rs` (GitHub's names and kiri's own), then

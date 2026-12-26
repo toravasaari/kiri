@@ -131,7 +131,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`front_matter.rs`](../src/typeset/layout/front_matter.rs) | Front matter, as a table of its keys and values or as a code block. |
 | [`header.rs`](../src/typeset/layout/header.rs) | The header of a file among several: its rows, and the one row of it that stays at the top of the pager when the rows are scrolled past. |
 | [`heading.rs`](../src/typeset/layout/heading.rs) | A heading: its sized or plain text lines, or the rows of its image, and the rule under it. |
-| [`highlight.rs`](../src/typeset/layout/highlight.rs) | Syntax highlighting for code blocks, with the grammars of two-face and the themes of syntect. |
+| [`highlight.rs`](../src/typeset/layout/highlight.rs) | Syntax highlighting for code blocks, with the grammars and the themes of two-face. |
 | [`image_block.rs`](../src/typeset/layout/image_block.rs) | An image block: a paragraph of only an image, or of only a link around one, laid out as the rendition its offers resolve to. |
 | [`image_file.rs`](../src/typeset/layout/image_file.rs) | An image file shown on its own, as one of several files is. |
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
