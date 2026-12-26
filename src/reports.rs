@@ -85,9 +85,27 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
 /// Writes the emoji shortcodes: a rendered document for a terminal, one
 /// line per emoji otherwise.
 pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
+    show_list(
+        real,
+        cli,
+        "kiri --list-emojis",
+        kiri::list::emoji_lines(),
+        kiri::list::emoji_document(),
+    )
+}
+
+/// Shows a list of values: `lines` to a pipe or a file, one line per item,
+/// and `document` in a terminal, under the name `title` in the status
+/// line of the pager.
+fn show_list(
+    real: &Real,
+    cli: &Cli,
+    title: &str,
+    lines: String,
+    document: String,
+) -> Result<(), Failure> {
     if !real.stdout_is_terminal() {
         let mut out = real.stdout();
-        let lines = kiri::list::emoji_lines();
         return shown(out.write_all(lines.as_bytes()).and_then(|()| out.flush()));
     }
     let env = real.environment();
@@ -101,14 +119,14 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
         settings.passthrough,
         settings.colors,
     );
-    let document = kiri::typeset::parse::parse(&kiri::list::emoji_document());
+    let document = kiri::typeset::parse::parse(&document);
     let follow = followed(cli);
     let paging = settings.paging;
     show_document(
         real,
         follow,
         resolved.reading_named,
-        "kiri --list-emojis",
+        title,
         document,
         settings,
         paging,
