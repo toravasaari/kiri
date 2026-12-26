@@ -34,8 +34,9 @@ use std::ops::Range;
 /// Where a text is shown: running text, or code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place<'a> {
-    /// Running text, with the byte ranges of its inline code. Blanks of no
-    /// width are hidden only inside these ranges.
+    /// Running text, with the byte ranges of its inline code, in order and
+    /// without overlaps. Blanks of no width are hidden only inside these
+    /// ranges.
     Text { code: &'a [Range<usize>] },
     /// A code block, or one line of it.
     Code,
@@ -232,6 +233,13 @@ fn flag_end(chars: &[(usize, char)], start: usize) -> Option<usize> {
     ((3..=6).contains(&tags) && closed).then_some(end)
 }
 
+/// Whether `at` lies in one of `ranges`, which are in order: the first range that
+/// ends after `at` is the only one that can hold it.
+fn in_ranges(ranges: &[Range<usize>], at: usize) -> bool {
+    let next = ranges.partition_point(|range| range.end <= at);
+    ranges.get(next).is_some_and(|range| range.start <= at)
+}
+
 /// The kind of each character, or `None` when it is shown as it is. A
 /// flag's characters are all `None`.
 fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec<Option<Kind>> {
@@ -258,7 +266,7 @@ fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec
         } else if is_blank(c) {
             let in_code = match place {
                 Place::Code => true,
-                Place::Text { code } => code.iter().any(|range| range.contains(&at)),
+                Place::Text { code } => in_ranges(code, at),
             };
             let file_start = starts_file && index == 0 && c == '\u{FEFF}';
             (in_code && !file_start).then_some(Kind::Hidden)
@@ -641,6 +649,28 @@ mod tests {
                 "{blank:?} in code"
             );
         }
+    }
+
+    #[test]
+    fn many_inline_code_ranges_mark_only_the_blanks_inside_them() {
+        // Segment `i` is "a" then U+200B; the blanks of the even segments are
+        // inline code. Each blank is 3 bytes, after 1 byte of "a".
+        let segments = 20_000;
+        let text = "a\u{200B}".repeat(segments);
+        let code: Vec<Range<usize>> = (0..segments)
+            .filter(|i| i % 2 == 0)
+            .map(|i| 4 * i + 1..4 * i + 4)
+            .collect();
+        let m = marks(&text, Place::Text { code: &code }, false);
+        let expected: Vec<Replaced> = code
+            .iter()
+            .map(|range| Replaced {
+                range: range.clone(),
+                kind: Kind::Hidden,
+            })
+            .collect();
+        assert_eq!(m.replaced, expected);
+        assert_eq!(m.hidden_characters, segments / 2);
     }
 
     #[test]
