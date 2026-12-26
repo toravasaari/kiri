@@ -232,7 +232,7 @@ impl Named for HtmlTags {
 
 impl Named for LinkMarks {
     const ALL: &'static [Self] = &[Self::Off, Self::Document, Self::All];
-    const NAMES: &'static [&'static str] = &["off", "document", "all"];
+    const NAMES: &'static [&'static str] = &LinkMarks::NAMES;
 }
 
 impl Named for Headings {

@@ -1398,12 +1398,12 @@ impl State {
             self.told = Some(Told::new(NO_PDF_HERE));
             return Vec::new();
         }
-        let (next, name) = match run.link_marks {
-            LinkMarks::Off => (LinkMarks::Document, "document"),
-            LinkMarks::Document => (LinkMarks::All, "all"),
-            LinkMarks::All => (LinkMarks::Off, "off"),
+        let next = match run.link_marks {
+            LinkMarks::Off => LinkMarks::Document,
+            LinkMarks::Document => LinkMarks::All,
+            LinkMarks::All => LinkMarks::Off,
         };
-        self.told = Some(Told::fading(format!("PDF links: {name}"), now));
+        self.told = Some(Told::fading(format!("PDF links: {}", next.name()), now));
         vec![
             Effect::SetLinkMarks(next),
             Effect::Relayout { reuse: false },

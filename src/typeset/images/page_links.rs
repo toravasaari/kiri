@@ -78,6 +78,16 @@ pub enum LinkMarks {
     All,
 }
 
+impl LinkMarks {
+    /// The name of each, as the settings take it and the status line shows
+    /// it, in the order above.
+    pub const NAMES: [&str; 3] = ["off", "document", "all"];
+
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+}
+
 /// A link on a page of a PDF.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLink {
