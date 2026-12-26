@@ -21,7 +21,7 @@ use image::{RgbaImage, imageops};
 use crate::typeset::caps::Effort;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
-use crate::typeset::images::size::Size;
+use crate::typeset::images::size::{LinkFrameBox, Size};
 use crate::typeset::reading::animated::rectangle;
 
 /// What frames or a still are made from, as [`FramesJob::signature`] and
@@ -186,6 +186,8 @@ pub struct StillJob {
     /// their canvas in pixels.
     pub size: Size,
     pub at: (i64, i64),
+    /// The frames of the links on the picture of a page of a PDF.
+    pub links: Arc<[LinkFrameBox]>,
     /// The colour and the rows of the frame that marks the selected
     /// picture.
     pub selected: Option<([u8; 3], Range<u16>)>,
@@ -207,13 +209,14 @@ impl StillJob {
         let StillJob {
             size,
             at,
+            links,
             selected,
             cell,
             run,
             effort,
             ..
         } = self;
-        (2u8, size, at, selected, cell, run, effort).hash(&mut hasher);
+        (2u8, size, at, links, selected, cell, run, effort).hash(&mut hasher);
         Signature {
             hash: hasher.finish(),
             picture: Made::Raster(Arc::downgrade(&self.picture)),
@@ -374,6 +377,16 @@ pub fn framed(pixels: &mut RgbaImage, cell_height: u16, (rgb, rows): ([u8; 3], R
         if x < line || y < top + line || x + line >= width || y + line >= bottom {
             *pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
         }
+    }
+}
+
+/// Draws `frames`, those of the links of a PDF's page, on the canvas
+/// `pixels` of its picture.
+pub fn frame_links(pixels: &mut RgbaImage, frames: &[LinkFrameBox]) {
+    for frame in frames {
+        let at = (i64::from(frame.at.0), i64::from(frame.at.1));
+        let bounds = (at.0, at.1, frame.size.0, frame.size.1);
+        rectangle(pixels, bounds, frame.colour, frame.line);
     }
 }
 

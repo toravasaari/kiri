@@ -139,7 +139,8 @@ impl Scaled {
             }
         }
         let cells = Cells::of(placement.size);
-        let (pixels, id) = seal(pixels, size, cell, frame.filter(|_| !outlined), run);
+        let frame = frame.filter(|_| !outlined);
+        let (pixels, id) = seal(pixels, size, cell, &placement.link_frames, frame, run);
         Ok(Self {
             id,
             pixels,

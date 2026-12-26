@@ -1,3 +1,4 @@
+use crate::typeset::images::size::LinkFrameBox;
 use std::time::Duration;
 
 use image::Rgba;
@@ -256,13 +257,14 @@ fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
         picture: Arc::clone(&picture),
         size,
         at: (0, 0),
+        links: Default::default(),
         selected: None,
         cell: (10, 20),
         run: None,
         effort: Effort::DEFAULT,
     };
     assert_eq!(job.signature(), job.clone().signature());
-    let changed: [(&str, StillJob); 8] = [
+    let changed: [(&str, StillJob); 9] = [
         (
             "size",
             StillJob {
@@ -281,6 +283,19 @@ fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
             "cells",
             StillJob {
                 size: Size { rows: 2, ..size },
+                ..job.clone()
+            },
+        ),
+        (
+            "links",
+            StillJob {
+                links: [LinkFrameBox {
+                    at: (1, 1),
+                    size: (4, 4),
+                    line: 1,
+                    colour: [1, 2, 3],
+                }]
+                .into(),
                 ..job.clone()
             },
         ),

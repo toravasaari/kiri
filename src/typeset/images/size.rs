@@ -13,6 +13,7 @@
 //! the text width still bounds it.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
@@ -666,6 +667,21 @@ pub struct Placement {
     pub at: (i32, i32),
     /// The frame a marked image in a line has.
     pub frame: Option<Frame>,
+    /// The frames of the links on the picture of a page of a PDF.
+    pub link_frames: Arc<[LinkFrameBox]>,
+}
+
+/// A frame round a link on the picture of a page of a PDF, in pixels of the
+/// placement's canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LinkFrameBox {
+    /// Its top left corner.
+    pub at: (u32, u32),
+    pub size: (u32, u32),
+    /// The width of its line, drawn inside it.
+    pub line: u32,
+    /// Red, green and blue.
+    pub colour: [u8; 3],
 }
 
 /// A frame along the edge of the cells of some rows of an image's canvas.
@@ -690,6 +706,7 @@ impl Placement {
             shows,
             at: (0, 0),
             frame: None,
+            link_frames: Arc::default(),
         }
     }
 }

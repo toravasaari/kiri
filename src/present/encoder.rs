@@ -30,9 +30,11 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::{Signature, StillJob, framed, line_width, on_canvas};
+use crate::typeset::images::build::{
+    Signature, StillJob, frame_links, framed, line_width, on_canvas,
+};
 use crate::typeset::images::marks::State;
-use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
+use crate::typeset::images::size::{LinkFrameBox, Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
 use crate::typeset::placements::walk;
 use crate::typeset::reading::animated::{Pic, Rect};
@@ -837,17 +839,20 @@ fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaIma
     on_canvas(&image, canvas(size, cell), at)
 }
 
-/// What a still's pixels come to when they are done: the selection frame
-/// `frame` round them when there is one, and the identity they are sent
+/// What a still's pixels come to when they are done: the frames `links` of a
+/// PDF page's links on them, the selection frame `frame` round them when there
+/// is one, and the identity they are sent
 /// under, from `run` too. The loop ends [`Scaled::new`] with it, and
 /// [`still`] makes the lane's stills with it.
 fn seal(
     mut pixels: RgbaImage,
     size: Size,
     cell: (u16, u16),
+    links: &[LinkFrameBox],
     frame: Option<([u8; 3], Range<u16>)>,
     run: Option<u64>,
 ) -> (RgbaImage, Identity) {
+    frame_links(&mut pixels, links);
     if let Some(frame) = frame {
         framed(&mut pixels, cell.1, frame);
     }
@@ -879,6 +884,7 @@ pub(crate) fn still(job: &StillJob, stop: &AtomicBool) -> Option<(RgbaImage, Ide
         pixels,
         job.size,
         job.cell,
+        &job.links,
         job.selected.clone(),
         job.run,
     ))

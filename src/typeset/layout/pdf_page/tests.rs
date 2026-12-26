@@ -2,7 +2,8 @@ use super::MOST_ON_ROWS;
 use crate::images::Source;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, content};
-use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
+use crate::typeset::images::page_links::{LinkFrame, LinkMarks, LinkTarget, PageLink, Piece};
+use crate::typeset::images::size::LinkFrameBox;
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::locate::Map;
@@ -219,4 +220,105 @@ fn a_page_with_no_links_has_none_on_its_lines() {
     let (lines, _) = laid(&pages(1), &inputs);
     assert!(lines.iter().all(|line| line.page_links().is_empty()));
     assert_eq!(runs(&lines), []);
+}
+
+/// [`link`] with a frame of red, `width` points wide.
+fn framed_link(pieces: &[(f32, f32, f32, f32)], width: f32) -> PageLink {
+    let frame = LinkFrame {
+        width,
+        colour: [200, 0, 0],
+    };
+    PageLink {
+        frame: Some(frame),
+        ..link(pieces)
+    }
+}
+
+/// The frames on the pictures of `lines`, once each.
+fn frames(lines: &[Line]) -> Vec<LinkFrameBox> {
+    let image = lines.iter().find_map(|line| line.image.as_ref());
+    image.map_or_else(Vec::new, |image| image.placement.link_frames.to_vec())
+}
+
+/// Puts a picture of page 1 in, so that the page is shown with it.
+fn drawn(inputs: &mut Inputs) {
+    let key = key(inputs, 1);
+    let picture = image::RgbaImage::new(800, 400);
+    let picture = Ok(Source::Raster(picture.into()));
+    inputs.images.insert(key, picture);
+}
+
+#[test]
+fn the_frames_the_pdf_asks_for_are_on_the_picture_of_the_page() {
+    let mut inputs = inputs(100);
+    let below = (75.0, 60.0, 150.0, 78.0);
+    let links = vec![framed_link(&[WORD, below], 3.0), link(&[WORD])];
+    set(&mut inputs, 1, links);
+    drawn(&mut inputs);
+    let (lines, _) = laid(&pages(1), &inputs);
+    let frame = |top| LinkFrameBox {
+        at: (100, top),
+        size: (100, 24),
+        line: 4,
+        colour: [200, 0, 0],
+    };
+    assert_eq!(frames(&lines), [frame(40), frame(80)]);
+}
+
+#[test]
+fn a_thin_frame_of_the_pdf_is_a_pixel_wide_at_least() {
+    let mut inputs = inputs(50);
+    set(&mut inputs, 1, vec![framed_link(&[WORD], 0.1)]);
+    let key = key(&inputs, 1);
+    let picture = Ok(Source::Raster(image::RgbaImage::new(400, 200).into()));
+    inputs.images.insert(key, picture);
+    let (lines, _) = laid(&pages(1), &inputs);
+    let lines: Vec<u32> = frames(&lines).iter().map(|frame| frame.line).collect();
+    assert_eq!(lines, [1]);
+}
+
+#[test]
+fn a_page_without_its_picture_has_no_frames() {
+    let mut inputs = inputs(100);
+    set(&mut inputs, 1, vec![framed_link(&[WORD], 3.0)]);
+    let (lines, _) = laid(&pages(1), &inputs);
+    assert_eq!(frames(&lines), []);
+}
+
+#[test]
+fn all_marks_every_link_with_a_thin_frame_by_where_it_goes() {
+    let mut inputs = inputs(100);
+    inputs.link_marks = LinkMarks::All;
+    let web = PageLink {
+        target: LinkTarget::Address("https://kiri.example/".to_owned()),
+        ..framed_link(&[WORD], 3.0)
+    };
+    set(
+        &mut inputs,
+        1,
+        vec![web, link(&[(75.0, 60.0, 150.0, 78.0)])],
+    );
+    drawn(&mut inputs);
+    let (lines, _) = laid(&pages(1), &inputs);
+    let frame = |top, colour| LinkFrameBox {
+        at: (100, top),
+        size: (100, 24),
+        line: 1,
+        colour,
+    };
+    let expected = [frame(40, [9, 105, 218]), frame(80, [200, 30, 140])];
+    assert_eq!(frames(&lines), expected);
+}
+
+#[test]
+fn a_page_of_many_pieces_has_no_more_frames_than_the_bound() {
+    let mut inputs = inputs(100);
+    let link = framed_link(&[WORD; 100], 1.0);
+    set(&mut inputs, 1, vec![link; 30]);
+    drawn(&mut inputs);
+    let (lines, _) = laid(&pages(1), &inputs);
+    assert_eq!(
+        frames(&lines).len(),
+        crate::typeset::images::page_links::MOST_LINKS
+    );
 }

@@ -14,6 +14,7 @@
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size;
 use crate::typeset::images::{CodeLook, HeadingLook, Images, LevelLook};
 use crate::typeset::model::{Block, Document, FrontMatter, FrontMatterError};
@@ -57,6 +58,8 @@ pub struct Inputs {
     /// The pages of a PDF that are laid out as their rows, the pager's
     /// choice; `None` lays every page out as its rows.
     pub near_pages: Option<NearPages>,
+    /// The frames drawn on the links of a PDF's pages.
+    pub link_marks: LinkMarks,
 }
 
 /// Which pages of a PDF the pager lays out as the rows of their pictures: the
@@ -276,6 +279,7 @@ impl Inputs {
             diagram_panel: true,
             tables: None,
             near_pages: None,
+            link_marks: LinkMarks::default(),
             fonts: None,
         }
     }

@@ -50,6 +50,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::driver::{Basis, Pen, Piece, Saved, Shape, Stack};
 use crate::typeset::grid::{Grid, table_part};
+use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{self, Placement, Shows};
 use crate::typeset::images::{ImageError, ImageKey, Images};
 use crate::typeset::images::{Looks, diagram_look_for};
@@ -166,6 +167,7 @@ impl Derived {
             tables,
             near_pages,
             zoom,
+            link_marks,
             ..
         } = inputs;
         let marks = RefCell::new(Marks::new(std::mem::take(blocks)));
@@ -190,6 +192,7 @@ impl Derived {
             tables: tables.as_ref(),
             near_pages: near_pages.as_ref(),
             zoom: *zoom,
+            link_marks: *link_marks,
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -570,6 +573,8 @@ pub(crate) struct Layout<'a> {
     near_pages: Option<&'a NearPages>,
     /// The run's zoom in whole percent.
     zoom: u16,
+    /// The frames drawn on the links of a PDF's pages.
+    link_marks: LinkMarks,
 }
 
 /// Where the block being laid out is, and the table that records the

@@ -45,6 +45,7 @@ fn still(name: &str) -> (Placement, StillJob) {
         picture: Arc::new(RgbaImage::from_pixel(20, 20, image::Rgba([9, 9, 9, 255]))),
         size,
         at: (0, 0),
+        links: Default::default(),
         selected: None,
         cell: (10, 20),
         run: None,

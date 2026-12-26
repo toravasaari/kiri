@@ -60,6 +60,17 @@ fn near(link: &PageLink, next: &PageLink) -> bool {
     apart < (end.bottom - end.top).min(start.bottom - start.top)
 }
 
+/// Which frames are drawn on the links of a PDF's page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinkMarks {
+    /// Those that the PDF asks for, as it asks for them.
+    #[default]
+    Document,
+    /// A thin frame on every link: blue on one of the web or of mail, magenta
+    /// on one to a page of the document.
+    All,
+}
+
 /// A link on a page of a PDF.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLink {

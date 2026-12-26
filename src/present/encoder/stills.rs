@@ -360,6 +360,7 @@ impl Encoder {
             picture: Arc::clone(picture),
             size,
             at: (i64::from(placement.at.0), i64::from(placement.at.1)),
+            links: Arc::clone(&placement.link_frames),
             selected: frame_of(placement, caps),
             cell,
             run: self.sending.image_run,

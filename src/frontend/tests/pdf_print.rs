@@ -389,3 +389,13 @@ fn two_failed_pages_in_a_row_each_stand_apart() {
 fn ended_well(ran: &Ran) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
 }
+
+#[test]
+fn printed_pages_have_the_frames_of_their_links() {
+    // One link, with a frame and without one.
+    let framed = printed_by_the_worker([r"LINKS 30 1\n3:ff0000 1 10 10 90 30 page 2\n", "", ""]);
+    let plain = printed_by_the_worker([r"LINKS 23 1\n- 1 10 10 90 30 page 2\n", "", ""]);
+    fine(&framed);
+    fine(&plain);
+    assert_ne!(framed.out, plain.out);
+}

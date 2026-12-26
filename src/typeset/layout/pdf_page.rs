@@ -9,18 +9,26 @@
 //! as a few blank lines of its height.
 //!
 //! The links of a page that the images hold are on the lines of the rows they
-//! cover, and as hyperlinks on the cells of the rows of the picture.
+//! cover, and as hyperlinks on the cells of the rows of the picture. Their
+//! frames are in the placement of a picture that shows the page, for the
+//! encoder to paint.
 //!
 //! Tests: `tests.rs`.
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
 use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
-use crate::typeset::images::page_links::{PageLink, Piece, joined};
-use crate::typeset::images::size::{PageRoom, Placement, Shows, Size, page_fit, page_rows};
+use crate::typeset::images::build::line_width;
+use crate::typeset::images::page_links::{
+    LinkMarks, LinkTarget, MOST_LINKS, PageLink, Piece, joined,
+};
+use crate::typeset::images::size::{
+    LinkFrameBox, PageRoom, Placement, Shows, Size, page_fit, page_rows,
+};
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::reading::engine::RowLink;
@@ -31,6 +39,11 @@ use crate::typeset::style::{Aside, Line, LineLink, Style};
 /// piece on one row: a page of large links on top of each other has no more of
 /// them on its lines.
 const MOST_ON_ROWS: usize = 20_000;
+
+/// The colours of the frames of [`LinkMarks::All`]: blue on a link to the web
+/// or to mail, magenta on one to a page.
+const WEB: [u8; 3] = [9, 105, 218];
+const INSIDE: [u8; 3] = [200, 30, 140];
 
 /// Whether `page` failed to draw at the width it has in `room`, so that the
 /// lines of the reason stand in its place; `keys` is the number of its
@@ -87,7 +100,15 @@ impl Layout<'_> {
                 return stand_ins(page_rows(page.points(), room), near.rows, &claims);
             }
             let columns = usize::from(fit.size.columns);
-            let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
+            let mut placement = Placement::block(key.clone(), fit.size, shows);
+            // Only a picture of the page as it is now has them: the one of the
+            // width before is not this one scaled.
+            if shows == Shows::Image {
+                let marks = self.link_marks;
+                placement.link_frames =
+                    link_frames(links, page.points(), fit.size, room.cell, marks);
+            }
+            let mut lines = image_rows(placement);
             carry(&mut lines, 1, &claims);
             hyperlink(&mut lines, page.number, links, fit.size.columns);
             // In the middle of the window, which is wider than the text's
@@ -130,6 +151,61 @@ fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) 
     claims
 }
 
+/// The frames of `links` on the picture of `size` of a page of `points`, on
+/// cells of `cell` pixels, as `marks` says: one for each piece, the first
+/// [`MOST_LINKS`] of them.
+fn link_frames(
+    links: &[PageLink],
+    points: (f64, f64),
+    size: Size,
+    cell: (u16, u16),
+    marks: LinkMarks,
+) -> Arc<[LinkFrameBox]> {
+    let thin = line_width(cell.1);
+    let scale = f64::from(size.width) / points.0;
+    (links.iter())
+        .filter_map(|link| {
+            let (line, colour) = match marks {
+                LinkMarks::Document => {
+                    let frame = link.frame.as_ref()?;
+                    let line = (f64::from(frame.width) * scale).round();
+                    ((line as u32).max(1), frame.colour)
+                }
+                LinkMarks::All => match link.target {
+                    LinkTarget::Address(_) => (thin, WEB),
+                    LinkTarget::Page(_) => (thin, INSIDE),
+                },
+            };
+            Some(link.pieces.iter().map(move |piece| {
+                let [left, top, right, bottom] = pixels(piece, points, size).map(|at| at.round());
+                let (left, top) = (left as u32, top as u32);
+                LinkFrameBox {
+                    at: (left, top),
+                    size: ((right as u32 - left).max(1), (bottom as u32 - top).max(1)),
+                    line,
+                    colour,
+                }
+            }))
+        })
+        .flatten()
+        .take(MOST_LINKS)
+        .collect()
+}
+
+/// `piece` of a page of `points` in pixels of its picture of `size`, no
+/// further than its edges: left, top, right and bottom.
+fn pixels(piece: &Piece, points: (f64, f64), size: Size) -> [f32; 4] {
+    let pixels = |at: f32, of: f64, to: u32| {
+        (f64::from(at) * f64::from(to) / of).clamp(0.0, f64::from(to)) as f32
+    };
+    [
+        pixels(piece.left, points.0, size.width),
+        pixels(piece.top, points.1, size.height),
+        pixels(piece.right, points.0, size.width),
+        pixels(piece.bottom, points.1, size.height),
+    ]
+}
+
 /// The rows that `piece` is on, each with the columns it claims there and
 /// whether it is over their middles.
 fn piece_claims(
@@ -138,14 +214,7 @@ fn piece_claims(
     size: Size,
     cell: (u16, u16),
 ) -> impl Iterator<Item = (u16, Range<u16>, bool)> {
-    // In pixels of the picture, and no further than its edges.
-    let pixels = |at: f32, of: f64, to: u32| {
-        (f64::from(at) * f64::from(to) / of).clamp(0.0, f64::from(to)) as f32
-    };
-    let left = pixels(piece.left, points.0, size.width);
-    let right = pixels(piece.right, points.0, size.width);
-    let top = pixels(piece.top, points.1, size.height);
-    let bottom = pixels(piece.bottom, points.1, size.height);
+    let [left, top, right, bottom] = pixels(piece, points, size);
     let columns = columns_of_piece(left, right, f32::from(cell.0));
     let columns = (columns.first().zip(columns.last()))
         .filter(|_| bottom > top)
