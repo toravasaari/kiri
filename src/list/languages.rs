@@ -43,8 +43,9 @@ fn write_document(out: &mut String) -> std::fmt::Result {
     writeln!(
         out,
         "A code block names one of these languages after its opening fence, \
-         in any case, such as `rust`. A file with one of the extensions is \
-         shown in its language."
+         in any case, such as `rust`. The extensions are the file extensions \
+         and file names that kiri knows the language by. A file that kiri \
+         shows as a document, a table or an image is not shown as code."
     )?;
     writeln!(out, "\n| Language | Names | Extensions |")?;
     writeln!(out, "| --- | --- | --- |")?;
