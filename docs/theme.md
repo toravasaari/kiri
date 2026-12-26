@@ -113,7 +113,7 @@ code_padding = true
 # Code block colours, chosen by the terminal's background, or by a paper
 # theme. A token whose colour is hard to read on the code background
 # is made darker or lighter, in its own hue, to WCAG's 4.5:1 contrast.
-# `kiri --list-code-themes` lists them.
+# The names are those of `kiri --list-code-themes`.
 code_theme_dark = "OneHalfDark"
 code_theme_light = "OneHalfLight"
 
