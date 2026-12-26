@@ -113,9 +113,9 @@ mod tests {
         for format in ImageFormat::all().filter(ImageFormat::reading_enabled) {
             let usual = usual_name(format).unwrap();
             assert_eq!(
-                names.iter().filter(|name| **name == first).count(),
+                names.iter().filter(|name| **name == usual).count(),
                 1,
-                "{first}"
+                "{usual}"
             );
         }
     }
