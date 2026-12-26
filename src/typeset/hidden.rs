@@ -100,24 +100,64 @@ pub fn marks(text: &str, place: Place<'_>, starts_file: bool) -> Marks {
     }
 }
 
-/// The notice lines of a code block's line `line` (counted from 1): one for
-/// the direction controls, then one for the hidden characters, when there
-/// are any.
-pub fn notices(marks: &Marks, line: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    if marks.replaced.iter().any(|r| r.kind == Kind::Direction) {
-        lines.push(format!("⚠ line {line}: characters that turn the text"));
+/// The notice lines of a code block, from the marks of each of its lines
+/// (numbered from 1): at most one line for the direction controls, then one
+/// for the hidden characters, each naming the lines it is on and, for the
+/// hidden characters, their total. Nothing when no line has a mark.
+pub fn notices(lines: &[(usize, Marks)]) -> Vec<String> {
+    let mut turning = Vec::new();
+    let mut hiding = Vec::new();
+    let mut hidden_characters = 0;
+    for (line, marks) in lines {
+        if marks.replaced.iter().any(|r| r.kind == Kind::Direction) {
+            turning.push(*line);
+        }
+        if marks.hidden_characters > 0 {
+            hiding.push(*line);
+            hidden_characters += marks.hidden_characters;
+        }
     }
-    let hidden = marks.hidden_characters;
-    if hidden > 0 {
-        let noun = if hidden == 1 {
+    let mut notices = Vec::new();
+    if !turning.is_empty() {
+        let label = line_label(&turning);
+        notices.push(format!("⚠ {label}: characters that turn the text"));
+    }
+    if !hiding.is_empty() {
+        let label = line_label(&hiding);
+        let noun = if hidden_characters == 1 {
             "character"
         } else {
             "characters"
         };
-        lines.push(format!("⚠ line {line}: {hidden} hidden {noun}"));
+        notices.push(format!("⚠ {label}: {hidden_characters} hidden {noun}"));
     }
-    lines
+    notices
+}
+
+/// "line 3", or "lines 3-7, 9" for the given line numbers: sorted, each once,
+/// and a run of consecutive numbers written as its first and last.
+fn line_label(numbers: &[usize]) -> String {
+    let mut numbers = numbers.to_vec();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let mut parts = Vec::new();
+    let mut index = 0;
+    while index < numbers.len() {
+        let first = numbers[index];
+        let mut last = first;
+        index += 1;
+        while index < numbers.len() && numbers[index] == last + 1 {
+            last = numbers[index];
+            index += 1;
+        }
+        parts.push(if first == last {
+            first.to_string()
+        } else {
+            format!("{first}-{last}")
+        });
+    }
+    let word = if numbers.len() == 1 { "line" } else { "lines" };
+    format!("{word} {}", parts.join(", "))
 }
 
 const FLAG: char = '\u{1F3F4}';
@@ -642,31 +682,54 @@ mod tests {
         }
     }
 
+    fn line_marks(text: &str) -> Marks {
+        marks(text, CODE, false)
+    }
+
     #[test]
-    fn the_notices_name_each_kind_once_with_its_line() {
-        let m = marks("a\u{202E}b\u{200B}\u{200B}c", CODE, false);
+    fn a_block_gives_one_line_per_kind_with_its_lines_in_runs() {
+        let blanks = |n: usize| "\u{200B}".repeat(n);
+        let lines = [
+            (1, line_marks("plain")),
+            (3, line_marks(&format!("\u{202E}{}", blanks(6)))),
+            (4, line_marks("\u{202E}")),
+            (5, line_marks(&format!("\u{202E}{}", blanks(10)))),
+            (6, line_marks("\u{202E}")),
+            (7, line_marks("\u{202E}")),
+            (9, line_marks("\u{202E}")),
+        ];
         assert_eq!(
-            notices(&m, 3),
+            notices(&lines),
             [
-                "⚠ line 3: characters that turn the text",
-                "⚠ line 3: 2 hidden characters"
+                "⚠ lines 3-7, 9: characters that turn the text",
+                "⚠ lines 3, 5: 16 hidden characters"
             ]
         );
     }
 
     #[test]
-    fn the_notice_counts_characters_and_a_single_one_is_singular() {
-        let m = marks(&format!("a{}b", tags("gbg")), CODE, false);
-        assert_eq!(notices(&m, 5), ["⚠ line 5: 3 hidden characters"]);
-        let m = marks("a\u{200B}", CODE, false);
-        assert_eq!(notices(&m, 2), ["⚠ line 2: 1 hidden character"]);
+    fn a_single_line_and_a_single_character_are_singular() {
+        assert_eq!(
+            notices(&[(3, line_marks("a\u{202E}b"))]),
+            ["⚠ line 3: characters that turn the text"]
+        );
+        assert_eq!(
+            notices(&[(2, line_marks("a\u{200B}"))]),
+            ["⚠ line 2: 1 hidden character"]
+        );
+        let tagged = format!("a{}b", tags("gbg"));
+        assert_eq!(
+            notices(&[(5, line_marks(&tagged))]),
+            ["⚠ line 5: 3 hidden characters"]
+        );
     }
 
     #[test]
-    fn a_text_without_marks_has_no_notice_and_a_stray_pop_has_the_direction_one() {
-        assert!(notices(&Marks::default(), 1).is_empty());
+    fn a_block_without_marks_has_no_notice() {
+        assert!(notices(&[]).is_empty());
+        assert!(notices(&[(1, line_marks("plain"))]).is_empty());
         assert_eq!(
-            notices(&marks("a\u{202C}", TEXT, false), 1),
+            notices(&[(1, line_marks("a\u{202C}"))]),
             ["⚠ line 1: characters that turn the text"]
         );
     }
