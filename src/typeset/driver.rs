@@ -50,6 +50,7 @@ use crate::testing::Counter;
 
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/props_layout.rs"))]
 pub fn layout(document: &Document, inputs: &Inputs) -> Vec<Line> {
     layout_numbered(document, 0, inputs)
 }
