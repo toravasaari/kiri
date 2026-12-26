@@ -344,7 +344,8 @@ enum Event {
 
 const DOCUMENTS: usize = 10;
 
-/// The page that ends its worker.
+/// The page that ends its worker: by an exit, since a crash waits for the
+/// system to take its core dump, which may take longer than a page may.
 const FATAL: usize = 9;
 
 /// The page that never answers.
@@ -401,7 +402,7 @@ proptest! {
             ..rules()
         });
         let page = format!(
-            "case $a in {FATAL}) {CRASH} ;; {HANG}) sleep 100 ;; esac; {DRAW}"
+            "case $a in {FATAL}) exit 3 ;; {HANG}) sleep 100 ;; esac; {DRAW}"
         );
         let mut documents: Vec<Option<Fake>> = (0..DOCUMENTS)
             .map(|file| Some(run.document(file, &page)))
