@@ -174,3 +174,29 @@ fn the_mark_is_on_the_last_entry_of_the_page_that_the_status_line_numbers() {
     let expected = [page("1/3", "One"), page("2/3", "Also"), page("3/3", "Late")];
     assert_eq!(met, expected);
 }
+
+#[test]
+fn a_page_number_typed_in_the_bar_gives_the_focus_to_the_document() {
+    for preview in [false, true] {
+        let seen = listed(preview, &[b"t", b":2\r", b"j", b""]);
+        assert_eq!(tops(&seen), ["p1 r0", "p2 r0", "p2 r1"], "{preview}");
+    }
+}
+
+#[test]
+fn a_page_number_typed_in_the_bar_is_not_undone_by_escape_and_backspace_goes_back() {
+    for preview in [false, true] {
+        let seen = listed(preview, &[b"t", b"j", b":3\r", b"\x1b", b""]);
+        let there = match preview {
+            true => &["p1 r0", "p2 r0", "p3 r0"][..],
+            false => &["p1 r0", "p3 r0"][..],
+        };
+        assert_eq!(tops(&seen), there, "{preview}");
+        let back = listed(preview, &[b"t", b"j", b":3\r", b"\x7f", b""]);
+        assert_eq!(
+            tops(&back).last().map(String::as_str),
+            Some("p1 r0"),
+            "{preview}"
+        );
+    }
+}

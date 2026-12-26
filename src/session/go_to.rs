@@ -86,7 +86,16 @@ impl State {
             ));
             return Vec::new();
         }
+        self.leave_bar_for_jump(layout);
         self.jump_to_page(number - 1, layout)
+    }
+
+    /// From the contents bar, as Enter there: the focus goes to the
+    /// document, and the jump starts from the place the focus came with.
+    fn leave_bar_for_jump(&mut self, layout: &mut Layout) {
+        if self.key_area == Role::Contents {
+            self.leave_contents(layout);
+        }
     }
 
     /// Goes to line `number` of the file that the status line names. The place
@@ -112,11 +121,7 @@ impl State {
             self.told = Some(Told::fading(not_shown, now));
             return;
         }
-        // From the contents bar, as Enter there: the focus goes to the
-        // document, and the jump starts from the place the focus came with.
-        if self.key_area == Role::Contents {
-            self.leave_contents(layout);
-        }
+        self.leave_bar_for_jump(layout);
         let from = self
             .document()
             .file(&layout.status.files, layout.view.top())
