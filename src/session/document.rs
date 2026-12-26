@@ -620,7 +620,13 @@ impl DocumentState {
         let Some(edition) = &self.edition else {
             return Vec::new();
         };
-        links::on_layout(edition, &self.animation, layout.seen(), layout.shown.links)
+        let seen = layout.seen();
+        let mut all = links::on_layout(edition, &self.animation, seen, layout.shown.links);
+        // A PDF has no other stops than those of its pages' links.
+        if layout.shown.pages.is_some() {
+            all.extend(links::placed(links::page_stops(seen), seen));
+        }
+        all
     }
 
     /// The selected stop, when it is on the screen. A link without an

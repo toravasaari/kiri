@@ -703,7 +703,10 @@ kitty opens as it does a link in text; in a band the cells move with the
 scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
 links of the document, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
-the order of the document, and the status line shows where a link goes. Two
+the order of the document, and the status line shows where a link goes. The
+links of a PDF's pages are stops too: they are taken from the layout's `Map`, as
+they come with the pages' pictures, and one inside the PDF goes to the top of
+its page. A reload clears the selection there. Two
 rules are kept there, as they are how a terminal shows links: a link without
 an address is no stop, and links of one address that touch are one stop. A
 stop is shown where the layout places it (`Map::drawn`), which is the same for

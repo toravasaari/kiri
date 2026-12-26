@@ -1,11 +1,12 @@
 //! The links of a PDF's pages on the screen: they come with the page's
 //! picture, and the reader's place stays on a row that has one. The worker's
 //! handle is left out: each page comes at the next read with a picture and
-//! its links.
+//! its links. Following them: a click, Tab and Enter, and Backspace.
 
 use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_window, pages_tall};
-use super::pdf_place::{arriving, rested, top};
+use super::pdf_place::{arriving, number as page_of, rested, top};
 use super::pdf_zoom::text;
+use super::sidebar::status_of;
 use super::*;
 use crate::images::Source;
 use crate::load::jobs::Loaded;
@@ -176,4 +177,209 @@ fn a_reread_keeps_the_place_on_a_row_with_a_link() {
         "{}",
         last.text()
     );
+}
+
+const TAB: &[u8] = b"\t";
+const SHIFT_TAB: &[u8] = b"\x1b[Z";
+const ENTER: &[u8] = b"\r";
+const BACKSPACE: &[u8] = b"\x7f";
+
+/// A link to `target` on the row whose top is `top` points down the page,
+/// over the columns of `left` to `left + 75` points.
+fn placed(left: f32, top: f32, target: LinkTarget) -> PageLink {
+    PageLink {
+        pieces: vec![Piece {
+            left,
+            top,
+            right: left + 75.0,
+            bottom: top + 14.0,
+        }],
+        target,
+        frame: None,
+    }
+}
+
+fn web(address: &str) -> LinkTarget {
+    LinkTarget::Address(address.to_owned())
+}
+
+/// The frames of a PDF of three pages with `links` on page 1, as `typed` is
+/// read, after the pictures have come.
+fn following(links: Vec<PageLink>, typed: &[&[u8]]) -> Vec<Seen> {
+    following_pages(links, pages_tall(3, A4_HEIGHT), None, typed)
+}
+
+fn following_pages(
+    links: Vec<PageLink>,
+    document: Document,
+    files: Option<&mut dyn SourceFiles>,
+    typed: &[&[u8]],
+) -> Vec<Seen> {
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(typed))
+        .chain([b"q".as_slice()])
+        .collect();
+    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let come = move |terminal: &mut Fake, asked: &Expecting| {
+        let asked = asked.clone();
+        terminal.hook = Some(Box::new(move |_| {
+            for (key, arrival) in asked.0.borrow_mut().drain(..) {
+                if arrival.stopped() {
+                    continue;
+                }
+                let links = match super::pdf_ahead::number(&key) {
+                    1 => links.clone(),
+                    _ => Vec::new(),
+                };
+                let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                arrival.come_as(Ok(Loaded::Page { picture, links }));
+            }
+        }));
+    };
+    drive_files(&document, files, window, &typed, None, come, || {}).0
+}
+
+/// The pages at the top of the window in turn, as `p1 r0`.
+fn tops(seen: &[Seen]) -> Vec<String> {
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    tops
+}
+
+/// Which of `marks` the status line shows in turn, a frame with none left
+/// out.
+fn shown_in_status(seen: &[Seen], marks: &[&str]) -> Vec<String> {
+    let mut shown: Vec<String> = (seen.iter().map(status_of))
+        .filter_map(|status| marks.iter().find(|mark| status.contains(*mark)))
+        .map(|mark| (*mark).to_owned())
+        .collect();
+    shown.dedup();
+    shown
+}
+
+#[test]
+fn a_click_on_a_link_to_a_page_goes_to_its_top_and_backspace_comes_back() {
+    let click = click(11, 3);
+    let links = vec![placed(75.0, 30.0, LinkTarget::Page(3))];
+    let seen = following(links.clone(), &[&click]);
+    assert_eq!(page_of(seen.last().unwrap()).as_deref(), Some("3/3"));
+    let seen = following(links, &[&click, BACKSPACE]);
+    assert_eq!(tops(&seen), ["p1 r0", "p3 r0", "p1 r0"]);
+}
+
+#[test]
+fn tab_and_enter_follow_a_link_to_a_page_and_the_status_line_shows_it() {
+    let links = vec![placed(75.0, 30.0, LinkTarget::Page(3))];
+    let seen = following(links.clone(), &[TAB]);
+    let status = status_of(seen.last().unwrap());
+    assert!(status.contains("page 3"), "{status}");
+    let seen = following(links, &[TAB, ENTER, BACKSPACE]);
+    assert_eq!(tops(&seen), ["p1 r0", "p3 r0", "p1 r0"]);
+}
+
+#[test]
+fn enter_and_a_click_on_a_web_link_copy_its_address() {
+    let address = "https://kiri.example/";
+    for key in [ENTER.to_vec(), click(11, 3)] {
+        let links = vec![placed(75.0, 30.0, web(address))];
+        let seen = following(links, &[TAB, &key]);
+        assert_eq!(
+            shown_in_status(&seen, &["link copied", address]),
+            [address, "link copied"],
+            "{key:?}"
+        );
+        assert_eq!(tops(&seen), ["p1 r0"]);
+    }
+}
+
+#[test]
+fn the_same_link_lines_apart_is_two_stops_and_so_is_another_target() {
+    let (first, other) = ("https://kiri.example/", "https://other.example/");
+    let links = vec![
+        placed(75.0, 30.0, web(first)),
+        placed(75.0, 200.0, web(first)),
+        placed(200.0, 200.0, web(other)),
+    ];
+    // Two presses of Tab, a copy, and two more: `first` is two stops.
+    let seen = following(links, &[TAB, TAB, ENTER, TAB, TAB]);
+    assert_eq!(
+        shown_in_status(&seen, &["link copied", first, other]),
+        [first, "link copied", other, first]
+    );
+}
+
+#[test]
+fn two_links_in_one_cell_are_two_stops() {
+    let (first, other) = ("https://kiri.example/", "https://other.example/");
+    let links = vec![
+        placed(75.0, 30.0, web(first)),
+        placed(75.0, 30.0, web(other)),
+    ];
+    let seen = following(links, &[TAB, TAB, TAB]);
+    assert_eq!(
+        shown_in_status(&seen, &[first, other]),
+        [first, other, first]
+    );
+}
+
+#[test]
+fn a_link_that_arrives_while_another_is_selected_leaves_the_selection() {
+    // Page 2's picture and link come only some reads after the Tab.
+    let (first, late) = ("https://kiri.example/", "https://late.example/");
+    let document = pages_tall(2, A4_HEIGHT);
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x", TAB]
+        .into_iter()
+        .chain(rested(&[b"x", SHIFT_TAB]))
+        .chain([b"q".as_slice()])
+        .collect();
+    let window = (text(COLUMNS), (COLUMNS, ROWS));
+    let (seen, _) = drive_window(
+        &document,
+        window,
+        &typed,
+        None,
+        |terminal, asked| {
+            let asked = asked.clone();
+            let mut reads = 0;
+            terminal.hook = Some(Box::new(move |_| {
+                reads += 1;
+                let waiting: Vec<_> = asked.0.borrow_mut().drain(..).collect();
+                for (key, arrival) in waiting {
+                    let (link, at) = match super::pdf_ahead::number(&key) {
+                        1 => (first, 1),
+                        _ => (late, 6),
+                    };
+                    if reads < at {
+                        asked.0.borrow_mut().push((key, arrival));
+                        continue;
+                    }
+                    let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                    let links = vec![placed(75.0, 30.0, web(link))];
+                    arrival.come_as(Ok(Loaded::Page { picture, links }));
+                }
+            }));
+        },
+        || {},
+    );
+    // Shift+Tab from the first link goes round to the late one.
+    assert_eq!(shown_in_status(&seen, &[first, late]), [first, late]);
+}
+
+#[test]
+fn a_reload_clears_the_selected_link() {
+    let address = "https://kiri.example/";
+    let mut then = Then::new([Reloaded::Document(pages_tall(3, A4_HEIGHT))]);
+    let links = vec![placed(75.0, 30.0, web(address))];
+    let files = Some(&mut then as &mut dyn SourceFiles);
+    let seen = following_pages(links, pages_tall(3, A4_HEIGHT), files, &[TAB, b"r"]);
+    assert_eq!(then.asked, 1);
+    assert_eq!(shown_in_status(&seen, &[address]), [address]);
+    let status = status_of(seen.last().unwrap());
+    assert!(!status.contains(address), "{status}");
+}
+
+/// The left button pressed and let go at `column` of `row`, counted from 1.
+fn click(column: u16, row: u16) -> Vec<u8> {
+    format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m").into_bytes()
 }

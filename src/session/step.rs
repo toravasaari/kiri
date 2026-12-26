@@ -812,6 +812,11 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             changes,
             hashes,
         } => {
+            // A page of the same size counts as unchanged in a PDF, and the
+            // link of the same number on it may be another one.
+            if pager.layout.shown.pages.is_some() {
+                pager.state.document_mut().links.clear();
+            }
             pager.state.document_mut().next.changes = changes;
             pager.state.document_mut().next.hashes = Some(hashes);
             pager.state.document_mut().warn(warnings, now);

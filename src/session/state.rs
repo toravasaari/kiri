@@ -735,6 +735,7 @@ impl State {
                         Vec::new()
                     }
                     follow::Follow::Open { path, id } => self.open((path, id), from, layout, now),
+                    follow::Follow::Page(page) => self.jump_to_page(page, layout),
                 }
             }
         })

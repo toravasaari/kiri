@@ -16,6 +16,7 @@ use crate::session::animation::Animator;
 use crate::session::edition::{Edition, Held};
 use crate::session::reveal::Seen;
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::locate::Hidden;
 use crate::typeset::position::Pos;
 use crate::typeset::targets::{Goes, Targets};
@@ -98,6 +99,26 @@ pub(crate) fn stops(
     }
     found.sort_by(|a, b| a.range.start.cmp(&b.range.start));
     found
+}
+
+/// The links of the PDF's pages that the lines of `seen` carry, as stops in
+/// the order of the document. The links of a page are no targets of an
+/// [`Edition`]: they come with the page's picture, and are known only from
+/// the layout that has them.
+pub(crate) fn page_stops(seen: Seen) -> Vec<Stop> {
+    (seen.map.page_links(seen.lines))
+        .map(|(range, target)| {
+            let (goes, title) = match target {
+                LinkTarget::Page(page) => (Goes::Page(*page), Some(format!("page {page}"))),
+                LinkTarget::Address(_) => (Goes::Away, None),
+            };
+            let url = target.url();
+            Stop {
+                range,
+                kind: Kind::Link { url, title, goes },
+            }
+        })
+        .collect()
 }
 
 /// The stops of the document `edition` is of that the lines of `seen` show:

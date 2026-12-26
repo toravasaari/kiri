@@ -6,8 +6,8 @@ under the other in a column that scrolls.
 ![The second page of kiri's example PDF in kitty](assets/pdf-example-page.png)
 
 It is a quick look that saves opening a PDF reader, not a replacement for
-one: you cannot search the text or select it, and kiri does not follow a link,
-though the terminal may open one that goes to a web address.
+one: you cannot search the text or select it. A link can be clicked, or chosen
+with Tab and followed with Enter.
 
 To try it, open [the example PDF](../examples/S11a-pdf.pdf). Its first page
 lists what to try:
