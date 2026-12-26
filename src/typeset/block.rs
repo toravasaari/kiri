@@ -10,7 +10,7 @@
 //!
 //! The blocks are numbered within their file, so that the numbers that the
 //! lines, the pages of reading mode and the open blocks of a layout hold stay
-//! right when another file gets other blocks.
+//! right when another file gets other blocks ([`Blocks::clear_file`]).
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -128,6 +128,14 @@ impl Blocks {
         let blocks = self.file_mut(file);
         blocks.infos.push(BlockInfo { file, path });
         BlockId::new(file, blocks.infos.len() - 1)
+    }
+
+    /// Forgets the blocks of file `file` and its header, for others to be
+    /// added in their place. The numbers of the blocks of the other files
+    /// stay as they are.
+    pub(crate) fn clear_file(&mut self, file: usize) {
+        *self.file_mut(file) = FileBlocks::default();
+        self.headers.remove(&file);
     }
 
     /// The blocks of file `file`, none yet when the table has nothing of it.

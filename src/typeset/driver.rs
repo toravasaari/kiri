@@ -28,7 +28,8 @@
 //! The methods of `Laid` that lay out (`begin`, `extend`, `begin_measured`,
 //! `show`, `work`, `grow`, `measured` and `pending`) are written here, as the
 //! driver's entry points are; the work of each is in `progress.rs` or
-//! `near.rs`.
+//! `near.rs`. `Laid::lay_again`, which lays files of a stream out again in
+//! place, is in `in_place.rs`.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::inputs::Inputs;
@@ -756,22 +757,22 @@ pub(super) fn units(content: Content<'_>, first: usize, at: usize) -> Vec<Unit<'
 fn table(content: Content, at: usize, inputs: &Inputs) -> Blocks {
     let mut blocks = Blocks::default();
     for unit in units(content, 0, at) {
-        if unit.header.is_some() {
-            blocks.add(unit.number, Vec::new());
-        }
-        for (path, _) in unit.document.blocks() {
-            blocks.add(unit.number, path);
-        }
-        let mut path = Vec::new();
-        hide_front_matter(
-            &mut blocks,
-            unit.number,
-            &unit.document.blocks,
-            &mut path,
-            inputs,
-        );
+        add_unit(&mut blocks, &unit, inputs);
     }
     blocks
+}
+
+/// Adds the blocks of `unit` to `blocks`, as [`table`] has them.
+pub(super) fn add_unit(blocks: &mut Blocks, unit: &Unit, inputs: &Inputs) {
+    if unit.header.is_some() {
+        blocks.add(unit.number, Vec::new());
+    }
+    for (path, _) in unit.document.blocks() {
+        blocks.add(unit.number, path);
+    }
+    let mut path = Vec::new();
+    let shown = &unit.document.blocks;
+    hide_front_matter(blocks, unit.number, shown, &mut path, inputs);
 }
 
 /// Notes in `blocks` the pieces among `document`'s blocks at `path` whose
