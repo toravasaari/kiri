@@ -1110,6 +1110,41 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
 }
 
 #[test]
+fn the_box_of_the_selected_link_reaches_a_little_past_it_on_a_light_ground() {
+    let page = page("[a link](u)\n");
+    let overlay = Overlay {
+        colors: MARKS,
+        marks: Vec::new(),
+        link: Some(0),
+        rows: Vec::new(),
+        link_rows: None,
+    };
+    let plain = page.draw(0, 672, 40);
+    let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 40, Some(&overlay));
+    let differs = |&(x, y): &(u32, u32)| plain.get_pixel(x, y) != marked.get_pixel(x, y);
+    let changed: Vec<(u32, u32)> = (0..672)
+        .flat_map(|x| (0..40).map(move |y| (x, y)))
+        .filter(differs)
+        .collect();
+    let link = page.links()[0].pieces[0];
+    // The page starts at the link's left edge, so the box is cut there.
+    let left = (link.x - 2.0).max(0.0).floor() as u32;
+    let right = (link.x + link.width + 2.0).ceil() as u32 - 1;
+    let top = (link.y - 1.0).max(0.0).floor() as u32;
+    let bottom = (link.y + link.height + 1.0).ceil() as u32 - 1;
+    let bounds = |at: fn(&(u32, u32)) -> u32| {
+        let all = || changed.iter().map(at);
+        (all().min().unwrap(), all().max().unwrap())
+    };
+    assert_eq!(bounds(|at| at.0), (left, right));
+    assert_eq!(bounds(|at| at.1), (top, bottom));
+    // Between the frame's lines, where no text is, the ground is a quarter
+    // opaque.
+    let ground = marked.get_pixel(right - 3, top + 3).0;
+    assert_eq!(ground[3], 64, "{ground:?}");
+}
+
+#[test]
 fn a_mark_in_a_band_is_drawn_where_the_band_shows_it() {
     let long = "a".repeat(200);
     let page = scrolling(&format!("```\n{long} needle\n```\n"));

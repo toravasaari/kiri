@@ -29,6 +29,10 @@ const CHIP_HEIGHT: f32 = 1.25;
 const CHIP_PAD: f32 = 0.12;
 const CHIP_RADIUS: f32 = 0.25;
 
+/// How far the box of a selected link reaches past the link in pixels, to
+/// each side, and up and down.
+pub const LINK_BOX_REACH: (f32, f32) = (2.0, 1.0);
+
 /// A place in a text drawn over: a box in `background`, if it has one,
 /// with the text in it drawn again in `foreground`, or in its own colours
 /// when there is none.
@@ -368,6 +372,17 @@ impl<'a> Canvas<'a> {
         self.rect(x, y + height - thickness, width, thickness, color);
         self.rect(x, y, thickness, height, color);
         self.rect(x + width - thickness, y, thickness, height, color);
+    }
+
+    /// Draws the box of a selected link round a piece of it, which is at `at`
+    /// and of `size`: [`LINK_BOX_REACH`] larger, a light ground with corners
+    /// rounded to `radius` and a frame, in `color`.
+    pub fn link_box(&mut self, at: (f32, f32), size: (f32, f32), radius: f32, color: Brush) {
+        let (across, down) = LINK_BOX_REACH;
+        let (x, y) = (at.0 - across, at.1 - down);
+        let (width, height) = (size.0 + 2.0 * across, size.1 + 2.0 * down);
+        self.round_rect_alpha(x, y, width, height, radius, color, 64);
+        self.frame(x, y, width, height, 2.0, color);
     }
 
     /// Fills a rectangle.

@@ -856,10 +856,9 @@ impl Page {
         }
         let size = self.look.size;
         for piece in &link.pieces {
-            let (x, y) = (piece.x - at.0 - 2.0, piece.y - at.1 - 1.0);
-            let (width, height) = (piece.width + 4.0, piece.height + 2.0);
-            canvas.round_rect_alpha(x, y, width, height, 0.25 * size, self.look.link, 64);
-            canvas.frame(x, y, width, height, 2.0, self.look.link);
+            let at = (piece.x - at.0, piece.y - at.1);
+            let size_of = (piece.width, piece.height);
+            canvas.link_box(at, size_of, 0.25 * size, self.look.link);
         }
     }
 
