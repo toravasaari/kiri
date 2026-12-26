@@ -316,20 +316,20 @@ pub(crate) fn rectangle(
     line: u32,
 ) {
     let colour = Rgba([rgb[0], rgb[1], rgb[2], 255]);
+    let (width, height) = (i64::from(width), i64::from(height));
     let line = i64::from(line.max(1));
-    for dy in 0..i64::from(height) {
-        for dx in 0..i64::from(width) {
-            let edge = dx < line
-                || dy < line
-                || dx + line >= i64::from(width)
-                || dy + line >= i64::from(height);
-            let (px, py) = (x + dx, y + dy);
-            if edge
-                && px >= 0
-                && py >= 0
-                && (px as u32) < image.width()
-                && (py as u32) < image.height()
-            {
+    // The bands at the top, the bottom, the left and the right: only their
+    // pixels are walked, so that many large rectangles cost little.
+    let bands = [
+        (0..width, 0..line.min(height)),
+        (0..width, (height - line).max(0)..height),
+        (0..line.min(width), 0..height),
+        ((width - line).max(0)..width, 0..height),
+    ];
+    let (right, bottom) = (i64::from(image.width()), i64::from(image.height()));
+    for (columns, rows) in bands {
+        for py in (y + rows.start).max(0)..(y + rows.end).min(bottom) {
+            for px in (x + columns.start).max(0)..(x + columns.end).min(right) {
                 image.put_pixel(px as u32, py as u32, colour);
             }
         }
@@ -543,5 +543,36 @@ mod tests {
         assert_eq!(here.len(), 1);
         assert_eq!(parts.rect(1, &pic, here[0].1), None);
         assert!(parts.rect(0, &pic, pic.y).is_some());
+    }
+
+    #[test]
+    fn a_rectangle_paints_the_pixels_no_further_than_its_line_from_an_edge() {
+        let cases = [
+            ((1, 2, 7, 6), 1),
+            ((1, 2, 7, 6), 2),
+            // Thicker than half of it, and than all of it.
+            ((1, 1, 5, 8), 3),
+            ((2, 2, 4, 3), 9),
+            // Over each edge of the picture, and outside it.
+            ((-3, -2, 8, 7), 2),
+            ((6, 5, 9, 9), 2),
+            ((20, 20, 4, 4), 1),
+            ((3, 3, 0, 4), 1),
+            ((0, 0, 10, 9), 0),
+        ];
+        for ((x, y, width, height), line) in cases {
+            let mut image = RgbaImage::new(10, 9);
+            rectangle(&mut image, (x, y, width, height), [1, 2, 3], line);
+            let line = i64::from(line.max(1));
+            for (px, py, pixel) in image.enumerate_pixels() {
+                let (dx, dy) = (i64::from(px) - x, i64::from(py) - y);
+                let (w, h) = (i64::from(width), i64::from(height));
+                let inside = (0..w).contains(&dx) && (0..h).contains(&dy);
+                let edge = dx < line || dy < line || dx + line >= w || dy + line >= h;
+                let painted = pixel.0 == [1, 2, 3, 255];
+                let case = (x, y, width, height, line);
+                assert_eq!(painted, inside && edge, "{case:?} at {px},{py}");
+            }
+        }
     }
 }
