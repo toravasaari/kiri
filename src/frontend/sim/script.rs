@@ -81,6 +81,9 @@ pub(crate) struct Sim {
     /// The script of the fake workers of a PDF, when it is not
     /// [`three_pages`].
     pub(super) worker: Option<String>,
+    /// The scripts of the workers of the PDFs that have one of their own, by
+    /// file.
+    pub(super) workers_of: Vec<(PathBuf, String)>,
     /// The open's time on the clock, when it is not the handle's own.
     pub(super) open_within: Option<Duration>,
     /// Whether the pages of a PDF are asked of its worker.
@@ -139,6 +142,7 @@ impl Sim {
             keyless: false,
             raising: None,
             worker: None,
+            workers_of: Vec::new(),
             open_within: None,
             pages_by_worker: false,
             slices_take: Duration::ZERO,
@@ -335,6 +339,13 @@ impl Sim {
     /// open [`three_pages`].
     pub(crate) fn worker(mut self, script: &str) -> Self {
         self.worker = Some(script.to_owned());
+        self
+    }
+
+    /// The workers of the PDF `file` are `script` instead of that of
+    /// [`Sim::worker`], so that each document has its own.
+    pub(crate) fn worker_of(mut self, file: &str, script: &str) -> Self {
+        self.workers_of.push((file.into(), script.to_owned()));
         self
     }
 
@@ -577,6 +588,7 @@ impl Sim {
             keyless,
             raising,
             worker,
+            workers_of,
             open_within,
             pages_by_worker,
             slices_take,
@@ -613,6 +625,7 @@ impl Sim {
             raising,
             recorded,
             worker: worker.unwrap_or_else(three_pages),
+            workers_of,
             open_within,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };

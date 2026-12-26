@@ -79,6 +79,9 @@ pub(super) struct SimPlatform {
     /// The shell script of the workers of a PDF, which stand in for kiri's
     /// own; see [`Sim::worker`](super::Sim::worker).
     pub(super) worker: String,
+    /// The scripts of the files that have their own; see
+    /// [`Sim::worker_of`](super::Sim::worker_of).
+    pub(super) workers_of: Vec<(std::path::PathBuf, String)>,
     /// How long the workers' open may take on the clock, when the script
     /// says; the handle's own rule otherwise.
     pub(super) open_within: Option<std::time::Duration>,
@@ -112,6 +115,7 @@ impl SimPlatform {
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
             worker: super::script::three_pages(),
+            workers_of: Vec::new(),
             open_within: None,
         }
     }
@@ -263,7 +267,12 @@ impl Platform for SimPlatform {
             open: self.open_within.unwrap_or(Rules::of(limits).open),
             ..Rules::of(limits)
         };
-        Share::fake(source, &self.worker, rules)
+        let own = match &source {
+            Source::Path(path) => (self.workers_of.iter()).find(|(file, _)| path.ends_with(file)),
+            Source::Bytes(_) => None,
+        };
+        let script = own.map_or(&self.worker, |(_, script)| script);
+        Share::fake(source, script, rules)
     }
 
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
