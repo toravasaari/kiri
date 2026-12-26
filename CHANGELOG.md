@@ -21,8 +21,8 @@ kiri stays at 0.x until its command line settles.
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
-- Code blocks in the built-in theme are coloured with One Half Dark and One Half
-  Light, instead of Base16 Ocean and InspiredGitHub.
+- The default code block themes are One Half Dark and One Half Light, instead of
+  Base16 Ocean and InspiredGitHub.
 
 ### Fixed
 
