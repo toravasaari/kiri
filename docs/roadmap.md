@@ -2465,11 +2465,11 @@ It reloads only after the writing pauses.
 
 4 % of a core at 400 000 lines.
 
-#### B32 The built-in Mermaid renderer has no time limit and cannot be stopped
+#### B32 The built-in Mermaid renderer has no time limit and cannot be stopped (not a fault)
 
-A diagram of about 340 nodes fails with the renderer's own message. Fix:
-a deadline on merman's `OperationControl` and its `Constrained` resource
-profile; a diagram past either stays code.
+merman limits the work of a diagram itself: of about 110 diagrams, many at
+its limits, none took it a second. Its `Constrained` profile would refuse
+ordinary diagrams, such as an ER diagram of 50 entities.
 
 #### B33 A raw HTML block is not wrapped (fixed)
 
@@ -2592,6 +2592,11 @@ definition, so a note defined near the top puts the last blocks at 0 %.
 The same holds for other blocks read from a larger piece (an HTML block,
 a paragraph that display math splits), by at most one piece. Seen in a
 test of `Content::share_at`, not on the screen.
+
+#### B55 An SVG with a very long line of text takes long to draw
+
+The time grows with the square of the line: 6 s for 100 000 characters and
+23 s for 200 000, in an SVG file and in a Mermaid label alike.
 
 ### Upstream bugs
 
