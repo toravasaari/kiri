@@ -18,16 +18,26 @@
 //!    page was stopped, and has run over a while, is ended when a wanted page
 //!    waits here, and no more of them than pages wait ([`Seat::gives_way`]).
 //!
-//! A handle does one request at a time, so the pages behind the one at work
-//! wait in its own queue and not here. They count all the same: when a handle
-//! puts its worker back or the worker ends, the first page of its queue that
-//! has a place in the order of the loads waits here from before that moment
-//! ([`Places::queue`]). So a page of another handle takes the worker or the
-//! place only when it goes before that page. The handle's thread then takes
-//! what it is to have, or ends the wait when it finds nothing to do
-//! ([`Seat::rest`]). Not counted are a queued page that has no place in that
-//! order, and a page that is tried once more after its worker ended: they wait
-//! from when they ask.
+//! A handle does one request at a time, so the pages behind the one it is at
+//! wait in its own queue. The first of them that has a place in the order of
+//! the loads counts here as well: a handle that has such a page and no worker
+//! at work is among those that wait, and it stops waiting only when it takes a
+//! worker or a place, or ends. So:
+//!
+//! - It waits by the page's rank from before its worker is put back or its
+//!   place is freed ([`Places::queue`]).
+//! - When its request gives up or is refused, the page waits in its stead, with
+//!   no moment between ([`Places::pass_on`]).
+//! - It leaves when its queue is empty, which it finds with the queue locked,
+//!   so that no page comes in between ([`Seat::rest`]).
+//!
+//! Not counted are a queued page that has no place in that order, and a page
+//! that is tried once more after its worker ended: they wait from when they
+//! ask. A page that comes to the queue, or gets another place in the order,
+//! while the request before it waits counts from the next look of that one.
+//!
+//! The lock of a handle's queue is taken before that of the pool, never with
+//! the pool locked.
 //!
 //! What frees a place or puts a worker back wakes the first in rank. A stop
 //! and a reload wake nothing, so a request that waits also looks again every
@@ -213,9 +223,17 @@ impl Places {
     }
 
     /// Looks for a worker or a place for the request of `seat`, of the rank
-    /// `rank` now, which may start a worker if `new`. It waits, to be told by
-    /// `woken`, only after [`Look::Wait`].
-    fn look(&mut self, seat: u64, rank: Rank, new: bool, woken: &Arc<Condvar>) -> Look {
+    /// `own` now with the page `queued` behind it, which may start a worker if
+    /// `new`. It waits, to be told by `woken`, only after [`Look::Wait`].
+    fn look(
+        &mut self,
+        seat: u64,
+        (own, queued): (Rank, Option<Rank>),
+        new: bool,
+        woken: &Arc<Condvar>,
+    ) -> Look {
+        // The page waits behind the request.
+        let rank = queued.map_or(own, |queued| own.min(queued));
         match self.waiting.iter_mut().find(|waiter| waiter.seat == seat) {
             Some(waiter) => {
                 waiter.rank = rank;
@@ -240,14 +258,18 @@ impl Places {
             // Its rank may have changed, and another be the first now.
             Look::Wait if first => {}
             Look::Wait => self.wake(),
-            _ => self.leave(seat),
+            // The page that is `queued` behind it is to wait on.
+            Look::Refused => self.pass_on(seat, queued),
+            Look::Own(_) | Look::Free | Look::Other(_) => self.pass_on(seat, None),
         }
         look
     }
 
-    /// The request of `seat` waits no more.
-    fn leave(&mut self, seat: u64) {
+    /// The request of `seat` waits no more, and the page `queued` behind it
+    /// does from now on, if there is one.
+    fn pass_on(&mut self, seat: u64, queued: Option<Rank>) {
         self.waiting.retain(|waiter| waiter.seat != seat);
+        self.queue(seat, queued);
         self.wake();
     }
 
@@ -287,19 +309,14 @@ impl Seat {
         let _ = self.owner.queue.set(Box::new(queue));
     }
 
-    /// `own`, the rank of the handle's request, or that of the first page in
-    /// its queue when that is before it, since the page waits behind it.
-    pub(super) fn rank(&self, own: Rank) -> Rank {
-        self.owner.queued().map_or(own, |queued| own.min(queued))
-    }
-
     /// The rank of an open of this seat's document.
     pub(super) fn open(&self) -> Rank {
         Rank::Open(self.file)
     }
 
     /// Takes this seat's idle worker, or a place for a new one if `new`, and
-    /// waits for its turn by `rank`, asked at each look. What waits gives up
+    /// waits for its turn by `rank`, asked at each look, or that of the first
+    /// page in the handle's queue if that is before it. What waits gives up
     /// once it is `over`.
     pub(super) fn take(&self, new: bool, rank: impl Fn() -> Rank, over: impl Fn() -> bool) -> Took {
         self.take_looking(new, rank, over, SLICE)
@@ -316,14 +333,14 @@ impl Seat {
         let woken = Arc::default();
         loop {
             // Asked with the pool not locked, since both may take other locks.
-            let now = rank();
+            let ranks = (rank(), self.owner.queued());
             let mut places = lock(&self.places);
-            let look = places.look(self.owner.number, now, new, &woken);
+            let look = places.look(self.owner.number, ranks, new, &woken);
             if matches!(look, Look::Wait) {
                 let waited = woken.wait_timeout(places, slice);
                 drop(waited.unwrap_or_else(PoisonError::into_inner));
                 if over() {
-                    self.rest();
+                    self.give_up();
                     return Took::Nothing;
                 }
                 continue;
@@ -359,15 +376,23 @@ impl Seat {
         places.wake();
     }
 
-    /// Has the request `rank` that the handle is about to make wait from now
-    /// on, so that a worker it ends before it leaves its place to it.
-    pub(super) fn queue(&self, rank: Rank) {
+    /// Has the request of the rank `own` that the handle is about to make wait
+    /// from now on, so that a worker it ends before it leaves its place to it.
+    pub(super) fn queue(&self, own: Rank) {
+        let rank = self.owner.queued().map_or(own, |queued| own.min(queued));
         lock(&self.places).queue(self.owner.number, Some(rank));
     }
 
-    /// The handle has nothing to do, and no request of its waits.
+    /// The handle's request that waits gives up.
+    fn give_up(&self) {
+        let queued = self.owner.queued();
+        lock(&self.places).pass_on(self.owner.number, queued);
+    }
+
+    /// The handle has nothing to do, and no request of its waits: called with
+    /// its queue locked and empty.
     pub(super) fn rest(&self) {
-        lock(&self.places).leave(self.owner.number);
+        lock(&self.places).pass_on(self.owner.number, None);
     }
 
     /// The handle ends, and its idle worker with it.

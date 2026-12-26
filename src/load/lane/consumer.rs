@@ -86,16 +86,11 @@ impl Lane {
 impl Consumer {
     /// Does the tasks as they come, a piece at a time as the lane does,
     /// until told to end; what waits then stays. A task whose piece panics
-    /// is dropped. `rests` is called, with the queue not locked, each time the
-    /// thread finds nothing to do and is about to wait.
+    /// is dropped. `rests` is called each time the thread finds nothing to do
+    /// and is about to wait, with the queue locked, so that no task comes
+    /// meanwhile.
     pub(crate) fn run(&self, rests: impl Fn()) {
-        let next = || {
-            self.ready().or_else(|| {
-                rests();
-                self.next()
-            })
-        };
-        while let Some((number, mut task)) = next() {
+        while let Some((number, mut task)) = self.next(&rests) {
             // A lane thread that meets a piece that panics ends, and `Counted`
             // lets the lane start another. This thread is the owner's and
             // must live: it drops the task whose piece panicked and goes on.
@@ -108,19 +103,9 @@ impl Consumer {
         }
     }
 
-    /// The task to do a piece of next if one waits now, and it was not told to
-    /// end.
-    fn ready(&self) -> Option<(u64, Task)> {
-        let mut waiting = lock(&self.shared);
-        match self.ended.load(Ordering::SeqCst) {
-            true => None,
-            false => take(&mut waiting.tasks, &self.order.get()),
-        }
-    }
-
     /// The task to do a piece of next, as the lane's `next` tells it, waiting
-    /// while there is none. `None` when told to end.
-    fn next(&self) -> Option<(u64, Task)> {
+    /// while there is none, which it tells `rests`. `None` when told to end.
+    fn next(&self, rests: &impl Fn()) -> Option<(u64, Task)> {
         let mut waiting = lock(&self.shared);
         loop {
             if self.ended.load(Ordering::SeqCst) {
@@ -130,6 +115,7 @@ impl Consumer {
             if let Some(taken) = take(&mut waiting.tasks, &first) {
                 return Some(taken);
             }
+            rests();
             let arrived = Arc::clone(&waiting.arrived);
             waiting = arrived.wait(waiting).unwrap_or_else(|e| e.into_inner());
         }

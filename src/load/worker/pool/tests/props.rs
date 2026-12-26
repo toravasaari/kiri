@@ -18,8 +18,14 @@ enum Event {
     Outline(usize),
     /// Its request that waits is stopped.
     Stop(usize),
-    /// A page with the place `.1` in the order comes to its queue while its
-    /// request is at work.
+    /// The request at work of a handle is done, and before anyone has looked,
+    /// one that waits gives up: which, counted among those at work and those
+    /// that wait.
+    DoneAsGivenUp(usize, usize),
+    /// The same, and the one that waits is refused.
+    DoneAsRefused(usize, usize),
+    /// A page with the place `.1` in the order comes to the queue of a handle
+    /// whose request waits or is at work: which, counted among those.
     Queue(usize, usize),
     /// The pages in its queue are stopped.
     Unqueue(usize),
@@ -44,7 +50,9 @@ fn event() -> impl Strategy<Value = Event> {
         4 => handle().prop_map(Event::Open),
         2 => handle().prop_map(Event::Outline),
         3 => handle().prop_map(Event::Stop),
-        6 => (handle(), 0usize..6).prop_map(|(of, page)| Event::Queue(of, page)),
+        6 => (handle(), handle()).prop_map(|(of, other)| Event::DoneAsGivenUp(of, other)),
+        6 => (handle(), handle()).prop_map(|(of, other)| Event::DoneAsRefused(of, other)),
+        8 => (handle(), 0usize..6).prop_map(|(of, page)| Event::Queue(of, page)),
         1 => handle().prop_map(Event::Unqueue),
         8 => handle().prop_map(Event::Done),
         1 => handle().prop_map(Event::DoneLast),
@@ -58,7 +66,7 @@ fn event() -> impl Strategy<Value = Event> {
 /// What a handle is at.
 enum At {
     Nothing,
-    /// Its request waits, by this rank since the turn `.1`.
+    /// Its request waits, of this rank, since the turn `.1`.
     Waits(Rank, usize),
     Works(Running),
     /// Its request was over at the turn `.0`, and its thread has not looked at
@@ -73,6 +81,21 @@ type Queued = Arc<Mutex<Vec<usize>>>;
 /// The first page of `queue`, by its place in the order.
 fn first(queue: &Queued) -> Option<usize> {
     lock(queue).iter().min().copied()
+}
+
+/// The rank of the first page of `queue`.
+fn queued(queue: &Queued) -> Option<Rank> {
+    first(queue).map(Rank::Page)
+}
+
+/// The rank that a handle at `at` with `queue` waits by, and since when: its
+/// request or the page behind it, whichever is before the other.
+fn waits(at: &At, queue: &Queued) -> Option<(Rank, usize)> {
+    match at {
+        At::Waits(own, since) => Some((queued(queue).map_or(*own, |page| page.min(*own)), *since)),
+        At::Between(since) => queued(queue).map(|page| (page, *since)),
+        At::Nothing | At::Works(_) | At::Ended => None,
+    }
 }
 
 /// Lets the handles whose request is over take the next, and those that wait
@@ -99,12 +122,13 @@ fn settle(pool: &WorkerPool, seats: &[(Seat, Queued)], at: &mut [At], turns: &[u
                     }
                 };
             }
-            let At::Waits(rank, came) = at[of] else {
+            let At::Waits(asked, _) = at[of] else {
                 continue;
             };
+            let rank = waits(&at[of], queue);
             let idle: Vec<u64> = lock(&pool.0).idle.iter().map(|(seat, _)| *seat).collect();
             let held = lock(&pool.0).held;
-            let look = lock(&pool.0).look(seat.owner.number, rank, true, &woken);
+            let look = lock(&pool.0).look(seat.owner.number, (asked, queued(queue)), true, &woken);
             if matches!(look, Look::Wait) {
                 continue;
             }
@@ -133,13 +157,8 @@ fn settle(pool: &WorkerPool, seats: &[(Seat, Queued)], at: &mut [At], turns: &[u
             // It goes before all that wait, here or in the queue of a handle
             // that has not taken its next request yet.
             for (other, (_, queue)) in at.iter().zip(seats) {
-                let other = match other {
-                    At::Waits(other, since) => Some((*other, *since)),
-                    At::Between(since) => first(queue).map(|page| (Rank::Page(page), *since)),
-                    _ => None,
-                };
-                if let Some(other) = other {
-                    assert!((rank, came) < other, "{rank:?} before {other:?}");
+                if let Some(other) = waits(other, queue) {
+                    assert!(rank < Some(other), "{rank:?} before {other:?}");
                 }
             }
         }
@@ -167,7 +186,7 @@ proptest! {
     #[test]
     fn a_place_goes_to_the_first_in_rank_and_none_waits_in_vain(
         events in prop::collection::vec(event(), 1..=80),
-        turns in Just((0..HANDLES).collect::<Vec<_>>()).prop_shuffle(),
+        mut turns in Just((0..HANDLES).collect::<Vec<_>>()).prop_shuffle(),
     ) {
         let pool = WorkerPool::default();
         let seats: Vec<(Seat, Queued)> = (0..HANDLES)
@@ -179,11 +198,17 @@ proptest! {
             })
             .collect();
         let mut at: Vec<At> = seats.iter().map(|_| At::Nothing).collect();
-        for (turn, event) in events.into_iter().enumerate() {
+        // Two turns for an event, since two handles may begin to wait in one.
+        for (turn, event) in (0..).step_by(2).zip(events) {
             let asks = |at: &mut At, rank| {
                 if matches!(at, At::Nothing) {
                     *at = At::Waits(rank, turn);
                 }
+            };
+            // The handle that is the `nth` of those that are at `is`.
+            let nth = |nth: usize, is: fn(&At) -> bool| {
+                let those: Vec<usize> = (0..HANDLES).filter(|&of| is(&at[of])).collect();
+                those.get(nth % those.len().max(1)).copied()
             };
             match event {
                 Event::Page(of, page) => asks(&mut at[of], Rank::Page(page)),
@@ -191,12 +216,32 @@ proptest! {
                 Event::Outline(of) => asks(&mut at[of], Rank::Outline),
                 Event::Stop(of) => {
                     if matches!(at[of], At::Waits(..)) {
-                        seats[of].0.rest();
-                        at[of] = At::Nothing;
+                        seats[of].0.give_up();
+                        at[of] = At::Between(turn);
+                    }
+                }
+                Event::DoneAsGivenUp(of, other) | Event::DoneAsRefused(of, other) => {
+                    let done = nth(of, |at| matches!(at, At::Works(_)));
+                    let ends = nth(other, |at| matches!(at, At::Waits(..)));
+                    if let (Some(of), Some(other)) = (done, ends)
+                        && let At::Waits(asked, _) = at[other]
+                    {
+                        if let At::Works(running) = std::mem::replace(&mut at[of], At::Between(turn)) {
+                            seats[of].0.put_back(running);
+                        }
+                        let (seat, queue) = &seats[other];
+                        if matches!(event, Event::DoneAsGivenUp(..)) {
+                            seat.give_up();
+                        } else {
+                            let (ranks, woken) = ((asked, queued(queue)), Arc::default());
+                            let look = lock(&pool.0).look(seat.owner.number, ranks, false, &woken);
+                            prop_assert!(matches!(look, Look::Refused));
+                        }
+                        at[other] = At::Between(turn + 1);
                     }
                 }
                 Event::Queue(of, page) => {
-                    if matches!(at[of], At::Works(_)) {
+                    if let Some(of) = nth(of, |at| matches!(at, At::Works(_) | At::Waits(..))) {
                         lock(&seats[of].1).push(page);
                     }
                 }
@@ -217,7 +262,7 @@ proptest! {
                         *rank = Rank::Page(page);
                         // As its next look tells, whoever goes first then.
                         let woken = Arc::default();
-                        let look = lock(&pool.0).look(seats[of].0.owner.number, Rank::Page(page), true, &woken);
+                        let look = lock(&pool.0).look(seats[of].0.owner.number, (Rank::Page(page), queued(&seats[of].1)), true, &woken);
                         prop_assert!(matches!(look, Look::Wait));
                     }
                 }
@@ -226,6 +271,7 @@ proptest! {
                     seats[of].0.end();
                 }
             }
+            turns.rotate_left(turn / 2 % HANDLES);
             settle(&pool, &seats, &mut at, &turns);
             check(&pool, &at);
         }

@@ -94,11 +94,11 @@ fn a_place_that_the_first_in_rank_leaves_wakes_the_next() {
     // The first in rank has been told of the place, and gives up instead.
     assert!(woken_once(|seat, running| {
         let mut places = lock(&seat.places);
-        let look = places.look(u64::MAX, Rank::Page(0), true, &Arc::default());
+        let look = places.look(u64::MAX, (Rank::Page(0), None), true, &Arc::default());
         assert!(matches!(look, Look::Wait));
         drop(places);
         running.kill();
-        lock(&seat.places).leave(u64::MAX);
+        lock(&seat.places).pass_on(u64::MAX, None);
     }));
 }
 
@@ -118,7 +118,7 @@ fn full(pages: usize) -> (WorkerPool, Vec<(Seat, Running)>) {
         .collect();
     for page in 0..pages {
         let number = pool.seat(page).owner.number;
-        let look = lock(&pool.0).look(number, Rank::Page(page), true, &Arc::default());
+        let look = lock(&pool.0).look(number, (Rank::Page(page), None), true, &Arc::default());
         assert!(matches!(look, Look::Wait));
     }
     (pool, busy)

@@ -279,6 +279,41 @@ fn a_page_queued_behind_one_that(stops: bool) {
     assert_eq!(run.started(), started);
 }
 
+#[test]
+fn a_page_queued_behind_one_that_gives_up_waiting_has_the_place_before_a_page_wanted_later() {
+    let run = Run::new(Rules {
+        page: Duration::from_secs(60),
+        ..rules()
+    });
+    let busy = run.full();
+    run.prefer(&[7, 6]);
+    let [first, other] = [1, 2].map(|file| run.document(file, DRAW));
+    let (stop, page) = (
+        Arc::new(AtomicBool::new(false)),
+        Page {
+            number: 1,
+            width: 1,
+            tallest: 100,
+        },
+    );
+    // Its reply holds up the thread of the handle, so that the other has all
+    // the time to look.
+    let (sender, stopped) = mpsc::channel();
+    (first.handle()).page("p1".into(), page, Arc::clone(&stop), move |_| {
+        let _ = sender.send(());
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    run.until_waiting(1);
+    let before = first.ask(7, &Arc::default());
+    let after = other.ask(6, &Arc::default());
+    run.until_waiting(2);
+    stop.store(true, Ordering::SeqCst);
+    came(&stopped);
+    release(&busy[0]);
+    assert!(came(&before).is_ok() && came(&after).is_ok());
+    assert_eq!(run.started(), [1, 2]);
+}
+
 /// Page 1 as [`until_released`], and any other drawn at once.
 fn until_page_1_released(dir: &Path) -> String {
     format!(

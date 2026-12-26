@@ -670,3 +670,19 @@ fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
     drop(ender);
     thread.join().unwrap();
 }
+
+#[test]
+fn a_consumer_that_finds_nothing_to_do_tells_it_with_the_queue_locked() {
+    let lane = Lane::new(0, Order::default());
+    let (consumer, ender) = lane.consumer();
+    let queue = Arc::clone(&lane.shared);
+    let (sender, rests) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        consumer.run(|| {
+            let _ = sender.send(queue.try_lock().is_err());
+        });
+    });
+    assert_eq!(rests.recv_timeout(Duration::from_secs(10)), Ok(true));
+    drop(ender);
+    thread.join().unwrap();
+}

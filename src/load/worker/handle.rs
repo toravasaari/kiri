@@ -810,14 +810,13 @@ impl Shared {
         }
     }
 
-    /// The rank of a request for `what` among those that wait for a worker:
-    /// that of the first page in the handle's queue, when it is before its own.
+    /// The rank of a request for `what` among those that wait for a worker.
     fn rank(&self, what: For) -> Rank {
-        self.seat.rank(match what {
+        match what {
             For::Open => self.seat.open(),
             For::Page(key) => Rank::Page(rank(&self.order.get(), key)),
             For::Outline => Rank::Outline,
-        })
+        }
     }
 
     /// Whether the document's file is not the one whose pages the owner shows,
