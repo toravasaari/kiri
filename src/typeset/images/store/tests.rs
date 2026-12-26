@@ -829,3 +829,26 @@ fn a_page_with_a_picture_or_a_stand_in_keeps_its_links_past_the_limit() {
     images.set_page_links(&page_key(0, 4, 100), links_to(4));
     assert_eq!(with_links(&images, 4), [1, 2, 4]);
 }
+
+#[test]
+fn links_count_as_what_their_vectors_and_addresses_hold() {
+    let piece = Piece {
+        left: 1.0,
+        top: 2.0,
+        right: 3.0,
+        bottom: 4.0,
+    };
+    // Room for four pieces and two links, of which three and one are used.
+    let mut pieces = Vec::with_capacity(4);
+    pieces.extend([piece; 3]);
+    let address = "https://kiri.example/a".to_owned();
+    let mut links = Vec::with_capacity(2);
+    links.push(PageLink {
+        pieces,
+        target: LinkTarget::Address(address),
+        spot: 0,
+        frame: None,
+    });
+    let held = 2 * size_of::<PageLink>() + 4 * size_of::<Piece>() + 22;
+    assert_eq!(links::bytes(&links), held as u64);
+}

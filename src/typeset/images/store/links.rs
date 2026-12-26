@@ -5,17 +5,19 @@
 //! picture, or a stand-in made of one, are never dropped: it is not drawn
 //! again, and would be shown without them. Past the limit, those of the other
 //! pages go, the least recently drawn first, and come again when the page is
-//! drawn. So what is kept may be over the limit by the links of the pages
-//! that have pictures, which the budget of decoded pictures bounds.
+//! drawn. The limit is therefore no cap on what is kept: the budget of decoded
+//! pictures bounds how many pages have one, not how many bytes their links
+//! take.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::base::budget::{self, Candidate};
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 
-/// The most bytes of links kept: generous, a quarter of the default budget of
-/// decoded pictures. That is thousands of pages of a paper, at some 100 links
-/// and 15 kB each, and 8 pages of the most a page may have (7.4 MB).
+/// The bytes of links past which those of pages with no picture are dropped:
+/// generous, a quarter of the default budget of decoded pictures. That is
+/// thousands of pages of a paper, at some 100 links and 15 kB each, and 8
+/// pages of the most a page may have (7.4 MB).
 pub(super) const LINKS_LIMIT: u64 = 64_000_000;
 
 /// A page: the number of its document and its own.
@@ -26,14 +28,14 @@ pub(super) struct KeptLinks {
     pages: HashMap<Page, Kept>,
     /// How many pages have been kept, which dates each.
     drawn: u64,
-    /// The most bytes kept: [`LINKS_LIMIT`], but in tests.
+    /// The limit past which links are dropped: [`LINKS_LIMIT`], but in tests.
     pub(super) limit: u64,
 }
 
 #[derive(Debug)]
 struct Kept {
     links: Vec<PageLink>,
-    /// What `links` count as against the limit.
+    /// What `links` count as against the limit ([`bytes`]).
     bytes: u64,
     /// The number of the draw that these came with.
     drawn: u64,
@@ -127,15 +129,16 @@ impl KeptLinks {
     }
 }
 
-/// The bytes that `links` count as: what each link, its pieces and its
-/// address take.
-fn bytes(links: &[PageLink]) -> u64 {
-    let of = |link: &PageLink| {
+/// The bytes that `links` count as: what their vectors and addresses have
+/// taken, the room not used too.
+pub(super) fn bytes(links: &Vec<PageLink>) -> u64 {
+    let held = |link: &PageLink| {
         let address = match &link.target {
-            LinkTarget::Address(address) => address.len(),
+            LinkTarget::Address(address) => address.capacity(),
             LinkTarget::Page(_) => 0,
         };
-        size_of::<PageLink>() + link.pieces.len() * size_of::<Piece>() + address
+        link.pieces.capacity() * size_of::<Piece>() + address
     };
-    links.iter().map(of).sum::<usize>() as u64
+    let links_and_room = links.capacity() * size_of::<PageLink>();
+    (links_and_room + links.iter().map(held).sum::<usize>()) as u64
 }
