@@ -9,15 +9,16 @@ use image::ImageFormat;
 use crate::typeset::input;
 
 /// The names `--format` takes, with the phrase of each: the table's
-/// formats in its order, then the raster image formats this build decodes,
-/// by their usual extension. A format that kiri takes but cannot decode is
-/// left out.
+/// formats in its order, then the image rows the help leaves out, then the
+/// raster image formats this build decodes, by their usual extension. A
+/// format that kiri takes but cannot decode is left out.
 fn entries() -> Vec<(&'static str, Option<&'static str>)> {
     let images = ImageFormat::all()
         .filter(ImageFormat::reading_enabled)
         .filter_map(|format| format.extensions_str().first().copied())
         .map(|name| (name, None));
-    input::listed().chain(images).collect()
+    let hidden = input::hidden_image_names().map(|name| (name, None));
+    input::listed().chain(hidden).chain(images).collect()
 }
 
 /// One line per format for a file or a pipe: the name, a tab, and the
@@ -59,6 +60,14 @@ fn write_document(out: &mut String) -> std::fmt::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// svg is a picture that `--format` takes and kiri draws, though the help
+    /// leaves it out, so the list has it too.
+    #[test]
+    fn svg_is_listed() {
+        let names: Vec<&str> = entries().into_iter().map(|(name, _)| name).collect();
+        assert!(names.contains(&"svg"), "{names:?}");
+    }
 
     /// Every listed name is one that `--format` takes.
     #[test]

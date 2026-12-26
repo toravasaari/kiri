@@ -276,6 +276,7 @@ fn formats_are_one_line_each_with_the_phrase() {
         "text\tthe file as it is, without rendering it",
         "image\t",
         "pdf\t",
+        "svg\t",
         "png\t",
         "jpg\t",
         "gif\t",
@@ -283,9 +284,8 @@ fn formats_are_one_line_each_with_the_phrase() {
     ] {
         assert!(lines.contains(&expected), "{expected:?} missing: {stdout}");
     }
-    // Kiri takes these, but this build cannot decode them, and svg is a row
-    // the help leaves out.
-    for left_out in ["avif", "exr", "hdr", "ff", "svg"] {
+    // Kiri takes these, but this build cannot decode them.
+    for left_out in ["avif", "exr", "hdr", "ff"] {
         let prefix = format!("{left_out}\t");
         assert!(
             !lines.iter().any(|line| line.starts_with(&prefix)),
