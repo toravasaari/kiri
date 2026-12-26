@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::opening::{BACKSPACE, click};
 use super::pdf_ahead::{
-    A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_terminal, drive_window, pages_tall,
+    A4_HEIGHT, COLUMNS, ROWS, drive_files, drive_terminal, drive_window, pages, pages_tall,
 };
 use super::pdf_place::{arriving, arriving_with, number as page_of, rested, top, tops};
 use super::pdf_zoom::text;
@@ -173,6 +173,7 @@ fn a_reread_keeps_the_place_on_a_row_with_a_link() {
 }
 
 const TAB: &[u8] = b"\t";
+const PAGE_UP: &[u8] = b"\x1b[5~";
 const SHIFT_TAB: &[u8] = b"\x1b[Z";
 const ENTER: &[u8] = b"\r";
 
@@ -690,4 +691,64 @@ fn every_page_in_the_window_keeps_its_links_past_the_limit_of_kept_links() {
         shown_in_status(&seen, &[first, second, third]),
         [first, second, third, first]
     );
+}
+
+/// Runs the pager on six pages of which two pictures fit the budget, with a
+/// link on each and no room for links, as `typed` is read. The frames, the
+/// pages drawn in turn, and the images at the end.
+fn with_no_room_for_links(typed: &[&[u8]]) -> (Vec<Seen>, Vec<usize>, Inputs) {
+    let mut inputs = text(COLUMNS);
+    inputs.images.set_link_limit(0);
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(typed))
+        .chain([b"q".as_slice()])
+        .collect();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    let record = drawn.clone();
+    let (seen, inputs) = drive_window(
+        &pages(6),
+        (inputs, (COLUMNS, ROWS)),
+        &typed,
+        Some(3_000_000),
+        |terminal, asked| {
+            let asked = asked.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in asked.0.borrow_mut().drain(..) {
+                    if arrival.stopped() {
+                        continue;
+                    }
+                    let number = super::pdf_ahead::number(&key);
+                    record.borrow_mut().push(number);
+                    let address = format!("https://page{number}.example/");
+                    let picture = Source::Raster(image::RgbaImage::new(800, 400).into());
+                    let links = vec![placed(75.0, 30.0, web(&address))];
+                    arrival.come_as(Ok(Loaded::Page { picture, links }));
+                }
+            }));
+        },
+        || {},
+    );
+    let drawn = drawn.borrow().clone();
+    (seen, drawn, inputs)
+}
+
+#[test]
+fn links_dropped_past_the_limit_come_back_when_their_page_is_drawn_again() {
+    // To the end, and up: page 1's picture goes for the budget, and its links
+    // when the links of another page come.
+    let away: [&[u8]; 3] = [b"G", PAGE_UP, PAGE_UP];
+    let (_, _, inputs) = with_no_room_for_links(&away);
+    assert_eq!(inputs.images.page_links(0, 1), []);
+
+    let back: Vec<&[u8]> = away.into_iter().chain([b"g".as_slice(), TAB]).collect();
+    let (seen, drawn, inputs) = with_no_room_for_links(&back);
+    assert_eq!(
+        drawn.iter().filter(|&&page| page == 1).count(),
+        2,
+        "{drawn:?}"
+    );
+    assert_eq!(inputs.images.page_links(0, 1).len(), 1);
+    let status = status_of(seen.last().unwrap());
+    assert!(status.contains("https://page1.example/"), "{status}");
 }
