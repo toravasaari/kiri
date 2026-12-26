@@ -234,10 +234,9 @@ pub(super) fn print_pdf_pages(
     }
 }
 
-/// Prints `page`, a document of one page of the PDF numbered `number`,
-/// after a blank line when
-/// `apart`, with `next` numbering its pieces, and checks its picture as
-/// [`Held::check`] does.
+/// Prints `page`, a document of one page of the PDF numbered `number`, after
+/// a blank line when `apart`, with `next` numbering its pieces, and checks
+/// its picture as [`Held::check`] does.
 fn print_page(
     (page, number): (&Document, usize),
     apart: bool,

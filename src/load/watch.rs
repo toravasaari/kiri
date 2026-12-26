@@ -90,9 +90,9 @@ pub trait SourceFiles {
     }
 
     /// Asks for a slice of the outline of the PDF of the document numbered
-    /// `document` from its entry `from`, the first being 0. The pager asks at each poll of the loads while it wants
-    /// one: nothing is asked while a slice is on its way. Files without an
-    /// outline do nothing.
+    /// `document` from its entry `from`, the first being 0. The pager asks at
+    /// each poll of the loads while it wants one: nothing is asked while a
+    /// slice is on its way. Files without an outline do nothing.
     fn read_outline(&mut self, document: usize, from: usize, loads: &mut Loads) {
         let _ = (document, from, loads);
     }
