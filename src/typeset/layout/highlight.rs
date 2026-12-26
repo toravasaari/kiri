@@ -301,7 +301,7 @@ pub fn highlight(code: &str, language: Option<&str>, theme_name: &str) -> Option
 /// The names of the bundled code themes, in order: what `background` and
 /// `foreground` take.
 pub fn code_themes() -> impl Iterator<Item = &'static str> {
-    crate::typeset::theme::CODE_THEMES.into_iter()
+    CODE_THEMES.into_iter()
 }
 
 /// A grammar as `--list-languages` lists it: its name, and the names and
@@ -429,7 +429,7 @@ mod tests {
             ),
             ("rust", "// A comment\nfn main() { let x = \"text\"; }\n"),
         ];
-        for theme in crate::typeset::theme::CODE_THEMES {
+        for theme in CODE_THEMES {
             for (language, code) in samples {
                 let highlighted = highlight(code, Some(language), theme).unwrap();
                 let background = highlighted.background.unwrap();
@@ -546,7 +546,7 @@ mod tests {
             .filter(|name| !left_out.contains(name))
             .collect();
         theirs.sort_unstable();
-        let mut offered = crate::typeset::theme::CODE_THEMES.to_vec();
+        let mut offered = CODE_THEMES.to_vec();
         offered.sort_unstable();
         assert_eq!(offered, theirs);
         assert_eq!(offered.len(), 28);
@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn every_code_theme_loads_and_others_do_not() {
-        for theme in crate::typeset::theme::CODE_THEMES {
+        for theme in CODE_THEMES {
             assert!(Highlighter::new(None, theme).is_some(), "{theme}");
         }
         for name in ["ansi", "base16", "base16-256", "DarkNeon", "InspiredGithub"] {
