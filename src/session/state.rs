@@ -1123,13 +1123,7 @@ impl State {
         doc.links.select_next(edition, &all, visible, back);
         let range = (doc.links.selected(edition, &all)).map(|at| at.stop.range.clone());
         if let Some(range) = range {
-            let seen = Seen {
-                map: layout.map,
-                lines: layout.lines,
-            };
-            let bands = (&mut doc.bands, edition);
-            let shown = reveal(&range, Show::Whole, seen, layout.view, bands);
-            doc.bands_moved |= shown == Ok(true);
+            doc.show_stop(&range, layout);
         }
     }
 

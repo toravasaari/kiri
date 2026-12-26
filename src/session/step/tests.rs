@@ -23,10 +23,14 @@ use crate::typeset::caps::{Capabilities, PanePlace};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::Comparison;
 use crate::typeset::driver::{Content, Stream, content};
+use crate::typeset::images::ImageKey;
+use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::NearPages;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
-use crate::typeset::model::Document;
+use crate::typeset::model::{Block, Document, PdfPage};
+use crate::typeset::position::Pos;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
@@ -2861,4 +2865,84 @@ fn a_still_that_came_while_a_picture_waits_for_it_draws_the_frame_again() {
         assert!(!drawn_after(false));
         assert!(drawn_after(true));
     });
+}
+
+/// A document of five pages of 600 by 849 points, 57 rows each in 80
+/// columns, the third with a link on its row 32, laid out with the pages
+/// `near` as their rows and the others as stand-ins of 10 rows each.
+fn linked_pages(near: Option<NearPages>) -> (Document, Inputs) {
+    let page = |number| PdfPage::new(number, 600.0, 849.0);
+    let document = Document::new((1..=5).map(|n| Block::PdfPage(page(n))).collect());
+    let mut inputs = Inputs {
+        near_pages: near,
+        ..Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        })
+    };
+    let link = PageLink {
+        pieces: vec![Piece {
+            left: 75.0,
+            top: 480.0,
+            right: 150.0,
+            bottom: 498.0,
+        }],
+        target: LinkTarget::Page(1),
+        frame: None,
+    };
+    let key = ImageKey::page(&page(3), inputs.page_room());
+    inputs.images.set_page_links(&key, vec![link]);
+    (document, inputs)
+}
+
+#[test]
+fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let near = NearPages {
+        pages: 1..=1,
+        rows: 10,
+    };
+    let (document, inputs) = linked_pages(Some(near));
+    let session = Session::new(["a.pdf"]);
+    let content_of = Content::Document(&document);
+    let edition = Edition::new(content_of, &session, session.base().id(), None);
+    state.document_mut().edition = Some(edition);
+    let Stream { lines, blocks } = content(content_of, &inputs);
+    let map = Map::new(&lines, &blocks);
+    let shown = Shown::new(content_of, true).with_pages(&inputs);
+    let range = Pos::link_range(0, &[2], 0);
+    let rows = 23;
+    with_shown(
+        (&lines, &map),
+        shown,
+        rows,
+        (&mut state, run(now), now),
+        |pager| {
+            // The rows of the lines as they are, a stand-in as tall as what
+            // it stands for.
+            let heights = |lines: &[Line]| -> Vec<usize> {
+                lines.iter().map(|line| usize::from(line.rows())).collect()
+            };
+            *pager.layout.view = View::new(heights(pager.layout.lines), rows);
+            pager.state.document_mut().show_stop(&range, pager.layout);
+            pager.state.document_mut().keep_place(pager.layout, false);
+            // The layout that follows has the page as its rows.
+            let (_, inputs) = linked_pages(None);
+            let Stream { lines, blocks } = content(content_of, &inputs);
+            let map = Map::new(&lines, &blocks);
+            let next = &mut pager.state.document_mut().next;
+            next.scale_place(content_of, &inputs, 0);
+            let view = pager.state.view_for(
+                Some(pager.layout.view.clone()),
+                (heights(&lines), (&lines, &map), (rows, true)),
+                (false, now),
+                (Vec::new(), None),
+            );
+            let top = &lines[view.top()];
+            assert_eq!(map.first_on(view.top()), Some(&Pos::block(0, &[2])));
+            let rows: Vec<u16> = top.page_links().iter().map(|link| link.row).collect();
+            assert_eq!(rows, [32], "the top line is row {}", view.top());
+        },
+    );
 }

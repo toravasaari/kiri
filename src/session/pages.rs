@@ -9,6 +9,7 @@
 //! when the rest of this one fits, and a window otherwise. A lone PDF's blocks
 //! are its pages, so the map says where each starts.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::document::DocumentState;
@@ -26,7 +27,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::page_failed;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, PdfPage};
-use crate::typeset::position::Pos;
+use crate::typeset::position::{self, Pos};
 
 /// What the status line says of the page of `points` shown at the zoom in
 /// `room`: the percent in effect, with a star where the window holds it
@@ -170,6 +171,34 @@ impl PagePlace {
         }
     }
 
+    /// The row of the link at `range` of a far page, from the view of
+    /// `layout`; `None` when `range` is no link of a page, or its line is a
+    /// row of the page's picture.
+    fn on_far_link(range: &Range<Pos>, layout: &Layout) -> Option<Self> {
+        let room = layout.shown.pages?;
+        let position::Within::Link { number, .. } = range.start.within else {
+            return None;
+        };
+        let parts = layout.map.locate(layout.lines, range).ok()?;
+        let part = parts.first()?;
+        let at = layout.map.start(&part.piece)? + part.rows.start;
+        let line = layout.lines.get(at).filter(|line| line.stand_in > 0)?;
+        let link = line
+            .page_links()
+            .iter()
+            .find(|link| link.number == number)?;
+        let page = page_of(layout.shown.content, &range.start)?;
+        let rows = page_rows(page.points(), room);
+        Some(Self {
+            anchor: Anchor::At {
+                pos: page_start(range.start.top_block()?),
+                lines: isize::try_from(link.row).ok()?,
+            },
+            within: Some(Within::Page(usize::from(link.row), rows)),
+            top: layout.view.top(),
+        })
+    }
+
     /// The end of the document, from a view with the top line `top`.
     fn end(top: usize) -> Self {
         Self {
@@ -285,6 +314,18 @@ impl DocumentState {
     fn go_to_page(&mut self, number: usize, layout: &Layout) {
         if let Some(edition) = &self.edition {
             let place = PagePlace::top_of(number, layout.view.top());
+            self.next.page = Some(Held::new(edition, place));
+        }
+    }
+
+    /// Keeps the reader's place on the row of the link of a page at `range`,
+    /// when the line that shows it only stands in for the rows of a far page:
+    /// the view has come to that line's top, and the next layout, which has
+    /// the page as its rows, puts it on the link's row.
+    pub(crate) fn place_on_far_link(&mut self, range: &Range<Pos>, layout: &Layout) {
+        if let Some(edition) = &self.edition
+            && let Some(place) = PagePlace::on_far_link(range, layout)
+        {
             self.next.page = Some(Held::new(edition, place));
         }
     }

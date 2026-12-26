@@ -11,7 +11,9 @@
 use std::ops::Range;
 
 use crate::session::bands::Bands;
+use crate::session::document::DocumentState;
 use crate::session::edition::Edition;
+use crate::session::frame::Layout;
 use crate::session::view::View;
 use crate::typeset::locate::{Hidden, Map, Part};
 use crate::typeset::position::Pos;
@@ -115,6 +117,25 @@ pub(crate) fn reveal(
     let scrolled =
         band.and_then(|across| bands.reveal(edition, at.map, lines.start, across.pixels.clone()));
     Ok(scrolled == Some(true))
+}
+
+impl DocumentState {
+    /// Shows the stop at `range` whole, and scrolls the band it is in to it.
+    /// A link of a far page of a PDF is on a blank line that stands in for
+    /// many rows: the place is then kept on the link's row.
+    pub(crate) fn show_stop(&mut self, range: &Range<Pos>, layout: &mut Layout) {
+        let Some(edition) = &self.edition else {
+            return;
+        };
+        let seen = Seen {
+            map: layout.map,
+            lines: layout.lines,
+        };
+        let bands = (&mut self.bands, edition);
+        let shown = reveal(range, Show::Whole, seen, layout.view, bands);
+        self.bands_moved |= shown == Ok(true);
+        self.place_on_far_link(range, layout);
+    }
 }
 
 #[cfg(test)]
