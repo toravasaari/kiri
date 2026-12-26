@@ -520,31 +520,42 @@ fn text_turned_in_a_warning_is_not_on_the_colour_of_inline_code_there() {
 }
 
 #[test]
-fn turned_text_on_a_background_of_its_own_is_mixed_with_that() {
-    let inputs = inputs(kitty(80));
+fn turned_text_is_mixed_with_a_background_of_its_own_where_it_stands_out() {
+    use crate::typeset::color::Color;
+    use crate::typeset::marking::turned_colors;
+    let mut inputs = inputs(kitty(80));
     let chip = |item: &crate::typeset::reading::page::Item| match &item.shape {
         Shape::Text { chip, .. } => *chip,
         _ => None,
     };
     let pages = pages("`c`\n", &inputs);
     let chip = pages[0].page.items.iter().find_map(chip).unwrap();
-    let marked = highlighted("<mark>d</mark>\n", &inputs)[0].1;
     let page = highlighted("\u{202E}b\n", &inputs)[0].1;
-    let on = |ground: Brush| super::turned(WARNING, ground, [0xff; 3]).unwrap().1;
-    let source = "a\u{202E}b `c` <mark>d</mark>\u{202C} `\u{E0041}` <mark>\u{E0042}</mark>\n";
-    let of = |text: &str, color| (text.to_owned(), color);
-    assert_eq!(
-        highlighted(source, &inputs),
-        [
-            of("\u{202E}b ", page),
-            of("c", on(chip)),
-            of(" ", page),
-            of("d", on(marked)),
-            of("\u{202C}", page),
-            of("▯", WARNING),
-            of("▯", WARNING),
-        ]
-    );
+    let color = |[red, green, blue]: Brush| Color::Rgb(red, green, blue);
+    let on = |ground| {
+        turned_colors(color(WARNING), color(ground), None)
+            .unwrap()
+            .0
+    };
+    let violet = [0x40, 0x20, 0x80];
+    // On the yellow of `<mark>` a little of the warning colour is not seen.
+    for (own, marked) in [(None, color(page)), (Some(violet), on(violet))] {
+        if let Some(own) = own {
+            inputs.theme.mark.background = Some(color(own));
+        }
+        let source = "a\u{202E}b `c` <mark>d</mark>\u{202C}\n";
+        let found: Vec<(String, Color)> = (highlighted(source, &inputs).into_iter())
+            .map(|(text, shown)| (text, color(shown)))
+            .collect();
+        let want = [
+            ("\u{202E}b ", color(page)),
+            ("c", on(chip)),
+            (" ", color(page)),
+            ("d", marked),
+            ("\u{202C}", color(page)),
+        ];
+        assert_eq!(found, want.map(|(text, color)| (text.to_owned(), color)));
+    }
 }
 
 #[test]
@@ -561,4 +572,111 @@ fn without_a_warning_colour_turned_inline_code_is_the_pages_colour_on_the_texts(
     let marked = look.marked_text(vec![code], look.text);
     let colors = (marked[0].color, marked[0].background);
     assert_eq!(colors, (Some(look.page), Some(look.text)));
+}
+
+/// The rule of the highlight, whatever lies under it and whatever the
+/// colours are: a mark can be read on its own background, and turned text
+/// does not look like the same text when it is not turned.
+mod rule {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::testing::props_config;
+    use crate::typeset::color::{Color, DISCERNIBLE};
+    use crate::typeset::reading::page::Look;
+    use crate::typeset::reading::text::Run;
+
+    const YELLOW: Brush = [0xcd, 0xcd, 0];
+
+    fn brush() -> impl Strategy<Value = Brush> {
+        prop_oneof![
+            2 => any::<Brush>(),
+            1 => Just([0; 3]),
+            1 => Just([0xff; 3]),
+            1 => Just(YELLOW),
+            1 => Just(WARNING),
+        ]
+    }
+
+    fn color([red, green, blue]: Brush) -> Color {
+        Color::Rgb(red, green, blue)
+    }
+
+    /// Checks the rule for text in the style of `run` on a page that looks as
+    /// `look` has it.
+    fn holds(look: &Look, run: &Run) -> Result<(), TestCaseError> {
+        let marked = |text: &str| {
+            let run = Run {
+                text: text.to_owned(),
+                ..run.clone()
+            };
+            look.marked_text(vec![run], look.text).swap_remove(0)
+        };
+        let mark = marked("\u{E0041}");
+        let (text, ground) = (mark.color.unwrap(), mark.background.unwrap());
+        let contrast = color(text).contrast(color(ground)).unwrap();
+        // Reversed, it is as clear as the page's text is.
+        prop_assert!(
+            look.hidden.warning.is_none() || contrast >= DISCERNIBLE - 0.05,
+            "{contrast}: {mark:?}"
+        );
+        let turned = marked("\u{202E}x");
+        let chip = look.chip.filter(|_| run.code);
+        let plain = run.background.or(chip).unwrap_or(look.behind());
+        prop_assert!(
+            color(turned.background.unwrap()).stands_out_from(color(plain))
+                || turned.underline != run.underline,
+            "{turned:?} on {plain:?}"
+        );
+        Ok(())
+    }
+
+    fn default_look() -> Look {
+        *pages("a\n", &inputs(kitty(80)))[0].page.look()
+    }
+
+    #[test]
+    fn a_mark_is_read_and_turned_text_seen_in_marked_text() {
+        for warning in [Some(WARNING), Some(YELLOW), None] {
+            let mut look = default_look();
+            look.hidden.warning = warning;
+            // Without colours, `<mark>` is the page's colour on the text's.
+            for (text, ground) in [([0; 3], YELLOW), (look.page, look.text)] {
+                let run = Run {
+                    color: Some(text),
+                    background: Some(ground),
+                    ..Run::default()
+                };
+                if let Err(error) = holds(&look, &run) {
+                    panic!("{warning:?} on {ground:?}: {error}");
+                }
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        #[test]
+        fn a_mark_is_read_and_turned_text_seen_whatever_the_colours(
+            (page, text) in (brush(), brush()),
+            warning in proptest::option::weighted(0.8, brush()),
+            behind in proptest::option::weighted(0.2, brush()),
+            chip in proptest::option::of(brush()),
+            own in (proptest::option::of(brush()), proptest::option::of(brush())),
+            (code, underline) in any::<(bool, bool)>(),
+        ) {
+            let mut look = default_look();
+            (look.page, look.text, look.chip) = (page, text, chip);
+            (look.hidden.warning, look.hidden.behind) = (warning, behind);
+            let run = Run {
+                color: own.0,
+                background: own.1,
+                code,
+                underline,
+                ..Run::default()
+            };
+            holds(&look, &run)?;
+        }
+    }
 }

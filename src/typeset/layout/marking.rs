@@ -6,10 +6,10 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::Color;
+use crate::typeset::color::{Color, Underline};
 use crate::typeset::hidden::Place;
 use crate::typeset::layout::{Layout, highlight};
-use crate::typeset::marking::{Highlighted, MARK, PICTURE, Piece, turned_colors};
+use crate::typeset::marking::{Highlighted, MARK, PICTURE, Piece, Turned, Under};
 use crate::typeset::model::AlertKind;
 use crate::typeset::style::{Line, Spaces, Span, Style};
 use crate::typeset::wrap;
@@ -112,38 +112,81 @@ impl Layout<'_> {
             bg: None,
             ..style.clone()
         };
-        let mixes = self.behind.or(self.page()).is_some();
-        let style = match shown {
-            Highlighted::Turned if !mixes => reversed,
-            _ => self.marked_style(&style, shown, reversed),
-        };
-        Span { style, ..span }
+        Span {
+            style: self.marked_style(&style, shown, reversed),
+            ..span
+        }
     }
 
-    /// The style of text in `style` that is highlighted as `shown`: turned
-    /// text on a background with a little of the warning colour, and a mark in
-    /// the whole of it. Without the colour, and where the background cannot be
-    /// mixed, it is `reversed`, which is reverse video.
-    fn marked_style(&self, style: &Style, shown: Highlighted, reversed: Style) -> Style {
+    /// The style of text in `style` that is highlighted as `shown`, as
+    /// [`Under`] chooses the colours: turned text on a background with a
+    /// little of the warning colour, and a mark in the whole of it. Without
+    /// the colour, and where the background cannot be mixed, it is
+    /// `reversed`, which is reverse video.
+    fn marked_style(&self, style: &Style, shown: Highlighted, mut reversed: Style) -> Style {
+        let palette = &self.caps.palette;
         let warning = self.warning_color();
-        let ground = match style.bg.or(self.behind) {
-            Some(color) => color.rgb(&self.caps.palette),
-            None => self.page(),
-        };
-        match (shown, warning) {
-            (_, None) => reversed,
-            (Highlighted::Mark, Some(warning)) => Style {
-                fg: ground,
+        let under = self.under(style, &reversed);
+        if let (Highlighted::Mark, Some(warning)) = (shown, warning) {
+            let text = style.fg.map(|text| text.rgb_or_xterm(palette));
+            return Style {
+                fg: Some(under.mark(warning.rgb_or_xterm(palette), text)),
                 bg: Some(warning),
                 ..style.clone()
+            };
+        }
+        if shown == Highlighted::Mark {
+            return reversed;
+        }
+        match under.turned(warning.and_then(|color| color.rgb(palette)), style.fg) {
+            Turned::On { background, text } => Style {
+                fg: text,
+                bg: Some(background),
+                ..style.clone()
             },
-            (Highlighted::Turned, Some(warning)) => (warning.rgb(&self.caps.palette))
-                .and_then(|warning| turned_colors(warning, ground?, style.fg))
-                .map_or(reversed, |(bg, fg)| Style {
-                    fg,
-                    bg: Some(bg),
-                    ..style.clone()
-                }),
+            Turned::Reversed { underline } => {
+                if underline {
+                    reversed.underline = match reversed.underline {
+                        Underline::None => Underline::Single,
+                        _ => Underline::None,
+                    };
+                }
+                reversed
+            }
+        }
+    }
+
+    /// What text in `style` stands in, in a block with the two colours of
+    /// `block`, where it has its own. What the terminal did not tell of its
+    /// colours is taken to be black and light grey, or white and black. Where
+    /// the block's background is one of those, none is mixed, so that all of
+    /// a turned stretch looks alike.
+    fn under(&self, style: &Style, block: &Style) -> Under {
+        let palette = &self.caps.palette;
+        let (ground, text) = match self.dark() {
+            true => (Color::Rgb(0, 0, 0), Color::xterm(7)),
+            false => (Color::Rgb(0xff, 0xff, 0xff), Color::Rgb(0, 0, 0)),
+        };
+        let ink = block.fg.or(self.look.foreground).or(self.caps.foreground);
+        let ink = ink.unwrap_or(text).rgb_or_xterm(palette);
+        let page = match block.bg.or(self.behind) {
+            Some(color) => color.rgb(palette),
+            None => self.page(),
+        };
+        let seen = match style.bg {
+            _ if style.reverse => ink,
+            Some(color) => color.rgb_or_xterm(palette),
+            None => page.unwrap_or(ground),
+        };
+        let own = match style.bg {
+            Some(color) => page.and(color.rgb(palette)),
+            None => page,
+        };
+        Under {
+            seen,
+            own,
+            page,
+            ink,
         }
     }
 

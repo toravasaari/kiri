@@ -15,7 +15,7 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::{Color, READABLE};
+use crate::typeset::color::{Color, DISCERNIBLE, READABLE};
 use crate::typeset::hidden::{self, Kind, Marks, Place};
 use crate::typeset::inputs::{Bidi, HiddenCharacters};
 
@@ -39,6 +39,71 @@ pub fn turned_colors(
     let background = ground.mix(warning, TURNED)?;
     let text = text.map(|text| text.readable_on(background, READABLE));
     Some((background, text))
+}
+
+/// What highlighted text stands in, which its colours are chosen by so that a
+/// mark can be read on its own background, and turned text does not look like
+/// the text round it.
+#[derive(Debug, Clone, Copy)]
+pub struct Under {
+    /// The background that the text has when it is not highlighted, as near
+    /// as it is known.
+    pub seen: Color,
+    /// That background, where it is known well enough to mix.
+    pub own: Option<Color>,
+    /// What the text's block stands on, where it is known.
+    pub page: Option<Color>,
+    /// The colour of the block's text, as near as it is known.
+    pub ink: Color,
+}
+
+/// How turned text is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turned {
+    /// On `background`, in the colour `text`, or in that of the block's text.
+    On {
+        background: Color,
+        text: Option<Color>,
+    },
+    /// In reverse video, in the block's two colours. `underline` says that
+    /// this looks as the text does anyway, so that its underline has to tell
+    /// it apart: it gets one, or loses the one that it has.
+    Reversed { underline: bool },
+}
+
+impl Under {
+    /// How text in the colour `text` is drawn when it is turned: on its own
+    /// background with a little of `warning`, or on the page's where that
+    /// does not stand out, as on the yellow of `<mark>`; else reversed.
+    pub fn turned(self, warning: Option<Color>, text: Option<Color>) -> Turned {
+        let on = |ground: Option<Color>, text| {
+            let (background, text) = turned_colors(warning?, ground?, text)?;
+            let stands_out = background.stands_out_from(self.seen)
+                && self
+                    .page
+                    .is_none_or(|page| background.stands_out_from(page));
+            stands_out.then_some(Turned::On { background, text })
+        };
+        (on(self.own, text).or_else(|| on(self.page, None))).unwrap_or(Turned::Reversed {
+            underline: !self.ink.stands_out_from(self.seen),
+        })
+    }
+
+    /// The colour of a mark on `warning`, in text of the colour `text`: that
+    /// of the background it stands on, or the first other colour there that
+    /// can be read.
+    pub fn mark(self, warning: Color, text: Option<Color>) -> Color {
+        let ground = self.own.or(self.page).unwrap_or(self.seen);
+        ([Some(ground), self.page, text, Some(self.ink)]
+            .into_iter()
+            .flatten())
+        .find(|color| {
+            color
+                .contrast(warning)
+                .is_some_and(|has| has >= DISCERNIBLE)
+        })
+        .unwrap_or_else(|| ground.readable_on(warning, READABLE))
+    }
 }
 
 /// How a layout shows the characters that turn or hide text. A layout has none

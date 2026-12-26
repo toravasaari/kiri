@@ -569,3 +569,185 @@ fn lines_break_at_marks_in_text_kept_whole_as_at_a_letter() {
         }
     }
 }
+
+/// The rule of the highlight, whatever lies under it and whatever the
+/// colours are: a mark can be read on its own background, and turned text
+/// does not look like the same text when it is not turned.
+mod rule {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::testing::props_config;
+    use crate::typeset::color::{DISCERNIBLE, Underline};
+    use crate::typeset::style::Style;
+    use crate::typeset::theme::{CodeBackground, MarkTheme};
+
+    /// What lies under the text, with the text where `@` is.
+    const UNDER: [&str; 9] = [
+        "a @ d",
+        "a `@` d",
+        "a <kbd>@</kbd> d",
+        "<mark>a @ d</mark>",
+        "<mark>a `@` d</mark>",
+        "<mark>a [@](u) d</mark>",
+        "> [!WARNING]\n> a @ `d`",
+        "> [!NOTE]\n> <mark>a @ d</mark>",
+        "```\na @ d\n```",
+    ];
+
+    fn rgb() -> impl Strategy<Value = Color> {
+        prop_oneof![
+            any::<[u8; 3]>().prop_map(|[r, g, b]| Color::Rgb(r, g, b)),
+            Just(Color::Rgb(0xff, 0xff, 0xff)),
+            Just(Color::Rgb(0, 0, 0)),
+            Just(Color::Rgb(0xcd, 0xcd, 0)),
+            Just(WARNING),
+        ]
+    }
+
+    fn color() -> impl Strategy<Value = Color> {
+        prop_oneof![2 => rgb(), 1 => (0u8..16).prop_map(Color::Palette)]
+    }
+
+    fn looks() -> impl Strategy<Value = Inputs> {
+        let page = (any::<bool>(), proptest::option::of(rgb()));
+        let page = page.prop_map(|(light, other)| match light {
+            true => (Color::Rgb(255, 255, 255), Color::Rgb(0, 0, 0)),
+            false => (other.unwrap_or(PAGE), Color::Rgb(0xe5, 0xe5, 0xe5)),
+        });
+        let warning = prop_oneof![
+            2 => Just(AlertColor::Auto),
+            1 => Just(AlertColor::Color(None)),
+            2 => color().prop_map(|color| AlertColor::Color(Some(color))),
+        ];
+        (
+            proptest::option::weighted(0.8, page),
+            warning,
+            (any::<bool>(), any::<bool>(), proptest::bool::weighted(0.8)),
+            proptest::option::of((color(), color())),
+            proptest::option::of(proptest::option::of(color())),
+        )
+            .prop_map(|(page, warning, (terminal, told, colors), mark, chip)| {
+                let mut inputs = inputs();
+                if let Some((page, text)) = page {
+                    inputs.caps.background = Some(page);
+                    inputs.caps.foreground = Some(text);
+                    let white = Color::Rgb(255, 255, 255);
+                    let black = Color::Rgb(0, 0, 0);
+                    inputs.caps.dark_background = Some(page.contrast(white) > page.contrast(black));
+                }
+                if told {
+                    inputs.caps.palette =
+                        std::array::from_fn(|index| Some(Color::xterm(index as u8)));
+                }
+                if terminal {
+                    inputs.theme.alerts.colors = AlertColors::Terminal;
+                }
+                inputs.theme.alerts.warning = warning;
+                inputs.caps.color = colors;
+                if let Some((foreground, background)) = mark {
+                    inputs.theme.mark = MarkTheme {
+                        foreground: Some(foreground),
+                        background: Some(background),
+                    };
+                }
+                if let Some(chip) = chip {
+                    inputs.theme.inline_code_background = CodeBackground::Color(chip);
+                }
+                inputs
+            })
+    }
+
+    /// The text's colour and the background that `style` shows on the
+    /// terminal of `inputs`, as they are likely to be where it did not say,
+    /// and whether it is underlined.
+    fn seen(style: &Style, inputs: &Inputs) -> (Color, Color, bool) {
+        let caps = &inputs.caps;
+        let (page, text) = match caps.dark_background {
+            Some(false) => (Color::Rgb(255, 255, 255), Color::Rgb(0, 0, 0)),
+            _ => (Color::Rgb(0, 0, 0), Color::Rgb(0xe5, 0xe5, 0xe5)),
+        };
+        let of = |color: Option<Color>, or: Option<Color>, guess| {
+            color.or(or).unwrap_or(guess).rgb_or_xterm(&caps.palette)
+        };
+        let text = of(style.fg, caps.foreground, text);
+        let page = of(style.bg, caps.background, page);
+        let underlined = style.underline != Underline::None;
+        match style.reverse {
+            true => (page, text, underlined),
+            false => (text, page, underlined),
+        }
+    }
+
+    /// How the text `find` shows in `under`, with `text` in its place.
+    fn shown(
+        under: &str,
+        text: &str,
+        find: char,
+        inputs: &Inputs,
+    ) -> (Style, (Color, Color, bool)) {
+        let spans = spans(&format!("{}\n", under.replace('@', text)), inputs);
+        let span = spans.iter().find(|span| span.text.contains(find));
+        let style = span.unwrap_or_else(|| panic!("{spans:?}")).style.clone();
+        let seen = seen(&style, inputs);
+        (style, seen)
+    }
+
+    fn holds(under: &str, inputs: &Inputs) -> Result<(), TestCaseError> {
+        let (style, (text, ground, _)) = shown(under, "\u{E0041}", '▯', inputs);
+        // Reversed, it is as clear as the page's text is.
+        let contrast = text.contrast(ground).unwrap();
+        prop_assert!(
+            style.reverse || contrast >= DISCERNIBLE - 0.05,
+            "a mark in {under:?} has {contrast}: {style:?}"
+        );
+        let (turned, after) = shown(under, "\u{202E}x\u{202C}", 'x', inputs);
+        let (plain, before) = shown(under, "x", 'x', inputs);
+        prop_assert!(
+            after.1.stands_out_from(before.1) || after.2 != before.2,
+            "turned text in {under:?} looks as other text does: {turned:?}, {plain:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_mark_is_read_and_turned_text_seen_in_the_colours_of_the_default_theme() {
+        for (light, terminal, told, colors) in
+            (0..16).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0, n & 8 > 0))
+        {
+            let mut inputs = on_a_page();
+            inputs.caps.foreground = Some(Color::Rgb(0xe5, 0xe5, 0xe5));
+            if light {
+                inputs.caps.background = Some(Color::Rgb(255, 255, 255));
+                inputs.caps.foreground = Some(Color::Rgb(0, 0, 0));
+                inputs.caps.dark_background = Some(false);
+            }
+            if terminal {
+                inputs.theme.alerts.colors = AlertColors::Terminal;
+            }
+            if told {
+                inputs.caps.palette = std::array::from_fn(|index| Some(Color::xterm(index as u8)));
+            }
+            inputs.caps.color = colors;
+            for under in UNDER {
+                if let Err(error) = holds(under, &inputs) {
+                    panic!(
+                        "light {light}, terminal {terminal}, told {told}, colours {colors}: {error}"
+                    );
+                }
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        #[test]
+        fn a_mark_is_read_and_turned_text_seen_whatever_the_colours(
+            under in proptest::sample::select(&UNDER[..]),
+            inputs in looks(),
+        ) {
+            holds(under, &inputs)?;
+        }
+    }
+}

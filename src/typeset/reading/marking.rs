@@ -6,9 +6,9 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::Color;
+use crate::typeset::color::{Color, READABLE};
 use crate::typeset::hidden::Place;
-use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, turned_colors};
+use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, Turned, Under};
 use crate::typeset::reading::page::Look;
 use crate::typeset::reading::text::{Brush, Run};
 
@@ -114,37 +114,54 @@ impl MarkedLook {
     }
 
     /// `run`, highlighted as `shown`, on its own background or else on
-    /// `ground`: turned text on that background with a little of the warning
-    /// colour, and a mark in the whole of it. Without the colour the run is
-    /// reversed, in the colour of `ground` on a box in the colour of its
-    /// text, whatever colours it had.
+    /// `ground`, as [`Under`] chooses the colours: turned text on a
+    /// background with a little of the warning colour, and a mark in the
+    /// whole of it. Without the colour the run is reversed, in the colour of
+    /// `ground` on a box in the colour of its text, whatever colours it had.
     fn colored(self, run: Run, shown: Highlighted, ground: Ground) -> Run {
-        let behind = run.background.unwrap_or(ground.color);
-        let (color, background) = match (shown, self.warning) {
-            (_, None) => (ground.color, ground.text),
-            (Highlighted::Mark, Some(warning)) => (behind, warning),
-            (Highlighted::Turned, Some(warning)) => {
-                let text = run.color.unwrap_or(ground.text);
-                turned(warning, behind, text).unwrap_or((ground.color, ground.text))
-            }
+        let behind = color(run.background.unwrap_or(ground.color));
+        let under = Under {
+            seen: behind,
+            own: Some(behind),
+            page: Some(color(ground.color)),
+            ink: color(ground.text),
+        };
+        let text = color(run.color.unwrap_or(ground.text));
+        let warning = self.warning.map(color);
+        let mut underline = run.underline;
+        let (text, background) = match (shown, warning) {
+            (Highlighted::Mark, None) => (color(ground.color), under.ink),
+            (Highlighted::Mark, Some(warning)) => (under.mark(warning, Some(text)), warning),
+            (Highlighted::Turned, _) => match under.turned(warning, Some(text)) {
+                Turned::On { background, text } => {
+                    let text = text.unwrap_or(under.ink.readable_on(background, READABLE));
+                    (text, background)
+                }
+                Turned::Reversed { underline: swap } => {
+                    underline ^= swap;
+                    (color(ground.color), under.ink)
+                }
+            },
         };
         Run {
-            color: Some(color),
-            background: Some(background),
+            color: brush(text),
+            background: brush(background),
+            underline,
             ..run
         }
     }
 }
 
-/// The colours of `text`, turned, on `ground`: its own, and the background.
-fn turned(warning: Brush, ground: Brush, text: Brush) -> Option<(Brush, Brush)> {
-    let color = |[red, green, blue]: Brush| Color::Rgb(red, green, blue);
-    let brush = |color| match color {
+fn color([red, green, blue]: Brush) -> Color {
+    Color::Rgb(red, green, blue)
+}
+
+/// `color` as a brush; every colour of a page is RGB.
+fn brush(color: Color) -> Option<Brush> {
+    match color {
         Color::Rgb(red, green, blue) => Some([red, green, blue]),
         Color::Palette(_) => None,
-    };
-    let (background, text) = turned_colors(color(warning), color(ground), Some(color(text)))?;
-    Some((brush(text?)?, brush(background)?))
+    }
 }
 
 #[cfg(test)]
