@@ -18,7 +18,7 @@ use crate::typeset::images::Images;
 use crate::typeset::images::page_links::LINK_BLUE;
 use crate::typeset::images::size::{LinkPlace, Placement, Shows, cell_size};
 use crate::typeset::reading::glyph_cache::GlyphCache;
-use crate::typeset::reading::paint::Canvas;
+use crate::typeset::reading::paint::{Canvas, LINK_RADIUS};
 
 impl Encoder {
     /// The inset of the box of the selected link at `link` on the page of a
@@ -110,7 +110,7 @@ fn boxed(
         // Reading mode rounds the corners to a quarter of its text's size,
         // which a line of a page is about as high as. A linked picture is
         // higher.
-        let radius = 0.25 * size.1.min(down as f32);
+        let radius = LINK_RADIUS * size.1.min(down as f32);
         let at = (from(at.0, left), from(at.1, top));
         canvas.link_box(at, size, radius, LINK_BLUE);
     }

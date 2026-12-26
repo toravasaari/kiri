@@ -28,6 +28,9 @@ const CHIP_ABOVE: f32 = 0.95;
 const CHIP_HEIGHT: f32 = 1.25;
 const CHIP_PAD: f32 = 0.12;
 const CHIP_RADIUS: f32 = 0.25;
+/// The radius of the corners of the box of a selected link, as a part of the
+/// size of its text.
+pub const LINK_RADIUS: f32 = 0.25;
 
 /// How far the box of a selected link reaches past the link in pixels, to
 /// each side, and up and down.

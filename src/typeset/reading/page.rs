@@ -51,7 +51,7 @@ use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Block, Image, Inline};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::glyph_cache::GlyphCache;
-use crate::typeset::reading::paint::{Canvas, TextMark};
+use crate::typeset::reading::paint::{Canvas, LINK_RADIUS, TextMark};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Paragraph, Run};
@@ -858,7 +858,7 @@ impl Page {
         for piece in &link.pieces {
             let at = (piece.x - at.0, piece.y - at.1);
             let size_of = (piece.width, piece.height);
-            canvas.link_box(at, size_of, 0.25 * size, self.look.link);
+            canvas.link_box(at, size_of, LINK_RADIUS * size, self.look.link);
         }
     }
 
