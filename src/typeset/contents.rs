@@ -14,8 +14,8 @@
 //! `Contents::listed` makes it of entries given instead, each with a level,
 //! a text, a page and whether it starts folded, such as the bookmarks of a
 //! PDF; their levels may go past 6 and their pages need not be in order.
-//! `Contents::current` finds the entry that a line of either layout is in, by
-//! binary search. The state engine's `Edition` holds the list.
+//! `Contents::current` finds the entry that a line of either layout is in, and
+//! `Contents::at_page` the one a page is in, by binary search. The state engine's `Edition` holds the list.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -263,6 +263,16 @@ impl Contents {
                 .is_some_and(|line| line <= top)
         });
         shown.checked_sub(1).map(|last| self.order[last])
+    }
+
+    /// The entry of a reader on page `page`, counted from 0: of the entries
+    /// whose page is at or before it, those with the greatest page, and of
+    /// them the last one listed, as an index of [`Contents::entries`].
+    pub fn at_page(&self, page: usize) -> Option<usize> {
+        let before = self.order.partition_point(
+            |&at| matches!(self.entries[at].target, Target::Page(other) if other <= page),
+        );
+        before.checked_sub(1).map(|last| self.order[last])
     }
 }
 

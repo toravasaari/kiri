@@ -9,12 +9,11 @@ use crate::session::areas::{self, Role};
 use crate::session::commands::{self, Action};
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
+use crate::session::pages::page_in_view;
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::Effect;
-use crate::session::view::View;
 use crate::typeset::contents::{Contents, Target};
-use crate::typeset::locate::Map;
 
 /// Told when the contents bar is asked for and the document has no headings.
 const NO_HEADINGS: &str = "no headings to list";
@@ -132,21 +131,21 @@ impl State {
         doc.links.selected = restored.link;
     }
 
-    /// The entry of the contents the reader is in, with `map` and the
-    /// `view` of the document on top: the one that was jumped to from the
-    /// bar while the view has not moved; else the last heading on the
-    /// screen when the view is scrolled to the end of the document; else
-    /// the last one at or above the top of the view.
-    pub(crate) fn current_entry(
-        &self,
-        contents: &Contents,
-        map: &Map,
-        view: &View,
-    ) -> Option<usize> {
+    /// The entry of the contents the reader is in, with `layout` that of the
+    /// document on top: the one that was jumped to from the bar while the
+    /// view has not moved. Else in the pages of a PDF, the entry of the page
+    /// that the status line numbers. Else the last heading on the screen when
+    /// the view is scrolled to the end of the document, or the last one at or
+    /// above the top of the view.
+    pub(crate) fn current_entry(&self, contents: &Contents, layout: &Layout) -> Option<usize> {
+        let (map, view) = (layout.map, &*layout.view);
         let top = view.top();
         let reached = self.document().bar.reached_at(top);
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
+        }
+        if let Some((page, _)) = page_in_view(layout) {
+            return contents.at_page(page);
         }
         // The heading of the first line that is not under a sticky row.
         let first = view.uncovered().start;
@@ -247,9 +246,8 @@ impl State {
             self.key_area = Role::Contents;
             doc!(self).bar.clear_free_scroll();
             // The selection starts at the entry the bar marks.
-            let current = (self.document().edition.as_ref()).and_then(|edition| {
-                self.current_entry(&edition.contents, layout.map, &*layout.view)
-            });
+            let current = (self.document().edition.as_ref())
+                .and_then(|edition| self.current_entry(&edition.contents, layout));
             self.sidebar.selected = Some(current.unwrap_or_default());
         }
         effects
@@ -303,7 +301,7 @@ impl State {
         };
         let top = layout.view.top();
         let free = doc.bar.scrolled_at(top).map(|scrolled| scrolled.first);
-        let current = self.current_entry(&edition.contents, layout.map, &*layout.view);
+        let current = self.current_entry(&edition.contents, layout);
         let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
         let first = sidebar::settle(
             &listed,

@@ -777,7 +777,7 @@ impl Layout<'_> {
             return Vec::new();
         };
         let contents = &edition.contents;
-        let current = state.current_entry(contents, self.map, self.view);
+        let current = state.current_entry(contents, self);
         let size = (columns, self.view.rows());
         // While the border is dragged it is drawn in the focus's colour.
         let dragged = state

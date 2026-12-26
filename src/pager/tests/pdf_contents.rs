@@ -4,7 +4,7 @@
 //! among headings.
 
 use super::pdf_ahead::{A4_HEIGHT, ROWS, pages_tall, planner};
-use super::pdf_place::{arriving, rested, top};
+use super::pdf_place::{arriving, number, rested, top};
 use super::pdf_zoom::text;
 use super::sidebar::{click, marked, status_of};
 use super::*;
@@ -152,4 +152,25 @@ fn a_jump_to_another_page_ends_the_mark_of_the_entry_gone_to() {
     assert_eq!(then(b"\x7f"), ["One", "Two", "One"]);
     // The jump to the page the reader is at the top of.
     assert_eq!(then(b":2\r"), ["One", "Two", "Also"]);
+}
+
+#[test]
+fn the_mark_is_on_the_last_entry_of_the_page_that_the_status_line_numbers() {
+    // Not in the order of the pages.
+    let entries = [
+        ("Late", Some(2)),
+        ("Two", Some(1)),
+        ("Also", Some(1)),
+        ("One", Some(0)),
+    ];
+    let names = entries.map(|(name, _)| name);
+    let down: &[u8] = b"\x04";
+    let seen = listing(&entries, false, &[down; 12]);
+    let mut met: Vec<(String, String)> = (seen.iter())
+        .filter_map(|seen| Some((number(seen)?, marked(seen, &names).join(" "))))
+        .collect();
+    met.dedup();
+    let page = |number: &str, name: &str| (number.to_owned(), name.to_owned());
+    let expected = [page("1/3", "One"), page("2/3", "Also"), page("3/3", "Late")];
+    assert_eq!(met, expected);
 }
