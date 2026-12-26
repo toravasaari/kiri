@@ -298,12 +298,6 @@ pub fn highlight(code: &str, language: Option<&str>, theme_name: &str) -> Option
     })
 }
 
-/// The names of the bundled code themes, in order: what `background` and
-/// `foreground` take.
-pub fn code_themes() -> impl Iterator<Item = &'static str> {
-    CODE_THEMES.into_iter()
-}
-
 /// A grammar as `--list-languages` lists it: its name, and the names and
 /// file extensions that `find_syntax` resolves to it, in lower case and
 /// sorted.

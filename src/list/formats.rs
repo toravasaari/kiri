@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use image::ImageFormat;
 
+use super::table_document;
 use crate::typeset::input;
 
 /// The usual name of a raster format: its own name in lower case, when that
@@ -48,31 +49,24 @@ pub fn format_lines() -> String {
 /// The list as a Markdown document: a table of the formats, with a
 /// sentence on the image formats.
 pub fn format_document() -> String {
-    let mut out = String::new();
-    // Writing to a String does not fail.
-    let _ = write_document(&mut out);
-    out
-}
-
-fn write_document(out: &mut String) -> std::fmt::Result {
-    writeln!(out, "# Formats\n")?;
-    writeln!(
-        out,
+    let rows: Vec<Vec<String>> = entries()
+        .into_iter()
+        .map(|(name, phrase)| vec![format!("`{name}`"), phrase.unwrap_or("").to_string()])
+        .collect();
+    table_document(
+        "Formats",
         "`--format` takes one of these names to show a file as that format. \
          Raster images also take their usual extension, such as `jpg`, and \
-         only the ones this build decodes are listed."
-    )?;
-    writeln!(out, "\n| Format | What it is |")?;
-    writeln!(out, "| --- | --- |")?;
-    for (name, phrase) in entries() {
-        writeln!(out, "| `{name}` | {} |", phrase.unwrap_or(""))?;
-    }
-    Ok(())
+         only the ones this build decodes are listed.",
+        &["Format", "What it is"],
+        &rows,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::list::testing;
 
     /// Every row that takes a picture or a PDF is listed by name, whatever
     /// the help shows, so a picture the list leaves out cannot pass.
@@ -136,18 +130,11 @@ mod tests {
     /// in the first cell as a code span, and the phrase in the second.
     #[test]
     fn the_document_has_a_row_per_line() {
-        use crate::typeset::model::{Block, Inline};
+        use crate::typeset::model::Inline;
 
-        let blocks = crate::typeset::parse::parse(&format_document()).blocks;
-        let tables: Vec<_> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::Table(table) => Some(table),
-                _ => None,
-            })
-            .collect();
+        let tables = testing::tables(&format_document());
         assert_eq!(tables.len(), 1);
-        let rows = tables[0].rows(0..tables[0].row_count()).into_owned();
+        let rows = &tables[0];
         let lines = format_lines();
         assert_eq!(rows.len(), lines.lines().count());
         for (row, line) in rows.iter().zip(lines.lines()) {
@@ -159,13 +146,7 @@ mod tests {
                 matches!(first.as_slice(), [Inline::Code(code)] if code == name),
                 "{first:?} for {name}"
             );
-            let shown: String = row[1]
-                .iter()
-                .map(|inline| match inline {
-                    Inline::Text(text) | Inline::Code(text) => text.as_str(),
-                    _ => "",
-                })
-                .collect();
+            let shown = crate::typeset::text::plain(&row[1]);
             assert_eq!(shown, phrase, "the phrase of {name}");
         }
     }

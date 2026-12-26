@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 
+use super::table_document;
 use crate::typeset::layout::highlight::{self, CodeLanguage};
 
 /// The languages in the list's order: by name without regard to case.
@@ -32,40 +33,32 @@ pub fn language_lines() -> String {
 
 /// The list as a Markdown document: a table of the languages.
 pub fn language_document() -> String {
-    let mut out = String::new();
-    // Writing to a String does not fail.
-    let _ = write_document(&mut out);
-    out
-}
-
-fn write_document(out: &mut String) -> std::fmt::Result {
-    writeln!(out, "# Languages\n")?;
-    writeln!(
-        out,
+    let code = |tokens: &[String]| {
+        tokens
+            .iter()
+            .map(|token| format!("`{token}`"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let rows: Vec<Vec<String>> = languages()
+        .iter()
+        .map(|language| {
+            vec![
+                language.name.to_string(),
+                code(&language.names),
+                code(&language.extensions),
+            ]
+        })
+        .collect();
+    table_document(
+        "Languages",
         "A code block names one of these languages after its opening fence, \
          in any case, such as `rust`. The extensions are the file extensions \
          and file names that kiri knows the language by. A file that kiri \
-         shows as a document, a table or an image is not shown as code."
-    )?;
-    writeln!(out, "\n| Language | Names | Extensions |")?;
-    writeln!(out, "| --- | --- | --- |")?;
-    for language in languages() {
-        let code = |tokens: &[String]| {
-            tokens
-                .iter()
-                .map(|token| format!("`{token}`"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        writeln!(
-            out,
-            "| {} | {} | {} |",
-            language.name,
-            code(&language.names),
-            code(&language.extensions)
-        )?;
-    }
-    Ok(())
+         shows as a document, a table or an image is not shown as code.",
+        &["Language", "Names", "Extensions"],
+        &rows,
+    )
 }
 
 #[cfg(test)]
@@ -91,16 +84,9 @@ mod tests {
     /// in the next two.
     #[test]
     fn the_document_has_a_row_per_line() {
-        use crate::typeset::model::{Block, Inline};
+        use crate::list::testing;
+        use crate::typeset::model::Inline;
 
-        fn text(cell: &[Inline]) -> String {
-            cell.iter()
-                .map(|inline| match inline {
-                    Inline::Text(text) | Inline::Code(text) => text.as_str(),
-                    _ => "",
-                })
-                .collect()
-        }
         fn codes(cell: &[Inline]) -> Vec<&str> {
             cell.iter()
                 .filter_map(|inline| match inline {
@@ -110,21 +96,14 @@ mod tests {
                 .collect()
         }
 
-        let blocks = crate::typeset::parse::parse(&language_document()).blocks;
-        let tables: Vec<_> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::Table(table) => Some(table),
-                _ => None,
-            })
-            .collect();
+        let tables = testing::tables(&language_document());
         assert_eq!(tables.len(), 1);
-        let rows = tables[0].rows(0..tables[0].row_count()).into_owned();
+        let rows = &tables[0];
         let lines = language_lines();
         assert_eq!(rows.len(), lines.lines().count());
         for (row, line) in rows.iter().zip(lines.lines()) {
             let fields: Vec<&str> = line.split('\t').collect();
-            assert_eq!(text(&row[0]), fields[0], "{line:?}");
+            assert_eq!(crate::typeset::text::plain(&row[0]), fields[0], "{line:?}");
             let names: Vec<&str> = fields[1]
                 .split(' ')
                 .filter(|name| !name.is_empty())

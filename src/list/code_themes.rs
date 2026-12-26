@@ -4,8 +4,10 @@
 
 use std::fmt::Write;
 
+use super::table_document;
 use crate::typeset::color::Color;
 use crate::typeset::layout::highlight;
+use crate::typeset::theme::CODE_THEMES;
 
 /// Whether a theme's background is `dark` or `light`: dark when text on it
 /// reads better in white than in black. A theme whose background is not an
@@ -24,7 +26,7 @@ fn appearance(theme: &str) -> &'static str {
 /// theme file takes it, then `dark` or `light`, separated by a tab.
 pub fn code_theme_lines() -> String {
     let mut out = String::new();
-    for theme in highlight::code_themes() {
+    for theme in CODE_THEMES {
         // Writing to a String does not fail.
         let _ = writeln!(out, "{theme}\t{}", appearance(theme));
     }
@@ -34,26 +36,18 @@ pub fn code_theme_lines() -> String {
 /// The list as a Markdown document: a table of the themes, with a sentence
 /// on the two keys of the theme file that take them.
 pub fn code_theme_document() -> String {
-    let mut out = String::new();
-    // Writing to a String does not fail.
-    let _ = write_document(&mut out);
-    out
-}
-
-fn write_document(out: &mut String) -> std::fmt::Result {
-    writeln!(out, "# Code themes\n")?;
-    writeln!(
-        out,
+    let rows: Vec<Vec<String>> = CODE_THEMES
+        .iter()
+        .map(|theme| vec![format!("`{theme}`"), appearance(theme).to_string()])
+        .collect();
+    table_document(
+        "Code themes",
         "A code block takes its colours from one of these themes. The theme \
          file names one for a dark terminal background in `code_theme_dark` \
-         and one for a light background in `code_theme_light`."
-    )?;
-    writeln!(out, "\n| Theme | Background |")?;
-    writeln!(out, "| --- | --- |")?;
-    for theme in highlight::code_themes() {
-        writeln!(out, "| `{theme}` | {} |", appearance(theme))?;
-    }
-    Ok(())
+         and one for a light background in `code_theme_light`.",
+        &["Theme", "Background"],
+        &rows,
+    )
 }
 
 #[cfg(test)]

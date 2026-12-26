@@ -115,25 +115,19 @@ mod tests {
     /// row for every line of the pipe's form and no escape left showing.
     #[test]
     fn the_document_has_a_table_row_per_line() {
+        use crate::list::testing;
         use crate::typeset::model::{Block, Inline};
 
-        let blocks = crate::typeset::parse::parse(&emoji_document()).blocks;
-        let groups = blocks
+        let document = emoji_document();
+        let groups = crate::typeset::parse::parse(&document)
+            .blocks
             .iter()
             .filter(|block| matches!(block, Block::Heading { level: 2, .. }))
             .count();
-        let tables: Vec<_> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::Table(table) => Some(table),
-                _ => None,
-            })
-            .collect();
+        let tables = testing::tables(&document);
         assert!(groups > 0);
         assert_eq!(tables.len(), groups);
-        let rows: Vec<_> = (tables.iter())
-            .flat_map(|table| table.rows(0..table.row_count()).into_owned())
-            .collect();
+        let rows: Vec<_> = tables.into_iter().flatten().collect();
         assert_eq!(rows.len(), emoji_lines().lines().count());
         for cell in rows.iter().flat_map(|row| row.iter()) {
             for inline in cell {
