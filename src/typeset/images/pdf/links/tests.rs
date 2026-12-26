@@ -54,12 +54,18 @@ fn the_links_of_the_example_go_to_its_pages_and_one_to_the_web() {
     // The fourth page, the fonts, goes by a name.
     let mut expected: Vec<LinkTarget> = (2..=12).map(LinkTarget::Page).collect();
     expected.push(address_of("https://github.com/toravasaari/kiri"));
+    // The sentence with a red frame of its own, to page 2.
+    expected.push(LinkTarget::Page(2));
     assert_eq!(targets, expected);
     // [40 702 420 716] and [40 196 330 210] on a page 842 points tall.
     assert_eq!(links[0].pieces, [piece(40.0, 126.0, 420.0, 140.0)]);
     assert_eq!(links[11].pieces, [piece(40.0, 632.0, 330.0, 646.0)]);
-    // Each has a border 0 wide.
-    assert!(links.iter().all(|link| link.frame.is_none()), "{links:?}");
+    // Each but the last has a border 0 wide.
+    assert!(
+        links[..12].iter().all(|link| link.frame.is_none()),
+        "{links:?}"
+    );
+    assert!(links[12].frame.is_some(), "{links:?}");
     assert_eq!(pdf.links(1), []);
 }
 
