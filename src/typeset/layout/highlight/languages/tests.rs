@@ -503,5 +503,12 @@ fn generate_the_language_table() {
 #[test]
 fn the_checked_in_file_starts_with_the_generator_head() {
     let file = include_str!("../languages.rs");
-    assert!(file.starts_with(&header("2026-11-02")), "the head differs");
+    // The head names the Linguist reference it was fetched at, between
+    // "fetched on " and the closing parenthesis.
+    let named = file
+        .split_once("fetched on ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(linguist_ref, _)| linguist_ref)
+        .expect("the head names its Linguist reference");
+    assert!(file.starts_with(&header(named)), "the head differs");
 }
