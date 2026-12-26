@@ -16,7 +16,10 @@ use crate::typeset::images::error::ImageError;
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::page_links::PageLink;
 use crate::typeset::images::size::Unit;
+use crate::typeset::images::store::links::KeptLinks;
 use crate::typeset::images::warnings;
+
+mod links;
 
 #[cfg(test)]
 thread_local! {
@@ -47,8 +50,8 @@ pub struct Images {
     /// The links of the pages of PDFs that have been drawn, by document and
     /// page number, not by picture: they stay when a picture is let go of or
     /// removed, and at other widths, until their document is forgotten or
-    /// read again.
-    links: HashMap<(usize, usize), Vec<PageLink>>,
+    /// read again, or past their limit while no picture of the page is held.
+    links: KeptLinks,
     /// The keys whose pixels were let go of by [`Images::evict`], or that
     /// were only measured by [`Images::sized`] and never held any, each with
     /// the bytes it held or will hold; their natural size is in `extents`.
@@ -423,16 +426,46 @@ impl Images {
         else {
             return;
         };
-        match links.is_empty() {
-            true => self.links.remove(&(document, number)),
-            false => self.links.insert((document, number), links),
-        };
+        self.links.keep((document, number), links);
+        if self.links.over_limit() {
+            let mut shown = self.pages_with_pictures();
+            // Its picture goes in with these links, after them.
+            shown.insert((document, number));
+            self.links.trim(&shown);
+        }
+    }
+
+    /// The pages of PDFs, by document and page number, that have a picture,
+    /// or a stand-in made of one: those that can be shown without being drawn
+    /// again, or before they are.
+    fn pages_with_pictures(&self) -> HashSet<(usize, usize)> {
+        let held = (self.by_key.iter())
+            .filter(|(_, image)| image.is_ok())
+            .map(|(key, _)| key);
+        let standing = (self.loading.iter())
+            .filter(|(_, stand)| matches!(stand, Placeholder::Old(_)))
+            .map(|(key, _)| key);
+        (held.chain(standing))
+            .filter_map(|key| match *key {
+                ImageKey::Page {
+                    document, number, ..
+                } => Some((document, number)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Sets the most bytes of links kept, in place of [`links::LINKS_LIMIT`].
+    #[cfg(test)]
+    pub(crate) fn set_link_limit(&mut self, bytes: u64) {
+        self.links.limit = bytes;
     }
 
     /// The links of page `number` of the document numbered `document`: those
-    /// that came with its picture drawn last, none before one has come.
+    /// that came with its picture drawn last; none before one has come, or
+    /// when they were dropped past the limit and it has not come again.
     pub fn page_links(&self, document: usize, number: usize) -> &[PageLink] {
-        (self.links.get(&(document, number))).map_or(&[], Vec::as_slice)
+        self.links.of((document, number))
     }
 
     /// Takes out what is held of the documents whose numbers are not
@@ -442,9 +475,7 @@ impl Images {
     pub fn take_besides(&mut self, numbers: &[usize]) -> Images {
         let other = |key: &ImageKey| !numbers.contains(&key.document());
         let mut taken = Images::new();
-        let links = std::mem::take(&mut self.links);
-        (taken.links, self.links) =
-            (links.into_iter()).partition(|((document, _), _)| !numbers.contains(document));
+        taken.links = self.links.take_besides(numbers);
         // `remove` forgets that a key was evicted and its print, so the notes
         // and the prints go first.
         let evicted = std::mem::take(&mut self.evicted);
@@ -501,7 +532,7 @@ impl Images {
         self.loading.retain(|key, _| !there(key));
         self.late.retain(|key| !there(key));
         self.extents.retain(|key, _| !there(key));
-        self.links.retain(|&(of, _), _| of != document);
+        self.links.forget(document);
         self.evicted.retain(|key, _| !there(key));
         self.shown.retain(|key| !there(key));
         self.alts.get_mut().retain(|key, _| !there(key));
@@ -518,7 +549,7 @@ impl Images {
         mine.0 = mine.0.max(clock);
         mine.1.extend(used);
         self.shown.append(&mut taken.shown);
-        self.links.extend(std::mem::take(&mut taken.links));
+        self.links.append(std::mem::take(&mut taken.links));
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
         let evicted = std::mem::take(&mut taken.evicted);
@@ -544,7 +575,7 @@ impl Images {
 
     /// Takes in every outcome of `other`, after those it holds.
     pub fn extend(&mut self, mut other: Images) {
-        self.links.extend(std::mem::take(&mut other.links));
+        self.links.append(std::mem::take(&mut other.links));
         for key in std::mem::take(&mut other.order) {
             if let Some(image) = other.by_key.remove(&key) {
                 self.insert(key, image);
@@ -679,5 +710,7 @@ impl Images {
     }
 }
 
+#[cfg(test)]
+mod props;
 #[cfg(test)]
 mod tests;

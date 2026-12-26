@@ -711,7 +711,11 @@ rules are kept there, as they are how a terminal shows links: a link without an
 address is no stop, and links of one address that touch are one stop. The links
 of a PDF's pages are stops too: they are taken from the layout's `Map`, as they
 come with the pages' pictures, and one inside the PDF goes to the top of its
-page. A reload clears the selection there. Links of a page that follow one
+page. The store keeps 64 MB of them (`src/typeset/images/store/links.rs`):
+past it, those of the pages that have no picture and no stand-in of one are
+dropped, the least recently drawn first, and come again when the page is
+drawn; a page with a picture keeps them even past it. A reload clears the
+selection there. Links of a page that follow one
 another, go to the same place and are on the same line or the next are one
 stop. The frames of a page's links are in the placement of its picture, in
 pixels, and the encoder paints them as it makes the picture, so the kept

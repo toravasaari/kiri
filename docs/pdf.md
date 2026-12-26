@@ -300,6 +300,12 @@ refuses an answer with more than 2,000 links for a page, a link with more than
 bytes or with a control character in it, or a frame wider than 36 points. It
 leaves out a link to a page that the document does not have.
 
+The pager keeps 64 MB of the links of the pages drawn. Past that, it drops
+those of the pages whose pictures it no longer holds, the least recently drawn
+first; a page whose picture it holds keeps its links even then. Dropped links
+come back when the page is drawn again, so a page on the screen has its links,
+but until then Tab does not stop at the dropped ones.
+
 The outline is read a slice at a time, so that a long one does not keep the
 pages waiting. A request names the entry to start from and how long to read,
 and the answer says whether there is more. For example, `outline 0 200` asks

@@ -644,3 +644,48 @@ fn a_leaves_the_selected_link_selected() {
     let last = seen.last().unwrap();
     assert_eq!(boxed(last), [(2, 9..21), (3, 9..21)], "{}", last.text());
 }
+
+#[test]
+fn every_page_in_the_window_keeps_its_links_past_the_limit_of_kept_links() {
+    // Three pages of 7 rows, all in view, and no room for links at all: their
+    // pictures are held, so no page is drawn again to bring them back.
+    let (first, second, third) = (
+        "https://one.example/",
+        "https://two.example/",
+        "https://three.example/",
+    );
+    let mut inputs = text(COLUMNS);
+    inputs.images.set_link_limit(0);
+    let typed: Vec<&[u8]> = [b"x".as_slice(), b"x"]
+        .into_iter()
+        .chain(rested(&[TAB, TAB, TAB, TAB]))
+        .chain([b"q".as_slice()])
+        .collect();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    let record = drawn.clone();
+    let (seen, _) = drive_window(
+        &pages_tall(3, 100.0),
+        (inputs, (COLUMNS, ROWS)),
+        &typed,
+        None,
+        |terminal, asked| {
+            let asked = asked.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in asked.0.borrow_mut().drain(..) {
+                    let number = super::pdf_ahead::number(&key);
+                    record.borrow_mut().push(number);
+                    let link = placed(75.0, 30.0, web([first, second, third][number - 1]));
+                    let picture = Source::Raster(image::RgbaImage::new(8, 8).into());
+                    let links = vec![link];
+                    arrival.come_as(Ok(Loaded::Page { picture, links }));
+                }
+            }));
+        },
+        || {},
+    );
+    assert_eq!(*drawn.borrow(), [1, 2, 3]);
+    assert_eq!(
+        shown_in_status(&seen, &[first, second, third]),
+        [first, second, third, first]
+    );
+}

@@ -771,3 +771,60 @@ fn an_image_that_is_no_page_has_no_links() {
     images.set_page_links(&ImageKey::from("a.png"), links_to(2));
     assert_eq!(images.page_links(0, 0), []);
 }
+
+/// The bytes that the links of `links_to` are counted as.
+fn bytes_of_links() -> u64 {
+    (size_of::<PageLink>() + size_of::<Piece>()) as u64
+}
+
+/// Draws page `number` with a link to it and lets go of its picture.
+fn drawn_and_let_go(images: &mut Images, number: usize) {
+    let key = page_key(0, number, 100);
+    images.set_page_links(&key, links_to(number));
+    images.insert(key.clone(), raster(100, 50));
+    images.evict(&key);
+}
+
+/// Which of the pages 1 to `pages` have links.
+fn with_links(images: &Images, pages: usize) -> Vec<usize> {
+    (1..=pages)
+        .filter(|&number| !images.page_links(0, number).is_empty())
+        .collect()
+}
+
+#[test]
+fn past_the_limit_the_links_of_the_least_recently_drawn_pages_are_dropped() {
+    let mut images = Images::new();
+    images.set_link_limit(2 * bytes_of_links());
+    drawn_and_let_go(&mut images, 1);
+    drawn_and_let_go(&mut images, 2);
+    assert_eq!(with_links(&images, 4), [1, 2]);
+    // Drawn again, page 1 is the newer of the two.
+    drawn_and_let_go(&mut images, 1);
+    drawn_and_let_go(&mut images, 3);
+    assert_eq!(with_links(&images, 4), [1, 3]);
+    drawn_and_let_go(&mut images, 4);
+    assert_eq!(with_links(&images, 4), [3, 4]);
+    // A page whose links were dropped has them again once it is drawn.
+    drawn_and_let_go(&mut images, 2);
+    assert_eq!(images.page_links(0, 2), links_to(2));
+}
+
+#[test]
+fn a_page_with_a_picture_or_a_stand_in_keeps_its_links_past_the_limit() {
+    let mut images = Images::new();
+    images.set_link_limit(0);
+    let held = page_key(0, 1, 100);
+    images.set_page_links(&held, links_to(1));
+    images.insert(held.clone(), raster(100, 50));
+    // Page 2 shows its picture of the width before while the new one loads.
+    drawn_and_let_go(&mut images, 2);
+    images.wait(
+        page_key(0, 2, 200),
+        Placeholder::Old(raster(100, 50).unwrap()),
+    );
+    drawn_and_let_go(&mut images, 3);
+    // Page 4 is being kept now, before its picture goes in.
+    images.set_page_links(&page_key(0, 4, 100), links_to(4));
+    assert_eq!(with_links(&images, 4), [1, 2, 4]);
+}
