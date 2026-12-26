@@ -159,6 +159,17 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
+#[cfg(test)]
+impl Band {
+    /// What `of` makes of the label of the block in it, when it has one.
+    pub(in crate::typeset::reading) fn label_as<T>(
+        &self,
+        of: impl Fn(&text::Paragraph) -> T,
+    ) -> Option<T> {
+        self.label.as_ref().map(|label| of(&label.paragraph))
+    }
+}
+
 impl Flow<'_> {
     /// How a code block at `x`, at least `width` pixels wide, is set.
     fn code_set(&self, x: f32, width: f32) -> CodeSet {
