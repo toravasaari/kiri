@@ -242,7 +242,7 @@ pub(super) fn print_pdf_pages(
         // A page that could not be drawn is told here as well as in its place.
         let stderr = settings.render_errors.stderr();
         for warning in inputs.images.warnings_in(number, stderr) {
-            tell(context.platform, warning);
+            tell(context.platform, told_line(show.lone, name, warning));
         }
         let drawn_now = keys
             .iter()

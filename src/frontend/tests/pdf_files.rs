@@ -7,7 +7,7 @@ use std::path::Path;
 use super::pdf::{SIZES, THREE_PAGES};
 use super::{on_kitty, paged};
 use crate::frontend::Failure;
-use crate::frontend::sim::{Ran, Sim, drawing, plain};
+use crate::frontend::sim::{Ran, Sim, drawing, opening, plain};
 use crate::session::settings::{InitialLoad, Paging};
 use crate::testing::Scratch;
 
@@ -179,6 +179,25 @@ fn printed_the_second_pdf_is_opened_after_the_firsts_last_page() {
     let want = "open x\npage x 1\npage x 2\npage x 3\nopen y\npage y 1\npage y 2\npage y 3\n";
     assert_eq!(log, want);
     assert_eq!(pictures(&ran.out), 6, "{:?}", ran.out);
+}
+
+#[test]
+fn a_page_that_fails_among_files_is_told_with_its_file() {
+    use crate::images::ImageError;
+    let width = super::pdf::drawn_width(SIZES[1]);
+    let ran = on_kitty(10)
+        .settings(|settings| settings.paging = Paging::Never)
+        .file("a.md", "alpha\n")
+        .file_of("x.pdf", THREE_PAGES)
+        .worker(&opening(&SIZES[1..2]))
+        .loads_page_of(
+            1,
+            (1, width),
+            std::time::Duration::ZERO,
+            Err(ImageError::Page("could not be drawn: no box".into())),
+        )
+        .kiri(&["a.md", "x.pdf"]);
+    assert_eq!(ran.err, "kiri: x.pdf: page 1: could not be drawn: no box\n");
 }
 
 /// Run on its own by [`ctrl_c_during_the_opens_ends_kiri`].
