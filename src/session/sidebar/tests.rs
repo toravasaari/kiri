@@ -468,6 +468,25 @@ fn a_file_is_listed_above_its_headings_which_are_one_level_in() {
     );
 }
 
+#[test]
+fn the_sixth_level_under_a_file_is_indented_twelve_cells() {
+    let document = parse("# a\n\n## b\n\n### c\n\n#### d\n\n##### e\n\n###### f\n");
+    let found = targets([&document]);
+    let contents = crate::typeset::contents::contents([(Some("one.md"), &document)], &found);
+    let lines = rows(
+        &contents,
+        (&Folds::default(), &["one.md".to_owned()]),
+        (None, None),
+        (30, 7),
+        (&looks(), 0),
+    );
+    // The edge cell, the indent, the glyph and its space.
+    assert_eq!(
+        text_of(&lines[6]).trim_end(),
+        format!("{}f", " ".repeat(15))
+    );
+}
+
 /// A state that shows `document` as the base, in `session`.
 fn showing(
     session: &crate::session::sources::Session,

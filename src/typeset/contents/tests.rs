@@ -551,3 +551,30 @@ fn a_heading_with_an_id_is_listed_once_with_its_text() {
         assert_eq!(of(source), [row(2, "Name here", "top")], "{source:?}");
     }
 }
+
+#[test]
+fn every_line_of_files_with_html_headings_is_in_the_last_entry_at_or_above() {
+    let file = |name: &str, source: &str| File {
+        name: name.to_owned(),
+        document: parse(source),
+    };
+    let files = [
+        file(
+            "a.md",
+            "text\n\n<div>\n<h1>Html</h1>\n<h2>Deeper</h2>\n</div>\n\n## Plain\n",
+        ),
+        file("b.md", "text\n\n# Last\n\ntext\n"),
+    ];
+    let contents = of_files(&files);
+    assert_eq!(contents.entries().len(), 6);
+    for inputs in [cells(60), reading(60)] {
+        let laid = driver::laid(Content::Files(&files), &inputs);
+        let lines: Vec<usize> = (contents.entries().iter())
+            .map(|entry| laid.line_of(&entry.start).unwrap())
+            .collect();
+        for top in 0..laid.len() {
+            let last = lines.iter().rposition(|&line| line <= top);
+            assert_eq!(contents.current(laid.map(), top), last, "top {top}");
+        }
+    }
+}
