@@ -1,6 +1,8 @@
-//! A stream's layout kept to have files of it laid out again in place: those
-//! whose pictures came or went since it was made, and the PDFs when other pages
-//! of them are near the view. The laying out is [`Laid::lay_again`].
+//! A stream's layout kept to have files of it laid out again in place.
+//!
+//! Those are the files whose pictures came or went since the layout was made,
+//! and the PDFs when other pages of them are near the view. The laying out is
+//! [`Laid::lay_again`].
 
 use std::collections::BTreeSet;
 

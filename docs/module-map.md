@@ -514,7 +514,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 
 | File | What it does |
 |---|---|
-| [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place: those whose pictures came or went since it was made, and the PDFs when other pages of them are near the view. Tests: `tests.rs`. |
+| [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place. Tests: `tests.rs`. |
 
 ### [`src/term/`](../src/term/mod.rs)
 
