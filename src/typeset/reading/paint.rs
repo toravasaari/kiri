@@ -558,23 +558,30 @@ impl<'a> Canvas<'a> {
     }
 
     /// Draws the outline of a rectangle with corners rounded to `radius`,
-    /// one pixel thick, inside it.
+    /// one pixel thick, inside it. `open` leaves out the top and the bottom
+    /// side: at an open end the two sides run straight to the edge.
     pub fn round_frame(
         &mut self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
+        (x, y, width, height): (f32, f32, f32, f32),
         radius: f32,
         color: Brush,
+        (open_top, open_bottom): (bool, bool),
     ) {
-        let outer = rounded_path(x, y, width, height, [radius; 4]);
+        let radii = |radius: f32| {
+            let top = if open_top { 0.0 } else { radius };
+            let bottom = if open_bottom { 0.0 } else { radius };
+            [top, top, bottom, bottom]
+        };
+        // The inside reaches an open edge, so that no line is left there.
+        let above = if open_top { 0.0 } else { 1.0 };
+        let below = if open_bottom { 0.0 } else { 1.0 };
+        let outer = rounded_path(x, y, width, height, radii(radius));
         let inner = rounded_path(
             x + 1.0,
-            y + 1.0,
+            y + above,
             width - 2.0,
-            height - 2.0,
-            [(radius - 1.0).max(0.0); 4],
+            height - above - below,
+            radii((radius - 1.0).max(0.0)),
         );
         let (Some(outer), Some(inner)) = (outer, inner) else {
             return;

@@ -96,6 +96,9 @@ pub struct Look {
     /// code that is not highlighted.
     pub code_block: Option<Brush>,
     pub code_text: Brush,
+    /// Whether a code block without a background has an outline, in the
+    /// colour of a table's borders; a whole file has none.
+    pub code_frame: bool,
     /// The colour of a code block's language label; `None` for no label.
     pub label: Option<Brush>,
     /// The colour of a table's borders, and of every second body row;
@@ -660,6 +663,7 @@ pub(super) enum Shape {
         color: Brush,
     },
     /// The outline of a rectangle with rounded corners, one pixel thick.
+    /// `open` leaves out its top and its bottom side, with their corners.
     Frame {
         x: f32,
         y: f32,
@@ -667,6 +671,7 @@ pub(super) enum Shape {
         height: f32,
         radius: f32,
         color: Brush,
+        open: (bool, bool),
     },
     /// A rectangle with its corners rounded to `radii`: top left, top
     /// right, bottom right, bottom left; the fill of the first or the last
@@ -990,7 +995,10 @@ fn draw_items(
                 height,
                 radius,
                 color,
-            } => canvas.round_frame(x + dx, y + dy, *width, *height, *radius, *color),
+                open,
+            } => {
+                canvas.round_frame((x + dx, y + dy, *width, *height), *radius, *color, *open);
+            }
             Shape::Stripe {
                 x,
                 y,

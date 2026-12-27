@@ -291,6 +291,7 @@ impl Flow<'_> {
                         height: bottom - frame_top,
                         radius: look.spacing.code_radius * look.size,
                         color: look.table_border,
+                        open: (false, false),
                     },
                 );
                 if grid.header_row && rows.len() > 2 {

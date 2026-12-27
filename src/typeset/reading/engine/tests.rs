@@ -1223,6 +1223,8 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
         background: Some(Color::Rgb(0x20, 0x20, 0x20)),
         text: Some(Color::Rgb(0xe0, 0xe0, 0xe0)),
         label: None,
+        frame: false,
+        named: false,
     };
     let mut reading = inputs(caps.clone()).reading.expect("reading mode");
     reading.wide = wide;

@@ -923,7 +923,11 @@ fn hanging(spans: &[Span], max: usize) -> Vec<Vec<Span>> {
 }
 
 /// A rule across the table: its ends, and between them the rule itself.
-fn border_line(widths: &[usize], [left, middle, right]: [&str; 3], style: &Style) -> Line {
+pub(super) fn border_line(
+    widths: &[usize],
+    [left, middle, right]: [&str; 3],
+    style: &Style,
+) -> Line {
     let segments: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
     Line::new(vec![
         Span::new(left, style.clone()),

@@ -78,18 +78,21 @@ fn text_margin_narrows_everything_but_headings() {
 }
 
 #[test]
-fn empty_blocks_get_no_separator() {
+fn empty_code_blocks_are_empty_frames_or_no_lines() {
     let plain = Capabilities::plain(WIDTH);
     let theme = fixed_theme();
+    // An empty block is an empty frame: its two lines, and no more.
+    let frame = format!("  ╭{}╮\n  ╰{}╯\n", "─".repeat(42), "─".repeat(42));
     let source = "```\n```\n\nBefore\n\n```\n```\n\nAfter\n";
     assert_eq!(
         render(source, &inputs(&plain, &theme)),
-        "  Before\n\n  After\n"
+        format!("{frame}\n  Before\n\n{frame}\n  After\n")
     );
     let quoted = "> Before\n>\n> ```\n> ```\n>\n> After\n";
+    let quoted_frame = format!("  > ╭{}╮\n  > ╰{}╯\n", "─".repeat(40), "─".repeat(40));
     assert_eq!(
         render(quoted, &inputs(&plain, &theme)),
-        "  > Before\n  >\n  > After\n"
+        format!("  > Before\n  >\n{quoted_frame}  >\n  > After\n")
     );
     // Without padding, a highlighted empty code block has no lines either.
     let ansi = render(
@@ -216,26 +219,16 @@ fn code_blocks_name_their_language_in_the_top_right_corner() {
 }
 
 #[test]
-fn the_language_label_is_left_out_without_padding_colour_or_room() {
+fn the_language_label_is_left_out_without_padding_room_or_its_setting() {
     let kitty = Capabilities::kitty(WIDTH);
     let theme = fixed_theme();
     let hidden = kiri::typeset::theme::parse("show_language_label = false\n").unwrap();
-    let no_color = Capabilities {
-        color: false,
-        ..kitty.clone()
-    };
     let cases = [
         (
             "```rust\ncode\n```\n",
             kitty.clone(),
             theme.clone().without_margins(),
         ),
-        (
-            "```rust\ncode\n```\n",
-            Capabilities::plain(WIDTH),
-            theme.clone(),
-        ),
-        ("```rust\ncode\n```\n", no_color, theme.clone()),
         ("```rust\ncode\n```\n", kitty.clone(), hidden),
         // The name and a cell on each side do not fit in the 44-cell box.
         (

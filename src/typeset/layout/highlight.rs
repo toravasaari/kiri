@@ -552,6 +552,13 @@ mod tests {
     }
 
     #[test]
+    fn every_code_theme_has_a_background() {
+        for theme in CODE_THEMES {
+            assert!(background(theme).flatten().is_some(), "{theme}");
+        }
+    }
+
+    #[test]
     fn every_code_theme_loads_and_others_do_not() {
         for theme in CODE_THEMES {
             assert!(Highlighter::new(None, theme).is_some(), "{theme}");

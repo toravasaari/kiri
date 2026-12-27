@@ -10,11 +10,17 @@ blocks
   > in a
   > quote
   >
-  >   let
-  >   quot
-  >   ed =
-  >    tru
-  >   e;
+  > ╭────╮
+  > │ le │
+  > │ t  │
+  > │ qu │
+  > │ ot │
+  > │ ed │
+  > │  = │
+  > │  t │
+  > │ ru │
+  > │ e; │
+  > ╰────╯
   >
   > Key:
   > a
@@ -36,10 +42,16 @@ blocks
     in an
     item
 
-      code
-       in
-      an i
-      tem
+    ╭────╮
+    │ co │
+    │ de │
+    │  i │
+    │ n  │
+    │ an │
+    │  i │
+    │ te │
+    │ m  │
+    ╰────╯
 
     Key:
     b
@@ -85,15 +97,25 @@ blocks
     empty
     one
 
-    let li
-    ne = "
-    long e
-    nough
-    to wra
-    p at t
-    he tes
-    t widt
-    h, spa
-    ces an
-    d all"
-    ;
+  ╭──────╮
+  ╰──────╯
+
+  ╭──────╮
+  │ let  │
+  │ line │
+  │  = " │
+  │ long │
+  │  eno │
+  │ ugh  │
+  │ to w │
+  │ rap  │
+  │ at t │
+  │ he t │
+  │ est  │
+  │ widt │
+  │ h, s │
+  │ pace │
+  │ s an │
+  │ d al │
+  │ l";  │
+  ╰──────╯

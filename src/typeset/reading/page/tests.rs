@@ -101,6 +101,7 @@ const LOOK: Look = Look {
     marker: [0xaa; 3],
     code_block: Some([0x2b, 0x30, 0x3b]),
     code_text: [0xc0; 3],
+    code_frame: false,
     label: Some([0x80; 3]),
     table_border: [0x3d, 0x44, 0x4d],
     // The look the older tests were written for; the new ones say.
@@ -2163,6 +2164,182 @@ fn a_code_block_has_its_language_in_the_top_right_corner() {
         _ => None,
     });
     assert!(bottom.is_some_and(|bottom| bottom <= 16.0), "{bottom:?}");
+}
+
+/// The look of code blocks without a background: an outline and a name.
+const FRAMED: Look = Look {
+    code_block: None,
+    code_frame: true,
+    ..LOOK
+};
+
+fn framed(markdown: &str, look: &Look, wide: Wide) -> Page {
+    let document = parse(markdown);
+    let blocks: Vec<&Block> = document.blocks.iter().collect();
+    let frame = Frame { wide, ..FRAME };
+    lay_out(&blocks, look, &Fonts::fixture(), (&Plain, &Plain), frame)
+}
+
+/// Which ends are open of the frames among `items`.
+fn open_ends(items: &[Item]) -> Vec<(bool, bool)> {
+    (items.iter())
+        .filter_map(|item| match item.shape {
+            Shape::Frame { open, .. } => Some(open),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_code_block_without_a_background_has_an_outline_and_its_name_inside() {
+    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap);
+    let height = page.blocks[0].rows.end.round();
+    assert_eq!(frames(&page), [(0.0, 0.0, 672.0, height)]);
+    assert_eq!(open_ends(&page.items), [(false, false)]);
+    assert!(code_blocks(&page).is_empty());
+    let texts = texts(&page);
+    let label = text(&texts, "rust");
+    assert_eq!(label.1 + label.3, 672.0 - 0.6 * 16.0);
+}
+
+#[test]
+fn a_whole_file_and_a_look_without_a_frame_have_none() {
+    let none = Look {
+        code_frame: false,
+        ..FRAMED
+    };
+    assert!(frames(&framed("```rust\nx\n```\n", &none, Wide::Wrap)).is_empty());
+    let document = crate::typeset::parse::file("fn main() {}\n", Some("rust"));
+    let blocks: Vec<&Block> = document.blocks.iter().collect();
+    let page = lay_out(&blocks, &FRAMED, &Fonts::fixture(), (&Plain, &Plain), FRAME);
+    assert!(frames(&page).is_empty());
+    assert!(texts(&page).iter().all(|(text, ..)| text != "rust"));
+}
+
+#[test]
+fn a_cut_code_block_has_one_top_and_one_bottom() {
+    let code = "a\n".repeat(9);
+    let document = parse(&format!("```rust\n{code}```\n"));
+    let pieces: Vec<centred::Piece> = (0..3)
+        .map(|n| centred::Piece {
+            block: &document.blocks[0],
+            centred: false,
+            stretch: Some(Slice {
+                start: 6 * n,
+                end: 6 * n + 6,
+                first: n == 0,
+                last: n == 2,
+            }),
+        })
+        .collect();
+    let page = lay_out(&pieces, &FRAMED, &Fonts::fixture(), (&Plain, &Plain), FRAME);
+    assert_eq!(
+        open_ends(&page.items),
+        [(false, true), (true, true), (true, false)]
+    );
+    // The sides meet where the stretches do.
+    let frames = frames(&page);
+    for pair in frames.windows(2) {
+        assert_eq!(pair[0].1 + pair[0].3, pair[1].1, "{frames:?}");
+    }
+    let names = texts(&page)
+        .iter()
+        .filter(|(text, ..)| text == "rust")
+        .count();
+    assert_eq!(names, 1);
+}
+
+#[test]
+fn the_outline_of_a_band_scrolls_with_the_code_and_its_name_stays() {
+    let source = format!("```rust\n{}\n```\n", "a".repeat(200));
+    let page = framed(&source, &FRAMED, Wide::Scroll);
+    let [band] = &page.bands[..] else {
+        panic!("one band");
+    };
+    assert_eq!(open_ends(&band.items), [(false, false)]);
+    let edges = band.items.iter().find_map(|item| match item.shape {
+        Shape::Frame { x, width, .. } => Some((x, width)),
+        _ => None,
+    });
+    assert_eq!(edges, Some((0.0, band.width.round())));
+    assert!(band.label.is_some());
+}
+
+#[test]
+fn a_cut_code_block_in_a_band_has_one_top_one_bottom_and_unbroken_sides() {
+    let code = format!("{}\n", "a".repeat(200)).repeat(3);
+    let document = parse(&format!("```rust\n{code}```\n"));
+    let pieces: Vec<centred::Piece> = (0..3)
+        .map(|n| centred::Piece {
+            block: &document.blocks[0],
+            centred: false,
+            stretch: Some(Slice {
+                start: 201 * n,
+                end: 201 * n + 201,
+                first: n == 0,
+                last: n == 2,
+            }),
+        })
+        .collect();
+    let frame = Frame {
+        wide: Wide::Scroll,
+        ..FRAME
+    };
+    let page = lay_out(&pieces, &FRAMED, &Fonts::fixture(), (&Plain, &Plain), frame);
+    let ends: Vec<_> = (page.bands.iter())
+        .map(|band| open_ends(&band.items))
+        .collect();
+    assert_eq!(
+        ends,
+        [[(false, true)], [(true, true)], [(true, false)]].map(Vec::from)
+    );
+    let names = page
+        .bands
+        .iter()
+        .filter(|band| band.label.is_some())
+        .count();
+    assert_eq!(names, 1);
+    assert!(texts(&page).iter().all(|(text, ..)| text != "rust"));
+    // The sides of each stretch end where those of the next start.
+    let sides: Vec<(f32, f32)> = (page.bands.iter())
+        .flat_map(|band| {
+            band.items.iter().filter_map(|item| match item.shape {
+                Shape::Frame { y, height, .. } => Some((band.top + y, band.top + y + height)),
+                _ => None,
+            })
+        })
+        .collect();
+    for pair in sides.windows(2) {
+        assert_eq!(pair[0].1, pair[1].0, "{sides:?}");
+    }
+}
+
+#[test]
+fn an_open_end_of_an_outline_has_no_line() {
+    let ink = |open, x, y| {
+        let mut glyphs = GlyphCache::default();
+        let mut canvas = Canvas::new(40, 20, &mut glyphs);
+        canvas.round_frame((0.0, 0.0, 40.0, 20.0), 6.0, [0xff; 3], open);
+        canvas.into_image().get_pixel(x, y).0[3]
+    };
+    // The top side, the bottom side and the sides at both ends.
+    for (open, top, bottom) in [
+        ((false, false), 255, 255),
+        ((true, false), 0, 255),
+        ((false, true), 255, 0),
+        ((true, true), 0, 0),
+    ] {
+        assert_eq!(
+            (ink(open, 20, 0), ink(open, 20, 19)),
+            (top, bottom),
+            "{open:?}"
+        );
+        assert_eq!(ink(open, 0, 10), 255, "{open:?}");
+        assert_eq!(ink(open, 39, 10), 255, "{open:?}");
+        // An open end has no corner: the sides reach it.
+        assert_eq!(ink(open, 0, 0), if open.0 { 255 } else { 0 }, "{open:?}");
+        assert_eq!(ink(open, 39, 19), if open.1 { 255 } else { 0 }, "{open:?}");
+    }
 }
 
 #[test]

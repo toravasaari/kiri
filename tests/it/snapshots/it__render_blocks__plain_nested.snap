@@ -6,7 +6,9 @@ expression: "render_for(\"nested.md\", Capabilities::plain(WIDTH))"
 
   > ## Heading in a quote
   >
-  >   let quoted = true;
+  > ╭───────────────────────────────── rust ─╮
+  > │ let quoted = true;                     │
+  > ╰────────────────────────────────────────╯
   >
   > ╭─────┬───────╮
   > │ Key │ Value │
@@ -19,7 +21,9 @@ expression: "render_for(\"nested.md\", Capabilities::plain(WIDTH))"
 
   - ### Heading in an item
 
-      code in an item
+    ╭────────────────────────────────────────╮
+    │ code in an item                        │
+    ╰────────────────────────────────────────╯
 
     ╭─────┬───────╮
     │ Key │ Value │
@@ -40,5 +44,10 @@ expression: "render_for(\"nested.md\", Capabilities::plain(WIDTH))"
   -
   - Item after an empty one
 
-    let line = "long enough to wrap at the tes
-    t width, spaces and all";
+  ╭──────────────────────────────────────────╮
+  ╰──────────────────────────────────────────╯
+
+  ╭──────────────────────────────────────────╮
+  │ let line = "long enough to wrap at the t │
+  │ est width, spaces and all";              │
+  ╰──────────────────────────────────────────╯

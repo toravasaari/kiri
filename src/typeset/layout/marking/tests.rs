@@ -130,7 +130,21 @@ fn without_a_colour_to_mix_the_highlight_is_reverse_video_in_the_blocks_colours(
 fn output_without_styling_has_the_characters_and_no_message() {
     let inputs = Inputs::new(Capabilities::plain(60));
     let lines = texts(&layout(&parse(&fenced("rust")), &inputs));
-    assert_eq!(lines, [CODE.trim_end()]);
+    // The code is in a frame, whose top line has the name.
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(
+        lines[0].starts_with('╭') && lines[0].ends_with(" rust ─╮"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].starts_with(&format!("│ {}", CODE.trim_end())),
+        "{lines:?}"
+    );
+    assert!(lines[1].ends_with(" │"), "{lines:?}");
+    assert!(
+        lines[2].starts_with('╰') && lines[2].ends_with('╯'),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -203,17 +217,21 @@ fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_
 #[test]
 fn output_without_styling_is_the_same_bytes_whatever_the_settings() {
     use {Bidi::*, HiddenCharacters::*};
+    let mut bytes = None;
     for (hidden_characters, bidi) in [(Mark, On), (Mark, Off), (Keep, On), (Keep, Off)] {
         let inputs = Inputs {
             hidden_characters,
             bidi,
             ..Inputs::new(Capabilities::plain(60))
         };
-        assert_eq!(
-            written(&format!("Before.\n\n{}", fenced("rust")), &inputs),
-            format!("  Before.\n\n    {CODE}")
-        );
+        let out = written(&format!("Before.\n\n{}", fenced("rust")), &inputs);
+        assert_eq!(bytes.get_or_insert_with(|| out.clone()), &out);
     }
+    // The code is in a frame at the margin, with its name in the top line.
+    let out = bytes.unwrap_or_default();
+    assert!(out.starts_with("  Before.\n\n  ╭"), "{out:?}");
+    assert!(out.contains(" rust ─╮\n  │ let a = "), "{out:?}");
+    assert!(out.contains(" │\n  ╰"), "{out:?}");
 }
 
 #[test]

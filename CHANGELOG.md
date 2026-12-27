@@ -23,10 +23,13 @@ kiri stays at 0.x until its command line settles.
 - `pdf` is in the list of formats of `--format`.
 - The default code block themes are One Half Dark and One Half Light, instead of
   Base16 Ocean and InspiredGitHub.
+- A code block without a background colour, such as under `NO_COLOR` or in
+  piped output, has a frame that shows its language.
 
 ### Fixed
 
 - Links and inline code inside marked text are readable without colours.
+- Reading mode no longer colours code under `NO_COLOR`.
 - Long paragraphs with marked text, inline code or highlights are drawn faster
   in reading mode.
 - Code blocks marked `caddy` or `gradle-kotlin-dsl` are highlighted.

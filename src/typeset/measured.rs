@@ -643,3 +643,70 @@ fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
 mod grown;
 #[cfg(test)]
 mod tables;
+
+#[test]
+fn a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_one() {
+    let plain = Inputs::new(Capabilities::plain(60));
+    let mut unpadded = inputs();
+    unpadded.theme = unpadded.theme.without_margins();
+    for (what, inputs) in [("plain", plain), ("without margins", unpadded)] {
+        let fenced = ["fenced", "a file of text"];
+        for (name, document) in documents()
+            .into_iter()
+            .filter(|(name, _)| fenced.contains(name))
+        {
+            let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+            let all = driver::laid(Content::Document(&document), &inputs);
+            assert_eq!(part.len(), all.len(), "{what}: {name}");
+            assert!(part.is_whole(), "{what}: {name}");
+            assert_eq!(
+                part.height(&inputs.caps),
+                all.height(&inputs.caps),
+                "{what}: {name}"
+            );
+            assert!(!part.measured().is_empty(), "{what}: {name}");
+        }
+    }
+}
+
+#[test]
+fn a_measured_plain_code_block_wraps_to_as_many_rows_as_the_whole_one() {
+    // Unbroken lines of every length from 40 to 70 cells, so that some of
+    // them wrap at the plain indent and not without it, at each of the
+    // widths.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    for width in [60, 58, 56] {
+        let inputs = Inputs::new(Capabilities::plain(width));
+        let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+        let all = driver::laid(Content::Document(&document), &inputs);
+        assert!(part.measured().len() >= 3, "{width}");
+        assert_eq!(part.len(), all.len(), "{width}");
+        assert_eq!(
+            part.height(&inputs.caps),
+            all.height(&inputs.caps),
+            "{width}"
+        );
+    }
+}
+
+#[test]
+fn a_long_framed_code_block_has_one_top_and_one_bottom_and_as_many_rows_measured_as_laid() {
+    // Long enough to be laid out in stretches, without colours: a frame.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    let inputs = Inputs::new(Capabilities::plain(60));
+    let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+    let all = driver::laid(Content::Document(&document), &inputs);
+    let shown = texts(all.lines());
+    let tops = shown.iter().filter(|line| line.starts_with('╭')).count();
+    let bottoms = shown.iter().filter(|line| line.starts_with('╰')).count();
+    assert_eq!((tops, bottoms), (1, 1), "{:?}", &shown[..4]);
+    assert!(part.measured().len() >= 3);
+    assert_eq!(part.len(), all.len());
+    assert_eq!(part.height(&inputs.caps), all.height(&inputs.caps));
+}

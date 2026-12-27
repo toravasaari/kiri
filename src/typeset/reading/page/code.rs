@@ -117,6 +117,18 @@ impl<'a> Source<'a> {
     }
 }
 
+/// Where the box of a code block, or of a stretch of one, stands, and which
+/// part of the block it is.
+struct Boxed {
+    x: f32,
+    width: f32,
+    /// Whether it holds the block's first and last lines, when the block is
+    /// cut in stretches; none for a block that is whole.
+    cut: Option<(bool, bool)>,
+    /// Whether it is in a band, which scrolls sideways.
+    banded: bool,
+}
+
 /// How the lines of a code block are set, whole or in stretches: the look of
 /// its text, its padding, the room it has and the width of its lines.
 struct CodeSet {
@@ -269,43 +281,19 @@ impl Flow<'_> {
     /// as its longest line up to the area's edge, and with lines longer
     /// than that wrapped at the edge.
     pub(super) fn code(&mut self, source: Source, x: f32, width: f32) {
-        let language = source.language;
-        let look = *self.look;
-        let size = look.size;
         let set = self.code_set(x, width);
-        let padding = set.padding;
         let (runs, _, last) = self.code_runs(source, 0..source.code.len(), None);
         let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
         paragraph.last_break = last.and_then(|last| last.place_in(&paragraph));
         let (_, natural) = paragraph.content_widths();
         let (banded, block_width) = set.frame(natural, width);
-        let draw = move |flow: &mut Self| {
-            let height = paragraph.height() + 2.0 * padding;
-            let top = flow.y;
-            if let Some(color) = look.code_block {
-                flow.push(
-                    top..top + height,
-                    Shape::RoundRect {
-                        x,
-                        y: top,
-                        width: block_width,
-                        height,
-                        radius: look.spacing.code_radius * size,
-                        color,
-                    },
-                );
-            }
-            flow.y += padding;
-            flow.text(paragraph, x + padding);
-            let label = match (language.filter(|name| !name.is_empty()), look.label) {
-                (Some(language), Some(color)) => {
-                    flow.label(language, color, (x, top, block_width), banded)
-                }
-                _ => None,
-            };
-            flow.y = top + height;
-            label
+        let place = Boxed {
+            x,
+            width: block_width,
+            cut: None,
+            banded,
         };
+        let draw = move |flow: &mut Self| flow.boxed(source, paragraph, place);
         match banded {
             true => self.band(x, block_width, draw),
             false => {
@@ -322,9 +310,7 @@ impl Flow<'_> {
     /// one width, from its longest line, and one scroll bar, below the last
     /// stretch.
     fn code_stretch(&mut self, source: Source, slice: Slice, x: f32, width: f32) {
-        let Source { language, code, .. } = source;
-        let look = *self.look;
-        let size = look.size;
+        let Source { code, .. } = source;
         let set = self.code_set(x, width);
         let Slice {
             start,
@@ -343,54 +329,14 @@ impl Flow<'_> {
         let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
         paragraph.last_break = last_row.and_then(|last| last.place_in(&paragraph));
         let (banded, block_width) = set.frame(natural, width);
-        let padding = set.padding;
         self.open = (!last).then(|| Open::after(open.as_ref(), stretch, after, natural));
-        let (above, below) = (
-            if first { padding } else { 0.0 },
-            if last { padding } else { 0.0 },
-        );
-        let draw = move |flow: &mut Self| {
-            let top = flow.y;
-            let content = paragraph.height() + above + below;
-            // A stretch that goes on fills the row it ends in.
-            let height = match last {
-                true => content,
-                false => ((top + content) / flow.row).ceil() * flow.row - top,
-            };
-            if let Some(color) = look.code_block {
-                let round = look.spacing.code_radius * size;
-                let radii = [
-                    if first { round } else { 0.0 },
-                    if first { round } else { 0.0 },
-                    if last { round } else { 0.0 },
-                    if last { round } else { 0.0 },
-                ];
-                flow.push(
-                    top..top + height,
-                    Shape::Stripe {
-                        x,
-                        y: top,
-                        width: block_width,
-                        height,
-                        radii,
-                        color,
-                    },
-                );
-            }
-            flow.y += above;
-            flow.text(paragraph, x + padding);
-            let label = match (
-                language.filter(|name| first && !name.is_empty()),
-                look.label,
-            ) {
-                (Some(language), Some(color)) => {
-                    flow.label(language, color, (x, top, block_width), banded)
-                }
-                _ => None,
-            };
-            flow.y = top + height;
-            label
+        let place = Boxed {
+            x,
+            width: block_width,
+            cut: Some((first, last)),
+            banded,
         };
+        let draw = move |flow: &mut Self| flow.boxed(source, paragraph, place);
         match banded {
             true => self.band_with(x, block_width, (last, !first), draw),
             false => {
@@ -401,6 +347,91 @@ impl Flow<'_> {
         if last {
             self.notices(source, x, width);
         }
+    }
+
+    /// Lays out the box of the code block `source` from the pen down, with
+    /// `paragraph`, its code or a stretch of it, inside: a fill in the
+    /// block's background, or an outline when it has none, and the name of
+    /// its language at the top right. The label of a band is given back.
+    fn boxed(&mut self, source: Source, paragraph: text::Paragraph, place: Boxed) -> Option<Label> {
+        let Boxed {
+            x,
+            width,
+            cut,
+            banded,
+        } = place;
+        let look = *self.look;
+        let size = look.size;
+        let padding = look.spacing.code_padding * size;
+        let (first, last) = cut.unwrap_or((true, true));
+        let above = if first { padding } else { 0.0 };
+        let below = if last { padding } else { 0.0 };
+        let top = self.y;
+        let height = match cut {
+            None => paragraph.height() + 2.0 * padding,
+            Some(_) if last => paragraph.height() + above + below,
+            // A stretch that goes on fills the row it ends in.
+            Some(_) => {
+                let content = paragraph.height() + above + below;
+                ((top + content) / self.row).ceil() * self.row - top
+            }
+        };
+        let radius = look.spacing.code_radius * size;
+        // A whole file without a background has no box: no outline and no
+        // name.
+        let frameless = look.code_frame && source.whole_file;
+        let framed = look.code_frame && !frameless;
+        if let Some(color) = look.code_block {
+            let fill = match cut {
+                None => Shape::RoundRect {
+                    x,
+                    y: top,
+                    width,
+                    height,
+                    radius,
+                    color,
+                },
+                Some(_) => {
+                    let above = if first { radius } else { 0.0 };
+                    let below = if last { radius } else { 0.0 };
+                    Shape::Stripe {
+                        x,
+                        y: top,
+                        width,
+                        height,
+                        radii: [above, above, below, below],
+                        color,
+                    }
+                }
+            };
+            self.push(top..top + height, fill);
+        } else if framed {
+            // On whole pixels, so that the lines are sharp. A band's items
+            // are moved to its own corner, which is where it starts.
+            let left = if banded { x } else { x.round() };
+            let (from, to) = (top.round(), (top + height).round());
+            self.push(
+                from..to,
+                Shape::Frame {
+                    x: left,
+                    y: from,
+                    width: width.round(),
+                    height: to - from,
+                    radius,
+                    color: look.table_border,
+                    open: (!first, !last),
+                },
+            );
+        }
+        self.y += above;
+        self.text(paragraph, x + padding);
+        let named = (source.language).filter(|name| first && !name.is_empty() && !frameless);
+        let label = match (named, look.label) {
+            (Some(language), Some(color)) => self.label(language, color, (x, top, width), banded),
+            _ => None,
+        };
+        self.y = top + height;
+        label
     }
 
     /// The runs of the bytes `bytes` of a block's code, highlighted in its

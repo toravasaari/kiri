@@ -106,8 +106,9 @@ error = "red"
 # a dark grey.
 bar_background = "auto"
 
-# A box of background colour around code blocks, one cell and one line
-# wide. Without it, code starts at the margin and copies cleanly.
+# A box round code blocks, one cell and one line wide: a box of background
+# colour, or without a background a frame of rules. Without it, code starts
+# at the margin and copies cleanly.
 code_padding = true
 
 # Code block colours, chosen by the terminal's background, or by a paper
@@ -117,8 +118,9 @@ code_padding = true
 code_theme_dark = "OneHalfDark"
 code_theme_light = "OneHalfLight"
 
-# The language of a code block, named in its top right corner on the
-# padding line above the code. It needs code_padding and colours.
+# The language of a code block, named in its top right corner: on the
+# padding line above the code, or in the top line of a frame. It needs
+# code_padding.
 show_language_label = true
 # A colour, none, or code-block for halfway between the code block
 # theme's text and background.
