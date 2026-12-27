@@ -112,6 +112,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \
 	pager::tests::files::colon_n_colon_n_that_waited_ends_as_the_laid_out_one \
 	pager::tests::files::colon_n_that_waited_ends_as_the_laid_out_one \
 	pager::tests::files::colon_n_colon_p_that_waited_ends_as_the_laid_out_one \
