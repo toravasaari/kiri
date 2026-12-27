@@ -49,7 +49,7 @@ pub(super) fn drive_stream(
 }
 
 /// [`drive_stream`] with the pager's settings as `tune` leaves them.
-fn drive_stream_tuned(
+pub(super) fn drive_stream_tuned(
     files: &[File],
     columns: u16,
     keys: &[&[u8]],
@@ -156,12 +156,7 @@ fn a_link_of_a_page_of_the_second_pdf_goes_to_a_page_of_that_pdf_and_back() {
     let jumped = tops.iter().position(|top| top == "p3@1 r0");
     assert!(jumped.is_some(), "no jump: {tops:?}");
     // Backspace goes back to the header on the top, which is no page.
-    let rows = |seen: &Seen| {
-        let mut rows: Vec<String> = seen.text().lines().map(str::to_owned).collect();
-        rows.pop();
-        rows
-    };
-    assert_eq!(rows(&seen[3]), rows(seen.last().unwrap()));
+    assert_eq!(above_status(&seen[3]), above_status(seen.last().unwrap()));
 }
 
 /// How many layouts a run of `keys` on `files` begins, with the contents bar's
@@ -326,7 +321,7 @@ fn a_page_of_another_file_than_the_one_named_gives_no_page_number() {
 }
 
 /// The rows of `seen` above the status line.
-fn above_status(seen: &Seen) -> Vec<String> {
+pub(super) fn above_status(seen: &Seen) -> Vec<String> {
     let mut rows: Vec<String> = seen.text().lines().map(str::to_owned).collect();
     rows.pop();
     rows
@@ -371,13 +366,8 @@ fn a_colon_number_on_a_text_file_of_a_stream_goes_to_its_line() {
     let files = [words("a", 40), pdf("p", &[SHORT; 3])];
     let seen = drive_stream(&files, 120, &rested(&[b":5\r"]), arriving);
     let last = seen.last().unwrap();
-    assert!(seen_first_row(last).contains("a3"), "{}", last.text());
+    assert!(last.row(1).contains("a3"), "{}", last.text());
     assert_eq!(named_page(last), ("a.md [1/2]".to_owned(), None));
-}
-
-/// The first row of the document in `seen`.
-fn seen_first_row(seen: &Seen) -> String {
-    seen.row(1).to_owned()
 }
 
 #[test]
@@ -555,15 +545,21 @@ fn enter_after_a_preview_stays_there_and_backspace_comes_back_to_the_row_of_a_pa
     assert_eq!(last.as_deref(), Some(before.as_str()), "{met:?}");
 }
 
+/// The sizes of a window that is wide for `wide` reads, and then 50 columns,
+/// which hide the contents bar, for `narrow` reads.
+pub(super) fn narrowing(wide: usize, narrow: usize) -> Vec<WindowSize> {
+    std::iter::repeat_n(super::window(120, ROWS), wide)
+        .chain(std::iter::repeat_n(super::window(50, ROWS), narrow))
+        .collect()
+}
+
 #[test]
 fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
     let (files, mut typed) = deep_in_a_page();
     let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
     // The window narrows, which hides the bar, after `wide` reads, then `x`.
-    let narrowing = |typed: &[&[u8]], wide: usize| {
-        let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
-            .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
-        let sizes: Vec<_> = sizes.collect();
+    let narrowed = |typed: &[&[u8]], wide: usize| {
+        let sizes = narrowing(wide, typed.len());
         let seen = drive_stream_tuned(
             &files,
             120,
@@ -578,12 +574,12 @@ fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
     };
     let wide = typed.len() + 1;
     typed.extend(rested(&[b""]));
-    let before = narrowing(&typed, wide);
+    let before = narrowed(&typed, wide);
     typed.truncate(wide - 1);
     typed.extend(rested(&[b"t", b"G"]));
     let wide = typed.len() + 1;
     typed.extend(rested(&[b"", b"x"]));
-    assert_eq!(narrowing(&typed, wide), before);
+    assert_eq!(narrowed(&typed, wide), before);
 }
 
 #[test]
@@ -595,9 +591,7 @@ fn a_bar_hidden_with_nothing_previewed_leaves_the_next_key_to_the_document() {
     typed.extend(rested(&[b"t"]));
     let wide = typed.len() + 1;
     typed.extend(rested(&[b"", b"j"]));
-    let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
-        .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
-    let sizes: Vec<_> = sizes.collect();
+    let sizes = narrowing(wide, typed.len());
     let seen = drive_stream_tuned(
         &files,
         120,
@@ -627,9 +621,7 @@ fn a_bar_hidden_after_backspace_to_a_page_gives_the_place_of_the_focus_back() {
         typed.extend(rested(keys));
         let wide = typed.len() + 1;
         typed.extend(rested(&[b"", b"x"]));
-        let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
-            .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
-        let sizes: Vec<_> = sizes.collect();
+        let sizes = narrowing(wide, typed.len());
         let seen = drive_stream_tuned(
             &files,
             120,
