@@ -74,8 +74,8 @@ extension names when the highlighter has a grammar for it (`Makefile`,
 `.gitignore`, `config.yaml`), so it is highlighted, wrapped and paged as any
 code block is, and without highlighting otherwise (`notes.txt`, `LICENSE`).
 The block is marked as a whole file, so that it is drawn bare, without the
-background band, frame, padding and language label that set a code block off
-in a Markdown document. Plain output, without styling, gets the file as it is
+background band, padding and language label that set a code block off in a
+Markdown document. Plain output, without styling, gets the file as it is
 instead, from `src/frontend/print.rs`. A file whose name does not show its
 language is looked at by `sniff` in `src/typeset/input.rs`, which knows the
 formats whose first characters Markdown cannot reasonably have (JSON, JSON

@@ -96,11 +96,6 @@ every line.
 let line = "long enough to wrap in most windows, with its spaces kept as written and nothing lost at the break";
 ```
 
-Without colours, under `NO_COLOR=1` or in piped output, a block gets a frame
-instead of its background: in the text layout a rounded frame with the
-language in its top line, and in reading mode a thin outline with the
-language inside it at the top right. A block shown with `-M` has no frame.
-
 Inline code keeps its runs of spaces: `git  commit   -m` has two spaces
 after `git` and three after `commit`.
 
