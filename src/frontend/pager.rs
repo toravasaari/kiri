@@ -750,10 +750,13 @@ fn page(
     .map(drop);
     close(platform, screen, &mut loads, pdfs);
     let stderr = inputs.render_errors.stderr();
-    // What the pager showed failed, told in the order of the files: an image
-    // file that failed to load is told as a file that failed, which ends kiri
-    // with a failure, and a document's picture as a warning.
-    let mut told_late: Vec<(usize, Result<Diagnostic, String>)> = Vec::new();
+    // What the pager showed failed, told in the order of the files: a PDF that
+    // did not open and an image file that failed to load are told as files that
+    // failed, which ends kiri with a failure, and a document's picture as a
+    // warning.
+    let failed = pdfs.take_failed().into_iter();
+    let mut told_late: Vec<(usize, Result<Diagnostic, String>)> =
+        failed.map(|(number, why)| (number, Err(why))).collect();
     if let Content::Files(files) = content {
         // Its failure is told here, not as a warning of the images. A page of
         // a PDF that failed is a warning of the document's images.

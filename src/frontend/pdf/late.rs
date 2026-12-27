@@ -5,7 +5,7 @@
 //! was asked ([`first_wait`]). A PDF that has not opened by then is a note at
 //! its place in the stream, and its open goes on. The pager's loop takes what
 //! came at each poll of the loads ([`Pdfs::came`]): the pages, or why there are
-//! none.
+//! none, which is told too once the pager has closed ([`Pdfs::take_failed`]).
 //! Where the pager does not open after all, the rest are waited for before
 //! anything is printed ([`Pdfs::wait`]), so the note is never printed.
 //!
@@ -104,6 +104,9 @@ struct Late {
 pub(in crate::frontend) struct Pdfs {
     workers: RefCell<PdfWorkers>,
     waiting: RefCell<Vec<Late>>,
+    /// The numbers of the files whose open failed in the pager, each with why,
+    /// which names the file.
+    failed: RefCell<Vec<(usize, String)>>,
 }
 
 impl Pdfs {
@@ -157,6 +160,8 @@ impl Pdfs {
                 Err((worker, why)) => {
                     // Its last share, whose drop does not wait for the end.
                     drop(worker);
+                    let told = format!("{}: {why}", late.name);
+                    self.failed.borrow_mut().push((late.number, told));
                     Document::new(vec![Block::Error(why)])
                 }
             };
@@ -197,6 +202,12 @@ impl Pdfs {
     /// `worker` draws the pages of the PDF numbered `number`.
     pub(in crate::frontend) fn draws(&self, number: usize, worker: Share) {
         self.workers.borrow_mut().insert(number, worker);
+    }
+
+    /// Why each PDF whose open failed in the pager cannot be shown, by the
+    /// number of its file, once.
+    pub(in crate::frontend) fn take_failed(&self) -> Vec<(usize, String)> {
+        self.failed.take()
     }
 
     /// Ends the opens that still wait, and their workers with them.

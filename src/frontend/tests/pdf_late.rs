@@ -127,13 +127,28 @@ fn pages_that_come_under_a_view_opened_by_a_link_wait_for_the_way_back() {
 }
 
 #[test]
-fn a_pdf_that_fails_after_the_pager_opened_has_why_at_its_place() {
+fn a_pdf_that_fails_after_the_pager_opened_has_why_at_its_place_and_at_the_end() {
     let ran = stream(&refuses("the PDF is damaged"))
         .opens_at(1, Some(300))
         .keys(2000, "q")
         .kiri(&FILES);
     let screens = screens(&ran);
     first_with(&screens, "✗ the PDF is damaged", NOTE);
+    assert_eq!(ran.told_before_the_pager_left(), "");
+    let told = ran.told_after_the_pager_left();
+    assert_eq!(told, "kiri: late.pdf: the PDF is damaged\n");
+    let result = &ran.result;
+    assert!(matches!(result, Some(Err(Failure::Told))), "{result:?}");
+}
+
+#[test]
+fn a_pdf_that_would_fail_after_the_reader_quits_is_not_told() {
+    let ran = stream(&refuses("the PDF is damaged"))
+        .opens_at(1, Some(5000))
+        .keys(1000, "q")
+        .kiri(&FILES);
+    fine(&ran);
+    assert!(screens(&ran).iter().all(|screen| screen.contains(NOTE)));
 }
 
 #[test]
