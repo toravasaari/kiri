@@ -196,6 +196,28 @@ fn a_file_the_reader_went_to_is_left_once_the_new_pages_put_it_off_the_screen() 
 }
 
 #[test]
+fn a_smaller_window_keeps_the_file_the_reader_went_to_and_next_skips_none() {
+    on_both(|read| {
+        let files = ["a", "b", "c", "z"].map(|name| text(name, 1));
+        let mut harness = stream(files.into(), read);
+        let status = |harness: &mut Harness| {
+            let text = harness.seen().last().expect("a frame").text();
+            text.lines().last().unwrap_or_default().to_owned()
+        };
+        harness.resize(100, 24).keys(b"");
+        harness.keys(b":n");
+        assert!(status(&mut harness).contains("file1 [2/4]"), "read {read}");
+        // The file is now below the screen.
+        harness.resize(40, 4).keys(b"");
+        let shown = status(&mut harness);
+        assert!(shown.contains("[2/4]"), "read {read}: {shown}");
+        harness.keys(b":n").waited_out();
+        let shown = status(&mut harness);
+        assert!(shown.contains("[3/4]"), "read {read}: {shown}");
+    });
+}
+
+#[test]
 fn a_file_the_reader_went_to_stays_the_current_one_while_it_is_on_the_screen() {
     on_both(|read| {
         let mut harness = stream(vec![note(), note()], read);

@@ -1978,6 +1978,9 @@ impl State {
         doc.bands.align(moves, edition);
         doc.bar.realigned(moves, edition);
         if moves.replaces() {
+            if let Some(went) = &mut doc.went {
+                went.replaced = true;
+            }
             let gone = |search: &Search| {
                 let current = search.current();
                 current.is_some_and(|found| moves.range(&found.range).is_none())

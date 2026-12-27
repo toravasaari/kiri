@@ -181,6 +181,8 @@ pub(crate) struct Went {
     /// The top of the view after the move; `None` while the view waits for
     /// the file's start to be laid out.
     pub(crate) top: Option<usize>,
+    /// Whether files of the stream were replaced since, as in [`Reached`].
+    pub(crate) replaced: bool,
 }
 
 /// A jump to a heading from the contents bar. The view may stop short of
@@ -465,7 +467,11 @@ impl BarPlace {
                     .anchored
                     .and_then(|place| place.align(moves, edition)),
                 reached: before.reached.and_then(reached),
-                went: went.map(|went| Went { top: None, ..went }),
+                went: went.map(|went| Went {
+                    top: None,
+                    replaced: true,
+                    ..went
+                }),
                 link: before.link.and_then(|link| link.align(moves, edition)),
                 unmoved: before.unmoved,
             })
@@ -733,6 +739,7 @@ impl DocumentState {
         self.went = Some(Went {
             file,
             top: view.top_once_landed(),
+            replaced: false,
         });
     }
 
@@ -760,24 +767,23 @@ impl DocumentState {
         }
     }
 
-    /// Forgets the last move to a file once `layout` has put the file off the
-    /// screen. A move may stop short of the top, on the last page, and names
-    /// its file as the current one only while some of it is on the screen: the
-    /// view is on the same place, but other lines may be below it now.
-    ///
-    /// The last jump to an entry of the contents is forgotten so only when
-    /// files that were replaced put its heading off the screen: through a
-    /// window of another size and a zoom the entry stays, until the reader
-    /// moves.
+    /// Forgets the last move to a file, and the last jump to an entry of the
+    /// contents, once files that were replaced have put it off the screen: a
+    /// move may stop short of the top, on the last page. A window of another
+    /// size and a zoom keep both until the reader moves, though the file or
+    /// the heading may then be off the screen.
     pub(crate) fn leave_unseen(&mut self, layout: &Layout) {
         if layout.view.waits_for_place() {
             return;
         }
         let shown = layout.view.visible();
-        if let Some(went) = self.went {
+        if let Some(went) = self.went.filter(|went| went.replaced) {
             let on = |line| layout.map.first_on(line);
             let seen = (shown.clone().filter_map(on)).any(|pos| pos.file == went.file);
-            self.went = seen.then_some(went);
+            self.went = seen.then_some(Went {
+                replaced: false,
+                ..went
+            });
         }
         if let Some(reached) = self.bar.reached.filter(|reached| reached.replaced)
             && let Some(edition) = &self.edition

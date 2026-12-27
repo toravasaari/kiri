@@ -228,6 +228,10 @@ struct Reader {
     /// stream holds the view back, as after a typed number or files that
     /// were replaced.
     stands: Option<Place>,
+    /// Whether the window or the layout changed since the last move to a
+    /// file or the last files that were replaced: the file gone to may then
+    /// be off the screen.
+    resized: bool,
 }
 
 /// Whether `keys` zoom or only let the window take its size, which leave the
@@ -263,6 +267,7 @@ impl Reader {
                 .map(|kind| matches!(kind, Kind::Pages(_)))
                 .collect(),
             stands: None,
+            resized: false,
         };
         reader.note_end();
         reader
@@ -339,7 +344,13 @@ impl Reader {
     fn press(&mut self, keys: &[u8]) {
         let (aim, before) = (self.aim(), self.harness.state().history.len());
         let top = self.harness.view().top();
+        let file = self.harness.state().document().went.map(|went| went.file);
         self.harness.keys(keys);
+        if self.harness.state().document().went.map(|went| went.file) != file {
+            self.resized = false;
+        }
+        // Zooms and `M` make a new layout, as a window of another size does.
+        self.resized |= [b"z".as_slice(), b"Z", b"M"].contains(&keys);
         let moved = self.harness.view().top() != top || self.harness.view().need().is_some();
         if moved && !keeps_the_place(keys) {
             self.stands = None;
@@ -430,6 +441,7 @@ impl Reader {
         if files.is_empty() {
             return Ok(());
         }
+        self.resized = false;
         let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
         let after = |place: &Place| match place {
             Place::At(pos, _) if is_gone(pos, &numbers) => Place::At(Pos::block(pos.file, &[0]), 0),
@@ -552,9 +564,12 @@ impl Reader {
 
     /// Holds the file that the status line names, once the view waits for
     /// nothing: it has a line on the screen, or the line at the top is in it.
+    /// A window of another size and a zoom keep the file, on the screen or
+    /// not.
     fn names_what_is_shown(&mut self) -> Result<(), TestCaseError> {
         let went = self.harness.state().document().went;
-        let Some(went) = went.filter(|_| self.harness.view().need().is_none()) else {
+        let held = !self.resized && self.harness.view().need().is_none();
+        let Some(went) = went.filter(|_| held) else {
             return Ok(());
         };
         let view = self.harness.view();
@@ -598,6 +613,7 @@ impl Reader {
                 self.harness.resize(*columns, *rows);
                 // An empty read may do idle work before it takes the size.
                 self.press(FOCUS_IN);
+                self.resized = true;
                 prop_assert_eq!(self.harness.view().rows(), usize::from(*rows) - 1);
             }
             Event::Visit(files) => {

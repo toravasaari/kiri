@@ -155,6 +155,7 @@ fn the_entry_that_the_bar_went_to_is_the_same_entry_in_the_new_contents() {
         let went = Went {
             file: 2,
             top: Some(7),
+            replaced: false,
         };
         let start = Spot::Anchor(Held::new(&before, Anchor::Start));
         bar.save_view((start, None, 0), Some(went), None);
