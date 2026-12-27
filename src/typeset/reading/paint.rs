@@ -115,18 +115,21 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
-        let lines = paragraph.lines();
-        for (range, background) in paragraph.backgrounds() {
+        let backgrounds = paragraph.backgrounds();
+        if !backgrounds.is_empty() {
             let size = paragraph.look.size;
-            for part in paragraph.boxes(range.clone()) {
-                let baseline = y + lines[part.line].baseline;
-                self.rect(
-                    x + part.left,
-                    baseline - CHIP_ABOVE * size,
-                    part.right - part.left,
-                    CHIP_HEIGHT * size,
-                    *background,
-                );
+            let lines = paragraph.lines();
+            for (range, background) in backgrounds {
+                for part in paragraph.boxes(range.clone()) {
+                    let baseline = y + lines[part.line].baseline;
+                    self.rect(
+                        x + part.left,
+                        baseline - CHIP_ABOVE * size,
+                        part.right - part.left,
+                        CHIP_HEIGHT * size,
+                        *background,
+                    );
+                }
             }
         }
         self.glyphs_over(paragraph, x, y, None);
