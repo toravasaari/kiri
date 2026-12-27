@@ -13,6 +13,7 @@
 
 use proptest::prelude::*;
 
+use super::animations::FOCUS_IN;
 use super::reading::reading;
 use super::replaced::{WINDOW, named, note, pages, replaced, text};
 use super::*;
@@ -99,6 +100,19 @@ enum Event {
     Back,
     /// Files get other documents at once, each a share of the files there are.
     Replaced(Vec<(prop::sample::Index, Kind)>),
+    /// The last file becomes a note and the one above it a text of so many
+    /// paragraphs, which the layout stops at the end of. The reader leaves the
+    /// end for the start, and the window becomes of another size. So many idle
+    /// turns later the last file gets another document, and others above, with
+    /// the reader on the way back to the end or going there right after.
+    FromEnd {
+        above: usize,
+        size: (u16, u16),
+        idle: usize,
+        back: bool,
+        last: Kind,
+        files: Vec<(prop::sample::Index, Kind)>,
+    },
 }
 
 /// Keys that move the view, jump, go on in the search, zoom and turn reading
@@ -108,15 +122,27 @@ const KEYS: [&[u8]; 14] = [
 ];
 
 fn event() -> impl Strategy<Value = Event> {
-    let files = proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
+    let files = || proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
+    let size = || (30..90u16, 6..20u16);
+    let idle = prop_oneof![3 => Just(0), 1 => 1..3usize];
     prop_oneof![
         6 => (0..KEYS.len(), 1..4usize).prop_map(|(key, times)| Event::Keys(key, times)),
         1 => (1..500usize).prop_map(Event::Search),
-        1 => (30..90u16, 6..20u16).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
+        1 => size().prop_map(|(columns, rows)| Event::Resize(columns, rows)),
         1 => Just(Event::Visit),
         1 => Just(Event::Wait),
         2 => Just(Event::Back),
-        5 => files.prop_map(Event::Replaced),
+        5 => files().prop_map(Event::Replaced),
+        3 => (150..400usize, size(), idle, any::<bool>(), kind(), files()).prop_map(
+            |(above, size, idle, back, last, files)| Event::FromEnd {
+                above,
+                size,
+                idle,
+                back,
+                last,
+                files,
+            }
+        ),
     ]
 }
 
@@ -218,7 +244,7 @@ impl Reader {
         let top = self.harness.view().top();
         match self.harness.view().need().cloned() {
             Some(Need::End | Need::KeptEnd) => Place::End,
-            Some(Need::Place(pos)) => Place::At(pos, 0),
+            Some(Need::Place { pos, lines }) => Place::At(pos, lines.max(0) as usize),
             Some(Need::Reveal(range, _)) => Place::At(range.start, 0),
             Some(Need::Line(_)) | None => {
                 let whole = self.harness.laid().is_whole();
@@ -267,6 +293,19 @@ impl Reader {
         Some(search.current()?.range)
     }
 
+    /// `files` with each file a share of the files there are.
+    fn shares(&mut self, files: &[(prop::sample::Index, Kind)]) -> Vec<(usize, Kind)> {
+        let count = self.files();
+        let files = files.iter().map(|(file, kind)| (file.index(count), *kind));
+        files.collect()
+    }
+
+    /// How many files the stream has.
+    fn files(&mut self) -> usize {
+        let edition = self.harness.state().document().edition.as_ref();
+        edition.expect("an edition").versions().len()
+    }
+
     /// Files get other documents: what stays is held against the rule.
     fn replace(&mut self, files: &[(usize, Kind)]) -> Result<(), TestCaseError> {
         let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
@@ -298,7 +337,9 @@ impl Reader {
         match need {
             Some(Need::End) => self.is_at(&Place::End)?,
             Some(Need::KeptEnd) => self.is_at(&old_end)?,
-            Some(Need::Place(pos)) => self.is_at(&after(&Place::At(pos, 0)))?,
+            Some(Need::Place { pos, lines }) => {
+                self.is_at(&after(&Place::At(pos, lines.max(0) as usize)))?;
+            }
             Some(Need::Reveal(range, _)) if !gone(&range) => {
                 self.harness.waited_out();
                 let line = self.harness.laid().map().line_of(&range.start);
@@ -360,7 +401,9 @@ impl Reader {
             Event::Search(word) => self.press(format!("/m{word}z\r").as_bytes()),
             Event::Resize(columns, rows) => {
                 self.harness.resize(*columns, *rows);
-                self.press(b"");
+                // An empty read may do idle work before it takes the size.
+                self.press(FOCUS_IN);
+                prop_assert_eq!(self.harness.view().rows(), usize::from(*rows) - 1);
             }
             Event::Visit => {
                 self.press(b"\t");
@@ -380,20 +423,44 @@ impl Reader {
             Event::Back => {
                 if let Some(place) = self.kept.pop() {
                     self.harness.keys(b"\x7f");
-                    // Half of the time the view is still on its way.
-                    if self.kept.len().is_multiple_of(2) {
-                        self.is_at(&place)?;
-                    }
+                    self.is_at(&place)?;
                     self.note_end();
                 }
             }
             Event::Replaced(files) => {
-                let count = self.harness.state().document().edition.as_ref();
-                let count = count.expect("an edition").versions().len();
-                let files: Vec<_> = (files.iter())
-                    .map(|(file, kind)| (file.index(count), *kind))
-                    .collect();
+                let files = self.shares(files);
                 self.replace(&files)?;
+            }
+            Event::FromEnd {
+                above,
+                size: (columns, rows),
+                idle,
+                back,
+                last,
+                files,
+            } => {
+                let count = self.files();
+                let mut short = vec![(count - 1, Kind::Note)];
+                short.extend((count > 1).then(|| (count - 2, Kind::Text(*above))));
+                self.replace(&short)?;
+                self.press(b"G");
+                self.does(&Event::Wait)?;
+                self.press(b":1\r");
+                self.does(&Event::Resize(*columns, *rows))?;
+                for _ in 0..*idle {
+                    self.press(b"");
+                }
+                if *back && self.kept.pop().is_some() {
+                    self.harness.keys(b"\x7f");
+                    self.note_end();
+                }
+                let mut files = self.shares(files);
+                files.retain(|(file, _)| file + 2 < count);
+                files.push((count - 1, *last));
+                self.replace(&files)?;
+                if !*back {
+                    self.does(&Event::Back)?;
+                }
             }
         }
         Ok(())
@@ -407,7 +474,7 @@ proptest! {
     fn the_readers_places_stay_whichever_files_are_replaced(
         kinds in proptest::collection::vec(kind(), 1..5),
         events in proptest::collection::vec(event(), 1..14),
-        read in any::<bool>(),
+        read in prop::bool::weighted(0.75),
     ) {
         let mut reader = Reader::new(&kinds, read);
         for (at, event) in events.iter().enumerate() {

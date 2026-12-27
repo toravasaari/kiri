@@ -126,9 +126,13 @@ fn the_top_of_the_view_on_what_the_file_showed_is_the_first_line_of_the_first_bl
 #[test]
 fn what_the_view_waits_for_stays_what_it_was() {
     let note = Pos::text(1, &[0], 0, 0)..Pos::text(1, &[0], 0, 3);
-    for need in [Need::End, Need::Place(header(1)), Need::Place(header(2))] {
+    let place = |pos, lines| Need::Place { pos, lines };
+    for need in [Need::End, place(header(1), 0), place(header(2), 3)] {
         assert_eq!(moved(need.clone()), Some(need));
     }
+    // Rows into what the file showed are its first block, with none.
+    let first = place(Pos::block(1, &[0]), 0);
+    assert_eq!(moved(place(Pos::block(1, &[1]), 5)), Some(first));
     assert_eq!(moved(Need::Reveal(note, Show::Line)), None);
 }
 

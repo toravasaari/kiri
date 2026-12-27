@@ -430,3 +430,53 @@ fn files_are_not_replaced_under_an_opened_view() {
     harness.keys(b"\t").keys(b"\r");
     harness.replace(vec![replaced(1, pages(1))]);
 }
+
+#[test]
+fn going_back_to_the_old_end_lands_on_its_line_before_the_layout_is_whole() {
+    let end = |count: usize, again: Again, whole: bool| {
+        let mut harness = stream(vec![text("a", count), note()], true);
+        harness.keys(b"G").waited_out().keys(b":1\r");
+        match again {
+            Again::Resized => harness.resize(50, WINDOW.1).keys(b""),
+            Again::Zoomed => harness.keys(b"z"),
+        };
+        harness.replace(vec![replaced(1, pages(9))]);
+        while whole && !harness.laid().is_whole() {
+            harness.idle();
+        }
+        assert_eq!(harness.laid().is_whole(), whole);
+        harness.keys(b"\x7f").waited_out().view().top()
+    };
+    for count in [300, 700] {
+        for again in [Again::Resized, Again::Zoomed] {
+            let wanted = end(count, again, true);
+            assert_eq!(end(count, again, false), wanted, "{count}, {again:?}");
+        }
+    }
+}
+
+/// What begins the layout anew.
+#[derive(Clone, Copy, Debug)]
+enum Again {
+    Resized,
+    Zoomed,
+}
+
+#[test]
+fn a_place_on_its_way_keeps_its_lines_in_a_mode_whose_layout_is_whole_at_once() {
+    let after = |whole: bool| {
+        let mut harness = stream(vec![text("a", 300), note()], true);
+        harness.keys(b"G").waited_out().keys(b":1\r");
+        harness.resize(50, WINDOW.1).keys(b"");
+        harness.replace(vec![replaced(1, pages(9))]);
+        while whole && !harness.laid().is_whole() {
+            harness.idle();
+        }
+        harness.keys(b"\x7f");
+        assert_eq!(harness.view().need().is_none(), whole);
+        harness.keys(b"M");
+        assert!(harness.laid().is_whole());
+        harness.view().top()
+    };
+    assert_eq!(after(false), after(true));
+}

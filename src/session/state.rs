@@ -509,9 +509,9 @@ impl State {
         // names a place, which the old lines do not say. A whole layout has
         // the place, and the jump ends here: it will not be laid out further.
         match need {
-            Some(Need::Place(pos)) if whole => {
+            Some(Need::Place { pos, lines }) if whole => {
                 if let Some(line) = map.line_of(&pos) {
-                    view.go_to(line);
+                    view.go_to(line.saturating_add_signed(lines));
                 }
             }
             Some(Need::Reveal(range, show)) if whole => {

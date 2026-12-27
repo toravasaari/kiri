@@ -1035,7 +1035,11 @@ fn a_place_no_laid_line_shows_is_kept_as_the_need_in_the_place_itself() {
     let mut view = View::new(vec![1; stream.lines.len()], 5);
     view.set_whole(false);
     view.restore(&anchor, &map, false);
-    assert_eq!(view.need(), Some(&Need::Place(place)));
+    let place = Need::Place {
+        pos: place,
+        lines: 0,
+    };
+    assert_eq!(view.need(), Some(&place));
     assert_eq!(view.visible().end, stream.lines.len(), "the last laid page");
     // The end of the document is the need of an end anchor.
     let mut view = View::new(vec![1; stream.lines.len()], 5);
@@ -1127,13 +1131,41 @@ fn a_restored_place_whose_offset_is_past_the_laid_lines_is_kept_as_the_need() {
         &map,
         true,
     );
-    assert!(
-        matches!(view.need(), Some(Need::Line(_))),
-        "{:?}",
-        view.need()
-    );
+    let need = Need::Place {
+        pos: pos.clone(),
+        lines: past,
+    };
+    assert_eq!(view.need(), Some(&need), "with its lines");
+    let goes_to = Anchor::At {
+        pos: pos.clone(),
+        lines: past,
+    };
+    assert_eq!(view.aim(&map), goes_to, "a jump comes back there");
     view.restore(&Anchor::At { pos, lines: 0 }, &map, true);
     assert_eq!(view.need(), None);
+}
+
+#[test]
+fn a_restored_place_with_less_than_a_window_laid_below_it_is_kept_as_the_need() {
+    let (stream, map) = laid(SOURCE, false, 40);
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.set_whole(false);
+    view.scroll(Motion::End);
+    let last = view.top();
+    let pos = (last + 1..stream.lines.len())
+        .find_map(|line| map.first_on(line))
+        .expect("a place on the last laid page");
+    let anchor = Anchor::At {
+        pos: pos.clone(),
+        lines: 0,
+    };
+    view.restore(&anchor, &map, false);
+    assert_eq!(view.top(), last, "as far as the lines go");
+    let need = Need::Place {
+        pos: pos.clone(),
+        lines: 0,
+    };
+    assert_eq!(view.need(), Some(&need), "the view waits for more lines");
 }
 
 #[test]

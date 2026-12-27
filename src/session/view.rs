@@ -71,11 +71,25 @@ pub enum Need {
     /// The line a motion or a jump past the laid lines wanted for its top:
     /// the next page of a page down, or the line a jump named.
     Line(usize),
-    /// A place that no laid line shows, which the view comes back to.
-    Place(Pos),
+    /// The top `lines` below the line of a place, or above it when negative,
+    /// which the view goes to or comes back to: no laid line shows the place,
+    /// or too few are laid below the top.
+    Place { pos: Pos, lines: isize },
     /// A range that no laid line shows, which a jump brings into view as
     /// `Show` says once the layout has laid its lines out.
     Reveal(Range<Pos>, Show),
+}
+
+impl Need {
+    /// The place whose line decides where the view goes, with the lines from
+    /// that line to the top it wants; `None` for a need that names no place.
+    pub(crate) fn place(&self) -> Option<(&Pos, isize)> {
+        match self {
+            Self::Place { pos, lines } => Some((pos, *lines)),
+            Self::Reveal(range, _) => Some((&range.start, 0)),
+            Self::End | Self::KeptEnd | Self::Line(_) => None,
+        }
+    }
 }
 
 impl Aligned for Need {
@@ -86,7 +100,10 @@ impl Aligned for Need {
             Self::End => Some(Self::End),
             Self::KeptEnd => Some(Self::KeptEnd),
             Self::Line(_) => None,
-            Self::Place(pos) => Some(Self::Place(moves.pos(pos)?)),
+            Self::Place { pos, lines } => Some(Self::Place {
+                pos: moves.pos(pos)?,
+                lines: moves.lines(pos, *lines),
+            }),
             Self::Reveal(range, show) => Some(Self::Reveal(moves.range(range)?, *show)),
         }
     }
@@ -258,13 +275,15 @@ impl View {
     /// jump does, when the view is not whole. A place that is laid already
     /// is gone to when the layout next runs, so the view waits until then.
     pub fn wait_for_place(&mut self, pos: Pos) {
-        self.wish(Need::Place(pos));
+        self.wish(Need::Place { pos, lines: 0 });
     }
 
     /// Whether the view waits for a place or a range to be laid out, as a
     /// jump that the lines cannot make yet does.
     pub fn waits_for_place(&self) -> bool {
-        matches!(self.need, Some(Need::Place(_)) | Some(Need::Reveal(..)))
+        self.need
+            .as_ref()
+            .is_some_and(|need| need.place().is_some())
     }
 
     /// The top of the view, or `None` while it waits for a place to be laid
@@ -277,15 +296,15 @@ impl View {
     /// while it waits for a place: what a jump made meanwhile comes back to,
     /// as it would from a whole layout.
     pub(crate) fn aim(&self, map: &Map) -> Anchor {
-        let pos = match &self.need {
-            Some(Need::Place(pos)) => pos,
-            Some(Need::Reveal(range, _)) => &range.start,
-            Some(Need::End | Need::KeptEnd) => return Anchor::End,
-            Some(Need::Line(_)) | None => return self.anchor(map, false),
-        };
-        Anchor::At {
-            pos: pos.clone(),
-            lines: 0,
+        if let Some(Need::End | Need::KeptEnd) = self.need {
+            return Anchor::End;
+        }
+        match self.need.as_ref().and_then(Need::place) {
+            Some((pos, lines)) => Anchor::At {
+                pos: pos.clone(),
+                lines,
+            },
+            None => self.anchor(map, false),
         }
     }
 
@@ -489,11 +508,17 @@ impl View {
         }
     }
 
-    /// Puts the view where `anchor` says in the lines `map` is of. A top
-    /// above the place is moved down to it, as a blank top line goes to the
-    /// start of the next block, unless `exact`, for lines made again for the
-    /// same content, which keep the blank line. A place that no line shows,
-    /// as at the end of the document, puts the view on the last page.
+    /// Puts the view where `anchor` says in the lines `map` is of. The rule:
+    /// *a restored place lands on the line it would land on in the whole
+    /// layout*. While the lines that decide which one that is are not laid out,
+    /// the view goes as far as the lines go and waits for the place, with its
+    /// lines, also in the layouts after this one.
+    ///
+    /// A top above the place is moved down to it, as a blank top line goes to
+    /// the start of the next block, unless `exact`, for lines made again for
+    /// the same content, which keep the blank line. A place that no line of a
+    /// whole layout shows, as at the end of the document, puts the view on the
+    /// last page.
     pub(crate) fn restore(&mut self, anchor: &Anchor, map: &Map, exact: bool) {
         let top = match anchor {
             Anchor::Start => {
@@ -504,20 +529,20 @@ impl View {
                 self.wish(Need::KeptEnd);
                 usize::MAX
             }
-            Anchor::At { pos, lines } => match map.line_of(pos) {
-                Some(line) => {
-                    let top = line.saturating_add_signed(match exact {
-                        true => *lines,
-                        false => (*lines).max(0),
-                    });
-                    self.wish_line(top);
-                    top
+            Anchor::At { pos, lines } => {
+                let lines = match exact {
+                    true => *lines,
+                    false => (*lines).max(0),
+                };
+                let line = map.line_of(pos);
+                let top = line.map_or(usize::MAX, |line| line.saturating_add_signed(lines));
+                self.need = None;
+                if top > self.last_top() {
+                    let pos = pos.clone();
+                    self.wish(Need::Place { pos, lines });
                 }
-                None => {
-                    self.wish(Need::Place(pos.clone()));
-                    usize::MAX
-                }
-            },
+                top
+            }
         };
         self.top = top.min(self.last_top());
     }

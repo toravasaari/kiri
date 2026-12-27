@@ -84,6 +84,7 @@ mod replaced;
 mod replaced_props;
 mod reread;
 mod reread_props;
+mod restored_props;
 mod screen;
 mod scrolling;
 mod search;

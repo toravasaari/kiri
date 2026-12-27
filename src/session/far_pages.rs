@@ -72,7 +72,11 @@ pub(crate) fn near_of(
     // its rows go.
     let (top, offset, at_end) = match (need, anchor) {
         (Some(Need::End | Need::KeptEnd), _) | (None, Some(Anchor::End)) => (last, 0, true),
-        (Some(Need::Place(pos)), _) => (block_of(pos, last), 0, false),
+        (Some(Need::Place { pos, lines }), _) => (
+            block_of(pos, last),
+            usize::try_from(*lines).unwrap_or(0),
+            false,
+        ),
         (Some(Need::Reveal(range, _)), _) => (block_of(&range.start, last), 0, false),
         (_, Some(Anchor::At { pos, lines })) => (
             block_of(pos, last),
@@ -320,7 +324,10 @@ mod tests {
     fn a_need_for_a_place_has_the_pages_around_it_near_whatever_the_anchor_says() {
         // The place is in page 50, as in the anchor of the test above, and
         // the anchor, which is the old top, names page 3: the need rules.
-        let need = Need::Place(Pos::block(0, &[49]));
+        let need = Need::Place {
+            pos: Pos::block(0, &[49]),
+            lines: 0,
+        };
         let old = Anchor::At {
             pos: Pos::block(0, &[2]),
             lines: 0,
