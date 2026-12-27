@@ -377,7 +377,10 @@ impl Flow<'_> {
             }
         };
         let radius = look.spacing.code_radius * size;
-        let framed = look.code_frame && !source.whole_file;
+        // A whole file without a background has no box: no outline and no
+        // name.
+        let frameless = look.code_frame && source.whole_file;
+        let framed = look.code_frame && !frameless;
         if let Some(color) = look.code_block {
             let fill = match cut {
                 None => Shape::RoundRect {
@@ -422,9 +425,7 @@ impl Flow<'_> {
         }
         self.y += above;
         self.text(paragraph, x + padding);
-        // A whole file without a background has no box, and so no name.
-        let named = (source.language)
-            .filter(|name| first && !name.is_empty() && !(look.code_frame && source.whole_file));
+        let named = (source.language).filter(|name| first && !name.is_empty() && !frameless);
         let label = match (named, look.label) {
             (Some(language), Some(color)) => self.label(language, color, (x, top, width), banded),
             _ => None,
