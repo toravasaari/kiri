@@ -215,7 +215,12 @@ fn block_rows(block: &Block, inputs: &Inputs, keys: usize) -> usize {
 /// before and the one after. It works on the view's top and its heights, not
 /// on what is visible, as a stand-in is never a line that fits whole.
 pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
-    let (lines, view) = (layout.lines, &*layout.view);
+    let seen = (layout.shown.content, layout.map);
+    stand_in_near(layout.lines, seen, layout.view)
+}
+
+/// [`reaches_stand_in`] for the lines, content, map and view of a layout.
+fn stand_in_near(lines: &[Line], seen: (Content, &Map), view: &View) -> bool {
     let top = view.top();
     if top >= lines.len() {
         return false;
@@ -225,7 +230,6 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
     let end = view
         .left_over()
         .map_or(view.visible().end, |(line, _)| line + 1);
-    let seen = (layout.shown.content, layout.map);
     let start = go_back(lines.len(), seen, top, PAGES_AWAY);
     let end = go_on(lines.len(), seen, end.max(top + 1), PAGES_AWAY);
     lines[start..end].iter().any(|line| line.stand_in > 0)
@@ -343,6 +347,8 @@ fn rows_between(lines: &[Line], view: &View, map: &Map, pos: &Pos) -> Option<isi
     Some(if top >= at { rows } else { -rows })
 }
 
+#[cfg(test)]
+mod props;
 #[cfg(test)]
 mod tests {
     use super::*;
