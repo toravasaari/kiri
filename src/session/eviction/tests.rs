@@ -1,7 +1,7 @@
 use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver;
-use crate::typeset::images::Source;
+use crate::typeset::images::{ImageError, Source};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::{Reading, Weight};
@@ -999,6 +999,29 @@ fn a_round_would_let_go_of_a_page_that_nothing_plans() {
     let held = (&images, &Copies::default(), 0);
     assert!(lets_go(held, 400, top, (&[], [&shown])));
     assert!(!lets_go(held, 400, top, (&[], [&shown, &old])));
+}
+
+#[test]
+fn a_limit_in_one_pdf_stops_the_draw_ahead_of_that_pdf_alone() {
+    // Page 1 of each of two PDFs is in view, and the page below each is
+    // drawn ahead. A page of the first ran into a limit.
+    let in_view = [page(0, 1, 720), page(1, 1, 720)];
+    let ahead = [page(0, 2, 720), page(1, 2, 720)];
+    let mut images = pages_held(&in_view);
+    let failed = Err(ImageError::PageLimit("too slow".into()));
+    images.insert(page(0, 3, 720), failed);
+    let planned: Vec<&ImageKey> = in_view.iter().chain(&ahead).collect();
+    let pages = loading::Pages {
+        in_view: in_view.to_vec(),
+        ahead: ahead.to_vec(),
+        each: 400,
+    };
+    let wanted = (0..planned.len()).map(|at| (at, Need::Missing)).collect();
+    // A budget for the two shown and one more.
+    let held = (&images, 1200);
+    let wanted = drawn_ahead(wanted, &planned, Some(pages), held);
+    let wanted: Vec<usize> = wanted.into_iter().map(|(at, _)| at).collect();
+    assert_eq!(wanted, [0, 1, 3]);
 }
 
 /// The key of the heading `Title` of document `document`, drawn for `cell`.

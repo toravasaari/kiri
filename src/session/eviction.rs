@@ -379,10 +379,10 @@ pub enum Gone {
 /// The pages of a PDF to draw of `wanted`, the images of `planned` to load, as
 /// `ahead` says where the view is: those in view, and then the one below
 /// and the one above, as many as `budget` bytes hold beside the pages in
-/// view, each reckoned as large as the largest of those. None is drawn ahead once
-/// a page of the document has ended at a limit. The pictures `wanted` holds that are not pages, and the
-/// pages held, are as they were. `ahead` is `None` for a document that has no
-/// pages.
+/// view, each reckoned as large as the largest of those. None of a PDF is drawn
+/// ahead once a page of it has ended at a limit. The pictures `wanted` holds
+/// that are not pages, and the pages held, are as they were. `ahead` is `None`
+/// for a document that has no pages.
 pub fn drawn_ahead(
     mut wanted: Vec<(usize, Need)>,
     planned: &[&ImageKey],
@@ -393,18 +393,18 @@ pub fn drawn_ahead(
         return wanted;
     };
     let is_page = |key: &ImageKey| matches!(key, ImageKey::Page { .. });
-    let limit = (images.iter())
-        .any(|(key, image)| is_page(key) && image.as_ref().is_err_and(ImageError::is_limit));
+    let limited: HashSet<usize> = (images.iter())
+        .filter(|(key, image)| is_page(key) && image.as_ref().is_err_and(ImageError::is_limit))
+        .map(|(key, _)| key.document())
+        .collect();
     let mut allowed: HashSet<&ImageKey> = pages.in_view.iter().collect();
-    if !limit {
-        let mut bytes = pages.each.saturating_mul(pages.in_view.len() as u64);
-        for key in &pages.ahead {
-            bytes = bytes.saturating_add(pages.each);
-            if bytes > budget {
-                break;
-            }
-            allowed.insert(key);
+    let mut bytes = pages.each.saturating_mul(pages.in_view.len() as u64);
+    for key in (pages.ahead.iter()).filter(|key| !limited.contains(&key.document())) {
+        bytes = bytes.saturating_add(pages.each);
+        if bytes > budget {
+            break;
         }
+        allowed.insert(key);
     }
     wanted.retain(|&(at, need)| {
         need == Need::Kept || !is_page(planned[at]) || allowed.contains(planned[at])
