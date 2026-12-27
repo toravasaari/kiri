@@ -225,31 +225,19 @@ impl PagePlace {
         }
     }
 
-    /// The row of the link at `range` of a far page, from the view of
-    /// `layout`; `None` when `range` is no link of a page, or its line is a
-    /// row of the page's picture.
-    fn on_far_link(range: &Range<Pos>, layout: &Layout) -> Option<Self> {
+    /// Row `row` of the page that `at` is in, from the view of `layout`;
+    /// `None` when `at` is in no page.
+    fn on_page_row(at: &Pos, row: u16, layout: &Layout) -> Option<Self> {
         let room = layout.shown.pages?;
-        let position::Within::Link { number, .. } = range.start.within else {
-            return None;
-        };
-        let parts = layout.map.locate(layout.lines, range).ok()?;
-        let part = parts.first()?;
-        let at = layout.map.start(&part.piece)? + part.rows.start;
-        let line = layout.lines.get(at).filter(|line| line.stand_in > 0)?;
-        let link = line
-            .page_links()
-            .iter()
-            .find(|link| link.number == number)?;
-        let page = page_of(layout.shown.content, &range.start)?;
+        let page = page_of(layout.shown.content, at)?;
         let rows = page_rows(page.points(), room);
-        let at = PageAt::of(&range.start)?;
+        let at = PageAt::of(at)?;
         Some(Self {
             anchor: Anchor::At {
                 pos: page_start(at),
-                lines: isize::try_from(link.row).ok()?,
+                lines: isize::try_from(row).ok()?,
             },
-            within: Some(Within::Page(usize::from(link.row), rows)),
+            within: Some(Within::Page(usize::from(row), rows)),
             top: layout.view.top(),
         })
     }
@@ -322,6 +310,24 @@ impl PagePlace {
             }
         }
     }
+}
+
+/// The row of its page that the link at `range` is on, when the line that
+/// shows it stands in for the rows of a far page; `None` when `range` is no
+/// link of a page, or its line is a row of the page's picture.
+fn far_link_row(range: &Range<Pos>, layout: &Layout) -> Option<u16> {
+    let position::Within::Link { number, .. } = range.start.within else {
+        return None;
+    };
+    let parts = layout.map.locate(layout.lines, range).ok()?;
+    let part = parts.first()?;
+    let at = layout.map.start(&part.piece)? + part.rows.start;
+    let line = layout.lines.get(at).filter(|line| line.stand_in > 0)?;
+    let link = line
+        .page_links()
+        .iter()
+        .find(|link| link.number == number)?;
+    Some(link.row)
 }
 
 /// Whether the page that `pos` is in is laid out as a page to be drawn, its
@@ -401,8 +407,16 @@ impl DocumentState {
     /// the view has come to that line's top, and the next layout, which has
     /// the page as its rows, puts it on the link's row.
     pub(crate) fn place_on_far_link(&mut self, range: &Range<Pos>, layout: &Layout) {
+        if let Some(row) = far_link_row(range, layout) {
+            self.place_on_page_row(&range.start, row, layout);
+        }
+    }
+
+    /// Keeps the reader's place on row `row` of the page that `at` is in, for
+    /// the layout that follows `layout`.
+    pub(crate) fn place_on_page_row(&mut self, at: &Pos, row: u16, layout: &Layout) {
         if let Some(edition) = &self.edition
-            && let Some(place) = PagePlace::on_far_link(range, layout)
+            && let Some(place) = PagePlace::on_page_row(at, row, layout)
         {
             self.next.page = Some(Held::new(edition, place));
         }
