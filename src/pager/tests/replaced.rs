@@ -218,6 +218,31 @@ fn a_smaller_window_keeps_the_file_the_reader_went_to_and_next_skips_none() {
 }
 
 #[test]
+fn a_zoom_keeps_the_file_the_reader_went_to_and_next_skips_none() {
+    let files = ["a", "b", "c", "d", "z"].map(|name| text(name, 2));
+    let mut harness = stream(files.into(), true);
+    let status = |harness: &mut Harness| {
+        let text = harness.seen().last().expect("a frame").text();
+        text.lines().last().unwrap_or_default().to_owned()
+    };
+    harness.resize(100, 24).keys(b"").waited_out();
+    harness.keys(b":n").waited_out().keys(b":n").waited_out();
+    for &key in b"ZZZZzzzzzzzz" {
+        harness.keys(&[key]).waited_out();
+    }
+    // The file is now off the screen.
+    let view = harness.view().clone();
+    let laid = harness.laid();
+    let mut shown = view.visible().filter_map(|line| laid.map().first_on(line));
+    assert!(shown.all(|pos| pos.file != 2), "the file is off the screen");
+    let line = status(&mut harness);
+    assert!(line.contains("[3/5]"), "{line}");
+    harness.keys(b":n").waited_out();
+    let line = status(&mut harness);
+    assert!(line.contains("[4/5]"), "{line}");
+}
+
+#[test]
 fn a_file_the_reader_went_to_stays_the_current_one_while_it_is_on_the_screen() {
     on_both(|read| {
         let mut harness = stream(vec![note(), note()], read);
