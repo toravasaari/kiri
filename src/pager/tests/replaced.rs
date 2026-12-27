@@ -412,6 +412,32 @@ fn escape_from_the_bar_comes_back_to_the_old_end() {
     });
 }
 
+#[test]
+fn leaving_the_bar_does_not_name_a_file_that_the_new_pages_put_off_the_screen() {
+    on_both(|read| {
+        let mut harness = with_bar(vec![note(), note(), note()], read);
+        let status = |harness: &mut Harness| {
+            let text = harness.seen().last().expect("a frame").text();
+            text.lines().last().unwrap_or_default().to_owned()
+        };
+        harness.keys(b":n").keys(b":n").waited_out();
+        assert!(status(&mut harness).contains("file2 3/3"), "read {read}");
+        // The bar's selection moves the view, and the file it was in is kept.
+        harness.keys(b"t").keys(b"g").waited_out();
+        harness.replace(vec![replaced(1, pages(9))]);
+        // `0` leaves the bar, and the view goes back to where it was.
+        harness.keys(b"0").waited_out();
+        let top = harness.view().top();
+        let map = harness.laid().map();
+        let above = (0..=top).rev().find_map(|line| map.first_on(line));
+        let file = above.expect("a file at the top").file;
+        assert!(file < 2, "the third file is below the pages");
+        let shown = status(&mut harness);
+        let named = format!("file{file} {}/3", file + 1);
+        assert!(shown.contains(&named), "read {read}, not {named}: {shown}");
+    });
+}
+
 /// The text of the entry of the contents numbered `entry`.
 fn entry_text(harness: &mut Harness, entry: Option<usize>) -> Option<String> {
     let edition = harness.state().document().edition.as_ref().unwrap();
