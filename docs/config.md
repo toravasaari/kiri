@@ -1160,14 +1160,18 @@ underline. In text mode a terminal without curly underlines gets a straight one,
 which looks like the line of a link or of `<ins>`. Tag characters and stray
 selectors, and with `bidi = "off"` direction controls too, show as a
 highlighted `▯` in their place, one for a run of them. A variation selector
-(U+FE00 to U+FE0F) is stray when it follows another, and an ideographic
-selector (U+E0100 to U+E01EF) when it does not follow a CJK ideograph. The tags
-of a flag emoji are not marked. A blank of no width, such as a zero-width
-space, is marked only in code, inline code too. The joiners and marks that
-emoji and writing need are never marked. A code block that holds a mark gets a
-line below it, such as `⚠ line 5: 14 hidden characters`. `keep` writes them as
-they are, with no highlight and no line (see [Bidi](#bidi) for `bidi = "off"`).
-Output without styling (a pipe, `--mode plain`) is written as it is, whatever
+(U+FE00 to U+FE0F) is stray when it follows another selector, at the start of a
+line, or after a character below U+1000, such as a letter of the Latin, Greek
+or Cyrillic script, a space or a punctuation mark, but not after `0` to `9`,
+`#`, `*`, `©` and `®`. An ideographic selector (U+E0100 to U+E01EF) is stray
+when it does not follow a CJK ideograph. Characters that draw nothing, such as
+a zero-width joiner, do not count as what a selector follows. The tags of a
+flag emoji are not marked. A blank of no width, such as a zero-width space, is
+marked only in code, inline code too. The joiners and marks that emoji and
+writing need are never marked. A code block that holds a mark gets a line below
+it, such as `⚠ line 5: 14 hidden characters`. `keep` writes them as they are,
+with no highlight and no line (see [Bidi](#bidi) for `bidi = "off"`). Output
+without styling (a pipe, `--mode plain`) is written as it is, whatever
 this is set to. On a terminal `-P` is styled, so its marks show.
 
 The name in a file's header is marked like running text. The status line, the
