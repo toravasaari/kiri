@@ -221,6 +221,17 @@ fn shown_of_missed(
     settings: &InterpreterSettings,
     missed: &Missed,
 ) -> BTreeSet<Region> {
+    let mut look = Look {
+        missed,
+        seen: BTreeSet::new(),
+    };
+    walk(page, settings, &mut look);
+    look.seen
+}
+
+/// Gives `page` to `device` as it is drawn, in points from the top left corner
+/// of the page as it is shown, without drawing it.
+fn walk<'a>(page: &Page<'a>, settings: &InterpreterSettings, device: &mut impl Device<'a>) {
     let (width, height) = page.render_dimensions();
     let cache = InterpreterCache::new();
     let mut context = Context::new(
@@ -230,12 +241,7 @@ fn shown_of_missed(
         page.xref(),
         settings.clone(),
     );
-    let mut look = Look {
-        missed,
-        seen: BTreeSet::new(),
-    };
-    interpret_page(page, &mut context, &mut look);
-    look.seen
+    interpret_page(page, &mut context, device);
 }
 
 /// A device that draws nothing and notes the regions of the glyphs that are
