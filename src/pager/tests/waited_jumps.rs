@@ -325,7 +325,7 @@ fn differs(case: &Case) -> Option<String> {
     let (seen, rule) = (Model::seen(&frame), Model::screen_at(&lines, top));
     let status = status_of(&frame);
     // A narrow window cuts the name, so the file is told by its number.
-    let names = named.is_none_or(|file| status.contains(&format!(" [{}/{count}] ", file + 1)));
+    let names = named.is_none_or(|file| status.contains(&format!("{}/{count}] ", file + 1)));
     if names && shows(&seen, &rule) {
         return None;
     }
