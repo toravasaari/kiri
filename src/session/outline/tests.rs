@@ -110,13 +110,14 @@ fn more_of_p(state: &mut State) {
 fn entries_that_come_above_move_the_selection_the_jump_and_the_list_along() {
     let mut state = streaming();
     // `p.pdf`, `q.pdf` and `q`'s three entries: its second is number 3, on
-    // the list's fifth row, after the blank one between the files.
+    // the list's sixth row, after `p`'s `…` and the blank one between the
+    // files.
     assert_eq!(text_of(&state, 3), "Entry 1");
     state.sidebar.selected = Some(3);
     let bar = &mut doc!(state).bar;
     bar.reach(3, Some(0));
-    bar.first = 2;
-    bar.scroll_free(4, 0);
+    bar.first = 3;
+    bar.scroll_free(5, 0);
     more_of_p(&mut state);
     assert_eq!(state.sidebar.selected, Some(5));
     let bar = &state.document().bar;
