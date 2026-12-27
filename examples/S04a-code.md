@@ -125,3 +125,36 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 <pre>
 <u>x</u>
 </pre>
+
+## Hidden characters
+
+Some characters are invisible or turn the text around them. Below, the
+first block has a direction control inside a string. The rest of the line,
+its `//` included, is drawn turned, so the comment seems to end the line
+while the compiler reads it as part of the string.
+
+```javascript
+function checkAccess(accessLevel) {
+  if (accessLevel != "user‮ ⁦// check admin⁩ ⁦") {
+    return grantAdmin(accessLevel);
+  }
+  return denyAccess(accessLevel);
+}
+```
+
+The second block has a zero-width space in `label`, and a run of tag
+characters in `note`, which kiri shows as one mark, `▯`. The flag in
+`scotland` is made of a flag base, tag characters and a cancel tag, so it is
+one flag and its tags are not marked.
+
+```javascript
+const label = "pay​ment";
+const scotland = "🏴󠁧󠁢󠁳󠁣󠁴󠁿";
+const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
+```
+
+Below each block, a line names each kind of character with its line number,
+such as `⚠ line 2: characters that turn the text`. With `--bidi off`, the
+direction controls are drawn as marks and turn nothing. With
+`--hidden-characters keep`, nothing is marked and no line is shown below the
+block, and the characters are written as they are.

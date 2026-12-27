@@ -430,3 +430,19 @@ In a quote or a list item it is as wide as the text there:
     ```
 
 [^first]: A short note.
+
+## Hidden characters
+
+This sentence has a turned stretch, ‮the words between the two controls‬,
+which a warning background marks, and a run of tag characters󠁨󠁩󠁤󠁤󠁥󠁮
+that shows as one mark.
+
+Inline code with a zero-width space, `pri​nt`, shows a mark where the
+space is. In the table below, the first cell has a zero-width space outside
+code, which kiri does not mark, so it shows nothing; the second cell has a
+run of tag characters, which shows as a mark.
+
+| Cell | Content |
+|---|---|
+| Space | no​thing |
+| Tags | a run󠁸 |
