@@ -37,11 +37,11 @@
 //! other pages is asked once more of a new worker, once in all.
 //!
 //! No new worker starts once a request was told that the file changed, nor
-//! once the requests whose worker ended reach `MOST_ENDED` and one more for
-//! each `PAGES_PER_END` pages drawn: a hostile document cannot keep kiri
-//! starting workers. Each request is then told at once, until a reload
-//! starts the counts again; a worker that lives still answers a change of
-//! the file itself.
+//! once the requests whose worker ended, counted by what they asked for
+//! (`Ends`), reach `MOST_ENDED` and one more for each `PAGES_PER_END` pages
+//! drawn: a hostile document cannot keep kiri starting workers. Each request
+//! is then told at once, until a reload starts the counts again; a worker
+//! that lives still answers a change of the file itself.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -207,6 +207,33 @@ struct Shared {
     missing: Mutex<BTreeSet<Region>>,
 }
 
+/// The requests whose worker ended, counted by what they asked for.
+#[derive(Default)]
+struct Ends {
+    open: usize,
+    page: usize,
+    outline: usize,
+}
+
+impl Ends {
+    /// The count of the requests for `what` whose worker ended.
+    fn count(&mut self, what: For) -> &mut usize {
+        match what {
+            For::Open => &mut self.open,
+            For::Page(_) => &mut self.page,
+            For::Outline => &mut self.outline,
+        }
+    }
+
+    /// Those that count against the drawing of the document: the opens, the
+    /// pages and the slices of the outline, under one limit.
+    fn drawing(&self) -> usize {
+        self.open
+            .saturating_add(self.page)
+            .saturating_add(self.outline)
+    }
+}
+
 /// The pages the owner shows, and what came of the requests since they were
 /// read: a reload starts it all again but the pages, which stay until the
 /// owner shows others.
@@ -218,7 +245,7 @@ struct State {
     /// next one has a worker of its own.
     reloaded: bool,
     /// The requests whose worker ended.
-    ended_workers: usize,
+    ends: Ends,
     /// The pages drawn.
     drawn_pages: usize,
     /// Whether a request was told that the file is not the baseline's.
@@ -244,26 +271,27 @@ impl State {
     /// Whether the document's workers have ended too many times for the
     /// pages it drew, so that no new worker starts.
     fn at_limit(&self) -> bool {
-        self.ended_workers >= MOST_ENDED + self.drawn_pages / PAGES_PER_END
+        self.ends.drawing() >= MOST_ENDED + self.drawn_pages / PAGES_PER_END
     }
 
-    /// Notes what came of a page.
-    fn note_page(&mut self, page: &Result<Drawn, Failed>) {
+    /// Notes what came of the page that is the picture `key`.
+    fn note_page(&mut self, key: &ImageKey, page: &Result<Drawn, Failed>) {
         match page {
             Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
-            Err(failed) => self.note_failure(failed),
+            Err(failed) => self.note_failure(For::Page(key), failed),
         }
     }
 
-    /// Notes a request that `failed`: an end when its worker did not live,
-    /// unless it was stopped or not tried; a changed file instead of an end,
-    /// whichever way it was found.
-    fn note_failure(&mut self, failed: &Failed) {
+    /// Notes a request for `what` that `failed`: an end when its worker did
+    /// not live, unless it was stopped or not tried; a changed file instead of
+    /// an end, whichever way it was found.
+    fn note_failure(&mut self, what: For, failed: &Failed) {
         match failed.why {
             Failure::Stopped | Failure::NotTried => {}
             Failure::Changed => self.changed = true,
             _ if !failed.lived => {
-                self.ended_workers = self.ended_workers.saturating_add(1);
+                let count = self.ends.count(what);
+                *count = count.saturating_add(1);
             }
             _ => {}
         }
@@ -623,7 +651,7 @@ impl Shared {
             .worker(&mut state, For::Open, None)
             .map_err(Failed::from);
         if let Err(failed) = &opened {
-            state.note_failure(failed);
+            state.note_failure(For::Open, failed);
         }
         opened.map_err(|failed| failed.why)
     }
@@ -642,7 +670,7 @@ impl Shared {
             Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
             Err(why) => {
                 let failed = Failed::from(why);
-                state.note_failure(&failed);
+                state.note_failure(For::Outline, &failed);
                 Err(failed.why)
             }
         }
@@ -686,7 +714,7 @@ impl Shared {
             }
         });
         if let Err(failed) = &read {
-            state.note_failure(failed);
+            state.note_failure(For::Outline, failed);
         }
         read.map_err(|failed| failed.why)
     }
@@ -696,7 +724,7 @@ impl Shared {
     fn page(&self, key: &ImageKey, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let mut state = lock(&self.state);
         let drawn = self.draw(&mut state, key, page, stop);
-        state.note_page(&drawn);
+        state.note_page(key, &drawn);
         drawn.map_err(|failed| failed.why)
     }
 
