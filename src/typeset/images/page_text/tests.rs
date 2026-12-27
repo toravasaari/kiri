@@ -59,7 +59,7 @@ fn a_part_that_ends_with_a_line_break_has_no_box_for_the_next_line() {
 #[test]
 fn boxes_are_found_by_characters_and_not_bytes() {
     let page = page(&["ääää öö", "ö"]);
-    let mut boxes = page.boxes();
+    let boxes = page.boxes();
     assert_eq!(boxes.of(found(&page, "öö")), [piece(130.0, 10.0, 142.0)]);
     assert_eq!(boxes.of(found(&page, "ö\n")), [piece(136.0, 10.0, 142.0)]);
     // A part before the last one, too.
@@ -75,4 +75,21 @@ fn a_part_of_no_width_has_no_box() {
     page.edges[1] = 100.0;
     assert_eq!(page.boxes().of(0..1), []);
     assert_eq!(page.boxes().of(0..0), []);
+}
+
+#[test]
+fn parts_asked_for_from_last_to_first_take_no_walk_of_the_text_each() {
+    let line = "a".repeat(100_000);
+    let page = page(&[&line]);
+    let boxes = page.boxes();
+    let started = std::time::Instant::now();
+    for at in (90_000..100_000).rev() {
+        assert_eq!(boxes.of(at..at + 1).len(), 1);
+    }
+    // A walk from the start for each would be a thousand million characters.
+    let took = started.elapsed();
+    assert!(
+        crate::testing::timing_off() || took.as_secs_f32() < 1.0,
+        "{took:?}"
+    );
 }

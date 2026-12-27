@@ -37,50 +37,42 @@ pub struct PageText {
 impl PageText {
     /// The boxes of the parts of the text asked for.
     pub fn boxes(&self) -> Boxes<'_> {
+        let mut starts = Vec::new();
+        let mut breaks = Vec::new();
+        for (byte, c) in self.text.char_indices() {
+            if c == '\n' {
+                breaks.push(starts.len());
+            }
+            starts.push(byte);
+        }
         Boxes {
             page: self,
-            at: Position::default(),
+            starts,
+            breaks,
         }
     }
 }
 
-/// Where in a text a walk of it has come.
-#[derive(Clone, Copy, Debug, Default)]
-struct Position {
-    byte: usize,
-    character: usize,
-    line: usize,
-}
-
-/// The boxes of parts of a [`PageText`]. Parts asked for in the order of the
-/// text are found in one walk of it.
+/// The boxes of parts of a [`PageText`], asked for in any order: the text is
+/// walked once, when this is made.
 pub struct Boxes<'t> {
     page: &'t PageText,
-    at: Position,
+    /// The byte where each character of the text starts.
+    starts: Vec<usize>,
+    /// Which characters are line breaks.
+    breaks: Vec<usize>,
 }
 
 impl Boxes<'_> {
     /// A box for each line that the bytes `range` of the text have characters
     /// on, in the order of the text, which need not be from the top of the
     /// page down. The range ends and starts between characters.
-    pub fn of(&mut self, range: Range<usize>) -> Vec<Piece> {
-        if range.start < self.at.byte {
-            self.at = Position::default();
-        }
-        let text = &self.page.text;
-        for c in text[self.at.byte..range.start].chars() {
-            self.at.character += 1;
-            self.at.line += usize::from(c == '\n');
-        }
-        self.at.byte = range.start;
-        let Position {
-            mut character,
-            mut line,
-            ..
-        } = self.at;
+    pub fn of(&self, range: Range<usize>) -> Vec<Piece> {
+        let mut character = self.starts.partition_point(|&byte| byte < range.start);
+        let mut line = self.breaks.partition_point(|&at| at < character);
         let mut boxes = Vec::new();
         let mut first = character;
-        for c in text[range].chars() {
+        for c in self.page.text[range].chars() {
             if c == '\n' {
                 boxes.extend(self.line_box(line, first, character));
                 line += 1;
