@@ -130,8 +130,9 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 
 Some characters are invisible or turn the text around them. Below, the
 first block has a direction control inside a string. The rest of the line,
-its `//` included, is drawn turned, so the comment seems to end the line
-while the compiler reads it as part of the string.
+its `//` included, is highlighted. Reading mode also draws it turned, so the
+comment seems to end the line while the compiler reads it as part of the
+string. In text mode the terminal decides whether it turns; kitty does not.
 
 ```javascript
 function checkAccess(accessLevel) {
