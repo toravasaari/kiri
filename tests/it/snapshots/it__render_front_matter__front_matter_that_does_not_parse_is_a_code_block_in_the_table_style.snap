@@ -2,8 +2,10 @@
 source: tests/it/render_front_matter.rs
 expression: "render_with(\"front-matter-invalid.md\", Capabilities::plain(WIDTH),\nFrontMatterStyle::Table)"
 ---
-    title: A page whose front matter
-    tags: [does, not, close
+  ╭─────────────────────────────────── yaml ─╮
+  │ title: A page whose front matter         │
+  │ tags: [does, not, close                  │
+  ╰──────────────────────────────────────────╯
 
 # Invalid front matter
 

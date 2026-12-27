@@ -1769,7 +1769,7 @@ fn the_line_below_a_code_block_starts_at_its_box_or_its_plain_indent() {
         inputs.theme = inputs.theme.without_margins();
         inputs
     };
-    // A coloured box, a plain indent, no padding, a whole file.
+    // A coloured box, a frame, no padding, a whole file.
     assert_eq!(
         indent_of_the_reason(&fenced, &with_failed_diagram(inputs())),
         0
@@ -1777,7 +1777,7 @@ fn the_line_below_a_code_block_starts_at_its_box_or_its_plain_indent() {
     let plain = Inputs::new(Capabilities::plain(60));
     assert_eq!(
         indent_of_the_reason(&fenced, &with_failed_diagram(plain)),
-        2
+        0
     );
     let plain = Inputs::new(Capabilities::plain(60));
     let mut plain_unpadded = with_failed_diagram(plain);
@@ -1802,4 +1802,110 @@ fn reading_mode_takes_a_language_label_only_from_a_padded_block_with_colours() {
     let mut unpadded = inputs();
     unpadded.theme = unpadded.theme.without_margins();
     assert_eq!(label(&unpadded), None);
+}
+
+/// Python code of two lines in a fence, which gets a frame without colours.
+const PYTHON: &str = "```python\nimport random\nprint(random.randint(0, 10))\n```\n";
+
+/// The lines of `source` laid out without colours, `width` cells wide.
+fn plain_rows(source: &str, width: u16) -> Vec<String> {
+    (rows(source, &Inputs::new(Capabilities::plain(width))).into_iter())
+        .map(|row| row.trim_start().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_code_block_without_colours_has_a_frame_with_its_name_in_the_top_line() {
+    let lines = plain_rows(PYTHON, 60);
+    let top = format!("╭{} python ─╮", "─".repeat(45));
+    let bottom = format!("╰{}╯", "─".repeat(54));
+    assert!(lines.contains(&top), "{lines:?}");
+    assert!(lines.contains(&bottom), "{lines:?}");
+    let side = format!("│ import random{} │", " ".repeat(39));
+    assert!(lines.contains(&side), "{lines:?}");
+}
+
+#[test]
+fn a_frame_has_its_sides_on_every_row_and_none_of_its_code_has_a_place_of_its_own() {
+    let inputs = Inputs::new(Capabilities::plain(60));
+    let lines = layout(&parse(PYTHON), &inputs);
+    let framed: Vec<&Line> = lines
+        .iter()
+        .filter(|line| text(&line.spans).starts_with('│'))
+        .collect();
+    assert_eq!(framed.len(), 2, "{:?}", rows_of(&parse(PYTHON), &inputs));
+    for line in &framed {
+        assert!(text(&line.spans).ends_with(" │"), "{}", text(&line.spans));
+        assert!(line.spans[0].origins.is_empty());
+    }
+    let code = framed[0]
+        .spans
+        .iter()
+        .find(|span| span.text.starts_with("import"));
+    assert!(code.is_some_and(|span| !span.origins.is_empty()));
+}
+
+#[test]
+fn a_frame_is_not_drawn_with_no_margins_with_colours_or_for_a_whole_file() {
+    let unpadded = || {
+        let mut inputs = Inputs::new(Capabilities::plain(60));
+        inputs.theme = inputs.theme.without_margins();
+        inputs
+    };
+    let whole_file = Document::new(vec![Block::CodeBlock {
+        language: Some("python".into()),
+        code: "import random\n".into(),
+        whole_file: true,
+    }]);
+    let plain = Inputs::new(Capabilities::plain(60));
+    let no_frame = |lines: Vec<String>, what: &str| {
+        assert!(
+            lines.iter().all(|line| !line.contains('╭')),
+            "{what}: {lines:?}"
+        );
+    };
+    no_frame(rows(PYTHON, &unpadded()), "no margins");
+    no_frame(rows(PYTHON, &inputs()), "colours");
+    no_frame(rows_of(&whole_file, &plain), "whole file");
+    // The frame is there in the same block without those.
+    assert!(rows(PYTHON, &plain).iter().any(|line| line.contains('╭')));
+}
+
+#[test]
+fn a_name_that_does_not_fit_or_no_name_leaves_a_plain_top_line() {
+    let long = "```a-language-name-too-long-to-fit-in-the-top-line-of-this\nx\n```\n";
+    let lines = plain_rows(long, 60);
+    assert!(
+        lines.contains(&format!("╭{}╮", "─".repeat(54))),
+        "{lines:?}"
+    );
+    let mut hidden = Inputs::new(Capabilities::plain(60));
+    hidden.theme.show_language_label = false;
+    let lines = rows(PYTHON, &hidden);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("╭{}╮", "─".repeat(54)))),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_block_under_six_cells_wide_has_no_frame_and_one_of_six_cells_has_one() {
+    // The block as the layout gives it, at the width it is laid out in.
+    let at = |width: usize| {
+        let inputs = Inputs::new(Capabilities::plain(60));
+        with_layout(&inputs, 0, |layout, _, _| {
+            let lines = layout.code_block(Some("python"), "import random\n", false, width);
+            (lines.iter())
+                .map(|line| text(&line.spans))
+                .collect::<Vec<_>>()
+        })
+    };
+    let narrow = at(5);
+    assert!(narrow.iter().all(|line| !line.contains('╭')), "{narrow:?}");
+    assert_eq!(narrow[0], "  imp", "{narrow:?}");
+    let exact = at(6);
+    assert_eq!(exact[0], "╭────╮", "{exact:?}");
+    assert_eq!(exact[1], "│ im │", "{exact:?}");
 }

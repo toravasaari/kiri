@@ -477,10 +477,13 @@ fn front_matter_is_a_table_unless_the_flag_says_otherwise() {
     let table = "  ╭───────┬───╮\n  │ title │ A │\n  ╰───────┴───╯\n\n  Body\n";
     assert_eq!(shown(&[]), table);
     assert_eq!(shown(&["--front-matter", "table"]), table);
-    assert_eq!(
-        shown(&["--front-matter", "code"]),
-        "    title: A\n\n  Body\n"
+    // Code, in a frame named after its language.
+    let code = shown(&["--front-matter", "code"]);
+    assert!(
+        code.starts_with("  ╭") && code.contains(" yaml ─╮\n  │ title: A "),
+        "{code}"
     );
+    assert!(code.ends_with("╯\n\n  Body\n"), "{code}");
     assert_eq!(shown(&["--front-matter", "hide"]), "  Body\n");
     // Off, the text is Markdown: a thematic break and a heading.
     let off = shown(&["--front-matter", "off"]);
@@ -510,7 +513,11 @@ fn front_matter_comes_from_the_environment_and_the_configuration_file() {
     );
     assert_eq!(shown(&mut command(&dir)).0, "  Body\n");
     let (out, _) = shown(command(&dir).env("KIRI_FRONT_MATTER", "code"));
-    assert_eq!(out, "    title: A\n\n  Body\n");
+    assert!(
+        out.starts_with("  ╭") && out.contains(" yaml ─╮\n  │ title: A "),
+        "{out}"
+    );
+    assert!(out.ends_with("╯\n\n  Body\n"), "{out}");
     let (out, _) = shown(
         command(&dir)
             .env("KIRI_FRONT_MATTER", "code")

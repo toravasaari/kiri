@@ -691,3 +691,22 @@ fn a_measured_plain_code_block_wraps_to_as_many_rows_as_the_whole_one() {
         );
     }
 }
+
+#[test]
+fn a_long_framed_code_block_has_one_top_and_one_bottom_and_as_many_rows_measured_as_laid() {
+    // Long enough to be laid out in stretches, without colours: a frame.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    let inputs = Inputs::new(Capabilities::plain(60));
+    let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+    let all = driver::laid(Content::Document(&document), &inputs);
+    let shown = texts(all.lines());
+    let tops = shown.iter().filter(|line| line.starts_with('╭')).count();
+    let bottoms = shown.iter().filter(|line| line.starts_with('╰')).count();
+    assert_eq!((tops, bottoms), (1, 1), "{:?}", &shown[..4]);
+    assert!(part.measured().len() >= 3);
+    assert_eq!(part.len(), all.len());
+    assert_eq!(part.height(&inputs.caps), all.height(&inputs.caps));
+}
