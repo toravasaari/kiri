@@ -14,6 +14,7 @@ use parley::{
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use crate::typeset::color::Underline;
 use crate::typeset::marking::PICTURE;
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::pixels::Pixels;
@@ -137,8 +138,9 @@ pub struct Run {
     pub code: bool,
     /// Struck through, in its colour.
     pub strike: bool,
-    /// Underlined, as `<u>` has it.
-    pub underline: bool,
+    /// How it is underlined: `Single` as `<u>` has it. A page draws `Curly`
+    /// as a wave, and every other line as a straight one.
+    pub underline: Underline,
     /// Its own colour, such as a link's.
     pub color: Option<Brush>,
     /// A box of colour behind it, as marked text has.
@@ -217,6 +219,8 @@ pub struct Paragraph {
     /// The ranges of the text moved from the baseline, with how far down
     /// in pixels; up when it is below nothing.
     drops: Vec<(Range<usize>, f32)>,
+    /// The ranges of the text with a curly underline, in order.
+    curly: Vec<Range<usize>>,
     /// The ranges of the text in links, with where each links to.
     links: Vec<(Range<usize>, Rc<str>)>,
     /// The pictures in links: where each is in the text, its number among
@@ -296,7 +300,7 @@ fn styles_of(run: &Run, look: &Look, emoji: usize) -> usize {
         + usize::from(run.italic)
         + usize::from(run.color.is_some())
         + usize::from(run.strike)
-        + usize::from(run.underline)
+        + usize::from(run.underline != Underline::None)
         + usize::from(run.script.is_some())
         + if run.code { 2 } else { 0 }
         + wraps
@@ -414,6 +418,10 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
     let drops: Vec<(Range<usize>, f32)> = (runs.iter().zip(&ranges))
         .filter_map(|(run, range)| Some((range.clone(), run.script?.drop * look.size)))
         .collect();
+    let curly: Vec<Range<usize>> = (runs.iter().zip(&ranges))
+        .filter(|(run, _)| run.underline == Underline::Curly)
+        .map(|(_, range)| range.clone())
+        .collect();
     let pictures: Vec<InlinePicture> = runs.iter().filter_map(|run| run.picture.clone()).collect();
     let mut from = Vec::new();
     let mut picture_from = Vec::new();
@@ -464,6 +472,7 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         code,
         backgrounds,
         drops,
+        curly,
         links,
         linked_pictures,
         pictures,
@@ -576,7 +585,7 @@ fn piece_of(
             if run.strike {
                 builder.push(StyleProperty::Strikethrough(true), range.clone());
             }
-            if run.underline {
+            if run.underline != Underline::None {
                 builder.push(StyleProperty::Underline(true), range.clone());
             }
             if let Some(script) = run.script {
@@ -935,6 +944,12 @@ impl Paragraph {
         (self.drops.iter())
             .find(|(drop, _)| drop.start <= range.start && range.end <= drop.end)
             .map_or(0.0, |(_, drop)| *drop)
+    }
+
+    /// Whether the underline of the text at byte `at` is curly.
+    pub(crate) fn curly_at(&self, at: usize) -> bool {
+        let after = self.curly.partition_point(|curly| curly.end <= at);
+        (self.curly.get(after)).is_some_and(|curly| curly.start <= at)
     }
 
     /// The ranges of the text in inline code.

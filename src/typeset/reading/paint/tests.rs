@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::typeset::color::Underline;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::text::{Look, Run, Script, lay_out};
 
@@ -336,6 +337,59 @@ fn the_strike_of_a_subscript_beside_a_superscript_is_at_the_subscripts_height() 
         rows(&alone, 0),
         "the subscript and its strike beside a superscript"
     );
+}
+
+/// The rows that have ink in each column of `image` from `from` to before
+/// `to`, below the row `below`: the first and the last of them.
+fn line_in(image: &RgbaImage, columns: std::ops::Range<u32>, below: u32) -> Vec<(u32, u32)> {
+    let inked = |x: u32| (below..image.height()).filter(move |&y| image.get_pixel(x, y).0[3] > 127);
+    (columns)
+        .filter_map(|x| Some((inked(x).next()?, inked(x).next_back()?)))
+        .collect()
+}
+
+#[test]
+fn a_curly_underline_is_a_wave_beside_a_straight_one_in_the_same_colour() {
+    // Spaces that do not collapse have no ink but the line's.
+    let blank = |underline| Run {
+        underline,
+        ..Run::new(&"\u{A0}".repeat(20))
+    };
+    let runs = [blank(Underline::Single), blank(Underline::Curly)];
+    let image = drawn(&runs, None);
+    let paragraph = lay_out(&Fonts::fixture(), &runs[..1], &LOOK, 400.0);
+    let half = paragraph.content_widths().1 as u32;
+    let straight = line_in(&image, 12..10 + half - 2, 0);
+    let curly = line_in(&image, 10 + half + 2..10 + 2 * half - 2, 0);
+    assert_eq!(straight.len() as u32, half - 4);
+    assert_eq!(curly.len() as u32, half - 4, "the wave has no holes");
+    assert!(straight.windows(2).all(|pair| pair[0] == pair[1]));
+    let tops: Vec<u32> = curly.iter().map(|(top, _)| *top).collect();
+    let (highest, lowest) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
+    assert!(lowest - highest >= 2, "a straight line: {curly:?}");
+    // It goes up and down again and again, and stays inside the line of text.
+    let turns = tops.windows(2).filter(|pair| pair[0] < pair[1]).count();
+    assert!(turns >= 4, "{tops:?}");
+    let bottom = curly.iter().map(|(_, bottom)| *bottom).max().unwrap();
+    assert!(bottom < 3 + 24, "{bottom}");
+}
+
+#[test]
+fn a_curly_underline_goes_on_unbroken_where_the_weight_of_the_text_changes() {
+    let run = |bold, text: &str| Run {
+        bold,
+        underline: Underline::Curly,
+        ..Run::new(text)
+    };
+    let blank = |count| "\u{A0}".repeat(count);
+    let whole = drawn(&[run(false, &blank(20))], None);
+    let parts = drawn(&[run(false, &blank(7)), run(true, &blank(13))], None);
+    // Where the first run is, and some way into the second.
+    let of = |image: &RgbaImage| line_in(image, 12..60, 0);
+    assert_eq!(of(&parts).len(), of(&whole).len());
+    for (part, whole) in of(&parts).iter().zip(of(&whole)) {
+        assert!(part.0.abs_diff(whole.0) <= 1, "{part:?} {whole:?}");
+    }
 }
 
 #[test]

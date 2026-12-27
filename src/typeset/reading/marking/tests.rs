@@ -609,7 +609,7 @@ mod rule {
 
     use super::*;
     use crate::testing::props_config;
-    use crate::typeset::color::{Color, VISIBLE};
+    use crate::typeset::color::{Color, Underline, VISIBLE};
     use crate::typeset::reading::marking::brush as brush_of;
     use crate::typeset::reading::page::Look;
     use crate::typeset::reading::text::Run;
@@ -707,7 +707,7 @@ mod rule {
             behind in proptest::option::weighted(0.2, brush()),
             (chip, stripe) in (proptest::option::of(brush()), any::<bool>()),
             own in (proptest::option::of(brush()), proptest::option::of(brush())),
-            (code, underline) in any::<(bool, bool)>(),
+            (code, underlined) in any::<(bool, bool)>(),
         ) {
             let mut look = default_look();
             (look.page, look.text, look.chip) = (page, text, chip);
@@ -719,7 +719,10 @@ mod rule {
                 color: own.0,
                 background: own.1,
                 code,
-                underline,
+                underline: match underlined {
+                    true => Underline::Single,
+                    false => Underline::None,
+                },
                 ..Run::default()
             };
             holds(&look, &run)?;

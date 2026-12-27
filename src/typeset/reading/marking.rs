@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::{Color, READABLE};
+use crate::typeset::color::{Color, READABLE, Underline};
 use crate::typeset::hidden::Place;
 use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, Turned, Under};
 use crate::typeset::reading::page::Look;
@@ -150,7 +150,12 @@ impl MarkedLook {
                     (text, background)
                 }
                 Turned::Reversed { underline: swap } => {
-                    underline ^= swap;
+                    if swap {
+                        underline = match underline {
+                            Underline::None => Underline::Single,
+                            _ => Underline::None,
+                        };
+                    }
                     (color(ground.color), under.ink)
                 }
             },

@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::typeset::color::Underline;
 use crate::typeset::model::Inline;
 use crate::typeset::reading::page::{Look, Picture, Pictures};
 use crate::typeset::reading::text::{Brush, InlinePicture, Run, Script};
@@ -116,7 +117,7 @@ fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mu
                 collect(
                     inner,
                     &Run {
-                        underline: true,
+                        underline: Underline::Single,
                         ..style.clone()
                     },
                     (look, ink),

@@ -7,7 +7,7 @@
 use image::RgbaImage;
 use resvg::tiny_skia::{
     self, BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap,
-    PixmapPaint, Point, PremultipliedColorU8, Rect, SpreadMode, Transform,
+    PixmapPaint, Point, PremultipliedColorU8, Rect, SpreadMode, Stroke, Transform,
 };
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -28,6 +28,10 @@ const CHIP_ABOVE: f32 = 0.95;
 const CHIP_HEIGHT: f32 = 1.25;
 const CHIP_PAD: f32 = 0.12;
 const CHIP_RADIUS: f32 = 0.25;
+/// How far a curly underline goes up and down from its middle, and how long
+/// one wave of it is, in font sizes of the text.
+const CURL_HEIGHT: f32 = 0.09;
+const CURL_LENGTH: f32 = 0.5;
 /// The radius of the corners of the box of a selected link, as a part of the
 /// size of its text.
 pub const LINK_RADIUS: f32 = 0.25;
@@ -315,8 +319,10 @@ impl<'a> Canvas<'a> {
         (color, mask): (Brush, Option<&tiny_skia::Mask>),
     ) {
         let run = glyphs.run();
-        let line = |offset: f32, size: f32| LineAlong {
-            stretches: stretches(paragraph, start, clusters),
+        let line = |offset: f32, size: f32, curls: bool| LineAlong {
+            stretches: stretches(paragraph, start, clusters, curls),
+            origin: x,
+            font_size: paragraph.look.size,
             left: x + glyphs.offset(),
             baseline: y + glyphs.baseline(),
             offset,
@@ -325,24 +331,63 @@ impl<'a> Canvas<'a> {
         let metrics = run.font_metrics();
         if glyphs.style().underline.is_some() {
             self.line_along(
-                line(metrics.underline_offset, metrics.underline_size),
+                line(metrics.underline_offset, metrics.underline_size, true),
                 color,
                 mask,
             );
         }
         if glyphs.style().strikethrough.is_some() {
             let size = metrics.strikethrough_size;
-            self.line_along(line(metrics.strikethrough_offset, size), color, mask);
+            let line = line(metrics.strikethrough_offset, size, false);
+            self.line_along(line, color, mask);
         }
     }
 
-    /// Draws `line`, one rule for each stretch of equal drop.
+    /// Draws `line`, one rule for each of its stretches.
     fn line_along(&mut self, line: LineAlong, color: Brush, mask: Option<&tiny_skia::Mask>) {
         let mut left = line.left;
-        for (drop, width) in line.stretches {
-            let top = line.baseline + drop - line.offset;
-            self.rect_masked((left, top, width, line.thickness), color, mask);
+        for stretch in &line.stretches {
+            let (top, width) = (line.baseline + stretch.drop - line.offset, stretch.width);
+            match stretch.curly {
+                true => self.wave(&line, (left, top, width), color, mask),
+                false => self.rect_masked((left, top, width, line.thickness), color, mask),
+            }
             left += width;
+        }
+    }
+
+    /// Draws the part of `line` that starts at `left` and is `width` wide as
+    /// a wave round the straight line whose top is `top`. The wave is counted
+    /// from the left of the text, so that it goes on unbroken where the
+    /// style of the text changes.
+    fn wave(
+        &mut self,
+        line: &LineAlong,
+        (left, top, width): (f32, f32, f32),
+        color: Brush,
+        mask: Option<&tiny_skia::Mask>,
+    ) {
+        let height = (line.font_size * CURL_HEIGHT).max(1.0);
+        let turn = std::f32::consts::TAU / (line.font_size * CURL_LENGTH).max(1.0);
+        let middle = top + line.thickness / 2.0;
+        let point = |x: f32| (x, middle + height * ((x - line.origin) * turn).sin());
+        let mut path = PathBuilder::new();
+        let (x, y) = point(left);
+        path.move_to(x, y);
+        // A point for each pixel is as smooth as the pixels show.
+        for step in 1..width.ceil() as u32 {
+            let (x, y) = point(left + step as f32);
+            path.line_to(x, y);
+        }
+        let (x, y) = point(left + width);
+        path.line_to(x, y);
+        let stroke = Stroke {
+            width: line.thickness,
+            ..Stroke::default()
+        };
+        if let Some(path) = path.finish() {
+            let transform = Transform::identity();
+            (self.pixmap).stroke_path(&path, &paint(color, 255), &stroke, transform, mask);
         }
     }
 
@@ -720,8 +765,10 @@ impl OutlinePen for Pen<'_> {
 
 /// A rule along text: an underline or a line through it.
 struct LineAlong {
-    /// The stretches of equal drop, each with its drop and width.
-    stretches: Vec<(f32, f32)>,
+    stretches: Vec<Stretch>,
+    /// The left of the text that the line is in, and the size of its font.
+    origin: f32,
+    font_size: f32,
     left: f32,
     baseline: f32,
     /// How far above the baseline the rule is, and how thick.
@@ -729,20 +776,31 @@ struct LineAlong {
     thickness: f32,
 }
 
-/// The stretches of `clusters` with the same drop, each with its drop and
-/// its width.
+/// A part of a rule that is drawn as one: how far down it is moved, whether
+/// it is a wave, and its width.
+struct Stretch {
+    drop: f32,
+    curly: bool,
+    width: f32,
+}
+
+/// The stretches of `clusters` with the same drop and, when `curls` says that
+/// the rule can be curly, the same form.
 fn stretches<B: parley::Brush>(
     paragraph: &Paragraph,
     start: usize,
     clusters: &[parley::Cluster<'_, B>],
-) -> Vec<(f32, f32)> {
-    let mut stretches: Vec<(f32, f32)> = Vec::new();
+    curls: bool,
+) -> Vec<Stretch> {
+    let mut stretches: Vec<Stretch> = Vec::new();
     for cluster in clusters {
         let range = cluster.text_range();
         let drop = paragraph.drop_at(&(start + range.start..start + range.end));
+        let curly = curls && paragraph.curly_at(start + range.start);
+        let width = cluster.advance();
         match stretches.last_mut() {
-            Some((last, width)) if *last == drop => *width += cluster.advance(),
-            _ => stretches.push((drop, cluster.advance())),
+            Some(last) if (last.drop, last.curly) == (drop, curly) => last.width += width,
+            _ => stretches.push(Stretch { drop, curly, width }),
         }
     }
     stretches
