@@ -29,6 +29,7 @@
 //! Cheap for text without these characters: `marks` returns an empty
 //! `Marks` without allocating.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// Where a text is shown: running text, or code.
@@ -99,6 +100,36 @@ pub fn marks(text: &str, place: Place<'_>, starts_file: bool) -> Marks {
         replaced,
         hidden_characters,
     }
+}
+
+/// `text` as kiri shows it outside the document, in the status line, the
+/// contents bar, a panel or on standard error: every direction control and
+/// every tag character that is not part of a flag is U+FFFD, whatever the
+/// settings are. Only for display: a name is opened and matched as it is
+/// written.
+pub fn disarmed(text: &str) -> Cow<'_, str> {
+    let unsafe_in_a_name = |c: char| is_direction(c) || is_tag(c);
+    if !text.chars().any(unsafe_in_a_name) {
+        return Cow::Borrowed(text);
+    }
+    // `marks` leaves the characters of a flag out.
+    let marks = marks(text, Place::Text { code: &[] }, false);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for Replaced { range, .. } in marks.replaced {
+        out.push_str(&text[done..range.start]);
+        out.extend(
+            text[range.clone()]
+                .chars()
+                .map(|c| match unsafe_in_a_name(c) {
+                    true => char::REPLACEMENT_CHARACTER,
+                    false => c,
+                }),
+        );
+        done = range.end;
+    }
+    out.push_str(&text[done..]);
+    Cow::Owned(out)
 }
 
 /// The notice lines of a code block, from the marks of each of its lines
@@ -447,6 +478,23 @@ mod tests {
             .into_iter()
             .map(|r| (&text[r.range], r.kind))
             .collect()
+    }
+
+    #[test]
+    fn disarmed_replaces_every_direction_control_and_tag_character_but_not_a_flag() {
+        let flag = "\u{1F3F4}\u{E0075}\u{E0073}\u{E0063}\u{E007F}";
+        let flag = format!(
+            "{}{flag}",
+            "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+        );
+        for c in ('\u{202A}'..='\u{202E}').chain('\u{2066}'..='\u{2069}') {
+            assert_eq!(disarmed(&format!("a{c}b")), "a\u{fffd}b", "{c:?}");
+        }
+        assert_eq!(disarmed("a\u{E0041}\u{E007F}"), "a\u{fffd}\u{fffd}");
+        // What never turns or hides a name stays, as do flags.
+        let kept = format!("ä\u{200B}\u{200D}\u{200F}\u{FE0F}\u{FE0F} {flag}");
+        assert_eq!(disarmed(&kept), kept);
+        assert_eq!(disarmed("notes.md"), "notes.md");
     }
 
     #[test]
