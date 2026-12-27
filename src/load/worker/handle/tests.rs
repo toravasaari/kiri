@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use image::RgbaImage;
 
+use super::super::pool::WorkerPool;
 use super::*;
 use crate::testing::{Scratch, group_runs, timing_off};
 
@@ -22,6 +23,11 @@ fn rules() -> Rules {
         unwanted: Duration::from_millis(200),
         mark: usize::MAX,
     }
+}
+
+/// A seat in a pool of its own, as the handle of a lone document has.
+fn alone() -> Seat {
+    WorkerPool::default().seat(0)
 }
 
 /// The script of a fake worker in `dir`: it notes its process id in `pids`
@@ -73,8 +79,13 @@ impl Fake {
 
     /// A fake of the workers `spawn` starts, which note in `dir`.
     fn of(dir: Scratch, spawn: Spawn, rules: Rules, order: Order) -> Fake {
+        Fake::seated(dir, spawn, rules, (alone(), order))
+    }
+
+    /// [`Fake::of`], with a seat in a pool.
+    fn seated(dir: Scratch, spawn: Spawn, rules: Rules, (seat, order): (Seat, Order)) -> Fake {
         let source = Source::Path("a.pdf".into());
-        let handle = Handle::start_with(source, spawn, rules, order).unwrap();
+        let handle = Handle::start_with(source, spawn, rules, seat, order).unwrap();
         Fake {
             handle: Some(handle),
             dir,
@@ -656,7 +667,7 @@ fn a_file_that_cannot_be_opened_and_is_the_same_says_its_own_reason() {
         at = dir.display()
     );
     let (source, spawn) = (Source::Path(file.clone()), spawn::script(&script));
-    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    let handle = Handle::start_with(source, spawn, rules(), alone(), Order::default()).unwrap();
     let fake = Fake {
         handle: Some(handle),
         dir,
@@ -681,7 +692,7 @@ fn a_document_from_standard_input_is_not_reloaded() {
     let dir = Scratch::new("worker-stdin");
     let spawn = spawn::script(&script(&dir, DRAW));
     let source = Source::Bytes(b"%PDF-1.7".to_vec());
-    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    let handle = Handle::start_with(source, spawn, rules(), alone(), Order::default()).unwrap();
     assert!(!handle.reload());
     let (sender, receiver) = mpsc::channel();
     handle.open(move |result| {
@@ -737,6 +748,7 @@ fn a_document_from_standard_input_is_started_with_the_heap_limit_of_the_setting(
     let handle = Handle::start_spawning(
         Source::Bytes(vec![0; 24]),
         limits,
+        alone(),
         Order::default(),
         |made| {
             seen = Some(made);
@@ -757,7 +769,7 @@ fn kiri_s_own_program_is_started_as_the_worker() {
         cpu: 1,
         heap: 1 << 20,
     };
-    let handle = Handle::start(source, limits, Order::default()).unwrap();
+    let handle = Handle::start(source, limits, alone(), Order::default()).unwrap();
     let (sender, receiver) = mpsc::channel();
     handle.open(move |result| {
         let _ = sender.send(result);
@@ -1160,6 +1172,7 @@ fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first
 }
 
 mod outline;
+mod pool;
 mod versions_props;
 
 #[test]

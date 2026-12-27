@@ -1439,7 +1439,8 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
     use crate::typeset::model::{Block, PdfPage};
 
     let (env, settings) = (Environment::default(), settings(&[]));
-    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }, seat).unwrap();
     let room = PageRoom {
         cell: (10, 20),
         columns: 60,
@@ -1558,7 +1559,8 @@ fn a_page_may_be_as_tall_as_its_shape_and_no_taller_than_a_picture_can_be() {
     use crate::typeset::model::{Block, PdfPage};
 
     let (env, settings) = (Environment::default(), settings(&[]));
-    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }, seat).unwrap();
     let room = PageRoom {
         cell: (10, 20),
         columns: 60,

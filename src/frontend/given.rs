@@ -16,6 +16,7 @@ use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::load::worker::share::Share;
 use crate::session::look::Look;
+use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::Measured;
@@ -27,13 +28,83 @@ use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, image_reader, parse_options};
 use super::pdf;
+use super::pdf::opens::{self, Opening};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
-/// The file `opened`, ready to show; `None` for text that is not shown, as
-/// the configuration file could not be read. A PDF that is shown waits for
-/// its open here, and a signal that comes meanwhile is the failure.
-pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Failure> {
+/// A file as `open` gave it, or what it is called and why it cannot be.
+type Opens = Result<Opened, (PathBuf, String)>;
+
+/// The files `opened`, ready to show, in their order. The PDFs among them
+/// come first, so that their opens are asked side by side before any other
+/// file is parsed, and they are waited for after. Those that are opened at
+/// their turn ([`opens_at_turn`]) are left unopened. A signal that comes
+/// meanwhile is the failure.
+pub(super) fn given_all(run: &Run, opened: Vec<Opens>) -> Result<Vec<Given>, Failure> {
+    let mut opened: Vec<(usize, Opens)> = opened.into_iter().enumerate().collect();
+    opened.sort_by_key(
+        |(_, opened)| !matches!(opened, Ok(file) if matches!(file.content, Content::Pdf(_))),
+    );
+    let mut given = Vec::new();
+    for (number, opened) in opened {
+        let file = match opened {
+            Ok(opened) => given_from(run, opened, number),
+            Err((path, error)) => Some(Given::failed(path, error)),
+        };
+        given.extend(file.map(|file| (number, file)));
+    }
+    given.sort_by_key(|(number, _)| *number);
+    let mut given: Vec<Given> = given.into_iter().map(|(_, file)| file).collect();
+    if !opens_at_turn(run) {
+        take_opens(run, &mut given)?;
+    }
+    Ok(given)
+}
+
+/// Whether each PDF of `run` is opened only when its turn to print comes:
+/// printed, with `paging = never`, among several files. A PDF alone has its
+/// turn at once, and one that cannot be shown is told before anything else.
+fn opens_at_turn(run: &Run) -> bool {
+    run.adjusted.paging == Paging::Never && !run.lone
+}
+
+/// Waits for the opens of the PDFs of `given`, and makes each the document of
+/// its pages, or a file that failed.
+fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
+    let (mut at, mut openings) = (Vec::new(), Vec::new());
+    for (number, file) in given.iter_mut().enumerate() {
+        if matches!(file.shown, Shown::Pdf(_)) {
+            let shown = std::mem::replace(&mut file.shown, Shown::AsIs(String::new()));
+            let Shown::Pdf(opening) = shown else {
+                unreachable!("it is a PDF");
+            };
+            at.push(number);
+            openings.push(opening);
+        }
+    }
+    let platform = run.context.platform;
+    let opened = opens::wait_for(platform, openings, &mut run.guard.borrow_mut())?;
+    for (at, opened) in at.into_iter().zip(opened) {
+        let file = &mut given[at];
+        match opened {
+            Ok(pdf) => {
+                file.shown = Shown::Document {
+                    document: pdf.document,
+                    images: true,
+                };
+                file.pdf = Some(pdf.worker);
+            }
+            Err(why) => file.shown = Shown::Failed(format!("{}: {why}", file.name)),
+        }
+    }
+    Ok(())
+}
+
+/// The file `opened`, numbered `number` among the files, ready to show;
+/// `None` for text that is not shown, as the configuration file could not be
+/// read. The open of a PDF that is shown is asked for here, unless it is
+/// opened at its turn, and waited for by [`take_opens`].
+fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
     let (settings, caps, lone) = (&run.settings, &run.caps, run.lone);
     let reload =
         (lone && opened.reloadable(run.context.platform)).then_some((opened.input, opened.look));
@@ -51,27 +122,28 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
         }
         warnings.push(warning);
     };
-    let mut worker = None;
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
         // The configuration file's error tells why.
-        Content::Pdf(_) if !run.documents => return Ok(None),
+        Content::Pdf(_) if !run.documents => return None,
         // The worker's handle starts only for a PDF that is shown.
-        Content::Pdf(held) => match pdf::unshown(run) {
-            Some(why) => Shown::Failed(format!("{name}: {why}")),
-            None => match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
-                Ok(pdf) => {
-                    worker = Some(pdf.worker);
-                    Shown::Document {
-                        document: pdf.document,
-                        images: true,
+        Content::Pdf(held) => {
+            let opening = match pdf::unshown(run) {
+                Some(why) => Err(why.to_owned()),
+                None => Opening::new(run, file.as_deref(), held, number),
+            };
+            match opening {
+                Ok(mut opening) => {
+                    if !opens_at_turn(run) {
+                        opening.ask();
                     }
+                    Shown::Pdf(opening)
                 }
                 Err(why) => Shown::Failed(format!("{name}: {why}")),
-            },
-        },
+            }
+        }
         // The configuration file's error tells why.
-        Content::Text(_) if !run.documents => return Ok(None),
+        Content::Text(_) if !run.documents => return None,
         Content::Text(source) => match opened.input {
             // Plain output gets the source as it is, as from cat.
             Input::Diagram(_) | Input::Text if !caps.styling => Shown::AsIs(source),
@@ -94,7 +166,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
             }
         },
     };
-    Ok(Some(Given {
+    Some(Given {
         name,
         path: opened.path,
         file,
@@ -102,8 +174,8 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
         warnings,
         drawn: None,
         reload,
-        pdf: worker,
-    }))
+        pdf: None,
+    })
 }
 
 /// `given`, an image file read whole into `Shown::Read`, or failed with why
@@ -208,6 +280,8 @@ pub(super) enum Shown {
     AsIs(String),
     /// Nothing, as the file cannot be shown: why, told as an error.
     Failed(String),
+    /// A PDF whose open has not been taken.
+    Pdf(Opening),
 }
 
 impl Given {

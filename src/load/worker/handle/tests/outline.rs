@@ -103,7 +103,7 @@ fn a_slice_goes_on_from_its_entry_also_in_a_new_worker() {
         [entry("7", Some(0))]
     );
     let first = fake.pids()[0].clone();
-    let pid = Pid::from_raw(first.parse().unwrap()).unwrap();
+    let pid = rustix::process::Pid::from_raw(first.parse().unwrap()).unwrap();
     rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
     assert!(gone(&first), "the worker {first} runs");
     assert_eq!(

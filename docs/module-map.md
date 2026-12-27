@@ -443,6 +443,12 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
+### `src/frontend/pdf/`
+
+| File | What it does |
+|---|---|
+| [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
+
 ### [`src/images/`](../src/images/mod.rs)
 
 The images a document refers to, and what is loaded of them.
@@ -488,7 +494,9 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn, with their links. Tests: `tests.rs`. |
+| [`pool.rs`](../src/load/worker/pool.rs) | The pool of a run's workers: the places, of which each worker that lives holds one, the idle workers, and the requests that wait for one. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
+| [`running.rs`](../src/load/worker/running.rs) | A worker that lives, with the pages it opened and what it has drawn since. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |

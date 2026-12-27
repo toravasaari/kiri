@@ -4,11 +4,13 @@
 //! stopped task unstarted, as the lane's threads do. Its thread is started
 //! by its owner, and is not counted among the lane's.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{Lane, Step, Task, Waiting, lock, put_back, take};
 use crate::load::order::Order;
+use crate::typeset::images::ImageKey;
 
 /// The end of a consumer: dropping it tells the consumer to end, after the
 /// task it is at.
@@ -36,8 +38,8 @@ pub(crate) struct Consumer {
     ended: Arc<AtomicBool>,
 }
 
-/// Whether a task that was not stopped waits in a lane's queue, which the
-/// owner of a consumer asks while a task is at work.
+/// What waits in a lane's queue and was not stopped, which the owner of a
+/// consumer asks while a task is at work.
 #[derive(Debug, Clone)]
 pub(crate) struct Waits(Arc<Mutex<Waiting>>);
 
@@ -45,6 +47,16 @@ impl Waits {
     /// Whether one waits now.
     pub(crate) fn any(&self) -> bool {
         lock(&self.0).tasks.iter().any(|(_, task)| !task.stopped())
+    }
+
+    /// The least place in the order `first` of the pictures whose tasks wait
+    /// now, `None` when none of them has one.
+    pub(crate) fn first(&self, first: &HashMap<ImageKey, usize>) -> Option<usize> {
+        let waiting = lock(&self.0);
+        let tasks = (waiting.tasks.iter()).filter(|(_, task)| !task.stopped());
+        tasks
+            .filter_map(|(_, task)| first.get(&task.picture).copied())
+            .min()
     }
 }
 
@@ -74,9 +86,11 @@ impl Lane {
 impl Consumer {
     /// Does the tasks as they come, a piece at a time as the lane does,
     /// until told to end; what waits then stays. A task whose piece panics
-    /// is dropped.
-    pub(crate) fn run(&self) {
-        while let Some((number, mut task)) = self.next() {
+    /// is dropped. `rests` is called each time the thread finds nothing to do
+    /// and is about to wait, with the queue locked, so that no task comes
+    /// meanwhile.
+    pub(crate) fn run(&self, rests: impl Fn()) {
+        while let Some((number, mut task)) = self.next(&rests) {
             // A lane thread that meets a piece that panics ends, and `Counted`
             // lets the lane start another. This thread is the owner's and
             // must live: it drops the task whose piece panicked and goes on.
@@ -90,8 +104,8 @@ impl Consumer {
     }
 
     /// The task to do a piece of next, as the lane's `next` tells it, waiting
-    /// while there is none. `None` when told to end.
-    fn next(&self) -> Option<(u64, Task)> {
+    /// while there is none, which it tells `rests`. `None` when told to end.
+    fn next(&self, rests: &impl Fn()) -> Option<(u64, Task)> {
         let mut waiting = lock(&self.shared);
         loop {
             if self.ended.load(Ordering::SeqCst) {
@@ -101,6 +115,7 @@ impl Consumer {
             if let Some(taken) = take(&mut waiting.tasks, &first) {
                 return Some(taken);
             }
+            rests();
             let arrived = Arc::clone(&waiting.arrived);
             waiting = arrived.wait(waiting).unwrap_or_else(|e| e.into_inner());
         }

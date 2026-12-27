@@ -30,6 +30,7 @@ use std::rc::Rc;
 
 use crate::config::{Resolved, Settings};
 use crate::images::Stamps;
+use crate::load::worker::pool::WorkerPool;
 use crate::present::adapter::Sending;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, Paging};
@@ -43,7 +44,7 @@ use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
 use super::adjusted::Adjusted;
-use super::given::{Drawn, Given, Shown, drawn, given_from, load_given, measured, read_whole};
+use super::given::{Drawn, Given, Shown, drawn, given_all, load_given, measured, read_whole};
 use super::loads::{Guard, part};
 use super::open::{Content, STDIN, open};
 use super::pager::{Opening, page_files};
@@ -92,7 +93,6 @@ impl<'a> Resolver<'a> {
 /// shown; kiri then fails. One file has no header, and the pager reads it
 /// again when it changes. `resolver` resolves the settings again, `None`
 /// when they are not to be watched.
-#[expect(clippy::too_many_lines)]
 pub(super) fn show_resolved(
     platform: &dyn Platform,
     asked: &Asked,
@@ -202,18 +202,13 @@ pub(super) fn show_resolved(
         sending,
         documents,
         lone,
+        pool: WorkerPool::default(),
         reading: true,
         failed: &failed,
         resolver,
         guard: RefCell::default(),
     };
-    let mut given = Vec::new();
-    for opened in opened {
-        match opened {
-            Ok(opened) => given.extend(given_from(&run, opened)?),
-            Err((path, error)) => given.push(Given::failed(path, error)),
-        }
-    }
+    let given = given_all(&run, opened)?;
     show_given(run, given)
 }
 
@@ -233,6 +228,8 @@ pub(super) struct Run<'a> {
     pub(super) documents: bool,
     /// Whether it is one file, shown on its own.
     pub(super) lone: bool,
+    /// The pool of the run's workers, one for all its PDFs.
+    pub(super) pool: WorkerPool,
     /// Whether to tell that reading mode is not shown.
     pub(super) reading: bool,
     /// A file that cannot be shown is noted here, and kiri then fails.
@@ -558,6 +555,7 @@ pub fn show_document(
         adjusted,
         documents: true,
         lone: true,
+        pool: WorkerPool::default(),
         reading: false,
         failed: &failed,
         resolver: None,
