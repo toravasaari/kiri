@@ -55,8 +55,8 @@ const WORK: usize = 4;
 const UNKNOWN: char = '\u{fffd}';
 
 /// The text of `page`, from at most `most` characters of its glyphs, the
-/// first drawn. Its spaces and line breaks come to at most twice as many
-/// again. hayro may panic.
+/// first drawn. Each brings at most one space or line break, so the text has
+/// at most twice as many. hayro may panic.
 pub(super) fn read(page: &Page<'_>, settings: &InterpreterSettings, most: usize) -> PageText {
     let (width, height) = page.render_dimensions();
     let mut glyphs = Glyphs {

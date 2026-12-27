@@ -203,13 +203,99 @@ fn a_page_of_more_characters_than_the_limit_keeps_the_first_drawn() {
 }
 
 #[test]
-fn a_text_is_at_most_three_times_its_glyphs() {
-    // Glyphs of a line each, each with its line break.
-    let words = [(20.0, 80.0, "a"), (20.0, 60.0, "b"), (20.0, 40.0, "c")];
-    let pdf = opened(&page_with(&at(&words), ""));
-    let text = read(&pdf.pdf.pages()[0], &pdf.settings, 3).text;
-    assert_eq!(text, "a\nb\nc\n");
-    const { assert!(MOST_TEXT == 3 * MOST_CHARS) };
+fn a_text_is_at_most_twice_its_glyphs() {
+    // The worst case: each glyph kept brings a line break or a space.
+    let glyphs: Vec<(f32, f32, &str)> = (0..50)
+        .map(|n| (20.0 + 90.0 * (n % 2) as f32, 95.0 - 2.0 * n as f32, "a"))
+        .collect();
+    let spaced = "BT /F1 10 Tf 20 40 Td [(a) -300 (a) -300 (a) -300 (a)] TJ ET";
+    let lines = opened(&page_with(&at(&glyphs), ""));
+    let words = opened(&page_with(spaced, ""));
+    for pdf in [lines, words] {
+        let text = read(&pdf.pdf.pages()[0], &pdf.settings, 3).text;
+        assert_eq!(text.chars().count(), 2 * 3, "{text:?}");
+    }
+    assert_eq!(MOST_TEXT, 2 * MOST_CHARS);
+}
+
+/// What every text holds: an edge for each character, in the page and never
+/// going back within a line, and a top above a bottom, in the page, for each
+/// line.
+fn holds(page: &PageText, (width, height): (f32, f32)) {
+    assert_eq!(page.edges.len(), page.text.chars().count());
+    assert_eq!(page.lines.len(), page.text.matches('\n').count());
+    assert!(page.text.is_empty() || page.text.ends_with('\n'));
+    let inside = |at: f32, end: f32| at >= 0.0 && at <= end;
+    assert!(
+        page.edges.iter().all(|&at| inside(at, width)),
+        "{:?}",
+        page.edges
+    );
+    let mut edges = page.edges.iter();
+    for line in page.text.split_terminator('\n') {
+        let line: Vec<f32> = edges
+            .by_ref()
+            .take(line.chars().count() + 1)
+            .copied()
+            .collect();
+        assert!(line.is_sorted(), "{line:?}");
+    }
+    for &(top, bottom) in &page.lines {
+        assert!(
+            inside(top, height) && inside(bottom, height) && top < bottom,
+            "{top} {bottom}"
+        );
+    }
+}
+
+/// Numbers too large for an `f32`, and too large to square.
+fn huge() -> [String; 2] {
+    ["9".repeat(30), "9".repeat(60)]
+}
+
+#[test]
+fn places_that_are_no_numbers_are_left_out() {
+    for huge in huge() {
+        for matrix in [
+            format!("{huge} 0 0 1 0 0"),
+            format!("1 0 0 {huge} 0 0"),
+            format!("1 0 0 1 {huge} 0"),
+            format!("1 0 0 1 -{huge} -{huge}"),
+            format!("{huge} 0 0 {huge} 0 0"),
+        ] {
+            // Once and twice over, which passes the range of an `f64` too.
+            for times in [1, 12] {
+                let cm = format!("{matrix} cm ").repeat(times);
+                let content = format!(
+                    "q {cm}{} Q {}",
+                    at(&[(20.0, 40.0, "far")]),
+                    at(&[(20.0, 20.0, "near")])
+                );
+                let page = text_of(&content);
+                holds(&page, (200.0, 100.0));
+                assert!(page.text.ends_with("near\n"), "{matrix}: {:?}", page.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_huge_scale_of_the_text_stays_in_the_page() {
+    let page = text_of(
+        "0.000001 0 0 0.000001 0 0 cm BT /F1 1 Tf 100000000 0 0 100000000 20000000 40000000 Tm (big big) Tj ET",
+    );
+    holds(&page, (200.0, 100.0));
+    let page = text_of("BT /F1 10000000 Tf 0 0 Td (wide) Tj ET");
+    holds(&page, (200.0, 100.0));
+}
+
+#[test]
+fn glyphs_of_no_width_keep_their_order_and_have_no_box() {
+    // Characters spaced back by their own width: they are all at one place.
+    let page = text_of("BT /F1 10 Tf 0 Tz 20 40 Td (abc) Tj ET BT /F1 10 Tf 20 20 Td (d) Tj ET");
+    holds(&page, (200.0, 100.0));
+    let page = text_of("BT /F1 10 Tf -5.56 Tc 20 40 Td (aaa bbb) Tj ET");
+    holds(&page, (200.0, 100.0));
 }
 
 /// A page of 200 by 100 points that draws `content` in `F1`, Helvetica whose

@@ -16,7 +16,7 @@ use crate::typeset::images::page_links::Piece;
 pub const MOST_CHARS: usize = 100_000;
 
 /// The most characters of a page's text.
-pub const MOST_TEXT: usize = 3 * MOST_CHARS;
+pub const MOST_TEXT: usize = 2 * MOST_CHARS;
 
 /// The text of a page. The lines are in the order the file draws them, each
 /// ended by a line break.
