@@ -324,15 +324,23 @@ fn laid_named(
     if trail.is_empty() {
         return (spans, Vec::new());
     }
-    let last = match place {
-        Some((number, count)) => format!("{} {number}/{count}", printable(name)),
-        None => printable(name),
-    };
+    let last = placed(name, place);
     let bold = Style {
         bold: true,
         ..styles.bar.clone()
     };
     path::split(spans, (&trail, &last), (&styles.bar, &bold))
+}
+
+/// The name as the line shows it: with the file's number among the files and
+/// their number in brackets, `report.pdf [2/3]`, when there are several, which
+/// tells it from a PDF's page number, `7/10`.
+fn placed(name: &str, place: Option<(usize, usize)>) -> String {
+    let name = printable(name);
+    match place {
+        Some((number, count)) => format!("{name} [{number}/{count}]"),
+        None => name,
+    }
 }
 
 /// `laid`, with the name in one span; with a path of views and a selected
@@ -887,10 +895,7 @@ fn line(
     } = tags.into();
     let warnings = warnings.as_ref();
     // Measured as shown: a file name may hold any character but `/`.
-    let mut name = printable(name);
-    if let Some((number, count)) = place {
-        name = format!("{name} {number}/{count}");
-    }
+    let mut name = placed(name, place);
     // With views below, the name is the end of the path.
     let trail: Vec<String> = trail.iter().map(|name| printable(name)).collect();
     let last = name.clone();

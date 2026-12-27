@@ -251,7 +251,7 @@ fn several_files_tell_the_file_s_place_after_its_name() {
     );
     assert_eq!(
         text(&spans),
-        " kiri  b.md 2/3                       42%   ? help   q quit "
+        " kiri  b.md [2/3]                     42%   ? help   q quit "
     );
     assert_eq!(width(&spans), 60);
 }
@@ -271,10 +271,10 @@ fn a_narrow_window_shortens_the_name_before_its_place() {
         assert_eq!(wrap::width(&spans), width, "{spans:?}");
         text(&spans)
     };
-    assert_eq!(shown(30), " kiri  docs/notes.md 2/3  42% ");
-    assert_eq!(shown(22), " kiri  …es.md 2/3 42% ");
-    assert_eq!(shown(17), " kiri  … 2/3 42% ");
-    assert_eq!(shown(15), " kiri  …/3 42% ");
+    assert_eq!(shown(30), " kiri  …cs/notes.md [2/3] 42% ");
+    assert_eq!(shown(22), " kiri  ….md [2/3] 42% ");
+    assert_eq!(shown(17), " kiri  …2/3] 42% ");
+    assert_eq!(shown(15), " kiri  …3] 42% ");
     assert_eq!(shown(13), " kiri    42% ");
 }
 

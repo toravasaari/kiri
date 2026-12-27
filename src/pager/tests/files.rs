@@ -63,11 +63,11 @@ fn the_status_line_names_the_files_after_the_sources_of_the_session() {
     .unwrap();
     let frames = terminal.frames();
     assert!(
-        status_row(&frames[0], 6).contains(" x.md 1/2 "),
+        status_row(&frames[0], 6).contains(" x.md [1/2] "),
         "{frames:#?}"
     );
     assert!(
-        status_row(&frames[1], 6).contains(" y.md 2/2 "),
+        status_row(&frames[1], 6).contains(" y.md [2/2] "),
         "{frames:#?}"
     );
 }
@@ -139,11 +139,11 @@ fn the_status_line_tells_the_file_s_place_among_the_files() {
     let frames = terminal.frames();
     assert_eq!(frames.len(), 2, "{frames:#?}");
     assert!(
-        status_row(&frames[0], 6).contains(" a.md 1/2 "),
+        status_row(&frames[0], 6).contains(" a.md [1/2] "),
         "{frames:#?}"
     );
     assert!(
-        status_row(&frames[1], 6).contains(" b.md 2/2 "),
+        status_row(&frames[1], 6).contains(" b.md [2/2] "),
         "{frames:#?}"
     );
     // A lone document has no place among others.
@@ -1000,7 +1000,10 @@ fn colon_n_before_the_next_file_is_laid_out_waits_for_it_in_reading_mode() {
         (1..=4).any(|row| unstyled(screen_row(last, row)).starts_with("▌ c.md")),
         "{screens:#?}"
     );
-    assert!(screen_row(last, 24).contains(" c.md 3/3 "), "{screens:#?}");
+    assert!(
+        screen_row(last, 24).contains(" c.md [3/3] "),
+        "{screens:#?}"
+    );
 }
 
 #[test]
@@ -1011,7 +1014,10 @@ fn colon_p_after_a_colon_n_that_waits_goes_to_the_file_before_it() {
         (1..=4).any(|row| unstyled(screen_row(last, row)).starts_with("▌ a.md")),
         "{screens:#?}"
     );
-    assert!(screen_row(last, 24).contains(" a.md 1/3 "), "{screens:#?}");
+    assert!(
+        screen_row(last, 24).contains(" a.md [1/3] "),
+        "{screens:#?}"
+    );
 }
 
 /// The screen after the keys of a jump in reading mode: `before` empty reads

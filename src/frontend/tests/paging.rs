@@ -143,7 +143,7 @@ fn a_file_that_cannot_be_shown_is_in_the_stream_under_its_header() {
     // :n goes to missing.md, its header and why it is not shown.
     assert!(texts[1].contains("missing.md"), "{texts:?}");
     assert!(texts[1].contains("No such file"), "{texts:?}");
-    assert!(texts[1].contains(" missing.md 2/3 "), "{texts:?}");
+    assert!(texts[1].contains(" missing.md [2/3] "), "{texts:?}");
 }
 
 #[test]
@@ -602,7 +602,7 @@ fn a_link_to_another_of_several_files_jumps_to_it_and_does_not_copy() {
         .keys(30, "q")
         .kiri(&["a.md", "b.md"])
         .quiet();
-    ended_showing(&ran, " b.md 2/2 ");
+    ended_showing(&ran, " b.md [2/2] ");
     let texts = ran.texts();
     assert!(
         !texts.iter().any(|text| text.contains("link copied")),
