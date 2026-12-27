@@ -12,7 +12,7 @@ const WARNING: Color = {
     let [red, green, blue] = crate::typeset::reading::testing::WARNING;
     Color::Rgb(red, green, blue)
 };
-const PANEL: Color = Color::Rgb(0x2b, 0x30, 0x3b);
+const PANEL: Color = Color::Rgb(0x28, 0x2c, 0x34);
 
 /// Rust with a turned stretch, a mark in it, and a mark after it.
 const CODE: &str = "let a = \"\u{202E}b\u{200B}c\u{202C}\";\u{E0041}\u{E0042}\n";

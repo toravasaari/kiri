@@ -363,18 +363,18 @@ fn a_band_of_code_whose_lines_end_in_crlf_has_room_for_the_carriage_return() {
 fn every_token_stays_readable_where_text_is_turned() {
     use crate::typeset::color::{Color, READABLE};
     use crate::typeset::marking::turned_colors;
+    use crate::typeset::theme::CODE_THEMES;
     let code = std::fs::read_to_string(file!()).unwrap();
-    for (theme, warning) in [
-        ("base16-ocean.dark", Color::Rgb(0xd2, 0x99, 0x22)),
-        ("base16-eighties.dark", Color::Rgb(0xd2, 0x99, 0x22)),
-        ("base16-mocha.dark", Color::Rgb(0xd2, 0x99, 0x22)),
-        ("Solarized (dark)", Color::Rgb(0xd2, 0x99, 0x22)),
-        ("InspiredGitHub", Color::Rgb(0x9a, 0x67, 0x00)),
-        ("base16-ocean.light", Color::Rgb(0x9a, 0x67, 0x00)),
-        ("Solarized (light)", Color::Rgb(0x9a, 0x67, 0x00)),
-    ] {
+    // The warning colour of a dark page and of a light one.
+    let dark = Color::Rgb(0xd2, 0x99, 0x22);
+    let light = Color::Rgb(0x9a, 0x67, 0x00);
+    let black = Color::Rgb(0, 0, 0);
+    let white = Color::Rgb(0xff, 0xff, 0xff);
+    for theme in CODE_THEMES {
         let highlighted = highlight::highlight(&code, Some("rust"), theme).unwrap();
         let panel = highlighted.background.unwrap();
+        let is_dark = panel.contrast(white) > panel.contrast(black);
+        let warning = if is_dark { dark } else { light };
         for span in highlighted.lines.iter().flatten() {
             let (background, text) = turned_colors(warning, panel, span.style.fg).unwrap();
             let contrast = text.unwrap().contrast(background).unwrap();
