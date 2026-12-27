@@ -468,7 +468,7 @@ pub(super) fn page_files(
                 parts.retain(|part| is_image_file(part.document));
             }
             let loading = loading(context, settings, adjusted, caps);
-            let workers = pdfs.workers();
+            let workers = pdfs.workers().among_files(!one);
             let loading = match workers.is_empty() {
                 true => loading,
                 false => loading.with_pdf(room, workers),
