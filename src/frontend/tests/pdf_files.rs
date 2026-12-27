@@ -200,10 +200,11 @@ fn a_page_that_fails_among_files_is_told_with_its_file() {
     assert_eq!(ran.err, "kiri: x.pdf: page 1: could not be drawn: no box\n");
 }
 
-/// A script of a fake worker that notes its process in `dir` and answers
-/// nothing.
+/// A script of a fake worker that notes its process in `dir`, as the name of
+/// an empty file, and answers nothing. It may be killed at any moment, and a
+/// file is made with its name or not at all.
 pub(super) fn never_answers(dir: &Path) -> String {
-    format!("echo $$ > '{}'/pid.$$; sleep 100", dir.display())
+    format!(": > '{}'/$$; sleep 100", dir.display())
 }
 
 /// Asserts that every worker that noted its process in `dir` has ended, and
@@ -212,11 +213,8 @@ pub(super) fn never_answers(dir: &Path) -> String {
 pub(super) fn none_lives(dir: &Path) -> usize {
     let mut count = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
-        let pid = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        assert!(
-            !Path::new(&format!("/proc/{}", pid.trim())).exists(),
-            "{pid} lives"
-        );
+        let pid = entry.unwrap().file_name().into_string().unwrap();
+        assert!(!Path::new("/proc").join(&pid).exists(), "{pid} lives");
         count += 1;
     }
     count
