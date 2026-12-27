@@ -162,11 +162,13 @@ impl PagePlace {
     /// stream only a top that is on a page is a place in the pages: on text the
     /// view's ordinary anchor keeps it, as on a page that only stands in, where
     /// a jump such as `G` came before the pages there were laid out.
-    fn of(layout: &Layout) -> Option<Self> {
+    fn of(layout: &Layout, went: Option<Went>) -> Option<Self> {
         let row = Self::on_row(layout)?;
         // At a page's top the place is that page, also where the view is at
-        // the end: only `G` and `End` mean the end there.
-        let at_a_top = matches!(row.anchor, Anchor::At { lines: 0, .. });
+        // the end: only `G` and `End` mean the end there, and a move to a file
+        // that stopped there, whose file the page's top would leave below.
+        let stopped = went.is_some_and(|went| went.top == Some(row.top));
+        let at_a_top = !stopped && matches!(row.anchor, Anchor::At { lines: 0, .. });
         Some(match layout.view.at_end() && !at_a_top {
             true => Self::end(row.top),
             false => row,
@@ -379,7 +381,7 @@ impl DocumentState {
             held.get(edition)
                 .is_some_and(|page| page.stays_in(layout.view))
         });
-        (kept.cloned()).or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
+        (kept.cloned()).or_else(|| Some(Held::new(edition, PagePlace::of(layout, self.went)?)))
     }
 
     /// Takes the reader to the top of the page `at` of those that `layout`

@@ -223,6 +223,26 @@ fn script(case: &Case, count: usize, landed: Option<usize>) -> Script {
     // A key after one that ends the layout is dropped with it, so a zoom in
     // the read of an earlier one is none, and the settled reads leave it out.
     let mut zoomed = false;
+    // A window of another size and a zoom made in one read reach another zoom
+    // than made in two, so the settled runs keep such a read whole.
+    let joined = |at: usize| {
+        let apart =
+            |&(change, together): &(Change, bool)| !together || matches!(change, Change::Wait);
+        let changes = &case.changes;
+        if at == 0 || at >= changes.len() || apart(&changes[at]) || landed == Some(at) {
+            return false;
+        }
+        let from = changes[..at].iter().rposition(apart).unwrap_or(0);
+        let to = (changes[at..].iter().position(apart)).map_or(changes.len(), |to| at + to);
+        let read = &changes[from..to];
+        let resizes = read
+            .iter()
+            .any(|(change, _)| matches!(change, Change::Resize(..)));
+        let zooms = read.iter().any(|(change, _)| {
+            matches!(change, Change::Larger | Change::Smaller | Change::Natural)
+        });
+        resizes && zooms
+    };
     for (at, &(change, together)) in case.changes.iter().enumerate() {
         let dropped = together && zoomed && !change.keys().is_empty();
         zoomed = (together && zoomed) || !change.keys().is_empty();
@@ -238,13 +258,13 @@ fn script(case: &Case, count: usize, landed: Option<usize>) -> Script {
             zoomed = false;
             continue;
         }
-        if landed.is_some() || !together {
+        if (landed.is_some() && !joined(at)) || !together {
             script.read(b"");
         }
         if !dropped {
             script.change(change);
         }
-        if landed.is_some() {
+        if landed.is_some() && !joined(at + 1) {
             settle(&mut script);
         }
     }
@@ -472,6 +492,32 @@ fn next_file_stays_landed_through_a_resize_and_a_key_that_does_nothing() {
             Jump::NextFile(3),
             changes.map(|change| (change, false)).to_vec(),
         )
+    };
+    assert_eq!(differs(&case), None);
+}
+
+#[test]
+fn a_move_to_a_short_last_file_stays_at_the_end_through_a_zoom_from_a_pages_top() {
+    let pages = [PORTRAIT, (849.0, 600.0), SHORT].repeat(4);
+    let case = Case {
+        middle: vec![Shape::Pdf(pages)],
+        first: 40,
+        before_target: 30,
+        short: true,
+        before: Some(Change::Resize(54, 14)),
+        ..stream_of_four(Jump::NextFile(2), vec![(Change::Smaller, true)])
+    };
+    assert_eq!(differs(&case), None);
+}
+
+#[test]
+fn a_window_and_a_zoom_of_one_read_reach_one_zoom_in_the_runs_that_settle() {
+    let changes = vec![(Change::Resize(40, 20), false), (Change::Smaller, true)];
+    let case = Case {
+        middle: Vec::new(),
+        first: 5,
+        short: true,
+        ..stream_of_four(Jump::NextFile(1), changes)
     };
     assert_eq!(differs(&case), None);
 }
