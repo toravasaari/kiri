@@ -86,8 +86,10 @@ pub struct Theme {
     /// Whether this is kiri's built-in theme rather than one the user
     /// chose, so that kiri may adjust its colours to the terminal's.
     pub built_in: bool,
-    /// A box of background colour around code blocks, with one cell and one
-    /// line of padding. Without it, code starts at the margin.
+    /// A box around code blocks: the code theme's background with one cell
+    /// and one line of padding, or where there is no background a frame, or
+    /// a plain indent in a block too narrow for one. Without it, code starts
+    /// at the margin.
     pub code_padding: bool,
     /// Code block colour themes by background, from `CODE_THEMES`.
     pub code_theme_dark: String,
