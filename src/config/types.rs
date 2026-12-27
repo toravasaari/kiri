@@ -266,6 +266,7 @@ impl Named for HiddenCharacters {
 impl Named for Bidi {
     const ALL: &'static [Self] = &[Self::On, Self::Off];
     const NAMES: &'static [&'static str] = &["on", "off"];
+    const ALIASES: &'static [(&'static str, Self)] = &[("1", Self::On), ("0", Self::Off)];
 }
 
 impl Named for Wide {

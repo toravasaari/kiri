@@ -1611,12 +1611,20 @@ fn kiri_bidi_chooses_whether_direction_controls_turn_text() {
     check_variable(
         |choices| &choices.bidi,
         "KIRI_BIDI",
-        &[("on", Bidi::On), ("off", Bidi::Off)],
+        &[
+            ("on", Bidi::On),
+            ("off", Bidi::Off),
+            ("1", Bidi::On),
+            ("0", Bidi::Off),
+        ],
         Config {
             bidi: Some(Bidi::Off),
             ..Config::default()
         },
-        ("never", "KIRI_BIDI: `never` is not on or off; left out"),
+        (
+            "never",
+            "KIRI_BIDI: `never` is not on, off, 1 or 0; left out",
+        ),
     );
 }
 

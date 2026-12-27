@@ -1298,7 +1298,7 @@ links = "all"
 | `KIRI_DIAGRAMS` | Diagrams drawn or shown as code; see [Diagrams](diagrams.md) |
 | `KIRI_RENDER_ERRORS` | Where kiri shows why a diagram was not drawn; see [Render errors](#render-errors) |
 | `KIRI_HIDDEN_CHARACTERS` | How hidden characters show, `mark` or `keep`; see [Hidden characters](#hidden-characters) |
-| `KIRI_BIDI` | Whether direction controls turn the text, `on` or `off`; see [Bidi](#bidi) |
+| `KIRI_BIDI` | Whether direction controls turn the text, `on` or `off`, `1` or `0`; see [Bidi](#bidi) |
 | `NO_COLOR` | No colours, when set and not empty; see [no-color.org](https://no-color.org) |
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |
