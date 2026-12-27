@@ -79,7 +79,7 @@ fn a_javascript_line_that_turns_is_highlighted_from_the_control_on() {
     );
     let below = all_texts(JAVASCRIPT, &inputs);
     assert!(
-        below.contains(&"⚠ line 2: characters that turn the text".to_owned()),
+        below.contains(&"⚠ line 2: direction controls reorder the text".to_owned()),
         "{below:?}"
     );
 }
@@ -96,7 +96,7 @@ fn each_pair_of_the_two_settings_draws_code_its_own_way() {
             .collect();
         (texts, marked)
     };
-    let turning = "⚠ line 1: characters that turn the text\n⚠ line 1: 1 hidden character";
+    let turning = "⚠ line 1: direction controls reorder the text\n⚠ line 1: 1 hidden character";
     let owned = |texts: &[&str]| -> Vec<String> { texts.iter().map(|&t| t.to_owned()).collect() };
     assert_eq!(
         of((Mark, On)),
@@ -707,7 +707,7 @@ fn front_matter_drawn_as_code_has_the_message_of_a_code_block() {
     let mut inputs = inputs(kitty(80));
     inputs.front_matter = crate::typeset::inputs::FrontMatterStyle::Code;
     let texts = all_texts("---\na: b\nc: d\u{202E}e\n---\n", &inputs);
-    let message = "⚠ line 2: characters that turn the text".to_owned();
+    let message = "⚠ line 2: direction controls reorder the text".to_owned();
     assert!(texts.contains(&message), "{texts:?}");
 }
 

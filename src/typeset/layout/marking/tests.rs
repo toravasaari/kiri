@@ -52,7 +52,7 @@ fn code_that_turns_or_hides_is_highlighted_with_a_message_below_the_block() {
         let lines = layout(&parse(&fenced(language)), &inputs);
         let mut want = vec![
             "let a = \"\u{202E}b▯c\u{202C}\";▯",
-            "⚠ line 1: characters that turn the text",
+            "⚠ line 1: direction controls reorder the text",
             "⚠ line 1: 3 hidden characters",
         ];
         if !whole.is_empty() {
@@ -85,7 +85,7 @@ fn each_pair_of_the_two_settings_shows_code_its_own_way() {
         texts(&layout(&parse(&fenced("")), &inputs))
     };
     let messages = [
-        "⚠ line 1: characters that turn the text",
+        "⚠ line 1: direction controls reorder the text",
         "⚠ line 1: 3 hidden characters",
     ];
     let with = |code: &'static str| [&[code], &messages[..]].concat();
@@ -150,7 +150,7 @@ fn a_long_block_with_marks_on_every_other_line_has_one_line_of_each_kind_below_i
     assert_eq!(
         messages,
         [
-            "⚠ lines 1, 3, 5, 7, 9 and 695 more: characters that turn the text",
+            "⚠ lines 1, 3, 5, 7, 9 and 695 more: direction controls reorder the text",
             "⚠ lines 1, 3, 5, 7, 9 and 695 more: 700 hidden characters"
         ]
     );
@@ -215,7 +215,7 @@ fn output_without_styling_is_the_same_bytes_whatever_the_settings() {
 
 #[test]
 fn the_message_below_a_whole_file_starts_and_wraps_where_its_code_does() {
-    let notice = "⚠ line 1: characters that turn the text";
+    let notice = "⚠ line 1: direction controls reorder the text";
     // A line of code as wide as the message, so that both wrap alike.
     let code = format!("\u{202E}{}\n", "a".repeat(notice.chars().count()));
     for color in [false, true] {
@@ -513,7 +513,7 @@ fn front_matter_shown_as_code_has_the_message_of_a_code_block() {
             "yaml",
             "a: b",
             "c: d▯\u{202E}e",
-            "⚠ line 2: characters that turn the text",
+            "⚠ line 2: direction controls reorder the text",
             "⚠ line 2: 1 hidden character"
         ]
     );

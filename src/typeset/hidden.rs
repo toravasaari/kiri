@@ -199,7 +199,7 @@ pub fn notices(lines: impl IntoIterator<Item = (usize, Marks)>) -> Vec<String> {
     let mut notices = Vec::new();
     if !turning.is_empty() {
         let label = line_label(&turning);
-        notices.push(format!("⚠ {label}: characters that turn the text"));
+        notices.push(format!("⚠ {label}: direction controls reorder the text"));
     }
     if !hiding.is_empty() {
         let label = line_label(&hiding);
@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(
             notices(lines),
             [
-                "⚠ lines 3-7, 9: characters that turn the text",
+                "⚠ lines 3-7, 9: direction controls reorder the text",
                 "⚠ lines 3, 5: 16 hidden characters"
             ]
         );
@@ -992,7 +992,7 @@ mod tests {
     fn a_single_line_and_a_single_character_are_singular() {
         assert_eq!(
             notices([(3, line_marks("a\u{202E}b"))]),
-            ["⚠ line 3: characters that turn the text"]
+            ["⚠ line 3: direction controls reorder the text"]
         );
         assert_eq!(
             notices([(2, line_marks("a\u{200B}"))]),
@@ -1011,7 +1011,7 @@ mod tests {
         assert!(notices([(1, line_marks("plain"))]).is_empty());
         assert_eq!(
             notices([(1, line_marks("a\u{202C}"))]),
-            ["⚠ line 1: characters that turn the text"]
+            ["⚠ line 1: direction controls reorder the text"]
         );
     }
 

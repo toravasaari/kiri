@@ -140,7 +140,7 @@ fn the_notices_follow_the_marks_and_the_start_of_a_file() {
         Some(marking) => marking.notices(code, starts),
         None => Vec::new(),
     };
-    let turning = "⚠ line 2: characters that turn the text";
+    let turning = "⚠ line 2: direction controls reorder the text";
     for bidi in [On, Off] {
         assert_eq!(
             of(Mark, bidi, true),

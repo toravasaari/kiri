@@ -155,7 +155,7 @@ const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
 ```
 
 Below each block, a line names each kind of character with its line number,
-such as `⚠ line 2: characters that turn the text`. With `--bidi off`, the
+such as `⚠ line 2: direction controls reorder the text`. With `--bidi off`, the
 direction controls are drawn as marks and turn nothing. With
 `--hidden-characters keep`, nothing is marked and no line is shown below the
 block, and the characters are written as they are.
