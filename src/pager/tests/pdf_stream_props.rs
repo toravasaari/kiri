@@ -314,8 +314,7 @@ impl Model<'_> {
         // come first.
         let found = (0..=self.last_top(&lines))
             .filter_map(|top| {
-                self.top = top;
-                let rule = self.screen();
+                let rule = Self::screen_at(&lines, top);
                 let exact = (seen.iter().zip(&rule))
                     .filter(|(seen, rule)| seen.as_deref() == Some(rule.as_str()))
                     .count();
@@ -328,8 +327,12 @@ impl Model<'_> {
 
     /// The top two rows of the screen, as [`Model::seen`] reads them.
     fn screen(&self) -> [String; 2] {
-        let lines = self.lines();
-        [0, 1].map(|row| match lines.kinds.get(self.top + row) {
+        Self::screen_at(&self.lines(), self.top)
+    }
+
+    /// The top two rows of a screen of `lines` with the top `top`.
+    fn screen_at(lines: &Lines, top: usize) -> [String; 2] {
+        [0, 1].map(|row| match lines.kinds.get(top + row) {
             Some(Kind::Page {
                 reason: Some(words),
                 ..
