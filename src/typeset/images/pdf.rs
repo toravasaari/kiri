@@ -34,6 +34,7 @@ use skrifa::Font;
 
 use super::bookmarks::Bookmarks;
 use super::page_links::PageLink;
+use super::page_text::{MOST_CHARS, PageText};
 use super::size::drawn_height;
 use crate::base::lock::lock;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
@@ -41,6 +42,7 @@ use crate::typeset::fonts::{FaceData, Fonts, Region};
 mod destinations;
 mod links;
 mod outline;
+mod page_text;
 mod text;
 
 use destinations::Destinations;
@@ -165,6 +167,17 @@ impl Pdf {
     /// panic. There must be such a page.
     pub(crate) fn links(&self, index: usize) -> Vec<PageLink> {
         links::links(&self.pdf, &self.pdf.pages()[index], &self.destinations)
+    }
+
+    /// The text of page `index`, the first being 0, with where on the page
+    /// as [`Pdf::draw`] draws it each character is. There must be such a
+    /// page. hayro may panic.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the worker is to send it to the pager")
+    )]
+    pub(crate) fn text(&self, index: usize) -> PageText {
+        page_text::read(&self.pdf.pages()[index], &self.settings, MOST_CHARS)
     }
 
     /// Reads entries of the outline into `read`, from the one numbered

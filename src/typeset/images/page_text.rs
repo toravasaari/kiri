@@ -10,9 +10,13 @@ use std::ops::Range;
 
 use crate::typeset::images::page_links::Piece;
 
-/// The most characters of a page that are kept, spaces and line breaks
-/// included.
+/// The most characters of the glyphs of a page that are read. The text of a
+/// page, with the spaces and line breaks it adds, has at most
+/// [`MOST_TEXT`].
 pub const MOST_CHARS: usize = 100_000;
+
+/// The most characters of a page's text.
+pub const MOST_TEXT: usize = 3 * MOST_CHARS;
 
 /// The text of a page. The lines are in the order the file draws them, each
 /// ended by a line break.
