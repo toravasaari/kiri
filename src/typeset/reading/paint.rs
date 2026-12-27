@@ -4,6 +4,8 @@
 //!
 //! What is not drawn stays transparent, so the page shows through.
 
+use std::ops::Range;
+
 use image::RgbaImage;
 use resvg::tiny_skia::{
     self, BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap,
@@ -101,10 +103,40 @@ impl<'a> Canvas<'a> {
         chip: Option<Brush>,
         marks: &[TextMark],
     ) {
+        // The ranges that have no bytes on a line the canvas reaches get no
+        // boxes: a band of a long paragraph does not look up all of them.
+        let height = self.pixmap.height() as f32;
+        let shown = if paragraph.code().is_empty()
+            && paragraph.backgrounds().is_empty()
+            && marks.is_empty()
+        {
+            Vec::new()
+        } else {
+            paragraph.bytes_on_canvas(y, height)
+        };
+        self.draw_marked(paragraph, x, y, chip, marks, &shown);
+    }
+
+    /// `text_marked`, with the bytes that have a line on the canvas given as
+    /// `shown`; the ranges outside them get no boxes. A test gives every byte,
+    /// to draw without the skip.
+    fn draw_marked(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        chip: Option<Brush>,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if let Some(chip) = chip {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for range in paragraph.code() {
+            for range in paragraph
+                .code()
+                .iter()
+                .filter(|range| touches(shown, range))
+            {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
                     let pad = CHIP_PAD * size;
@@ -123,7 +155,10 @@ impl<'a> Canvas<'a> {
         if !backgrounds.is_empty() {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for (range, background) in backgrounds {
+            for (range, background) in backgrounds
+                .iter()
+                .filter(|(range, _)| touches(shown, range))
+            {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
                     self.rect(
@@ -137,21 +172,28 @@ impl<'a> Canvas<'a> {
             }
         }
         self.glyphs_over(paragraph, x, y, None);
-        self.marks(paragraph, x, y, marks);
+        self.marks(paragraph, x, y, marks, shown);
     }
 
     /// Lays `marks` over the text drawn at (`x`, `y`): a box of its
     /// background colour on each line a mark covers, and the glyphs in the
     /// boxes drawn again in their foreground colour. Marks of one colour
     /// share one mask and one pass over the glyphs.
-    fn marks(&mut self, paragraph: &Paragraph, x: f32, y: f32, marks: &[TextMark]) {
+    fn marks(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if marks.is_empty() {
             return;
         }
         let lines = paragraph.lines();
         // The boxes first, so that no glyph pass is covered by another's.
         let mut groups: Vec<(Option<Brush>, Vec<Rect>)> = Vec::new();
-        for mark in marks {
+        for mark in marks.iter().filter(|mark| touches(shown, &mark.range)) {
             let at = match groups
                 .iter()
                 .position(|(foreground, _)| *foreground == mark.foreground)
@@ -828,6 +870,15 @@ fn clusters_after<'a, B: parley::Brush>(
         passed += cluster.glyphs().count();
     }
     clusters
+}
+
+/// Whether `range` has a byte in one of the `spans`, which are sorted and
+/// disjoint, as `bytes_on_canvas` gives them.
+fn touches(spans: &[Range<usize>], range: &Range<usize>) -> bool {
+    let at = spans.partition_point(|span| span.end <= range.start);
+    spans
+        .get(at)
+        .is_some_and(|span| span.start < range.end && range.start < range.end)
 }
 
 #[cfg(test)]

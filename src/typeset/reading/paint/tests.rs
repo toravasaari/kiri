@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::*;
 use crate::typeset::color::Underline;
 use crate::typeset::reading::Fonts;
-use crate::typeset::reading::text::{Look, Run, Script, lay_out};
+use crate::typeset::reading::text::{Look, Run, Script, boxes_run, lay_out};
 
 const INK: Brush = [0x20, 0xc0, 0x40];
 const CHIP: Brush = [0x40, 0x40, 0xa0];
@@ -907,4 +907,126 @@ fn rectangles_fill_their_pixels() {
     assert_eq!(image.get_pixel(2, 3).0, [INK[0], INK[1], INK[2], 255]);
     assert_eq!(image.get_pixel(2, 4).0, [0; 4]);
     assert_eq!(count(&image, INK), 4);
+}
+
+/// A long paragraph of `groups` groups: a background, inline code, plain
+/// text, a subscript on a background, and right-to-left text on a
+/// background; each mark covers the first background of a group. Before the
+/// groups, three backgrounds of their own: a left-to-right one and a
+/// right-to-left one, each over several lines and more than a band high, and
+/// one with a hard line break in it. A mark covers the whole of the first
+/// of them, which overlaps the marks of its own start, and one covers the
+/// break.
+fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
+    let mut runs = vec![
+        Run {
+            background: Some([250, 210, 150]),
+            ..Run::new(&"lang ".repeat(60))
+        },
+        Run {
+            background: Some([150, 210, 250]),
+            ..Run::new(&"שלום ".repeat(40))
+        },
+        Run {
+            background: Some([210, 250, 150]),
+            ..Run::new("split\nline ")
+        },
+    ];
+    for _ in 0..groups {
+        runs.push(Run {
+            background: Some([240, 230, 120]),
+            ..Run::new("sana ")
+        });
+        runs.push(Run {
+            code: true,
+            ..Run::new("make ")
+        });
+        runs.push(Run::new("check "));
+        runs.push(Run {
+            background: Some([120, 230, 240]),
+            script: Some(Script {
+                size: 0.7,
+                drop: 0.3,
+            }),
+            ..Run::new("2 ")
+        });
+        runs.push(Run {
+            background: Some([240, 180, 200]),
+            ..Run::new("שלום ")
+        });
+    }
+    let paragraph = lay_out(&Fonts::fixture(), &runs, &LOOK, 400.0);
+    let mut marks: Vec<TextMark> = (0..paragraph.backgrounds().len())
+        .map(|at| {
+            let start = paragraph.backgrounds()[at].0.start;
+            TextMark {
+                range: start..start + 4,
+                foreground: Some([0, 200, 0]),
+                background: Some([200, 0, 200]),
+            }
+        })
+        .collect();
+    let (long, broken) = (
+        paragraph.backgrounds()[0].0.clone(),
+        paragraph.backgrounds()[2].0.clone(),
+    );
+    marks.push(TextMark {
+        range: long.start + 5..long.end - 5,
+        foreground: None,
+        background: Some([200, 0, 200]),
+    });
+    marks.push(TextMark {
+        range: broken.start + 2..broken.start + 8,
+        foreground: Some([0, 200, 0]),
+        background: None,
+    });
+    (paragraph, marks)
+}
+
+#[test]
+fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range() {
+    bands_match_drawing_every_range(120, 7);
+}
+
+/// Each band of the paragraph, at every `step` rows, drawn as the painter
+/// draws it and drawn with every range looked up, differs in no pixel.
+fn bands_match_drawing_every_range(groups: usize, step: usize) {
+    let (paragraph, marks) = long_marked(groups);
+    let height = paragraph.height().ceil() as u32 + 40;
+    let band = |top: u32, every: bool| {
+        let mut glyphs = GlyphCache::default();
+        let mut canvas = Canvas::new(420, 30, &mut glyphs);
+        let y = 4.0 - top as f32;
+        if every {
+            let all = std::slice::from_ref(&(0..usize::MAX));
+            canvas.draw_marked(&paragraph, 4.0, y, Some(CHIP), &marks, all);
+        } else {
+            canvas.text_marked(&paragraph, 4.0, y, Some(CHIP), &marks);
+        }
+        canvas.into_image()
+    };
+    for top in (0..height.saturating_sub(30)).step_by(step) {
+        let (skipped, every) = (band(top, false), band(top, true));
+        let differ = (skipped.pixels().zip(every.pixels()))
+            .filter(|(a, b)| a.0 != b.0)
+            .count();
+        assert_eq!(differ, 0, "{differ} pixels of the band at row {top} differ");
+    }
+}
+
+#[test]
+fn drawing_one_band_looks_up_the_boxes_of_the_ranges_on_it_only() {
+    let (paragraph, marks) = long_marked(120);
+    let ranges = paragraph.backgrounds().len() + paragraph.code().len() + marks.len();
+    let middle = paragraph.height() / 2.0;
+    let mut glyphs = GlyphCache::default();
+    let mut canvas = Canvas::new(420, 30, &mut glyphs);
+    let before = boxes_run();
+    canvas.text_marked(&paragraph, 4.0, 4.0 - middle, Some(CHIP), &marks);
+    let found = boxes_run() - before;
+    // A band of 30 rows reaches about three lines of 120 ranges of each kind.
+    assert!(
+        found < ranges / 10,
+        "{found} boxes looked up for a band of {ranges} ranges"
+    );
 }

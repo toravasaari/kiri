@@ -832,6 +832,47 @@ impl Paragraph {
         found
     }
 
+    /// The bytes of the text on the lines that reach a canvas `height` high
+    /// with the paragraph's top at `y`, with the line before and after each,
+    /// as sorted disjoint ranges. A range with a box on the canvas has a byte
+    /// in one of them.
+    pub fn bytes_on_canvas(&self, y: f32, height: f32) -> Vec<Range<usize>> {
+        // A line reaches the canvas as `glyphs_over` decides it, with a font
+        // size of room past its boxes.
+        let reach = self.look.size;
+        let mut lines: Vec<(bool, Range<usize>)> = Vec::new();
+        for piece in &self.pieces {
+            for line in piece.layout.lines() {
+                let metrics = line.metrics();
+                let top = y + piece.top;
+                let reaches = top + metrics.block_max_coord + reach >= 0.0
+                    && top + metrics.block_min_coord - reach <= height;
+                let text = line.text_range();
+                lines.push((reaches, piece.start + text.start..piece.start + text.end));
+            }
+        }
+        let mut spans: Vec<Range<usize>> = Vec::new();
+        for (at, (_, bytes)) in lines.iter().enumerate() {
+            let near = lines[at.saturating_sub(1)..(at + 2).min(lines.len())]
+                .iter()
+                .any(|(reaches, _)| *reaches);
+            if near && bytes.start < bytes.end {
+                spans.push(bytes.clone());
+            }
+        }
+        // The lines are in the order of the text, but the spans are sorted and
+        // joined here so that the drawing may rely on it.
+        spans.sort_by_key(|span| span.start);
+        let mut joined: Vec<Range<usize>> = Vec::new();
+        for span in spans {
+            match joined.last_mut() {
+                Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+                _ => joined.push(span),
+            }
+        }
+        joined
+    }
+
     /// The parts of lines that the text in `range` covers.
     pub fn boxes(&self, range: Range<usize>) -> Vec<RangeBox> {
         #[cfg(test)]
