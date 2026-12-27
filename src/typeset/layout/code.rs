@@ -59,6 +59,10 @@ pub(super) enum CodeBox {
 /// padding inside each and two cells of code.
 const FRAME_MIN_CELLS: usize = 6;
 
+/// The cells a frame takes from a line, both sides together: a rule and a
+/// cell of padding on each.
+const FRAME_CELLS: usize = 4;
+
 /// The code block whose stretches the pen is laying out, between its first
 /// stretch and its last.
 #[derive(Default)]
@@ -164,7 +168,7 @@ impl Layout<'_> {
             CodeBox::Bare => 0,
             CodeBox::Coloured => 2,
             CodeBox::Indented => self.look.cells.plain_code_indent,
-            CodeBox::Frame => 4,
+            CodeBox::Frame => FRAME_CELLS,
         }
     }
 
@@ -303,25 +307,25 @@ impl Layout<'_> {
                 push(&mut spans, " ─╮", &border);
                 Line::new(spans)
             }
-            _ => border_line(&[width - 4], ["╭", "", "╮"], &border),
+            _ => border_line(&[width - FRAME_CELLS], ["╭", "", "╮"], &border),
         }
     }
 
     /// The bottom line of a frame `width` cells wide.
     fn frame_bottom(&self, width: usize) -> Line {
-        border_line(&[width - 4], ["╰", "", "╯"], &self.frame_border())
+        border_line(&[width - FRAME_CELLS], ["╰", "", "╯"], &self.frame_border())
     }
 
     /// A row of code of a frame `width` cells wide: `content` between the
     /// two sides, with a cell of padding inside each.
     fn frame_row(&self, content: Vec<Span>, width: usize) -> Line {
         let border = self.frame_border();
-        let used = wrap::width(&content);
         let mut spans = vec![Span::new("│ ", border.clone())];
         spans.extend(content);
-        push(
+        // Up to the right side, which takes half of the frame's cells.
+        wrap::fill(
             &mut spans,
-            &" ".repeat(width.saturating_sub(used + 4)),
+            width.saturating_sub(FRAME_CELLS / 2),
             &Style::default(),
         );
         push(&mut spans, " │", &border);
@@ -685,14 +689,9 @@ fn padded_line(content: Vec<Span>, width: usize, background: Option<Color>) -> L
         bg: background,
         ..Style::default()
     };
-    let used = wrap::width(&content);
     let mut spans = vec![Span::new(" ", background_style.clone())];
     spans.extend(content);
-    push(
-        &mut spans,
-        &" ".repeat(width.saturating_sub(used + 1)),
-        &background_style,
-    );
+    wrap::fill(&mut spans, width, &background_style);
     Line::new(spans)
 }
 
