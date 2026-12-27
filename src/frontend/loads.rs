@@ -47,13 +47,11 @@ use crate::term::progress::{DELAY, Step, until_over};
 use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
-use crate::typeset::images::HeadingLook;
 use crate::typeset::images::Measured as MeasuredImage;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::size::PageRoom;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
-use crate::typeset::marking::Marking;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
@@ -519,11 +517,8 @@ pub(crate) fn loading<'a>(
             !settings.images.shown(),
             &settings.theme,
             caps,
-        )
-        .map(|look| HeadingLook {
-            marking: Marking::new(settings.hidden_characters, settings.bidi),
-            ..look
-        }),
+            crate::typeset::inputs::marking_for(settings.hidden_characters, settings.bidi, caps),
+        ),
         pdf: None,
     }
 }

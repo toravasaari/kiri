@@ -175,15 +175,27 @@ pub enum Headings {
     Plain,
 }
 
+/// How the characters that turn or hide text are marked with the two settings
+/// on a terminal with `caps`; `None` when they are written as they are, as all
+/// are in output without styling.
+pub fn marking_for(
+    hidden_characters: HiddenCharacters,
+    bidi: Bidi,
+    caps: &Capabilities,
+) -> Option<Marking> {
+    Marking::new(hidden_characters, bidi).filter(|_| caps.styling)
+}
+
 /// How the top-level headings are drawn as images, for `headings` and a
 /// terminal with `caps`, in `theme`'s sizes and colours; `None` when they
-/// are not, as with `no_images`. Which of them have hidden characters to mark
-/// is the caller's to add ([`HeadingLook::marking`]).
+/// are not, as with `no_images`. `marking` is that of [`marking_for`], by which
+/// a heading with marks is told apart.
 pub fn heading_look(
     headings: Headings,
     no_images: bool,
     theme: &Theme,
     caps: &Capabilities,
+    marking: Option<Marking>,
 ) -> Option<HeadingLook> {
     if no_images || !heading_images(headings, caps) {
         return None;
@@ -213,7 +225,7 @@ pub fn heading_look(
     Some(HeadingLook {
         cell,
         levels: [1, 2, 3, 4, 5, 6].map(level),
-        marking: None,
+        marking,
     })
 }
 
@@ -317,7 +329,7 @@ impl Inputs {
     /// How the characters that turn or hide text are marked; `None` when
     /// they are written as they are, as all are in output without styling.
     pub fn marking(&self) -> Option<Marking> {
-        Marking::new(self.hidden_characters, self.bidi).filter(|_| self.caps.styling)
+        marking_for(self.hidden_characters, self.bidi, &self.caps)
     }
 
     /// The room a PDF page is shown in: what the layout, the pager's plan,

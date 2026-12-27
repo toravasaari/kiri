@@ -458,7 +458,13 @@ fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
             ..Inputs::new(caps.clone())
         };
         let looks = Looks {
-            headings: heading_look(inputs.headings, false, &inputs.theme, &caps),
+            headings: heading_look(
+                inputs.headings,
+                false,
+                &inputs.theme,
+                &caps,
+                inputs.marking(),
+            ),
             ..Looks::default()
         };
         let image = Source::Text {

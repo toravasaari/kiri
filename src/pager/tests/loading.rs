@@ -1362,6 +1362,7 @@ fn planned_and_drawn(
             !settings.images.shown(),
             &settings.theme,
             &caps,
+            None,
         ),
     };
     let part = crate::images::Part {

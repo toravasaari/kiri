@@ -116,7 +116,13 @@ impl Derived {
         let adjusted;
         let looks = Looks {
             diagram_base: diagram_look_for(theme, caps, *diagram_panel),
-            headings: crate::typeset::inputs::heading_look(*headings, false, theme, caps),
+            headings: crate::typeset::inputs::heading_look(
+                *headings,
+                false,
+                theme,
+                caps,
+                inputs.marking(),
+            ),
             page: inputs.page_room(),
             fonts: inputs.fonts.clone(),
         };
