@@ -330,8 +330,8 @@ fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
 /// The rows from the first line of `pos` to line `top`, as the heights say,
 /// when a line between them is a stand-in; `None` when none is, or when no
 /// line shows `pos`. The check keeps stand-ins two pages from the window, so
-/// only a jump past the near pages (none in a PDF yet, but a link or the
-/// contents bar later) puts one there.
+/// only a jump past the near pages, before the layout that lays them out as
+/// their rows, puts one there.
 fn rows_between(lines: &[Line], view: &View, map: &Map, pos: &Pos) -> Option<isize> {
     let top = view.top();
     let at = map.line_of(pos)?;
