@@ -137,7 +137,7 @@ fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) 
         .flat_map(|(link, number)| {
             let drawn = Rc::new(DrawnLink {
                 target: link.target.clone(),
-                place: place(link, points, size, cell),
+                place: place(&link.pieces, points, size, cell),
             });
             (link.pieces.iter())
                 .flat_map(move |piece| piece_claims(piece, points, size, cell))
@@ -196,10 +196,10 @@ fn link_frames(
         .collect()
 }
 
-/// Where `link` is on the picture of `size` of a page of `points`, on cells of
-/// `cell` pixels, with the cells that the box round it touches.
-fn place(link: &PageLink, points: (f64, f64), size: Size, cell: (u16, u16)) -> LinkPlace {
-    let pieces: Vec<_> = (link.pieces.iter())
+/// Where `pieces` are on the picture of `size` of a page of `points`, on cells
+/// of `cell` pixels, with the cells that the box round them touches.
+fn place(pieces: &[Piece], points: (f64, f64), size: Size, cell: (u16, u16)) -> LinkPlace {
+    let pieces: Vec<_> = (pieces.iter())
         .map(|piece| whole_pixels(piece, points, size))
         .collect();
     let (across, down) = LINK_BOX_REACH;
