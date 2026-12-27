@@ -37,8 +37,8 @@
 //! other pages is asked once more of a new worker, once in all.
 //!
 //! No new worker starts once a request was told that the file changed, nor
-//! once the requests whose worker ended, counted by what they asked for
-//! (`Ends`), reach `MOST_ENDED` and one more for each `PAGES_PER_END` pages
+//! once the opens, pages and outline slices whose worker ended (`Ends`) reach,
+//! all together, `MOST_ENDED` and one more for each `PAGES_PER_END` pages
 //! drawn: a hostile document cannot keep kiri starting workers. Each request
 //! is then told at once, until a reload starts the counts again; a worker
 //! that lives still answers a change of the file itself.
