@@ -292,9 +292,13 @@ impl View {
     }
 
     /// Waits for `need`, which a layout before this one waited for, when the
-    /// view is not whole: the places it names are the same in this layout.
+    /// view is not whole: the places it names are the same in this layout. A
+    /// whole layout has the end, which the view goes to at once.
     pub(crate) fn carry(&mut self, need: Need) {
-        self.wish(need);
+        match need {
+            Need::End if self.whole => self.top = self.last_top(),
+            need => self.wish(need),
+        }
     }
 
     /// Forgets what the view waits for: it came where it wanted.

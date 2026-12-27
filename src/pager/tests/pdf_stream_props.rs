@@ -536,6 +536,22 @@ fn a_failed_page_of_a_second_file_stays_a_reason_through_a_narrower_window() {
 }
 
 #[test]
+fn g_comes_to_the_end_when_the_layout_after_it_is_whole() {
+    // A case the property once failed on: the layout that reading mode had
+    // was not whole, `G` waited for the end, and the next layout, made for
+    // the pages that stood in, was whole and let the wait go.
+    let pages = [PORTRAIT, LANDSCAPE, SHORT].repeat(4);
+    let ends = [PORTRAIT; 3];
+    let files = [
+        words("a", 200),
+        pdf("b", &pages),
+        pdf("c", &ends),
+        pdf("d", &ends),
+    ];
+    assert_eq!(differs(&files, true, &[], &[Event::Last]), None);
+}
+
+#[test]
 fn g_comes_to_the_very_end_of_a_stream_through_pages_that_stand_in() {
     // A case the property once failed on: the last stand-in is taller than
     // the room above the two empty rows, and `G` stopped two rows short.
