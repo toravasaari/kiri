@@ -470,8 +470,10 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     }
     // A wait that ended may have left the view on a page that stands in, as a
     // `G` past laid-out text does: it is laid out before it is drawn.
-    if pager.layout.view.need().is_none() && far_pages::reaches_stand_in(pager.layout) {
-        return loaded(pager);
+    if pager.layout.view.need().is_none()
+        && let Some(effects) = lay_far_pages(pager)
+    {
+        return effects;
     }
     pager.state.settle_bar(pager.layout);
     let frame = Rc::new(pager.layout.frame(pager.state, now));
@@ -808,6 +810,12 @@ fn replaced(pager: &mut Pager, files: &[Replaced]) -> Vec<Effect> {
     effects
 }
 
+/// If the view came near a far page of a PDF, which is only stand-in lines, a
+/// layout that has the pages near it as their rows, as at an arrival.
+fn lay_far_pages(pager: &mut Pager) -> Option<Vec<Effect>> {
+    far_pages::reaches_stand_in(pager.layout).then(|| loaded(pager))
+}
+
 /// The last turn: if the window changed size the layout ends, and
 /// otherwise the frame is drawn, if it differs from the one shown or has
 /// bands.
@@ -832,10 +840,8 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     }
-    // The view came near a far page of a PDF, which is only stand-in lines:
-    // a layout that has the pages near it as their rows, as at an arrival.
-    if far_pages::reaches_stand_in(pager.layout) {
-        return loaded(pager);
+    if let Some(effects) = lay_far_pages(pager) {
+        return effects;
     }
     let now = pager.now;
     pager.state.settle_bar(pager.layout);
