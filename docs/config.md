@@ -740,9 +740,10 @@ are in it.
 
 For a PDF the bar lists its bookmarks, and marks the last one at or before the
 page the status line shows, or the one you jumped to until you move. The
-bookmarks that the PDF keeps closed start folded. A PDF without bookmarks has
-no bar. A long list comes a part at a time while the bar shows,
-with `…` as its last row until it is whole. If the bookmarks take long to read,
+bookmarks that the PDF keeps closed start folded. A PDF without bookmarks that
+is the only file has no bar. A long list comes a part at a time while the bar
+shows, with `…` after the last row of a PDF's bookmarks until they are all
+there. If the bookmarks take long to read,
 `auto` leaves the bar closed, and `T` or `t` opens it when some of them are
 read; `T` again takes that back.
 
@@ -934,12 +935,12 @@ is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
 scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 
-On a PDF `v` zooms once so that one page fills the window and puts it at the
-top, and the status line shows the zoom it came to, which may be under 50 % or
+On a PDF shown alone `v` zooms once so that one page fills the window and puts
+it at the top, and the status line shows the zoom it came to, which may be under 50 % or
 over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
 `z` works.
 
-On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
+On a PDF shown alone Space and `b` stop at the tops of the pages, taking a window at a time
 through a page taller than the window, and `PgDn` and `PgUp` move a window.
 The top of a last page that fits in the window is as far as the view goes: `G`
 and `End` put it at the top of the window.

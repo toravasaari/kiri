@@ -27,11 +27,12 @@
 //! never selected, the keys skip it, a click on it does nothing, and it counts
 //! in the scroll bar and the scrolling. The same holds for a row `…`: each file
 //! whose contents are only partly read has one right after its last listed
-//! entry, before the gap to the next file, and no other file has one. A row has the fold glyph and the text
-//! cut with `…`; a file's name and the empty cells after it are underlined
-//! (`rule` in `rows`) in the colour of the headings. The entry the reader is in
-//! is marked, or, with an entry selected (the bar has the focus), the selection
-//! is in reverse video and the reader's entry in a quiet look.
+//! entry, before the gap to the next file, and no other file has one. A row has
+//! the fold glyph and the text cut with `…`; a file's name and the empty cells
+//! after it are underlined (`rule` in `rows`) in the colour of the headings.
+//! The entry the reader is in is marked, or, with an entry selected (the bar
+//! has the focus), the selection is in reverse video and the reader's entry in
+//! a quiet look.
 //!
 //! The list's first row is kept in `DocumentState::bar` (`BarPlace::first`) and
 //! settled before each frame (`State::settle_bar`, `sidebar::settle`). It moves
@@ -628,11 +629,12 @@ pub(crate) fn settle(
     }
 }
 
-/// The rows of a bar `columns` wide and `rows` tall: one line for each row
-/// of the list (an entry that is listed, or a gap), from the listed row `first` (kept within the list;
-/// [`settle`] says which it is), and blank lines after the last. Every line
-/// is as wide as the bar. With an entry `selected` the bar has the focus: the selection has the mark's look
-/// and the entry the reader is in the quiet one.
+/// The rows of a bar `columns` wide and `rows` tall: one line for each row of
+/// the list (an entry that is listed, or a gap), from the listed row `first`
+/// (kept within the list; [`settle`] says which it is), and blank lines after
+/// the last. Every line is as wide as the bar. With an entry `selected` the bar
+/// has the focus: the selection has the mark's look and the entry the reader is
+/// in the quiet one.
 pub(crate) fn rows(
     contents: &Contents,
     (folds, names): (&Folds, &[String]),

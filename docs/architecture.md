@@ -97,7 +97,7 @@ that cannot be read or shown is reported while the others are still shown. In
 the document model they are `File`s, each a name and a document; an image
 file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
-name. A PDF is a document of one `Block::PdfPage` a page, which the worker
+name. A PDF is a document of one `Block::PdfPage` per page, which the worker
 draws ([PDF pages](pdf.md)). The layout gives each file its header, and marks
 each line with the block it comes from;
 the header has a block of its own. The documents' images load together, each
@@ -378,7 +378,8 @@ The loop gives `Loads` the wanted images in that order after each layout, and
 gives it the order again at each poll, as the view may have moved; `Loads`
 hands the waiting jobs out in it. Say the reader is at the end when a reload
 adds three diagrams: the last one starts first. An image that comes is laid
-out as after a resize, only the files whose images came among several, but the
+out as after a resize, with only the files whose images came when there are
+several, but the
 top line stays the same line, so the view does not move (the pager keeps the
 image aside, as the layout uses the images, and
 puts it in as the next layout starts), and the tint of auto-follow's change

@@ -1,4 +1,4 @@
-//! A page of a PDF shown on its own, at its natural size at the run's zoom.
+//! A page of a PDF, at its natural size at the run's zoom.
 //!
 //! The page's size is known from the worker's open, so its box is sized by
 //! that, and the picture drawn by the worker stands in it when it comes, as

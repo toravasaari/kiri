@@ -210,7 +210,7 @@ the pager stays: it shows the reason in the page's place and starts a new
 worker for the next page.
 
 There is one worker for a document, not one for each page
-([several PDFs](#a-pdf-among-other-files) share a limit). With a new process
+([several PDFs](#a-pdf-among-other-files) share a limit of four live workers). With a new process
 for every page, going through a file took about twice as long. A worker is still
 replaced now and then, once the pixels it has drawn add up to half its memory
 limit, in case hayro leaves something behind in memory. With the default limit
