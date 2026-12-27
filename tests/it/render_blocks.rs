@@ -78,7 +78,7 @@ fn text_margin_narrows_everything_but_headings() {
 }
 
 #[test]
-fn empty_blocks_get_no_separator() {
+fn empty_code_blocks_are_empty_frames_or_no_lines() {
     let plain = Capabilities::plain(WIDTH);
     let theme = fixed_theme();
     // An empty block is an empty frame: its two lines, and no more.
