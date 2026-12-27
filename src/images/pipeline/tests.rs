@@ -810,6 +810,7 @@ fn heading_look() -> HeadingLook {
     HeadingLook {
         cell: (10, 20),
         levels: [level; 6],
+        marking: None,
     }
 }
 

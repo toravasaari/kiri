@@ -38,6 +38,7 @@ fn any_spaces() -> impl Strategy<Value = Spaces> {
         3 => Just(Spaces::Collapse),
         1 => Just(Spaces::Keep),
         1 => Just(Spaces::KeepTogether),
+        1 => Just(Spaces::KeepTogetherToEdges),
     ]
 }
 
@@ -181,6 +182,7 @@ fn sized_span() -> impl Strategy<Value = Span> {
         4 => Just(Spaces::Collapse),
         1 => Just(Spaces::Keep),
         1 => Just(Spaces::KeepTogether),
+        1 => Just(Spaces::KeepTogetherToEdges),
     ];
     let columns = prop_oneof![7 => Just(None), 1 => (1u16..5).prop_map(Some)];
     (

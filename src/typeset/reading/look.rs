@@ -4,7 +4,9 @@
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::layout::CodeColors;
+use crate::typeset::marking::Marking;
 use crate::typeset::model::AlertKind;
+use crate::typeset::reading::marking::MarkedLook;
 use crate::typeset::reading::page::{
     AlertLook, Look as PageLook, MarkColors, Marked, TableStyle as PageTableStyle,
 };
@@ -40,11 +42,13 @@ pub fn font_size(one: &Look, cell_height: u16, zoom: u16) -> f32 {
 
 /// How reading mode draws text in the look `one` on a terminal with `caps`: its
 /// size `size` in pixels (see [`font_size`]), and its colours from the
-/// theme, or from the terminal where the theme leaves them. Tables shade
+/// theme, or from the terminal where the theme leaves them. Hidden characters
+/// are marked as `marking` says. Tables shade
 /// every second body row when `stripes` is set.
 pub fn page_look(
     one: &Look,
     code: &CodeColors,
+    marking: Option<Marking>,
     stripes: bool,
     caps: &Capabilities,
     size: f32,
@@ -118,6 +122,11 @@ pub fn page_look(
     PageLook {
         spacing: one.pixels,
         marked,
+        hidden: MarkedLook {
+            marking,
+            warning: rgb(one.alerts.color(AlertKind::Warning, dark)).filter(|_| caps.color),
+            behind: None,
+        },
         size,
         text,
         headings,

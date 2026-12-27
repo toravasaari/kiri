@@ -86,9 +86,28 @@ fn markdown_source(rows: usize) -> String {
     source + "\nAfter.\n"
 }
 
+/// `source` with characters that turn or hide text in many of its cells:
+/// marks that take cells, also in words that are cut, and turned text.
+fn with_marks(source: &str) -> String {
+    let source = source.replace("name ", "\u{E0041}na\u{202E}me\u{E0041}\u{E0042} ");
+    let source = source.replace(
+        "words to wrap",
+        "\u{2067}\u{E0041}wo\u{E0041}rds\u{2069} to wrap",
+    );
+    let source = source.replace(" 1", " 1\u{FE0F}\u{200D}\u{FE0F}\u{FE0F}");
+    (source.replace("ї", "ї\u{E0041}\u{FE0F}"))
+        .replace("字", "字\u{FE0F}\u{FE0F}<sup>a</sup>\u{FE0F}")
+}
+
 /// The documents of the tests: a CSV and a Markdown table of `rows` rows.
 fn documents(rows: usize) -> Vec<(&'static str, Document)> {
+    let marked = with_marks(&csv_source(rows));
     vec![
+        ("marked csv", csv::parse(&marked, Separator::Comma).unwrap()),
+        (
+            "marked markdown",
+            parse(&with_marks(&markdown_source(rows))),
+        ),
         (
             "csv",
             csv::parse(&csv_source(rows), Separator::Comma).unwrap(),
@@ -237,6 +256,53 @@ fn a_measured_table_has_the_lines_and_the_heights_of_the_whole_one() {
 }
 
 #[test]
+fn a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings() {
+    use crate::typeset::inputs::{Bidi, HiddenCharacters};
+    let marked = |source: String| with_marks(&source).replace("Name", "Na\u{E0041}me\u{202E}");
+    let documents = [
+        (
+            "csv",
+            csv::parse(&marked(csv_source(400)), Separator::Comma).unwrap(),
+        ),
+        // Fitted to all its rows at once, and not.
+        ("markdown", parse(&marked(markdown_source(400)))),
+        ("long markdown", parse(&marked(markdown_source(6000)))),
+    ];
+    for (what, document) in &documents {
+        for hidden_characters in [HiddenCharacters::Mark, HiddenCharacters::Keep] {
+            for bidi in [Bidi::On, Bidi::Off] {
+                for rows in [TableRows::Zebra, TableRows::Lines, TableRows::Indent] {
+                    for width in [100, 33, 24] {
+                        // The longest is laid out twice, as it takes long.
+                        if *what == "long markdown"
+                            && (bidi, rows, width) != (Bidi::Off, TableRows::Lines, 33)
+                        {
+                            continue;
+                        }
+                        let inputs = Inputs {
+                            hidden_characters,
+                            bidi,
+                            ..pager(width, rows)
+                        };
+                        let what =
+                            format!("{what} {hidden_characters:?} {bidi:?} {rows:?} {width}");
+                        let (part, all) = (measured(document, &inputs), whole(document, &inputs));
+                        assert!(!part.measured().is_empty(), "{what}");
+                        assert_eq!(part.len(), all.len(), "{what}");
+                        for (at, (line, eager)) in part.lines().iter().zip(all.lines()).enumerate()
+                        {
+                            assert_eq!(line.block, eager.block, "{what}: line {at}");
+                        }
+                        let marks = texts(all.lines()).join("\n").contains('▯');
+                        assert_eq!(marks, hidden_characters == HiddenCharacters::Mark, "{what}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_stretch_measured_laid_let_go_and_laid_again_is_the_whole_one() {
     // Long enough that a stretch far from the view is let go.
     for (what, document) in documents(4000) {
@@ -275,7 +341,7 @@ fn the_map_finds_the_rows_of_cells_in_a_stretch_that_is_only_measured() {
         let inputs = pager(100, TableRows::Zebra);
         let (part, all) = (measured(&document, &inputs), whole(&document, &inputs));
         let path = match what {
-            "csv" => vec![0],
+            "csv" | "marked csv" => vec![0],
             _ => vec![1],
         };
         let mut found = 0;

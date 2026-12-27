@@ -120,7 +120,7 @@ impl Layout<'_> {
         }
         let words = [Inline::Text(format!("PDF page {}", page.number))];
         let mut spans = Vec::new();
-        self.inlines(&words, &Style::default(), &mut spans);
+        self.whole_text(&words, &Style::default(), &mut spans);
         super::wrap(&spans, width)
             .into_iter()
             .map(Line::new)

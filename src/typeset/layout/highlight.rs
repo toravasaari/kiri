@@ -20,12 +20,9 @@ use two_face::theme::EmbeddedLazyThemeSet;
 
 mod languages;
 
-use crate::typeset::color::{Color, Underline};
+use crate::typeset::color::{Color, READABLE, Underline};
 use crate::typeset::style::{Span, Style, push};
 use crate::typeset::theme::CODE_THEMES;
-
-/// The contrast WCAG asks of text (level AA), which code tokens get.
-const READABLE: f64 = 4.5;
 
 /// Highlighted code: one list of spans per source line, and the theme's
 /// background colour.

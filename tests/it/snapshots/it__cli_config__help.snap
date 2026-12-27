@@ -29,7 +29,7 @@ Options:
           A terminal shows them as a table; a pipe or a file gets one line per emoji.
 
       --list-code-themes
-          List the code block themes, for code_theme_dark and code_theme_light
+          List the themes for code_theme_dark and code_theme_light
           
           A terminal shows them as a table; a pipe or a file gets one line per theme, with dark or
           light after it.
@@ -255,6 +255,22 @@ Options:
           
           [possible values: inline, stderr, both]
 
+      --hidden-characters <HOW>
+          How characters that are hidden show
+          
+          mark (a highlighted mark in their place, with a message below a code block) or keep
+          (written as they are); mark unless set.
+          
+          [possible values: mark, keep]
+
+      --bidi <SWITCH>
+          Whether direction controls reorder the text
+          
+          on (the text between a control and its end is reordered) or off (it is not reordered; with
+          mark it shows a highlighted mark, with keep nothing); on unless set.
+          
+          [possible values: on, off]
+
       --no-mouse
           Leave the mouse to the terminal in the pager
           
@@ -267,7 +283,7 @@ Options:
           Whatever KIRI_MOUSE and the configuration set.
 
       --reading
-          Experimental: the text in a proportional font, as a browser shows it
+          Experimental: text in a proportional font, as a browser shows it
           
           Headings, paragraphs, lists and quotes are drawn as images, so their text cannot be
           selected or copied. It needs a terminal that draws images, such as kitty; elsewhere the

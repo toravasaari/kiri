@@ -4,9 +4,13 @@
 //! last word that fits.
 
 use crate::typeset::fonts::Fonts;
+use crate::typeset::hidden::{Base, Place};
 use crate::typeset::images::svg::{Svg, decode_svg};
 use crate::typeset::images::{ImageError, Source};
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Image, Inline};
+use crate::typeset::text::{Plain, plain_parts};
+use std::ops::Range;
 
 /// How the headings of each level are drawn, resolved from the theme and
 /// the terminal by the renderer.
@@ -16,6 +20,9 @@ pub struct HeadingLook {
     pub cell: (u16, u16),
     /// The look of each level, `h1` first.
     pub levels: [LevelLook; 6],
+    /// How hidden characters are marked, if they are: a heading that has
+    /// marks is not drawn as an image.
+    pub marking: Option<Marking>,
 }
 
 impl HeadingLook {
@@ -115,6 +122,33 @@ pub fn heading_words(content: &[Inline]) -> Vec<HeadingWord> {
         new = false;
     }
     words
+}
+
+/// Adds `word` to `text`, the words of a heading put together, after a space
+/// unless it is glued to the one before; its bytes there.
+pub(crate) fn push_word(text: &mut String, word: &HeadingWord) -> Range<usize> {
+    if !text.is_empty() && !word.glued {
+        text.push(' ');
+    }
+    let start = text.len();
+    text.push_str(&word.text);
+    start..text.len()
+}
+
+/// Whether the heading with `content` has characters that `marking` marks or
+/// leaves out, or text that it highlights. An image of its words would draw
+/// all of them as they are, so such a heading is drawn as text.
+pub(crate) fn has_marks(content: &[Inline], marking: Option<Marking>) -> bool {
+    let Some(marking) = marking else {
+        return false;
+    };
+    let Plain { text, code, parted } = plain_parts(content);
+    let before: Vec<_> = parted.into_iter().map(|at| (at, Base::NOTHING)).collect();
+    let place = Place::Text {
+        code: &code,
+        before: &before,
+    };
+    marking.changes(&text, place, false)
 }
 
 /// What a character of a heading is in: the inline code or key, and

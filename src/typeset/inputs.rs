@@ -7,8 +7,8 @@
 //! Nothing here lays a document out or writes it; the layout reads these
 //! options.
 //!
-//! The choices are `FrontMatterStyle`, `Headings`, `TableRows` and
-//! `RenderErrors`. The helpers are `heading_look`, `heading_images`, which says
+//! The choices are `FrontMatterStyle`, `Headings`, `TableRows`,
+//! `RenderErrors`, `HiddenCharacters` and `Bidi`. The helpers are `heading_look`, `heading_images`, which says
 //! whether headings take images given the capabilities, and
 //! `front_matter_error`.
 
@@ -17,6 +17,7 @@ use crate::typeset::color::Color;
 use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size;
 use crate::typeset::images::{CodeLook, HeadingLook, Images, LevelLook};
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Block, Document, FrontMatter, FrontMatterError};
 use crate::typeset::reading::{DEFAULT_ZOOM, engine};
 use crate::typeset::theme::{Look, Theme};
@@ -41,6 +42,10 @@ pub struct Inputs {
     /// Whether a diagram that could not be drawn tells why in the
     /// document.
     pub render_errors: RenderErrors,
+    /// Whether a hidden character is shown as a mark or written as it is.
+    pub hidden_characters: HiddenCharacters,
+    /// Whether direction controls turn the text.
+    pub bidi: Bidi,
     /// Reading mode, where the terminal draws images: the document's text
     /// in a proportional font. `None` for the text layout.
     pub reading: Option<engine::Reading>,
@@ -100,6 +105,27 @@ impl RenderErrors {
     }
 }
 
+/// Whether a character that kiri hides, such as a zero-width space, is
+/// shown as a mark, or written as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiddenCharacters {
+    /// A highlighted `▯` in its place, with a message below a code block.
+    #[default]
+    Mark,
+    /// Written as they are, with no highlight and no message.
+    Keep,
+}
+
+/// Whether direction controls, such as U+202E, turn the text they are in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bidi {
+    /// The text between a control and its end turns.
+    #[default]
+    On,
+    /// The text does not turn.
+    Off,
+}
+
 /// How the rows of a table drawn as a box are told apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TableRows {
@@ -149,14 +175,27 @@ pub enum Headings {
     Plain,
 }
 
+/// How the characters that turn or hide text are marked with the two settings
+/// on a terminal with `caps`; `None` when they are written as they are, as all
+/// are in output without styling.
+pub fn marking_for(
+    hidden_characters: HiddenCharacters,
+    bidi: Bidi,
+    caps: &Capabilities,
+) -> Option<Marking> {
+    Marking::new(hidden_characters, bidi).filter(|_| caps.styling)
+}
+
 /// How the top-level headings are drawn as images, for `headings` and a
 /// terminal with `caps`, in `theme`'s sizes and colours; `None` when they
-/// are not, as with `no_images`.
+/// are not, as with `no_images`. `marking` is that of [`marking_for`], by which
+/// a heading with marks is told apart.
 pub fn heading_look(
     headings: Headings,
     no_images: bool,
     theme: &Theme,
     caps: &Capabilities,
+    marking: Option<Marking>,
 ) -> Option<HeadingLook> {
     if no_images || !heading_images(headings, caps) {
         return None;
@@ -186,6 +225,7 @@ pub fn heading_look(
     Some(HeadingLook {
         cell,
         levels: [1, 2, 3, 4, 5, 6].map(level),
+        marking,
     })
 }
 
@@ -274,6 +314,8 @@ impl Inputs {
             headings: Headings::default(),
             table_rows: TableRows::default(),
             render_errors: RenderErrors::default(),
+            hidden_characters: HiddenCharacters::default(),
+            bidi: Bidi::default(),
             reading: None,
             zoom: DEFAULT_ZOOM,
             diagram_panel: true,
@@ -282,6 +324,12 @@ impl Inputs {
             link_marks: LinkMarks::default(),
             fonts: None,
         }
+    }
+
+    /// How the characters that turn or hide text are marked; `None` when
+    /// they are written as they are, as all are in output without styling.
+    pub fn marking(&self) -> Option<Marking> {
+        marking_for(self.hidden_characters, self.bidi, &self.caps)
     }
 
     /// The room a PDF page is shown in: what the layout, the pager's plan,

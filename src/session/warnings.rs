@@ -7,6 +7,7 @@ use crate::typeset::style::{self, Span, Style};
 use crate::typeset::wrap;
 
 use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::hidden::disarmed;
 
 /// The spans of the warning line for `warnings` in a window `columns`
 /// wide, with the first warning in `red` and how many more there are in
@@ -19,7 +20,10 @@ pub fn spans(warnings: &[Diagnostic], columns: usize, red: &Style, dim: &Style) 
         Some(line) => format!(" [:{line}]"),
         None => String::new(),
     };
+    // A warning quotes the document, which may hold characters that turn the
+    // line.
     let message = format!("\u{26a0}{place} {}", first.pager_message());
+    let message = disarmed(&message);
     let more = warnings.len() - 1;
     let tail = match more {
         0 => String::new(),
@@ -131,5 +135,11 @@ mod tests {
         let one = shown(&two[..1], 40);
         assert!(text(&one).ends_with("word\u{2026}"), "{}", text(&one));
         assert!(crate::typeset::wrap::width(&one) <= 38);
+    }
+
+    #[test]
+    fn a_warning_shows_no_direction_control() {
+        let spans = shown(&[warning(None, "a\u{202e}b")], 60);
+        assert_eq!(text(&spans), "\u{26a0} a\u{fffd}b");
     }
 }

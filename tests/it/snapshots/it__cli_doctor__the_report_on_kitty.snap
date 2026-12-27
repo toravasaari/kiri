@@ -53,6 +53,8 @@ kiri [version]: terminal features and settings.
 | `headings` | auto | default |
 | `table_rows` | zebra | default |
 | `render_errors` | both | default |
+| `hidden_characters` | mark | default |
+| `bidi` | on | default |
 | `mouse` | on | default |
 | `animation_plays` | 3 | default |
 | `reading` | on | default |

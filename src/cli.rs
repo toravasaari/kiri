@@ -24,9 +24,10 @@ use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
 use kiri::typeset::caps::Depth;
+use kiri::typeset::hidden::disarmed;
 use kiri::typeset::images::page_links::LinkMarks;
 use kiri::typeset::input::Input;
-use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
+use kiri::typeset::inputs::{Bidi, Headings, HiddenCharacters, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
 
 // What the --list- options conflict with: the file and the other reports.
@@ -83,7 +84,7 @@ pub struct Cli {
     #[arg(long, conflicts_with_all = LIST_CONFLICTS)]
     pub list_emojis: bool,
 
-    /// List the code block themes, for code_theme_dark and code_theme_light
+    /// List the themes for code_theme_dark and code_theme_light
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// theme, with dark or light after it.
@@ -225,6 +226,12 @@ pub struct Cli {
 
     #[arg(help = help_text("--render-errors"), long_help = long_help_text("--render-errors"), long, value_parser = named::<RenderErrors>(), value_name = "WHERE")]
     pub render_errors: Option<RenderErrors>,
+
+    #[arg(help = help_text("--hidden-characters"), long_help = long_help_text("--hidden-characters"), long, value_parser = named::<HiddenCharacters>(), value_name = "HOW")]
+    pub hidden_characters: Option<HiddenCharacters>,
+
+    #[arg(help = help_text("--bidi"), long_help = long_help_text("--bidi"), long, value_parser = named::<Bidi>(), value_name = "SWITCH")]
+    pub bidi: Option<Bidi>,
 
     /// Leave the mouse to the terminal in the pager
     ///
@@ -409,6 +416,8 @@ pub fn options(cli: &Cli) -> Options {
         table_rows: flag(cli.table_rows, "--table-rows"),
         diagrams: flag(cli.diagrams, "--diagrams"),
         render_errors: flag(cli.render_errors, "--render-errors"),
+        hidden_characters: flag(cli.hidden_characters, "--hidden-characters"),
+        bidi: flag(cli.bidi, "--bidi"),
         mouse: (flag(cli.mouse.then_some(true), "--mouse"))
             .or(flag(cli.no_mouse.then_some(false), "--no-mouse")),
         reading: (flag(cli.reading.then_some(true), "--reading"))
@@ -438,6 +447,20 @@ pub fn followed(cli: &Cli) -> Follow {
 /// does not tell which of them the user gave.
 fn flag<T>(value: Option<T>, name: &'static str) -> Option<Setting<T>> {
     value.map(|value| Setting::new(value, Origin::Flag(name)))
+}
+
+/// Ends kiri as [`clap::Error::exit`] does, but shows the arguments that the
+/// error quotes with no direction control or tag character, so that they cannot
+/// turn the message. Help and the version quote none and are left to clap.
+pub(crate) fn refuse(error: &clap::Error) -> ! {
+    if !error.use_stderr() {
+        error.exit();
+    }
+    // clap's own printing takes no text of ours. Its colours are escape
+    // sequences, which stay, and `anstream` keeps or drops them as clap does.
+    let shown = error.render().ansi().to_string();
+    let _ = write!(anstream::stderr(), "{}", disarmed(&shown));
+    std::process::exit(error.exit_code())
 }
 
 #[cfg(test)]

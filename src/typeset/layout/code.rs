@@ -1,5 +1,7 @@
 //! Code blocks and the colours code takes from its highlighting theme.
 
+use crate::typeset::controls::{Special, shown_char};
+use crate::typeset::marking::starts_file;
 use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::block::BlockId;
@@ -29,6 +31,9 @@ pub(super) struct CodeRun {
     background: Option<Color>,
     /// The number of the block's text, that its rows show.
     text: Option<u32>,
+    /// Whether the block is a whole file, whose first line may start with a
+    /// byte order mark.
+    whole_file: bool,
 }
 
 /// The code block whose stretches the pen is laying out, between its first
@@ -128,6 +133,7 @@ impl Layout<'_> {
             highlighter,
             padding: self.look.code.padding && !whole_file,
             text,
+            whole_file,
         }
     }
 
@@ -143,17 +149,19 @@ impl Layout<'_> {
         width: usize,
     ) -> Vec<Line> {
         let rows = code_rows(code, run.text, offset);
+        let of_file = |row: usize| starts_file(run.whole_file, offset, row);
         let Some(highlighter) = &mut run.highlighter else {
             let indent = if run.padding {
                 " ".repeat(self.look.cells.plain_code_indent)
             } else {
                 String::new()
             };
-            return rows
-                .iter()
-                .flat_map(|row| {
+            return (rows.iter().enumerate())
+                .flat_map(|(index, row)| {
                     let max = width.saturating_sub(indent.len()).max(1);
-                    let chunks = wrap::split(&[row.span(Style::default())], max);
+                    let spans = vec![row.span(Style::default())];
+                    let spans = self.marked_code(spans, of_file(index));
+                    let chunks = wrap::split(&spans, max);
                     let lines = chunks.into_iter().map(|mut spans| {
                         spans.insert(0, Span::new(&indent, Style::default()));
                         Line::new(spans)
@@ -207,10 +215,11 @@ impl Layout<'_> {
                 .and_then(|language| self.language_label(language, background, width));
             lines.push(label.unwrap_or_else(|| padded(Vec::new())));
         }
-        for (source_line, row) in highlighted.into_iter().zip(&rows) {
+        for (index, (source_line, row)) in highlighted.into_iter().zip(&rows).enumerate() {
             let source_line = row.give(source_line);
             let with_background = on_background(source_line, background);
-            let chunks = wrap::split(&with_background, inner.max(1));
+            let marked = self.marked_code(with_background, of_file(index));
+            let chunks = wrap::split(&marked, inner.max(1));
             lines.extend(with_place(chunks.into_iter().map(padded).collect(), row));
         }
         if padding && ends.last {
@@ -220,17 +229,17 @@ impl Layout<'_> {
     }
 
     /// What goes after the last line of a code block `width` cells wide: why
-    /// it was not drawn as a diagram, and the band that tells that it is
-    /// loading. `before` is the number of lines the block has above `lines`,
-    /// which are those of its last stretch.
+    /// it was not drawn as a diagram, the band that shows that it is loading,
+    /// and which characters are marked in it. `before` is the number of
+    /// lines the block has above `lines`, which are those of its last stretch.
     pub(super) fn code_end(
         &self,
-        (language, code): (Option<&str>, &str),
+        (language, code, whole_file): (Option<&str>, &str, bool),
         width: usize,
         before: usize,
         lines: &mut Vec<Line>,
     ) {
-        lines.extend(self.render_error(language, code, width));
+        lines.extend(self.render_error((language, code, whole_file), width));
         if let Some(language) = language {
             let key = ImageKey::diagram(language, code, self.looks.diagram_look(), self.keys);
             self.loading_band(&key, width, lines);
@@ -239,12 +248,14 @@ impl Layout<'_> {
                 loading.above += before;
             }
         }
+        // Below the band, which is drawn over the last line it is given.
+        lines.extend(self.code_notices(code, whole_file, width));
     }
 
     /// The top padding line of a code block `width` cells wide, with
-    /// `language` at its right end, one cell from the edge as the code is
-    /// at the left. `None` when the name does not fit with a cell on each
-    /// side.
+    /// `language`, its hidden characters marked as in code, at its right end,
+    /// one cell from the edge as the code is at the left. `None` when the
+    /// name does not fit with a cell on each side.
     fn language_label(
         &self,
         language: &str,
@@ -265,14 +276,16 @@ impl Layout<'_> {
             },
             ..background.clone()
         };
-        let name = [Span::new(language, label.clone())];
+        let name = self.marked_code(vec![Span::new(language, label)], false);
         let used = wrap::width(&name) + 2;
         if used > width {
             return None;
         }
         let mut spans = Vec::new();
         push(&mut spans, &" ".repeat(width - used + 1), &background);
-        push(&mut spans, language, &label);
+        for part in &name {
+            push(&mut spans, &part.text, &part.style);
+        }
         push(&mut spans, " ", &background);
         Some(Line::new(spans))
     }
@@ -284,7 +297,7 @@ impl Layout<'_> {
     /// Whether code blocks are highlighted, and in a box when they have
     /// padding: highlighting is all colour, down to the box around the
     /// code, and needs a theme kiri has.
-    fn highlights_code(&self) -> bool {
+    pub(super) fn highlights_code(&self) -> bool {
         self.caps.styling && self.caps.color && highlight::background(self.code_theme()).is_some()
     }
 
@@ -292,9 +305,10 @@ impl Layout<'_> {
     /// not drawn as a diagram, line up with it: the cells before them, and
     /// the most cells they take after those. Below a box they start at its
     /// edge and are at most as wide as the code in it; below code without
-    /// one, they start where the code does.
-    pub(super) fn below_code(&self, width: usize) -> (usize, usize) {
-        let padding = self.look.code.padding;
+    /// one, such as a whole file, `whole_file`, they start where the code
+    /// does.
+    pub(super) fn below_code(&self, whole_file: bool, width: usize) -> (usize, usize) {
+        let padding = self.look.code.padding && !whole_file;
         let indent = match padding && !self.highlights_code() {
             true => self.look.cells.plain_code_indent,
             false => 0,
@@ -415,7 +429,12 @@ impl Cells<'_> {
         let shown = (stretch.code, stretch.offset);
         let mut lines = layout.code_stretch(&mut open.run, language, shown, ends, self.inner);
         if last {
-            layout.code_end((language, code), self.inner, open.rows, &mut lines);
+            layout.code_end(
+                (language, code, *whole_file),
+                self.inner,
+                open.rows,
+                &mut lines,
+            );
         }
         let mut lines = with_margin(lines, self.lead);
         stamp(&mut lines, open.id);
@@ -453,7 +472,19 @@ impl Cells<'_> {
         for raw in stretch.code.split_inclusive('\n') {
             let line = raw.strip_suffix('\n').unwrap_or(raw);
             let line = line.strip_suffix('\r').unwrap_or(line);
-            if line.contains('\t') {
+            if (self.layout.marking).is_some_and(|marking| marking.changes_code(line, false)) {
+                // Its marks take cells: it is cut and wrapped as it is drawn.
+                let rows = code_rows(raw, Some(0), at);
+                let spans = (rows.iter()).map(|row| row.span(Style::default()));
+                let spans = self.layout.marked_code(spans.collect(), false);
+                for (row, chunk) in wrap::split(&spans, max).iter().enumerate() {
+                    let shown = chunk.iter().flat_map(|span| &span.origins).next();
+                    starts.push(match shown {
+                        Some(origin) if row > 0 => origin.doc.start,
+                        _ => at as u32,
+                    });
+                }
+            } else if line.contains('\t') {
                 let spread = expand_tabs_with(line);
                 let origins = &spread.origins;
                 wrap::starts(spread.shown(), max, |byte| {
@@ -622,7 +653,7 @@ fn expand_tabs_with(line: &str) -> Spread {
     let (mut column, mut part) = (0, 0);
     for (at, c) in line.char_indices() {
         let start = replaced.as_ref().map_or(out.len(), String::len);
-        let changed = c.is_control() && c != '\t' && c != '\n';
+        let changed = shown_char(c, Special::Kept, Special::Kept) != c;
         if changed && replaced.is_none() {
             replaced = Some(out.clone());
         }
@@ -813,6 +844,17 @@ mod tests {
         let palette = Some(Color::Palette(7));
         assert_eq!(halfway(palette, Some(page)), palette);
         assert_eq!(halfway(None, Some(page)), None);
+    }
+
+    #[test]
+    fn expanded_tabs_keep_line_breaks_and_replace_other_controls() {
+        let plain = expand_tabs_with("a\tb\nc");
+        assert_eq!(plain.shown(), "a   b\nc");
+        assert!(plain.replaced.is_none());
+        assert_eq!(
+            expand_tabs_with("a\x1b\u{9b}b").shown(),
+            "a\u{fffd}\u{fffd}b"
+        );
     }
 
     #[test]

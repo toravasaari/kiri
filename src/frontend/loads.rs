@@ -517,6 +517,7 @@ pub(crate) fn loading<'a>(
             !settings.images.shown(),
             &settings.theme,
             caps,
+            crate::typeset::inputs::marking_for(settings.hidden_characters, settings.bidi, caps),
         ),
         pdf: None,
     }

@@ -34,6 +34,7 @@ impl Flow<'_> {
         let mut content = Vec::new();
         push(&mut content, "▼ ", &Run::default());
         runs_into(&mut content, summary, self.look, ink);
+        let content = self.look.marked_text(content, style.color);
         let paragraph = text::lay_out(self.fonts, &content, &style, width);
         self.y += self.text(paragraph, x);
         self.margin = Some(self.look.size);

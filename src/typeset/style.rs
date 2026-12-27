@@ -1,5 +1,6 @@
 //! Styled text: the unit between layout and output.
 
+use crate::typeset::controls::{Special, shown};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -9,6 +10,7 @@ use crate::typeset::reading::page::Overlay;
 use crate::typeset::block::BlockId;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
+use crate::typeset::hidden::Base;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::images::size::{Fit, LinkPlace, Placement};
@@ -26,8 +28,12 @@ pub enum Spaces {
     /// Kept as written; the line can break at any of them.
     Keep,
     /// Kept as written; the line breaks at them only when the text they
-    /// join is longer than a line.
+    /// join is longer than a line. The spaces at the edges of a span join
+    /// nothing, so it can break at those.
     KeepTogether,
+    /// As `KeepTogether`, at the edges of the span too: the span is a part
+    /// of a text kept together, which goes on in the next one.
+    KeepTogetherToEdges,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -79,6 +85,9 @@ pub struct Span {
     /// What of the document's text the span's bytes show; none for text
     /// that the layout makes up.
     pub origins: Origins,
+    /// What the document has before the span, until its hidden characters are
+    /// marked and where it starts with a variation selector.
+    pub before: Option<Base>,
 }
 
 /// What of the document's text some bytes of a span show: the bytes `shown`
@@ -219,6 +228,25 @@ impl Origins {
         }
     }
 
+    /// All that these show of the first text among them, as the whole that
+    /// `len` bytes show; none when they only stand in the place of text.
+    #[must_use]
+    pub fn as_whole(&self, len: usize) -> Origins {
+        let len = u32::try_from(len).unwrap_or(u32::MAX);
+        let first = self.0.iter().find(|origin| !origin.picture);
+        let Some(first) = first.filter(|_| len > 0) else {
+            return Origins::default();
+        };
+        let doc = (self.0.iter().filter(|origin| origin.text == first.text))
+            .fold(first.doc.clone(), |doc, origin| {
+                doc.start.min(origin.doc.start)..doc.end.max(origin.doc.end)
+            });
+        Self::from_origins([Origin {
+            shown: 0..len,
+            ..Origin::whole(first.text, doc)
+        }])
+    }
+
     /// Adds `origin`, which comes after the others, and joins it to the
     /// last one when it goes on from it as the same bytes of the same text.
     pub fn push(&mut self, origin: Origin) {
@@ -301,20 +329,13 @@ impl Span {
     /// sequences to the terminal. Newlines stay: they mark hard line breaks
     /// for the wrapper, which consumes them.
     pub fn new(text: &str, style: Style) -> Self {
-        let text = text
-            .chars()
-            .map(|c| match c {
-                '\n' => '\n',
-                '\t' => ' ',
-                c if c.is_control() => char::REPLACEMENT_CHARACTER,
-                c => c,
-            })
-            .collect();
+        let text = shown(text, Special::Kept, Special::Space);
         Self {
             text,
             style,
             embed: None,
             origins: Origins::default(),
+            before: None,
         }
     }
 
@@ -347,24 +368,8 @@ impl Span {
     /// of the document it shows as a whole.
     #[must_use]
     pub fn changed(mut self, text: String) -> Self {
-        let origins = std::mem::take(&mut self.origins.0);
+        self.origins = self.origins.as_whole(text.len());
         self.text = text;
-        let first = origins.iter().find(|origin| !origin.picture);
-        if let Some(first) = first {
-            let doc = (origins.iter().filter(|origin| origin.text == first.text))
-                .fold(first.doc.clone(), |doc, origin| {
-                    doc.start.min(origin.doc.start)..doc.end.max(origin.doc.end)
-                });
-            let len = u32::try_from(self.text.len()).unwrap_or(u32::MAX);
-            if len > 0 {
-                self.origins.push(Origin {
-                    shown: 0..len,
-                    doc,
-                    exact: false,
-                    ..first.clone()
-                });
-            }
-        }
         self
     }
 
@@ -372,6 +377,7 @@ impl Span {
     pub fn part(&self, bytes: Range<usize>) -> Span {
         Span {
             origins: self.origins.part(bytes.clone()),
+            before: self.before.filter(|_| bytes.start == 0),
             text: self.text[bytes].to_owned(),
             style: self.style.clone(),
             embed: self.embed.clone(),
@@ -380,7 +386,7 @@ impl Span {
 
     /// Adds `other`'s text, and what it shows of the document, after this
     /// span's.
-    fn join(&mut self, other: Span) {
+    pub fn join(&mut self, other: Span) {
         let at = self.text.len();
         self.text.push_str(&other.text);
         self.origins.join(other.origins, at);
@@ -874,6 +880,7 @@ pub fn push(spans: &mut Vec<Span>, text: &str, style: &Style) {
 
 /// Appends `text`, which shows what `origin` says of the document, merging
 /// it into the last span when the style matches.
+#[cfg(test)]
 pub fn push_at(spans: &mut Vec<Span>, text: &str, style: &Style, origin: Origin) {
     if text.is_empty() {
         return;
@@ -891,9 +898,12 @@ pub fn push_span(spans: &mut Vec<Span>, span: Span) {
 }
 
 /// Whether `span` merges into `last`, which it follows: both are text in the
-/// same style.
+/// same style, and `span` does not have to tell what is before it.
 pub fn merges(last: &Span, span: &Span) -> bool {
-    last.embed.is_none() && span.embed.is_none() && last.style == span.style
+    last.embed.is_none()
+        && span.embed.is_none()
+        && span.before.is_none()
+        && last.style == span.style
 }
 
 #[cfg(test)]
@@ -1136,6 +1146,14 @@ mod tests {
         let mut tab = Vec::new();
         push_at(&mut tab, "a\tb", &Style::default(), Origin::exact(0, 0..3));
         assert!(tab[0].origins.iter().next().expect("an origin").exact);
+    }
+
+    #[test]
+    fn a_span_keeps_a_line_break_and_shows_a_tab_as_a_space() {
+        assert_eq!(
+            Span::new("a\nb\tc\x1bd", Style::default()).text,
+            "a\nb c\u{fffd}d"
+        );
     }
 
     #[test]

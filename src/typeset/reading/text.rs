@@ -7,13 +7,16 @@ use std::rc::Rc;
 
 use parley::fontique::GenericFamily;
 use parley::{
-    Affinity, Alignment, AlignmentOptions, BaseDirection, Cluster, Cursor, FontFamily,
-    FontFamilyName, FontStyle, FontWeight, InlineBox, Layout, LineHeight, OverflowWrap, Selection,
-    StyleProperty, TextWrapMode, VerticalAlign, WordBreak,
+    Alignment, AlignmentOptions, BaseDirection, BreakReason, Cluster, FontFamily, FontFamilyName,
+    FontStyle, FontWeight, InlineBox, Layout, LineHeight, OverflowWrap, StyleProperty,
+    TextWrapMode, VerticalAlign, WordBreak,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use crate::typeset::color::Underline;
+use crate::typeset::hidden::Base;
+use crate::typeset::marking::PICTURE;
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::style::{Origin, Origins};
@@ -121,8 +124,9 @@ pub struct Script {
     pub drop: f32,
 }
 
-/// What parley wants in the text where a picture's box is.
-const OBJECT: char = '\u{FFFC}';
+/// How wide the line break at the end of a line is in the box of a range that
+/// has it, as a share of the height of the font.
+const LINE_BREAK_WIDTH: f64 = 0.25;
 
 /// A piece of text in one style, or a picture in its place.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -135,8 +139,9 @@ pub struct Run {
     pub code: bool,
     /// Struck through, in its colour.
     pub strike: bool,
-    /// Underlined, as `<u>` has it.
-    pub underline: bool,
+    /// How it is underlined: `Single` as `<u>` has it. A page draws `Curly`
+    /// as a wave, and every other line as a straight one.
+    pub underline: Underline,
     /// Its own colour, such as a link's.
     pub color: Option<Brush>,
     /// A box of colour behind it, as marked text has.
@@ -153,6 +158,9 @@ pub struct Run {
     /// picture, what it stands in the place of; none for text that the layout
     /// makes up. It does not make two runs differ.
     pub from: Origins,
+    /// What the document has before the run, until its hidden characters are
+    /// marked and where it starts with a variation selector.
+    pub before: Option<Base>,
 }
 
 impl Run {
@@ -161,6 +169,14 @@ impl Run {
             text: text.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// Adds the text of `next`, and what it shows of the document, after this
+    /// run's, in this run's style.
+    pub fn join(&mut self, next: Run) {
+        let at = self.text.len();
+        self.text.push_str(&next.text);
+        self.from.join(next.from, at);
     }
 
     /// A picture in a line.
@@ -207,6 +223,8 @@ pub struct Paragraph {
     /// The ranges of the text moved from the baseline, with how far down
     /// in pixels; up when it is below nothing.
     drops: Vec<(Range<usize>, f32)>,
+    /// The ranges of the text with a curly underline, in order.
+    curly: Vec<Range<usize>>,
     /// The ranges of the text in links, with where each links to.
     links: Vec<(Range<usize>, Rc<str>)>,
     /// The pictures in links: where each is in the text, its number among
@@ -264,7 +282,7 @@ fn emoji_of(text: &str) -> Vec<Range<usize>> {
 /// Whether `text` is plain: ASCII, and the object characters that stand
 /// for pictures, so that no emoji lookup is needed.
 fn has_no_emoji(text: &str) -> bool {
-    text.chars().all(|c| c.is_ascii() || c == OBJECT)
+    text.chars().all(|c| c.is_ascii() || PICTURE.contains(c))
 }
 
 /// The emoji of `emoji`, in order, that start in `range`.
@@ -286,7 +304,7 @@ fn styles_of(run: &Run, look: &Look, emoji: usize) -> usize {
         + usize::from(run.italic)
         + usize::from(run.color.is_some())
         + usize::from(run.strike)
-        + usize::from(run.underline)
+        + usize::from(run.underline != Underline::None)
         + usize::from(run.script.is_some())
         + if run.code { 2 } else { 0 }
         + wraps
@@ -382,7 +400,7 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         text.push_str(&run.text);
         // parley wants the character that an in-flow box stands for.
         if run.picture.is_some() {
-            text.push(OBJECT);
+            text.push_str(PICTURE);
         }
         ranges.push(start..text.len());
     }
@@ -403,6 +421,10 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         .collect();
     let drops: Vec<(Range<usize>, f32)> = (runs.iter().zip(&ranges))
         .filter_map(|(run, range)| Some((range.clone(), run.script?.drop * look.size)))
+        .collect();
+    let curly: Vec<Range<usize>> = (runs.iter().zip(&ranges))
+        .filter(|(run, _)| run.underline == Underline::Curly)
+        .map(|(_, range)| range.clone())
         .collect();
     let pictures: Vec<InlinePicture> = runs.iter().filter_map(|run| run.picture.clone()).collect();
     let mut from = Vec::new();
@@ -454,6 +476,7 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         code,
         backgrounds,
         drops,
+        curly,
         links,
         linked_pictures,
         pictures,
@@ -566,7 +589,7 @@ fn piece_of(
             if run.strike {
                 builder.push(StyleProperty::Strikethrough(true), range.clone());
             }
-            if run.underline {
+            if run.underline != Underline::None {
                 builder.push(StyleProperty::Underline(true), range.clone());
             }
             if let Some(script) = run.script {
@@ -618,6 +641,87 @@ fn piece_of(
         layout.break_all_lines(Some(width));
         layout
     })
+}
+
+/// The parts of the lines of `layout` that the text in `range` covers: on its
+/// first and last lines one for each run of it that is on its own on the
+/// line, and the whole of each line between them, with a little of the room
+/// after a line whose break is in the range.
+///
+/// The boxes are those of parley's `Selection::geometry`, but for the lines
+/// they are on, which parley takes from where a cursor at each end would
+/// stand. At the end of right-to-left text that starts a wrapped row, that is
+/// on the row above, and the last row would have no box.
+fn boxes_of(layout: &Layout<Brush>, range: Range<usize>) -> Vec<RangeBox> {
+    let cluster = |byte| Cluster::from_byte_index(layout, byte);
+    let Some(first) = cluster(range.start) else {
+        return Vec::new();
+    };
+    // A range ends before the character that its end is inside.
+    let end = cluster(range.end).map_or(usize::MAX, |cluster| cluster.text_range().start);
+    let range = first.text_range().start..end;
+    let last = match end {
+        usize::MAX => layout.lines().last().map(|line| line.text_range().end),
+        end => Some(end),
+    };
+    let Some(last) = last.and_then(|end| cluster(end.checked_sub(1)?)) else {
+        return Vec::new();
+    };
+    if range.is_empty() {
+        return Vec::new();
+    }
+    let first_line = first.path().line_index();
+    // With the line break of a line, the range goes on to the next.
+    let last_line = last.path().line_index() + usize::from(last.is_hard_line_break());
+    let mut boxes = Vec::new();
+    for number in first_line..=last_line {
+        let Some(line) = layout.get(number) else {
+            continue;
+        };
+        let mut add = |left: f64, right: f64| {
+            boxes.push(RangeBox {
+                line: number,
+                left: left as f32,
+                right: right as f32,
+            });
+        };
+        let metrics = line.metrics();
+        let start = f64::from(metrics.offset) + f64::from(metrics.inline_min_coord);
+        let line_break = match line.break_reason() {
+            BreakReason::Explicit => (line.text_range().end.checked_sub(1))
+                .and_then(cluster)
+                .map_or(0.0, |cluster| {
+                    let font = *cluster.run().font_metrics();
+                    (f64::from(font.ascent) + f64::from(font.descent)) * LINE_BREAK_WIDTH
+                }),
+            _ => 0.0,
+        };
+        if number != first_line && number != last_line {
+            add(start, start + f64::from(metrics.advance) + line_break);
+            continue;
+        }
+        let (mut left, mut at, mut covered) = (start, start, false);
+        for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+            let advance = f64::from(cluster.advance());
+            if range.contains(&cluster.text_range().start) {
+                covered = true;
+                at += advance;
+                continue;
+            }
+            if at != left {
+                add(left, at);
+            }
+            at += advance;
+            left = at;
+        }
+        if number != last_line || (covered && metrics.advance == 0.0) {
+            at += line_break;
+        }
+        if at != left {
+            add(left, at);
+        }
+    }
+    boxes
 }
 
 /// Whether `grapheme` is an emoji shown as a picture by default, or asked
@@ -749,20 +853,10 @@ impl Paragraph {
                 }
                 within = from - piece.start..to - piece.start;
             }
-            let selection = Selection::new(
-                Cursor::from_byte_index(layout, within.start, Affinity::Downstream),
-                Cursor::from_byte_index(layout, within.end, Affinity::Upstream),
-            );
-            boxes.extend(
-                selection
-                    .geometry(layout)
-                    .into_iter()
-                    .map(|(rect, line)| RangeBox {
-                        line: line + piece.first_line,
-                        left: rect.x0 as f32,
-                        right: rect.x1 as f32,
-                    }),
-            );
+            boxes.extend(boxes_of(layout, within).into_iter().map(|part| RangeBox {
+                line: part.line + piece.first_line,
+                ..part
+            }));
         }
         boxes
     }
@@ -854,6 +948,12 @@ impl Paragraph {
         (self.drops.iter())
             .find(|(drop, _)| drop.start <= range.start && range.end <= drop.end)
             .map_or(0.0, |(_, drop)| *drop)
+    }
+
+    /// Whether the underline of the text at byte `at` is curly.
+    pub(crate) fn curly_at(&self, at: usize) -> bool {
+        let after = self.curly.partition_point(|curly| curly.end <= at);
+        (self.curly.get(after)).is_some_and(|curly| curly.start <= at)
     }
 
     /// The ranges of the text in inline code.

@@ -176,3 +176,26 @@ fn plain_reading_mode_is_on_for_a_document_or_a_table_alone_and_named_by_a_flag(
         "a table named by --reading"
     );
 }
+
+#[test]
+fn a_usage_error_shows_no_direction_control_or_tag_character() {
+    let dir = Scratch::new("flags-usage-error");
+    for args in [
+        &["--x\u{202e}b\u{e0041}"][..],
+        &["--width", "5\u{202e}\u{e0041}"],
+    ] {
+        for colored in [false, true] {
+            let mut kiri = command(&dir);
+            if colored {
+                kiri.env("CLICOLOR_FORCE", "1");
+            }
+            let out = kiri.args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(2), "{args:?}");
+            assert_eq!(text(&out.stdout), "", "{args:?}");
+            let told = text(&out.stderr);
+            assert!(!told.contains(['\u{202e}', '\u{e0041}']), "{told:?}");
+            assert!(told.contains('\u{fffd}'), "{told:?}");
+            assert_eq!(told.contains('\x1b'), colored, "{told:?}");
+        }
+    }
+}

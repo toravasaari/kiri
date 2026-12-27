@@ -20,7 +20,7 @@ use crate::typeset::theme::{TableStyle, Theme};
 fn look(theme: &Theme, code: &CodeColors, stripes: bool, caps: &Capabilities) -> Look {
     let one = Resolved::new(theme, caps);
     let size = font_size(&one, cell_size(caps).1, 100);
-    page_look(&one, code, stripes, caps, size)
+    page_look(&one, code, None, stripes, caps, size)
 }
 
 /// The setting of pages laid out with `inputs` in a window 80 cells wide,
@@ -1229,6 +1229,7 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
     let one = Resolved::new(&Theme::default(), &caps);
     let images = Images::new();
     let inputs = PageInputs {
+        marking: None,
         look: &one,
         code,
         stripes: true,
@@ -1576,6 +1577,7 @@ fn rows_of_one_page_with(text: &str, snap: bool) -> usize {
     let one = Resolved::new(&Theme::default(), &caps);
     let images = Images::new();
     let inputs = PageInputs {
+        marking: None,
         look: &one,
         code: CodeColors::default(),
         stripes: true,

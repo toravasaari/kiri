@@ -40,6 +40,19 @@ fn rust(count: usize) -> String {
     code
 }
 
+/// `code` with characters that turn or hide text in many of its lines: marks
+/// that take cells, also before a tab and where the line wraps, and turned
+/// text.
+fn with_marks(code: &str) -> String {
+    (code.lines().enumerate())
+        .map(|(number, line)| match number % 5 {
+            1 => format!("{line}\u{202E} \"{}\"\n", "a\u{200B}".repeat(number % 80)),
+            3 => format!("\u{200B}\t\u{FE0F}b\u{E0041}\u{E0042}{line}\u{2066}\u{2069}\u{200B}\r\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect()
+}
+
 fn code_block(language: Option<&str>, code: &str, whole_file: bool) -> Document {
     Document::new(vec![Block::CodeBlock {
         language: language.map(str::to_owned),
@@ -60,7 +73,10 @@ fn between(block: Document) -> Document {
 /// file shown as code and one shown as text.
 fn documents() -> Vec<(&'static str, Document)> {
     let code = rust(2700);
+    let marked = with_marks(&code);
     vec![
+        ("marked", between(code_block(Some("rust"), &marked, false))),
+        ("a marked file of text", code_block(None, &marked, true)),
         ("fenced", between(code_block(Some("rust"), &code, false))),
         ("a file of code", code_block(Some("rust"), &code, true)),
         ("a file of text", code_block(None, &code, true)),

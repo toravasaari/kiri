@@ -1,5 +1,6 @@
 //! Word wrapping for styled text.
 
+use crate::typeset::controls::{Special, shown};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -278,12 +279,7 @@ pub fn starts(text: &str, max: usize, mut start: impl FnMut(usize)) {
     }
     // A span shows a control character as a character of its own, a cell
     // wide, which the text is wrapped as.
-    let shown: String = (text.chars())
-        .map(|c| match c.is_control() {
-            true => char::REPLACEMENT_CHARACTER,
-            false => c,
-        })
-        .collect();
+    let shown = shown(text, Special::Replacement, Special::Replacement);
     let mut chars = text.chars();
     let (mut used, mut at) = (0, 0);
     for grapheme in shown.graphemes(true) {
@@ -644,17 +640,19 @@ fn tokenize(spans: &[Span], split_together: bool) -> Vec<Token> {
 /// Splits a span whose spaces are kept together into its leading spaces,
 /// the text they join and its trailing spaces. The spaces at the edges join
 /// nothing, so they break like kept spaces; with `split_together`, all of
-/// them do.
+/// them do. A part of such a text ([`parts_together`]) has no such edges.
 fn pieces(span: &Span, split_together: bool) -> Vec<(Range<usize>, Style)> {
-    if span.style.spaces != Spaces::KeepTogether {
-        return vec![(0..span.text.len(), span.style.clone())];
-    }
-    let kept = Style {
-        spaces: Spaces::Keep,
+    let all = 0..span.text.len();
+    let with = |spaces| Style {
+        spaces,
         ..span.style.clone()
     };
-    if split_together {
-        return vec![(0..span.text.len(), kept)];
+    let kept = with(Spaces::Keep);
+    match span.style.spaces {
+        Spaces::Collapse | Spaces::Keep => return vec![(all, span.style.clone())],
+        _ if split_together => return vec![(all, kept)],
+        Spaces::KeepTogetherToEdges => return vec![(all, with(Spaces::KeepTogether))],
+        Spaces::KeepTogether => {}
     }
     let text = span.text.as_str();
     let start = text.len() - text.trim_start_matches(' ').len();
@@ -664,6 +662,27 @@ fn pieces(span: &Span, split_together: bool) -> Vec<(Range<usize>, Style)> {
         (start..end, span.style.clone()),
         (end..text.len(), kept),
     ]
+}
+
+/// `span` in parts that can be cut further, and the style of each part
+/// changed, without the wrapper breaking a line at a space where it would not
+/// break the whole.
+pub(super) fn parts_together(span: Span) -> Vec<Span> {
+    if span.embed.is_some() || span.style.spaces != Spaces::KeepTogether {
+        return vec![span];
+    }
+    (pieces(&span, false).into_iter())
+        .filter(|(range, _)| !range.is_empty())
+        .map(|(range, mut style)| {
+            if style.spaces == Spaces::KeepTogether {
+                style.spaces = Spaces::KeepTogetherToEdges;
+            }
+            Span {
+                style,
+                ..span.part(range)
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

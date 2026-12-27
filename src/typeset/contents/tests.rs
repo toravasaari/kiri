@@ -674,3 +674,48 @@ fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
     let longest = keys(deep).iter().map(String::len).max();
     assert!(longest <= Some(32), "{longest:?}");
 }
+
+#[test]
+fn a_heading_runs_of_white_space_are_one_space_and_controls_are_replaced() {
+    assert_eq!(one_line("  a\t\tb\x1bc\u{85}d  e \n"), "a b\u{fffd}c d e");
+}
+
+#[test]
+fn a_title_shows_no_direction_control_and_keeps_its_key() {
+    let found = of("# a\u{202e}b\n");
+    assert_eq!(found[0].1, "a\u{fffd}b");
+    assert_eq!(found[0].2, "ab");
+}
+
+#[test]
+fn a_given_title_shows_no_direction_control_or_tag_character() {
+    let given = Given {
+        level: 1,
+        text: "a\u{202e}b\u{e0041}".to_owned(),
+        page: None,
+        folded: false,
+    };
+    let contents = Contents::listed([given], false);
+    assert_eq!(contents.entries()[0].text, "a\u{fffd}b\u{fffd}");
+}
+
+#[test]
+fn a_grown_outline_keeps_the_keys_of_titles_with_a_direction_control() {
+    let given = |level, text: &str| Given {
+        level,
+        text: text.to_owned(),
+        page: None,
+        folded: false,
+    };
+    let first = [given(1, "a\u{202e}b"), given(2, "child")];
+    let contents = Contents::listed(first.clone(), true);
+    let grown = contents.grown([given(1, "next")], false);
+    let keys = |contents: &Contents| {
+        let entries = contents.entries();
+        entries[..2]
+            .iter()
+            .map(|e| e.key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&grown), keys(&contents));
+}

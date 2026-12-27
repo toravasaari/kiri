@@ -13,6 +13,7 @@ mod hashes;
 mod inlines;
 pub mod layers;
 mod look;
+pub mod marking;
 mod octicons;
 pub mod page;
 pub mod paint;
@@ -21,7 +22,7 @@ pub(crate) mod pen;
 pub mod pixels;
 pub(crate) mod places;
 #[cfg(test)]
-mod testing;
+pub(super) mod testing;
 pub mod text;
 
 pub use fonts::Fonts;

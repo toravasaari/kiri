@@ -8,7 +8,8 @@
 use crate::session::panels;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
-use crate::typeset::theme::{ContentsColor, Theme, VISIBLE};
+use crate::typeset::color::VISIBLE;
+use crate::typeset::theme::{ContentsColor, Theme};
 
 /// The colours the bar is drawn in, each `None` for the terminal's own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

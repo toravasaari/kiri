@@ -29,17 +29,20 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`color.rs`](../src/typeset/color.rs) | Colours and underline styles: the values the theme and the renderers share, and the page's colours as RGB, which mixing them needs. |
 | [`compare.rs`](../src/typeset/compare.rs) | The comparison of two versions of a document: which blocks of one stayed, changed, were added or were removed in the other. Tests: `tests.rs`. |
 | [`contents.rs`](../src/typeset/contents.rs) | The contents of the shown documents: their headings, or entries given as a list, as a flat list, and the entry the reader is in. Tests: `tests.rs`. |
+| [`controls.rs`](../src/typeset/controls.rs) | Control characters replaced with U+FFFD, the one rule that keeps the text kiri shows from sending escape sequences to the terminal. |
 | [`diagnostic.rs`](../src/typeset/diagnostic.rs) | Diagnostics: what kiri found wrong while it read, loaded or drew a document, and shows the reader without stopping. |
 | [`driver.rs`](../src/typeset/driver.rs) | The driver of the layout: it walks what is to be laid out, one document or several files, and gives back the lines and the table of their blocks. Tests: `tests.rs`. |
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
 | [`grid.rs`](../src/typeset/grid.rs) | Rows of cells, as a table or a front matter's map has them, built from the document model for both layouts. |
+| [`hidden.rs`](../src/typeset/hidden.rs) | Which characters of a paragraph or a line of code turn the text or are replaced by a mark, and the notice a code block shows about them. |
 | [`input.rs`](../src/typeset/input.rs) | The table of input formats: what a file given on the command line is, and how it is parsed. |
 | [`inputs.rs`](../src/typeset/inputs.rs) | `Inputs`: the options that a layout takes besides the document, such as the images, the capabilities and the theme. Tests: `tests.rs`. |
 | [`laid.rs`](../src/typeset/laid.rs) | `Laid`, a layout and the questions that are asked of it. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layers.rs) | Highlights over the lines of a layout: what the state engine wants shown on a range of the document, and how both layouts paint it. |
 | [`loading.rs`](../src/typeset/loading.rs) | The pixels of what stands in for an image while it loads: the image the block showed before, dimmed, and a thin moving band below it. |
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
+| [`marking.rs`](../src/typeset/marking.rs) | The marks of hidden characters put into styled text: where a text is cut, what becomes of each part, and the settings that decide it. Tests: `paths.rs`, `tests.rs`. |
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
 | [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
 | [`placements.rs`](../src/typeset/placements.rs) | The walk over laid lines that gives each image placed once, in view first and then by distance. Tests: `tests.rs`. |
@@ -137,6 +140,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
+| [`marking.rs`](../src/typeset/layout/marking.rs) | The marks of hidden characters in the cell layout: their colours in code and in running text, and the message below a code block that has some. Tests: `tests.rs`. |
 | [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. Tests: `tests.rs`. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
@@ -197,6 +201,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`inlines.rs`](../src/typeset/reading/inlines.rs) | The inline layout of reading mode: the runs of styled text that a paragraph's inlines make, with the pictures that stand in them. |
 | [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, made of the boxes of the matches and the frame of the selected link. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
+| [`marking.rs`](../src/typeset/reading/marking.rs) | The marks of hidden characters in reading mode: their colours, and the runs that they cut. Tests: `tests.rs`. |
 | [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts, drawn as pictures: reading mode's text has no symbols font to take them from. |
 | [`page.rs`](../src/typeset/reading/page.rs) | A run of a document's text blocks laid out as a page, as GitHub sets them, with their margins collapsing between blocks as in CSS. Tests: `finds.rs`, `summary.rs`, `tests.rs`. |
 | [`paint.rs`](../src/typeset/reading/paint.rs) | Laid-out text drawn as pixels: its glyphs' outlines, through skrifa, filled with tiny-skia. Tests: `tests.rs`. |

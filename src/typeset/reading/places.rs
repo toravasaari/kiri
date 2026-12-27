@@ -338,7 +338,7 @@ impl Parts {
 
     /// The rows of the page that the bytes `bytes` of the text `item` are on,
     /// and for a text in a band, the pixels of the band's content across
-    /// them; none when they are on no line.
+    /// them, unless they have no width; none when they are on no line.
     pub fn rows_of(&self, item: ItemRef, bytes: Range<usize>) -> Option<Rows> {
         let (laid, top) = self.item_with_top(item)?;
         let Shape::Text {
@@ -366,6 +366,18 @@ impl Parts {
             to = to.max(top + y + line.top + line.height);
             let (left, right) = (x + part.left, x + part.right);
             across.get_or_insert(left.floor().max(0.0) as u32..right.ceil().max(0.0) as u32);
+        }
+        if from > to && !bytes.is_empty() {
+            // Bytes of no width, such as a lone direction control, have no
+            // box: they are on the line they are in, as the record of a page
+            // that is let go has them.
+            for (number, _) in paragraph.lines_in(&bytes) {
+                let Some(line) = paragraph.line(number) else {
+                    continue;
+                };
+                from = from.min(top + y + line.top);
+                to = to.max(top + y + line.top + line.height);
+            }
         }
         if from > to {
             return None;

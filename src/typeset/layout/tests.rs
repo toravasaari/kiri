@@ -1711,3 +1711,23 @@ fn an_undrawn_page_is_an_empty_box_whose_rows_cover_the_strip_under_its_picture(
     assert_eq!(block.last().unwrap().row, first.size.rows - 1);
     assert_eq!(block[0].row, 0);
 }
+
+#[test]
+fn a_diagram_that_failed_tells_its_reason_below_the_code_in_text() {
+    let mut inputs = inputs();
+    inputs.render_errors = crate::typeset::inputs::RenderErrors::Inline;
+    let key = inputs.drawn(crate::typeset::images::ImageKey::rendered(
+        "mermaid", "graph\n",
+    ));
+    let error = crate::typeset::images::ImageError::Diagram {
+        name: "diagram".into(),
+        reason: "no program".into(),
+    };
+    inputs.images.insert(key, Err(error));
+    let lines = layout(&parse("```mermaid\ngraph\n```\n"), &inputs);
+    let texts: Vec<String> = lines.iter().map(|line| text(&line.spans)).collect();
+    let told = texts
+        .iter()
+        .position(|line| line.contains("could not be drawn: no program"));
+    assert!(told.is_some_and(|at| at >= 1), "{texts:?}");
+}

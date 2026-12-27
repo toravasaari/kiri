@@ -90,6 +90,7 @@ impl Layout<'_> {
             Some((bar, title)) => (Some(bar), Some(title)),
             None => (color, color),
         };
+        let behind = fill.bg.or(self.behind);
         let body = match code {
             Some(code) => {
                 look = Look {
@@ -101,10 +102,11 @@ impl Layout<'_> {
                 };
                 Layout {
                     look: &look,
+                    behind,
                     ..*self
                 }
             }
-            None => Layout { ..*self },
+            None => Layout { behind, ..*self },
         };
 
         // kitty draws an Octicon from the symbols font it bundles over two
@@ -129,7 +131,7 @@ impl Layout<'_> {
         };
         // A long title wraps under its own text, past the icon.
         let title_width = body_width.saturating_sub(indent).max(1);
-        let title = [titled(Span::new(title, strong))];
+        let title = self.marked_text(vec![titled(Span::new(title, strong))]);
         let mut lines: Vec<Line> = (wrap(&title, title_width).into_iter().enumerate())
             .map(|(row, text)| {
                 let mut spans = if row == 0 {

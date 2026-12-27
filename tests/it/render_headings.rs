@@ -455,7 +455,7 @@ fn a_nested_heading_stays_text_with_its_image_loaded() {
 fn a_heading_image_drawn_in_another_look_is_not_used() {
     let caps = no_text_sizing(80);
     let mut look =
-        kiri::typeset::inputs::heading_look(Headings::Auto, false, &fixed_theme(), &caps)
+        kiri::typeset::inputs::heading_look(Headings::Auto, false, &fixed_theme(), &caps, None)
             .expect("headings drawn as images");
     look.levels[0].color = [1, 2, 3];
     let looks = Looks {

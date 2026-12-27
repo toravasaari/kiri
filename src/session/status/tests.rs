@@ -1793,3 +1793,30 @@ fn a_search_count_is_kept_before_the_position_on_the_focused_line() {
     assert_eq!(width(&line), 100);
     assert!(text(&line).ends_with("/foo 2/5   42% "), "{}", text(&line));
 }
+
+#[test]
+fn a_name_replaces_every_control_character_with_a_replacement() {
+    assert_eq!(printable("a\nb\tc\x1b"), "a\u{fffd}b\u{fffd}c\u{fffd}");
+}
+
+#[test]
+fn names_and_terms_show_no_direction_control_or_tag_character() {
+    let found = Some(Found::Nowhere("a\u{202e}b"));
+    let line = spans(
+        "n\u{202e}o\u{e0041}.md",
+        None,
+        at(42),
+        Follow::Off,
+        found,
+        60,
+        &styles(),
+    );
+    let shown = text(&line);
+    assert!(
+        shown.starts_with(" kiri  n\u{fffd}o\u{fffd}.md "),
+        "{shown:?}"
+    );
+    assert!(shown.contains("not found: a\u{fffd}b"), "{shown:?}");
+    assert_eq!(width(&line), 60);
+    assert!(!text(&prompt('/', "x\u{2066}", 40, &styles())).contains('\u{2066}'));
+}

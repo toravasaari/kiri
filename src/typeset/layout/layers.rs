@@ -385,6 +385,7 @@ fn pieces(span: &Span, bytes: Range<usize>, style: &Style) -> Vec<Span> {
             style: style.clone(),
             embed: None,
             origins: Origins::default(),
+            before: None,
         }];
     }
     (span.style.size.groups(&span.text).into_iter())
@@ -397,6 +398,7 @@ fn pieces(span: &Span, bytes: Range<usize>, style: &Style) -> Vec<Span> {
             },
             embed: None,
             origins: Origins::default(),
+            before: None,
         })
         .collect()
 }

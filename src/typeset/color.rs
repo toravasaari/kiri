@@ -5,6 +5,19 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::style::Style;
 use crate::typeset::theme::Theme;
 
+/// The contrast WCAG asks of text (level AA), which the tokens of code get on
+/// their background.
+pub const READABLE: f64 = 4.5;
+
+/// The least contrast with the background that WCAG asks for lines, signs such
+/// as a mark and other parts of a page that are not text.
+pub const VISIBLE: f64 = 3.0;
+
+/// How far apart two backgrounds are in OKLab when one stands out from the
+/// other: less than a pale yellow is from white, and more than an amber tint
+/// on yellow is from the yellow.
+const APART: f64 = 0.06;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Color {
     /// An entry of the terminal's 256-colour palette; 0-15 follow its theme.
@@ -46,18 +59,57 @@ impl Color {
 
     /// The WCAG relative luminance of an RGB colour.
     fn luminance(self) -> Option<f64> {
+        let [r, g, b] = self.linear()?;
+        Some(0.2126 * r + 0.7152 * g + 0.0722 * b)
+    }
+
+    /// The channels of an RGB colour as shares of light.
+    fn linear(self) -> Option<[f64; 3]> {
         let Self::Rgb(r, g, b) = self else {
             return None;
         };
-        let linear = |c: u8| {
+        Some([r, g, b].map(|c| {
             let c = f64::from(c) / 255.0;
             if c <= 0.04045 {
                 c / 12.92
             } else {
                 ((c + 0.055) / 1.055).powf(2.4)
             }
+        }))
+    }
+
+    /// Whether a background of this colour stands out from one of `other`, by
+    /// its lightness or its hue; `false` when either is a palette colour.
+    pub fn stands_out_from(self, other: Color) -> bool {
+        let (Some(a), Some(b)) = (self.oklab(), other.oklab()) else {
+            return false;
         };
-        Some(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))
+        let squares = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
+        squares.sum::<f64>().sqrt() >= APART
+    }
+
+    /// An RGB colour in OKLab, where equal distances look alike.
+    fn oklab(self) -> Option<[f64; 3]> {
+        let rgb = self.linear()?;
+        let by = |rows: [[f64; 3]; 3], of: [f64; 3]| {
+            rows.map(|row| row.iter().zip(of).map(|(a, b)| a * b).sum::<f64>())
+        };
+        let cones = by(
+            [
+                [0.412_221, 0.536_333, 0.051_446],
+                [0.211_903, 0.680_700, 0.107_397],
+                [0.088_302, 0.281_719, 0.629_979],
+            ],
+            rgb,
+        );
+        Some(by(
+            [
+                [0.210_454, 0.793_618, -0.004_072],
+                [1.977_998, -2.428_592, 0.450_594],
+                [0.025_904, 0.782_772, -0.808_676],
+            ],
+            cones.map(f64::cbrt),
+        ))
     }
 
     /// This colour readable on `background`: with at least `ratio` of
@@ -313,6 +365,22 @@ mod tests {
         caps.background = Some(Color::Rgb(0, 0, 0));
         caps.palette[3] = Some(Color::Rgb(200, 200, 0));
         Rgb::new(&Theme::default(), &caps).unwrap()
+    }
+
+    #[test]
+    fn a_background_stands_out_by_its_lightness_or_its_hue() {
+        let rgb = |[r, g, b]: [u8; 3]| Color::Rgb(r, g, b);
+        let apart = |a, b| rgb(a).stands_out_from(rgb(b));
+        // Turned text on a black page, and on a white one with the
+        // terminal's yellow.
+        assert!(apart([63, 46, 10], [0; 3]));
+        assert!(apart([240, 240, 179], [255; 3]));
+        // Two colours as light as each other.
+        assert!(apart([200, 0, 0], [0, 112, 0]));
+        // Turned text on the yellow of `<mark>`.
+        assert!(!apart([207, 189, 10], [205, 205, 0]));
+        assert!(!apart([9; 3], [9; 3]));
+        assert!(!Color::Palette(1).stands_out_from(rgb([0; 3])));
     }
 
     fn colored(fg: Option<Color>, bg: Option<Color>) -> Style {

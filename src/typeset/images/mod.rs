@@ -39,6 +39,7 @@ pub use error::ImageError;
 #[cfg(test)]
 pub use heading::plain_words;
 pub use heading::{CodeLook, HeadingLook, HeadingWord, LevelLook, draw_heading, heading_words};
+pub(crate) use heading::{has_marks, push_word};
 pub use key::{ImageKey, PlacedKey, ReadingKey};
 pub use options::{LoadOptions, Looks, Part, diagram_look, diagram_look_for, formula_colors};
 pub(crate) use plan::{Wanted, plan};

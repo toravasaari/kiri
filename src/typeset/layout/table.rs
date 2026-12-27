@@ -1,11 +1,13 @@
 //! Tables drawn with box-drawing characters, or stacked when too narrow.
 
+use crate::typeset::controls::{Special, shown};
 use std::ops::Range;
 
 use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::grid::{Cell, Grid};
+use crate::typeset::layout::marking::is_mark;
 use crate::typeset::model::Alignment;
 use crate::typeset::size::TextSize;
 use crate::typeset::source_lines::draws_nothing;
@@ -446,13 +448,7 @@ pub fn plain_width(text: &str) -> Option<usize> {
 /// `text` as a span shows it: a tab as a space and another control
 /// character as the replacement character (`Span::new`).
 fn shown_as_span(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\t' => ' ',
-            c if c.is_control() => char::REPLACEMENT_CHARACTER,
-            c => c,
-        })
-        .collect()
+    shown(text, Special::Replacement, Special::Space)
 }
 
 /// The width of the table drawn as a box without wrapping.
@@ -1024,7 +1020,9 @@ fn mark_blank(row: &[Cell<Content>], lines: &mut [Line]) {
     };
     let origins = || of_row().flat_map(|span| span.origins.iter());
     // A row whose cells draw nothing is gone to by its first text alone.
-    let blank = of_row().all(|span| draws_nothing(&span.text));
+    // A mark counts as the characters it stands for, which draw nothing, as
+    // the text of the row is asked when its line is looked for.
+    let blank = of_row().all(|span| draws_nothing(&span.text) || is_mark(span));
     let carried = (lines.iter().flat_map(|line| &line.spans))
         .flat_map(|span| span.origins.iter())
         .any(|drawn| origins().any(|origin| origin.text == drawn.text));

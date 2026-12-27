@@ -3,11 +3,16 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::typeset::layout::highlight;
-use crate::typeset::layout::{code_rows, columns};
+use crate::typeset::layout::{code_rows, columns, shown_line};
+use crate::typeset::marking::starts_file;
+use crate::typeset::model::Block;
+use crate::typeset::reading::inlines::push_run;
+use crate::typeset::reading::marking::Ground;
 use crate::typeset::reading::page::{
     BAR_ROOM, Band, FITS, Flow, Label, Picture, Shape, UNBOUNDED, Wide, push_with,
 };
@@ -84,6 +89,34 @@ impl Open {
     }
 }
 
+/// What a code block shows: its code, whole, and what is known of it.
+#[derive(Clone, Copy)]
+pub(super) struct Source<'a> {
+    pub(super) language: Option<&'a str>,
+    pub(super) code: &'a str,
+    /// Whether it is a whole file, whose first line may start with a byte
+    /// order mark.
+    pub(super) whole_file: bool,
+}
+
+impl<'a> Source<'a> {
+    /// What `block` shows, when it is a code block.
+    fn of(block: &'a Block) -> Option<Self> {
+        match block {
+            Block::CodeBlock {
+                language,
+                code,
+                whole_file,
+            } => Some(Self {
+                language: language.as_deref(),
+                code,
+                whole_file: *whole_file,
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// How the lines of a code block are set, whole or in stretches: the look of
 /// its text, its padding, the room it has and the width of its lines.
 struct CodeSet {
@@ -127,6 +160,17 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
+#[cfg(test)]
+impl Band {
+    /// What `of` makes of the label of the block in it, when it has one.
+    pub(in crate::typeset::reading) fn label_as<T>(
+        &self,
+        of: impl Fn(&text::Paragraph) -> T,
+    ) -> Option<T> {
+        self.label.as_ref().map(|label| of(&label.paragraph))
+    }
+}
+
 impl Flow<'_> {
     /// How a code block at `x`, at least `width` pixels wide, is set.
     fn code_set(&self, x: f32, width: f32) -> CodeSet {
@@ -157,19 +201,17 @@ impl Flow<'_> {
         }
     }
 
-    /// Lays a code block out, as the picture of a diagram or formula it is
-    /// drawn as, centred as the diagram's language says, or as code with
-    /// why it could not be drawn below it.
-    pub(super) fn code_or_diagram(
-        &mut self,
-        language: Option<&str>,
-        code: &str,
-        x: f32,
-        width: f32,
-    ) {
+    /// Lays the code block `block` out, as the picture of a diagram or
+    /// formula it is drawn as, centred as the diagram's language says, or as
+    /// code with why it could not be drawn below it.
+    pub(super) fn code_or_diagram(&mut self, block: &Block, x: f32, width: f32) {
+        let Some(source) = Source::of(block) else {
+            return;
+        };
         if let Some(slice) = self.slice.take() {
-            return self.code_stretch(language, code, slice, x, width);
+            return self.code_stretch(source, slice, x, width);
         }
+        let Source { language, code, .. } = source;
         let picture = match language {
             Some(language) => self.pictures.diagram(language, code, (width, f32::MAX)),
             None => Picture::None,
@@ -185,30 +227,54 @@ impl Flow<'_> {
             self.picture_is(first, 0..without_last_break(code).len());
             return;
         }
-        self.code(language, code, x, width);
+        self.code(source, x, width);
         self.text_is(None);
         if let Some(message) = failed {
-            self.y += 0.5 * self.look.size;
-            let style = text::Look {
-                size: self.look.size,
-                line_height: self.look.spacing.line_height,
-                color: self.look.error,
-                ..text::Look::PLAIN
-            };
-            let paragraph = text::lay_out(self.fonts, &[Run::new(&message)], &style, width);
-            self.y += self.text(paragraph, x);
+            self.below_code(&message, self.look.error, x, width);
+        }
+        self.notices(source, x, width);
+    }
+
+    /// Lays `message` out in `color` below a code block at `x`, `width`
+    /// pixels wide. Hidden characters are marked as in code, which the
+    /// message may quote.
+    fn below_code(&mut self, message: &str, color: Brush, x: f32, width: f32) {
+        self.y += 0.5 * self.look.size;
+        let style = text::Look {
+            size: self.look.size,
+            line_height: self.look.spacing.line_height,
+            color,
+            ..text::Look::PLAIN
+        };
+        let runs = self.look.marked_source(Run::new(message), color);
+        let paragraph = text::lay_out(self.fonts, &runs, &style, width);
+        self.y += self.text(paragraph, x);
+    }
+
+    /// Lays out which characters are marked in the code block `source`, below
+    /// it, in the colour of the highlight; nothing when none are.
+    pub(super) fn notices(&mut self, source: Source, x: f32, width: f32) {
+        let hidden = self.look.hidden;
+        let Some(marking) = hidden.marking else {
+            return;
+        };
+        let notices = marking.notices(source.code, source.whole_file);
+        if !notices.is_empty() {
+            let color = hidden.warning.unwrap_or(self.look.text);
+            self.below_code(&notices.join("\n"), color, x, width);
         }
     }
 
     /// Lays a code block out at `x`: at least `width` pixels wide, as wide
     /// as its longest line up to the area's edge, and with lines longer
     /// than that wrapped at the edge.
-    pub(super) fn code(&mut self, language: Option<&str>, code: &str, x: f32, width: f32) {
+    pub(super) fn code(&mut self, source: Source, x: f32, width: f32) {
+        let language = source.language;
         let look = *self.look;
         let size = look.size;
         let set = self.code_set(x, width);
         let padding = set.padding;
-        let (runs, _, last) = self.code_runs(language, code, 0, None);
+        let (runs, _, last) = self.code_runs(source, 0..source.code.len(), None);
         let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
         paragraph.last_break = last.and_then(|last| last.place_in(&paragraph));
         let (_, natural) = paragraph.content_widths();
@@ -255,14 +321,8 @@ impl Flow<'_> {
     /// ends on a whole row, so that the next starts where it ends. It has
     /// one width, from its longest line, and one scroll bar, below the last
     /// stretch.
-    fn code_stretch(
-        &mut self,
-        language: Option<&str>,
-        code: &str,
-        slice: Slice,
-        x: f32,
-        width: f32,
-    ) {
+    fn code_stretch(&mut self, source: Source, slice: Slice, x: f32, width: f32) {
+        let Source { language, code, .. } = source;
         let look = *self.look;
         let size = look.size;
         let set = self.code_set(x, width);
@@ -275,10 +335,10 @@ impl Flow<'_> {
         let stretch = &code[start..end];
         let open = self.open.take();
         let from = open.as_ref().and_then(|open| open.highlight.as_ref());
-        let (runs, after, last_row) = self.code_runs(language, stretch, start, from);
+        let (runs, after, last_row) = self.code_runs(source, start..end, from);
         let natural = match &open {
             Some(open) => open.natural,
-            None => self.natural_width(code, &set.style),
+            None => self.natural_width(source, &set.style),
         };
         let mut paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
         paragraph.last_break = last_row.and_then(|last| last.place_in(&paragraph));
@@ -338,23 +398,27 @@ impl Flow<'_> {
             }
         }
         self.text_is(None);
+        if last {
+            self.notices(source, x, width);
+        }
     }
 
-    /// The runs of `code`, highlighted in `language`, with its lines one
-    /// below another and what each shows of the text of the block, and where
-    /// the highlighting is after them. `code` is the block's, or a stretch
-    /// of it that starts `offset` bytes in, and the highlighting goes on from
-    /// `from`.
+    /// The runs of the bytes `bytes` of a block's code, highlighted in its
+    /// language and its hidden characters marked, with its lines one below
+    /// another and what each shows of the text of the block, and where the
+    /// highlighting is after them. The bytes are all of the code, or a stretch
+    /// of it, and the highlighting goes on from `from`.
     fn code_runs(
         &self,
-        language: Option<&str>,
-        code: &str,
-        offset: usize,
+        source: Source,
+        bytes: Range<usize>,
         from: Option<&highlight::Saved>,
     ) -> (Vec<Run>, Option<highlight::Saved>, Option<LastRow>) {
+        let (code, offset) = (&source.code[bytes.clone()], bytes.start);
+        let ground = self.ground(self.look.code_text);
         let mut runs = Vec::new();
         let rows = code_rows(code, self.cursor.get().text(), offset);
-        let (coloured, after) = self.highlight.lines_from(language, code, from);
+        let (coloured, after) = self.highlight.lines_from(source.language, code, from);
         // Where the last row starts in the text of the runs, and whether its
         // runs carry the place of anything.
         let (mut written, mut last_start, mut carried) = (0, 0, false);
@@ -368,21 +432,23 @@ impl Flow<'_> {
                 written += 1;
             }
             last_start = written;
-            written += line.iter().map(|run| run.text.len()).sum::<usize>();
             let lengths: Vec<usize> = line.iter().map(|run| run.text.len()).collect();
-            let mut from = (rows
-                .get(index)
+            let mut from = (rows.get(index))
                 .map(|row| row.parts(&lengths))
-                .unwrap_or_default())
-            .into_iter();
-            carried = from.as_slice().iter().any(|origins| !origins.is_empty());
-            for run in line {
-                push_with(
-                    &mut runs,
-                    &run.text.clone(),
-                    &run,
-                    from.next().unwrap_or_default(),
-                );
+                .unwrap_or_default()
+                .into_iter();
+            let line = (line.into_iter())
+                .map(|run| Run {
+                    from: from.next().unwrap_or_default(),
+                    ..run
+                })
+                .collect();
+            let of_file = starts_file(source.whole_file, offset, index);
+            let line = (self.look.hidden).code(line, ground, of_file);
+            written += line.iter().map(|run| run.text.len()).sum::<usize>();
+            carried = line.iter().any(|run| !run.from.is_empty());
+            for run in line.into_iter().filter(|run| !run.text.is_empty()) {
+                push_run(&mut runs, run);
             }
         }
         // No line break follows the last line in the runs, so one that draws
@@ -396,11 +462,21 @@ impl Flow<'_> {
         (runs, after, last)
     }
 
+    /// What the text of a code block in the colour `text` stands on.
+    fn ground(&self, text: Brush) -> Ground {
+        Ground {
+            color: self.look.code_block.unwrap_or(self.look.behind()),
+            text,
+            stripe: None,
+        }
+    }
+
     /// The language label of a code block `block_width` pixels wide whose
-    /// box starts at `top`, in the padding above the code, in one line of its
-    /// own height, so that a long first line never runs under it. A band
-    /// draws it at its own corner, whatever the offset, and not scrolled with
-    /// the code: it is given back then.
+    /// box starts at `top`, its hidden characters marked as in code, in the
+    /// padding above the code, in one line of its own height, so that a long
+    /// first line never runs under it. A band draws it at its own corner,
+    /// whatever the offset, and not scrolled with the code: it is given back
+    /// then.
     fn label(
         &mut self,
         language: &str,
@@ -416,7 +492,8 @@ impl Flow<'_> {
             color,
             ..text::Look::PLAIN
         };
-        let label = text::lay_out(self.fonts, &[Run::new(language)], &style, block_width);
+        let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
+        let label = text::lay_out(self.fonts, &runs, &style, block_width);
         let label_y = top + ((padding - label.height()) / 2.0).max(0.0);
         if banded {
             return Some(Label {
@@ -438,17 +515,18 @@ impl Flow<'_> {
         None
     }
 
-    /// How wide the longest line of `code` is, in pixels, as `style` sets
-    /// it, found without shaping the lines: a count of the columns they
-    /// take, a tab spread to a multiple of four and a wide character as two,
-    /// times the advance of a character of the monospace font. That is the
+    /// How wide the longest line of the code of `source` is, in pixels, as
+    /// `style` sets it with its hidden characters marked, found without
+    /// shaping the lines: a count of the columns they take, a tab spread to a
+    /// multiple of four and a wide character as two, times the advance of a
+    /// character of the monospace font. That is the
     /// width the shaping gives where every character has the advance of the
     /// font's own, as the characters of code do. A run of text between tabs
     /// counts as the larger of its string width and the sum of its
     /// characters' widths, so that a sequence the font cannot join, which
     /// shapes as the characters it is made of, is not counted narrower than
     /// it is set: the estimate is an upper bound.
-    fn natural_width(&self, code: &str, style: &text::Look) -> f32 {
+    fn natural_width(&self, source: Source, style: &text::Look) -> f32 {
         const PROBE: usize = 64;
         let probe = text::lay_out(
             self.fonts,
@@ -457,7 +535,20 @@ impl Flow<'_> {
             UNBOUNDED,
         );
         let advance = probe.content_widths().1 / PROBE as f32;
-        let widest = (code.split('\n')).map(upper_columns).max().unwrap_or(0);
+        let marking = self.look.hidden.marking;
+        let widest = (source.code.split('\n').enumerate())
+            .map(|(index, line)| {
+                let of_file = starts_file(source.whole_file, 0, index);
+                match marking.filter(|marking| marking.changes_code(line, of_file)) {
+                    Some(marking) => {
+                        let line = line.strip_suffix('\r').unwrap_or(line);
+                        upper_columns(&marking.code_text(&shown_line(line), of_file))
+                    }
+                    None => upper_columns(line),
+                }
+            })
+            .max()
+            .unwrap_or(0);
         widest as f32 * advance
     }
 
