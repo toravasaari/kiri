@@ -248,6 +248,16 @@ fn graphemes(span: &Span) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// Whether `c` is a direction control or a zero-width space, which takes no
+/// cell where it is written as it is, so that there is no place of its own for
+/// it.
+fn takes_no_cell(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 /// The characters of the document text that the stretch of the text of
 /// `pos` that starts a grapheme shows, as a range: one character on, or
 /// the whole of a whole piece.
@@ -297,6 +307,10 @@ fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds
                     let mut column = wrap::width(&line.lead);
                     for span in &line.spans {
                         for (at, cells) in graphemes(span) {
+                            // A click lands on what is drawn after it.
+                            if span.text[at..].starts_with(takes_no_cell) {
+                                continue;
+                            }
                             let Some(origin) = span.origins.of(at) else {
                                 continue;
                             };
@@ -541,6 +555,10 @@ fn samples(texts: &DocumentText) -> Vec<Range<Pos>> {
             let Some(&from) = chars.get(number) else {
                 continue;
             };
+            // Nothing is drawn for it, so there is no place to find.
+            if doc[from..].starts_with(takes_no_cell) {
+                continue;
+            }
             let to = from + doc[from..].chars().next().map_or(0, char::len_utf8);
             let at = |offset| Pos::text(pos.file, &pos.path, text, offset);
             found.push(at(from)..at(to));
