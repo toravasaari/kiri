@@ -107,7 +107,10 @@ fn each_pair_of_the_two_settings_draws_code_its_own_way() {
     );
     assert_eq!(
         of((Mark, Off)),
-        (owned(&["a▯b▯c▯d", turning]), owned(&["▯", "▯", "▯"]))
+        (
+            owned(&["a▯b▯c▯d", "⚠ line 1: 3 hidden characters"]),
+            owned(&["▯", "▯", "▯"])
+        )
     );
     assert_eq!(
         of((Keep, On)),

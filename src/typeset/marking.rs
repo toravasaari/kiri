@@ -16,7 +16,7 @@
 use std::ops::Range;
 
 use crate::typeset::color::{Color, READABLE, VISIBLE};
-use crate::typeset::hidden::{self, Base, Kind, Marks, Place};
+use crate::typeset::hidden::{self, Base, Kind, Marks, Place, Replaced};
 use crate::typeset::inputs::{Bidi, HiddenCharacters};
 
 /// What is drawn in the place of hidden characters.
@@ -291,14 +291,23 @@ impl Marking {
 
     /// The lines that go below `code`, a whole code block, about the
     /// characters marked in it: at most one of each kind, and none when the
-    /// characters are kept.
+    /// characters are kept. With `bidi = "off"` the direction controls are
+    /// marked like hidden characters, so they count as those.
     pub fn notices(self, code: &str, whole_file: bool) -> Vec<String> {
         if self.hidden_characters == HiddenCharacters::Keep || code.is_ascii() {
             return Vec::new();
         }
+        let turns = self.bidi == Bidi::On;
         let lines = (code.lines().enumerate()).map(|(index, line)| {
             let marks = hidden::marks(line, Place::Code, starts_file(whole_file, 0, index));
-            (index + 1, marks)
+            (
+                index + 1,
+                if turns {
+                    marks
+                } else {
+                    hidden_direction(line, marks)
+                },
+            )
         });
         hidden::notices(lines)
     }
@@ -358,6 +367,25 @@ impl Marking {
 /// `whole_file` says that the block is a file's whole text.
 pub fn starts_file(whole_file: bool, offset: usize, line: usize) -> bool {
     whole_file && offset == 0 && line == 0
+}
+
+/// The marks of `line` with its direction controls counted as hidden
+/// characters: with `bidi = "off"` they are shown as a mark and do not turn
+/// the text, so a notice names them as hidden characters and not as a reorder.
+fn hidden_direction(line: &str, marks: Marks) -> Marks {
+    let mut hidden_characters = marks.hidden_characters;
+    let mut replaced = Vec::with_capacity(marks.replaced.len());
+    for Replaced { range, kind } in marks.replaced {
+        match kind {
+            Kind::Direction => hidden_characters += line[range].chars().count(),
+            Kind::Hidden => replaced.push(Replaced { range, kind }),
+        }
+    }
+    Marks {
+        turned: Vec::new(),
+        replaced,
+        hidden_characters,
+    }
 }
 
 /// The text of `pieces` put together, as [`Marking::apply`] reads it.

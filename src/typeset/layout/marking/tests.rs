@@ -90,7 +90,10 @@ fn each_pair_of_the_two_settings_shows_code_its_own_way() {
     ];
     let with = |code: &'static str| [&[code], &messages[..]].concat();
     assert_eq!(of(Mark, On), with("let a = \"\u{202E}b▯c\u{202C}\";▯"));
-    assert_eq!(of(Mark, Off), with("let a = \"▯b▯c▯\";▯"));
+    assert_eq!(
+        of(Mark, Off),
+        ["let a = \"▯b▯c▯\";▯", "⚠ line 1: 5 hidden characters"]
+    );
     assert_eq!(of(Keep, On), [CODE.trim_end()]);
     assert_eq!(of(Keep, Off), ["let a = \"b\u{200B}c\";\u{E0041}\u{E0042}"]);
 }

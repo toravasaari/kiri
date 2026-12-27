@@ -141,17 +141,19 @@ fn the_notices_follow_the_marks_and_the_start_of_a_file() {
         None => Vec::new(),
     };
     let turning = "⚠ line 2: direction controls reorder the text";
-    for bidi in [On, Off] {
-        assert_eq!(
-            of(Mark, bidi, true),
-            [turning, "⚠ line 3: 1 hidden character"]
-        );
-        assert_eq!(
-            of(Mark, bidi, false),
-            [turning, "⚠ lines 1, 3: 2 hidden characters"]
-        );
-        assert!(of(Keep, bidi, false).is_empty());
-    }
+    assert_eq!(
+        of(Mark, On, true),
+        [turning, "⚠ line 3: 1 hidden character"]
+    );
+    assert_eq!(
+        of(Mark, On, false),
+        [turning, "⚠ lines 1, 3: 2 hidden characters"]
+    );
+    // With bidi off the control on line 2 is a hidden character too.
+    assert_eq!(of(Mark, Off, true), ["⚠ lines 2-3: 2 hidden characters"]);
+    assert_eq!(of(Mark, Off, false), ["⚠ lines 1-3: 3 hidden characters"]);
+    assert!(of(Keep, On, false).is_empty());
+    assert!(of(Keep, Off, false).is_empty());
 }
 
 fn part() -> impl Strategy<Value = String> {
