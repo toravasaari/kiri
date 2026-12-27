@@ -643,3 +643,28 @@ fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
 mod grown;
 #[cfg(test)]
 mod tables;
+
+#[test]
+fn a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_one() {
+    let plain = Inputs::new(Capabilities::plain(60));
+    let mut unpadded = inputs();
+    unpadded.theme = unpadded.theme.without_margins();
+    for (what, inputs) in [("plain", plain), ("without margins", unpadded)] {
+        let fenced = ["fenced", "a file of text"];
+        for (name, document) in documents()
+            .into_iter()
+            .filter(|(name, _)| fenced.contains(name))
+        {
+            let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+            let all = driver::laid(Content::Document(&document), &inputs);
+            assert_eq!(part.len(), all.len(), "{what}: {name}");
+            assert!(part.is_whole(), "{what}: {name}");
+            assert_eq!(
+                part.height(&inputs.caps),
+                all.height(&inputs.caps),
+                "{what}: {name}"
+            );
+            assert!(!part.measured().is_empty(), "{what}: {name}");
+        }
+    }
+}

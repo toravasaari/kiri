@@ -1731,3 +1731,75 @@ fn a_diagram_that_failed_tells_its_reason_below_the_code_in_text() {
         .position(|line| line.contains("could not be drawn: no program"));
     assert!(told.is_some_and(|at| at >= 1), "{texts:?}");
 }
+
+/// `inputs` with a diagram of `mermaid` that failed, so that the reason it
+/// was not drawn is shown below its code.
+fn with_failed_diagram(mut inputs: Inputs) -> Inputs {
+    inputs.render_errors = crate::typeset::inputs::RenderErrors::Inline;
+    let key = inputs.drawn(crate::typeset::images::ImageKey::rendered(
+        "mermaid", "graph\n",
+    ));
+    let error = crate::typeset::images::ImageError::Diagram {
+        name: "diagram".into(),
+        reason: "no program".into(),
+    };
+    inputs.images.insert(key, Err(error));
+    inputs
+}
+
+/// How many cells the line that tells why a diagram was not drawn starts in.
+fn indent_of_the_reason(document: &Document, inputs: &Inputs) -> usize {
+    let lines = layout(document, inputs);
+    let told = (lines.iter().map(|line| text(&line.spans)))
+        .find(|line| line.contains("could not be drawn"))
+        .expect("the reason is shown below the code");
+    told.len() - told.trim_start().len()
+}
+
+#[test]
+fn the_line_below_a_code_block_starts_at_its_box_or_its_plain_indent() {
+    let fenced = parse("```mermaid\ngraph\n```\n");
+    let whole_file = Document::new(vec![Block::CodeBlock {
+        language: Some("mermaid".into()),
+        code: "graph\n".into(),
+        whole_file: true,
+    }]);
+    let unpadded = || {
+        let mut inputs = inputs();
+        inputs.theme = inputs.theme.without_margins();
+        inputs
+    };
+    // A coloured box, a plain indent, no padding, a whole file.
+    assert_eq!(
+        indent_of_the_reason(&fenced, &with_failed_diagram(inputs())),
+        0
+    );
+    let plain = Inputs::new(Capabilities::plain(60));
+    assert_eq!(
+        indent_of_the_reason(&fenced, &with_failed_diagram(plain)),
+        2
+    );
+    let plain = Inputs::new(Capabilities::plain(60));
+    let mut plain_unpadded = with_failed_diagram(plain);
+    plain_unpadded.theme = plain_unpadded.theme.without_margins();
+    assert_eq!(indent_of_the_reason(&fenced, &plain_unpadded), 0);
+    assert_eq!(
+        indent_of_the_reason(&fenced, &with_failed_diagram(unpadded())),
+        0
+    );
+    assert_eq!(
+        indent_of_the_reason(&whole_file, &with_failed_diagram(inputs())),
+        0
+    );
+}
+
+#[test]
+fn reading_mode_takes_a_language_label_only_from_a_padded_block_with_colours() {
+    let label = |inputs: &Inputs| with_layout(inputs, 0, |layout, _, _| layout.code_colors().label);
+    assert!(label(&inputs()).is_some());
+    // Without colours the label is not given yet; the frame of a later step gives it a name.
+    assert_eq!(label(&Inputs::new(Capabilities::plain(60))), None);
+    let mut unpadded = inputs();
+    unpadded.theme = unpadded.theme.without_margins();
+    assert_eq!(label(&unpadded), None);
+}

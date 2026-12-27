@@ -24,9 +24,8 @@ pub(super) struct CodeRun {
     /// The highlighter of a block that is highlighted: with a box if it has
     /// padding, whatever happens to the highlighting later.
     highlighter: Option<highlight::Highlighter>,
-    /// Whether the block has a box: a label row, a bottom row and a cell of
-    /// padding on each side.
-    padding: bool,
+    /// The box the block has, which is fixed before its first stretch.
+    kind: CodeBox,
     /// The background of the box, which a whole file does not have.
     background: Option<Color>,
     /// The number of the block's text, that its rows show.
@@ -35,6 +34,28 @@ pub(super) struct CodeRun {
     /// byte order mark.
     whole_file: bool,
 }
+
+/// The box a code block is drawn in, which sets the cells its lines give up
+/// to it and what goes below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CodeBox {
+    /// No box: a whole file, or a look without code padding. The code starts
+    /// at the margin.
+    Bare,
+    /// The highlighting theme's background: a cell of padding on each side,
+    /// a label row above the code and a bottom row below it.
+    Coloured,
+    /// The plain indent of a block without a background, when it is too
+    /// narrow for a frame.
+    Indented,
+    /// A block without a background that is wide enough for a frame. It is
+    /// not drawn as one yet: it keeps the plain indent of `Indented`.
+    Frame,
+}
+
+/// The narrowest block, in cells, that has a frame: its two sides and a cell
+/// of padding inside each.
+const FRAME_MIN_CELLS: usize = 6;
 
 /// The code block whose stretches the pen is laying out, between its first
 /// stretch and its last.
@@ -108,7 +129,7 @@ impl Layout<'_> {
     ) -> Vec<Line> {
         // What each line shows of the document's code, when it is shown.
         let text = self.cursor.get().text();
-        let mut run = self.code_run(language, whole_file, text);
+        let mut run = self.code_run(language, whole_file, text, width);
         let ends = Ends {
             first: true,
             last: true,
@@ -116,14 +137,43 @@ impl Layout<'_> {
         self.code_stretch(&mut run, language, (code, 0), ends, width)
     }
 
-    /// How a code block in `language` is drawn, and where its highlighting
-    /// starts. `text` is the number of its text, when the block shows the
-    /// document's.
+    /// The box of a code block `width` cells wide: none for a whole file, or
+    /// when the look has no code padding; the coloured box of a highlighting
+    /// theme with a background; otherwise a frame, or the plain indent when
+    /// the block is too narrow for one.
+    pub(super) fn code_box(&self, whole_file: bool, width: usize) -> CodeBox {
+        if whole_file || !self.look.code.padding {
+            CodeBox::Bare
+        } else if self.highlights_code()
+            && highlight::background(self.code_theme()).flatten().is_some()
+        {
+            CodeBox::Coloured
+        } else if width < FRAME_MIN_CELLS {
+            CodeBox::Indented
+        } else {
+            CodeBox::Frame
+        }
+    }
+
+    /// The cells a line of code gives up to a box of `kind`, on each side of
+    /// it in total.
+    pub(super) fn box_cells(&self, kind: CodeBox) -> usize {
+        match kind {
+            CodeBox::Bare => 0,
+            CodeBox::Coloured => 2,
+            CodeBox::Indented | CodeBox::Frame => self.look.cells.plain_code_indent,
+        }
+    }
+
+    /// How a code block in `language` `width` cells wide is drawn, and where
+    /// its highlighting starts. `text` is the number of its text, when the
+    /// block shows the document's.
     pub(super) fn code_run(
         &self,
         language: Option<&str>,
         whole_file: bool,
         text: Option<u32>,
+        width: usize,
     ) -> CodeRun {
         let highlighter = (self.highlights_code() && !(whole_file && language.is_none()))
             .then(|| highlight::Highlighter::new(language, self.code_theme()))
@@ -131,7 +181,7 @@ impl Layout<'_> {
         CodeRun {
             background: (highlighter.as_ref()).and_then(|h| h.background().filter(|_| !whole_file)),
             highlighter,
-            padding: self.look.code.padding && !whole_file,
+            kind: self.code_box(whole_file, width),
             text,
             whole_file,
         }
@@ -150,12 +200,10 @@ impl Layout<'_> {
     ) -> Vec<Line> {
         let rows = code_rows(code, run.text, offset);
         let of_file = |row: usize| starts_file(run.whole_file, offset, row);
+        let kind = run.kind;
+        let cells = self.box_cells(kind);
         let Some(highlighter) = &mut run.highlighter else {
-            let indent = if run.padding {
-                " ".repeat(self.look.cells.plain_code_indent)
-            } else {
-                String::new()
-            };
+            let indent = " ".repeat(cells);
             return (rows.iter().enumerate())
                 .flat_map(|(index, row)| {
                     let max = width.saturating_sub(indent.len()).max(1);
@@ -175,7 +223,7 @@ impl Layout<'_> {
             .map(|row| row.highlighted().to_owned() + "\n")
             .collect();
         let highlighted = highlighter.feed(&shown);
-        let (background, padding) = (run.background, run.padding);
+        let (background, padding) = (run.background, kind != CodeBox::Bare);
 
         // A box in the theme's background colour, one cell of padding on
         // each side and one line above and below.
@@ -203,11 +251,7 @@ impl Layout<'_> {
                 Line::new(content)
             }
         };
-        let inner = if padding {
-            width.saturating_sub(2)
-        } else {
-            width
-        };
+        let inner = width.saturating_sub(cells);
         let mut lines = Vec::new();
         if padding && ends.first {
             let label = language
@@ -308,17 +352,12 @@ impl Layout<'_> {
     /// one, such as a whole file, `whole_file`, they start where the code
     /// does.
     pub(super) fn below_code(&self, whole_file: bool, width: usize) -> (usize, usize) {
-        let padding = self.look.code.padding && !whole_file;
-        let indent = match padding && !self.highlights_code() {
-            true => self.look.cells.plain_code_indent,
-            false => 0,
+        let kind = self.code_box(whole_file, width);
+        let indent = match kind {
+            CodeBox::Coloured | CodeBox::Bare => 0,
+            CodeBox::Indented | CodeBox::Frame => self.look.cells.plain_code_indent,
         };
-        let inner = if padding {
-            width.saturating_sub(2)
-        } else {
-            width
-        };
-        (indent, inner.max(1))
+        (indent, width.saturating_sub(self.box_cells(kind)).max(1))
     }
 
     /// How reading mode colours code blocks, as this layout does.
@@ -326,8 +365,11 @@ impl Layout<'_> {
         let theme = self.highlights_code().then(|| self.code_theme().to_owned());
         let background = (theme.as_deref()).and_then(highlight::background).flatten();
         let text = highlight::foreground(self.code_theme()).flatten();
+        // Reading mode has no cells for a block: the box it has is the same
+        // at any width.
+        let boxed = self.code_box(false, usize::MAX) != CodeBox::Bare;
         let label = match self.look.code.language_label {
-            _ if !self.look.code.show_language_label || !self.look.code.padding => None,
+            _ if !self.look.code.show_language_label || !boxed => None,
             LabelColor::CodeBlock => halfway(text, background),
             LabelColor::Color(color) => color,
         };
@@ -379,7 +421,9 @@ impl Cells<'_> {
             return;
         };
         let text = text::number(block, Part::Source).map(|text| text as u32);
-        let mut run = self.layout.code_run(language.as_deref(), *whole_file, text);
+        let mut run = self
+            .layout
+            .code_run(language.as_deref(), *whole_file, text, self.inner);
         if let (Some(highlighter), Some(highlighting)) = (&mut run.highlighter, &saved.highlighting)
         {
             highlighter.restore(highlighting);
@@ -413,7 +457,7 @@ impl Cells<'_> {
             layout.marks.borrow_mut().path = path;
             let id = layout.add_block();
             let text = text::number(block, Part::Source).map(|text| text as u32);
-            let run = layout.code_run(language, *whole_file, text);
+            let run = layout.code_run(language, *whole_file, text, self.inner);
             let open = Open {
                 id,
                 path: layout.marks.borrow().path.clone(),
@@ -453,16 +497,11 @@ impl Cells<'_> {
     /// the code is wrapped and not highlighted, and its highlighting stays
     /// where it was.
     pub(super) fn measure(&mut self, stretch: Stretch, stack: &mut Stack) {
-        let plain_indent = self.layout.look.cells.plain_code_indent;
         let Some(open) = &mut self.stretching.0 else {
             unreachable!("a stretch after the first goes on from an open block");
         };
         let run = &open.run;
-        let taken = match (run.highlighter.is_some(), run.padding) {
-            (true, true) => 2,
-            (false, true) => plain_indent,
-            (_, false) => 0,
-        };
+        let taken = self.layout.box_cells(run.kind);
         let max = self.inner.saturating_sub(taken).max(1);
         // Where each line starts in the block's text. A line with tabs is
         // wrapped as it is shown, with the tabs spread, and a row of it
