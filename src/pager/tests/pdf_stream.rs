@@ -371,6 +371,35 @@ fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
 }
 
 #[test]
+fn a_bar_hidden_with_nothing_previewed_leaves_the_next_key_to_the_document() {
+    let (files, mut typed) = deep_in_a_page();
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    // The focus comes to the bar and nothing is selected before the window
+    // narrows, which hides it; `j` then moves a line.
+    typed.extend(rested(&[b"t"]));
+    let wide = typed.len() + 1;
+    typed.extend(rested(&[b"", b"j"]));
+    let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
+        .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
+    let sizes: Vec<_> = sizes.collect();
+    let seen = drive_stream_tuned(
+        &files,
+        120,
+        &typed,
+        |terminal, asked| {
+            arriving(terminal, asked);
+            terminal.sizes = sizes.into();
+        },
+        preview,
+    );
+    let row = |top: String| -> usize { top.split(" r").nth(1).unwrap().parse().unwrap() };
+    let mut narrow: Vec<usize> = tops(&seen).into_iter().map(row).collect();
+    let last = narrow.pop().expect("a page at the top");
+    let before = narrow.pop().expect("a page before the key");
+    assert_eq!(last, before + 1, "{:?}", tops(&seen));
+}
+
+#[test]
 fn blocks_that_lay_out_no_line_do_not_make_the_near_range_short() {
     // Sixty empty quotes, none of which has a line, and more than a window of
     // short pages after them.

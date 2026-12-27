@@ -94,7 +94,9 @@ impl State {
             Target::Nowhere => false,
         };
         if moved {
-            doc!(self).bar.reach(at, layout.view.top_once_landed());
+            let bar = &mut doc!(self).bar;
+            bar.note_preview();
+            bar.reach(at, layout.view.top_once_landed());
         }
         effects
     }
@@ -117,7 +119,7 @@ impl State {
             Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false)))
         });
         let (went, link) = (doc.went, doc.links.selected.clone());
-        doc.bar.save_view(place, went, link);
+        doc.bar.save_view((place, layout.view.top()), went, link);
     }
 
     /// Puts the view back where the focus came to the contents bar, when the
@@ -201,8 +203,12 @@ impl State {
         if role != Role::Contents || layout.status.contents == 0 {
             // A resize hid the bar under a preview: the place comes back,
             // and a place on a page takes the key, as it is laid out first.
+            // With the view not moved there is nothing to come back to.
             let restore = match role {
-                Role::Contents => self.restore_place(layout),
+                Role::Contents => {
+                    doc!(self).bar.forget_unmoved();
+                    self.restore_place(layout)
+                }
                 _ => Vec::new(),
             };
             self.key_area = Role::Document;

@@ -237,6 +237,9 @@ pub(crate) struct Preview {
     pub(crate) went: Option<Went>,
     /// The link that was selected then.
     pub(crate) link: Option<Held<Range<Pos>>>,
+    /// The top of the view, while nothing has moved the view since the focus
+    /// came: a new layout is no move, a preview and a scroll are.
+    unmoved: Option<usize>,
 }
 
 /// The contents bar's place in a view, which each view has of its own: where
@@ -302,6 +305,9 @@ impl BarPlace {
         if let Some(scrolled) = &mut self.scrolled {
             scrolled.top = top;
         }
+        if let Some(before) = &mut self.before {
+            before.unmoved = before.unmoved.map(|_| top);
+        }
     }
 
     /// Forgets what the view's move from the line it was on, to `top`, ends:
@@ -313,6 +319,10 @@ impl BarPlace {
             Some(Reached { top, ..reached })
         });
         self.scrolled = self.scrolled_at(stand.top);
+        if let Some(before) = &mut self.before {
+            let stayed = |top: &usize| *top == stand.top && !stand.waits;
+            before.unmoved = before.unmoved.filter(stayed);
+        }
     }
 
     /// Keeps the last jump only while the view's top, now on the line `top`,
@@ -356,12 +366,12 @@ impl BarPlace {
         self.scrolled.filter(|scrolled| scrolled.top == top)
     }
 
-    /// Keeps the view as the focus comes to the bar: its `place`, the last
-    /// move to a file, `went`, and the selected `link`, with the last jump
-    /// the bar has now.
+    /// Keeps the view as the focus comes to the bar: its `place`, which has
+    /// the line `top` at the top, the last move to a file, `went`, and the
+    /// selected `link`, with the last jump the bar has now.
     pub(crate) fn save_view(
         &mut self,
-        place: Spot,
+        (place, top): (Spot, usize),
         went: Option<Went>,
         link: Option<Held<Range<Pos>>>,
     ) {
@@ -370,7 +380,22 @@ impl BarPlace {
             reached: self.reached,
             went,
             link,
+            unmoved: Some(top),
         });
+    }
+
+    /// Notes that the bar's selection moved the view, or moves it in the next
+    /// layout.
+    pub(crate) fn note_preview(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.unmoved = None;
+        }
+    }
+
+    /// Drops the kept view when nothing has moved the view since it was
+    /// kept: there is nothing to put back.
+    pub(crate) fn forget_unmoved(&mut self) {
+        self.before = self.before.take().filter(|before| before.unmoved.is_none());
     }
 
     /// Drops the link that was selected from the kept view, so that Esc
@@ -413,6 +438,7 @@ impl BarPlace {
                 reached: None,
                 went: None,
                 link: before.link.and_then(|link| link.align(moves, edition)),
+                unmoved: before.unmoved,
             })
         });
     }
