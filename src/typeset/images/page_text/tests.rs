@@ -1,0 +1,78 @@
+use super::*;
+
+/// The lines `lines`, the `at`th from 10 points down and 10 points tall, each
+/// character 6 points wide and the first 100 points in.
+fn page(lines: &[&str]) -> PageText {
+    let mut page = PageText::default();
+    for (number, line) in lines.iter().enumerate() {
+        let top = 10.0 * (number as f32 + 1.0);
+        page.lines.push((top, top + 10.0));
+        for (column, c) in line.chars().chain(['\n']).enumerate() {
+            page.text.push(c);
+            page.edges.push(100.0 + 6.0 * column as f32);
+        }
+    }
+    page
+}
+
+fn piece(left: f32, top: f32, right: f32) -> Piece {
+    Piece {
+        left,
+        top,
+        right,
+        bottom: top + 10.0,
+    }
+}
+
+/// The bytes of the first `of` in the text of `page`.
+fn found(page: &PageText, of: &str) -> Range<usize> {
+    let from = page.text.find(of).unwrap();
+    from..from + of.len()
+}
+
+#[test]
+fn a_part_of_a_line_is_one_box() {
+    let page = page(&["the quick fox"]);
+    let boxes = page.boxes().of(found(&page, "quick"));
+    assert_eq!(boxes, [piece(124.0, 10.0, 154.0)]);
+}
+
+#[test]
+fn a_part_over_a_line_break_is_a_box_on_each_line() {
+    let page = page(&["a clas-", "sification"]);
+    let boxes = page.boxes().of(found(&page, "clas-\nsification"));
+    assert_eq!(
+        boxes,
+        [piece(112.0, 10.0, 142.0), piece(100.0, 20.0, 160.0)]
+    );
+}
+
+#[test]
+fn a_part_that_ends_with_a_line_break_has_no_box_for_the_next_line() {
+    let page = page(&["ab", "cd"]);
+    assert_eq!(
+        page.boxes().of(found(&page, "b\n")),
+        [piece(106.0, 10.0, 112.0)]
+    );
+}
+
+#[test]
+fn boxes_are_found_by_characters_and_not_bytes() {
+    let page = page(&["ääää öö", "ö"]);
+    let mut boxes = page.boxes();
+    assert_eq!(boxes.of(found(&page, "öö")), [piece(130.0, 10.0, 142.0)]);
+    assert_eq!(boxes.of(found(&page, "ö\n")), [piece(136.0, 10.0, 142.0)]);
+    // A part before the last one, too.
+    assert_eq!(boxes.of(found(&page, "ää")), [piece(100.0, 10.0, 112.0)]);
+    // And the last line's.
+    let last = page.text.len() - 3..page.text.len() - 1;
+    assert_eq!(boxes.of(last), [piece(100.0, 20.0, 106.0)]);
+}
+
+#[test]
+fn a_part_of_no_width_has_no_box() {
+    let mut page = page(&["ab"]);
+    page.edges[1] = 100.0;
+    assert_eq!(page.boxes().of(0..1), []);
+    assert_eq!(page.boxes().of(0..0), []);
+}
