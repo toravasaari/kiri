@@ -56,14 +56,15 @@ impl Origin<'_, '_> {
             file,
             document: document.into(),
         }));
-        // The outline is the base view's ([`State::outline_wanted`]), whose
-        // first document is numbered 0.
-        let base = 0;
-        if let Some(read) = files.outline_came(base, self.loads) {
-            state.outline_came(read);
+        // The outlines are the base view's ([`State::outline_wanted`]), whose
+        // files are numbered as its documents are.
+        if let Some((file, read)) = files.outline_came(self.loads) {
+            state.outline_came(file, read);
         }
-        if let Some(from) = state.outline_wanted(pager.layout.status.width) {
-            files.read_outline(base, from, self.loads);
+        let layout = &*pager.layout;
+        let top = layout.status.files.at(layout.view.top()).unwrap_or(0);
+        if let Some((file, from)) = state.outline_wanted(layout.status.width, top) {
+            files.read_outline(file, from, self.loads);
         }
     }
 }

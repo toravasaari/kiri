@@ -672,7 +672,8 @@ impl SourceFiles for PlatformFiles<'_> {
         let Some(worker) = self.pdfs.workers().get(document).cloned() else {
             return;
         };
-        if !matches!(self.outline.get(&document), None | Some(OutlineAsked::No)) {
+        // A slice at a time, of one document.
+        if (self.outline.values()).any(|asked| !matches!(asked, OutlineAsked::No)) {
             return;
         }
         // The work shows nothing, so what the terminal can do is all one.
@@ -684,16 +685,15 @@ impl SourceFiles for PlatformFiles<'_> {
         self.outline.insert(document, OutlineAsked::Asked);
     }
 
-    fn outline_came(&mut self, document: usize, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+    fn outline_came(&mut self, loads: &mut Loads) -> Option<(usize, Option<Bookmarks>)> {
         self.sort_answers(loads);
-        let asked = self.outline.get_mut(&document)?;
-        match std::mem::take(asked) {
-            OutlineAsked::Came(read) => Some(read),
+        (self.outline.iter_mut()).find_map(|(&document, asked)| match std::mem::take(asked) {
+            OutlineAsked::Came(read) => Some((document, read)),
             other => {
                 *asked = other;
                 None
             }
-        }
+        })
     }
 
     fn answered(

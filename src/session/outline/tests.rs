@@ -33,10 +33,13 @@ fn showing(count: usize) -> State {
 fn a_slice_past_the_most_entries_is_cut_to_the_room_left() {
     for (first, more) in [(MOST_ENTRIES - 1, 3), (MOST_ENTRIES, 1), (1, MOST_ENTRIES)] {
         let mut state = showing(first);
-        state.outline_came(Some(Bookmarks {
-            entries: entries(more),
-            more: true,
-        }));
+        state.outline_came(
+            0,
+            Some(Bookmarks {
+                entries: entries(more),
+                more: true,
+            }),
+        );
         let edition = state.document().edition.as_ref().unwrap();
         assert_eq!(edition.contents.entries().len(), MOST_ENTRIES);
         assert!(!edition.reads_on(), "from {first}");
@@ -46,9 +49,9 @@ fn a_slice_past_the_most_entries_is_cut_to_the_room_left() {
 #[test]
 fn nothing_is_wanted_of_the_outline_of_a_pdf_that_is_being_read_again() {
     let mut state = showing(2);
-    assert_eq!(state.outline_wanted(120), Some(2));
+    assert_eq!(state.outline_wanted(120, 0), Some((0, 2)));
     for waiting in [Waiting::Asked, Waiting::Came] {
         state.rereading = waiting;
-        assert_eq!(state.outline_wanted(120), None);
+        assert_eq!(state.outline_wanted(120, 0), None);
     }
 }

@@ -17,6 +17,7 @@
 //! with the versions they are of, and `Moves` carries places from one version
 //! to the next.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -48,9 +49,9 @@ pub(crate) struct Edition {
     /// The headings of the documents, with each file above its own when
     /// several are shown, or the bookmarks of a PDF.
     pub(crate) contents: Contents,
-    /// Whether the rest of partial contents could not be read, and is not
+    /// The files whose rest of partial contents could not be read, and is not
     /// asked for again.
-    pub(crate) rest_lost: bool,
+    pub(crate) lost: BTreeSet<usize>,
     /// The name each file is shown by, as the session's sources have it: what
     /// keeps a file's folds in the contents bar through a reopened view.
     pub(crate) names: Vec<String>,
@@ -89,7 +90,7 @@ impl Edition {
                 })
                 .collect(),
             versions: versions(content, session, view),
-            rest_lost: false,
+            lost: BTreeSet::new(),
             contents: match content {
                 Content::Document(Document {
                     outline: Some(outline),
