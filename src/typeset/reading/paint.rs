@@ -4,6 +4,8 @@
 //!
 //! What is not drawn stays transparent, so the page shows through.
 
+use std::ops::Range;
+
 use image::RgbaImage;
 use resvg::tiny_skia::{
     self, BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap,
@@ -101,10 +103,25 @@ impl<'a> Canvas<'a> {
         chip: Option<Brush>,
         marks: &[TextMark],
     ) {
+        // The ranges that have no bytes on a line the canvas reaches get no
+        // boxes: a band of a long paragraph does not look up all of them.
+        let height = self.pixmap.height() as f32;
+        let shown = if paragraph.code().is_empty()
+            && paragraph.backgrounds().is_empty()
+            && marks.is_empty()
+        {
+            Vec::new()
+        } else {
+            bytes_on_canvas(paragraph, y, height)
+        };
         if let Some(chip) = chip {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for range in paragraph.code() {
+            for range in paragraph
+                .code()
+                .iter()
+                .filter(|range| touches(&shown, range))
+            {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
                     let pad = CHIP_PAD * size;
@@ -123,7 +140,10 @@ impl<'a> Canvas<'a> {
         if !backgrounds.is_empty() {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for (range, background) in backgrounds {
+            for (range, background) in backgrounds
+                .iter()
+                .filter(|(range, _)| touches(&shown, range))
+            {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
                     self.rect(
@@ -137,21 +157,28 @@ impl<'a> Canvas<'a> {
             }
         }
         self.glyphs_over(paragraph, x, y, None);
-        self.marks(paragraph, x, y, marks);
+        self.marks(paragraph, x, y, marks, &shown);
     }
 
     /// Lays `marks` over the text drawn at (`x`, `y`): a box of its
     /// background colour on each line a mark covers, and the glyphs in the
     /// boxes drawn again in their foreground colour. Marks of one colour
     /// share one mask and one pass over the glyphs.
-    fn marks(&mut self, paragraph: &Paragraph, x: f32, y: f32, marks: &[TextMark]) {
+    fn marks(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if marks.is_empty() {
             return;
         }
         let lines = paragraph.lines();
         // The boxes first, so that no glyph pass is covered by another's.
         let mut groups: Vec<(Option<Brush>, Vec<Rect>)> = Vec::new();
-        for mark in marks {
+        for mark in marks.iter().filter(|mark| touches(shown, &mark.range)) {
             let at = match groups
                 .iter()
                 .position(|(foreground, _)| *foreground == mark.foreground)
@@ -821,6 +848,56 @@ fn clusters_after<'a, B: parley::Brush>(
         passed += cluster.glyphs().count();
     }
     clusters
+}
+
+/// The bytes of the text on the lines that reach a canvas `height` high, with
+/// the line before and after each, as sorted disjoint ranges. The paragraph's
+/// top is at `y` on the canvas. A range with a box on the canvas has a byte in
+/// one of them.
+fn bytes_on_canvas(paragraph: &Paragraph, y: f32, height: f32) -> Vec<Range<usize>> {
+    // A line reaches the canvas as `glyphs_over` decides it, with a font size
+    // of room past its boxes.
+    let reach = paragraph.look.size;
+    let mut lines: Vec<(bool, Range<usize>)> = Vec::new();
+    for piece in &paragraph.pieces {
+        for line in piece.layout.lines() {
+            let metrics = line.metrics();
+            let top = y + piece.top;
+            let reaches = top + metrics.block_max_coord + reach >= 0.0
+                && top + metrics.block_min_coord - reach <= height;
+            let text = line.text_range();
+            lines.push((reaches, piece.start + text.start..piece.start + text.end));
+        }
+    }
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for (at, (_, bytes)) in lines.iter().enumerate() {
+        let near = lines[at.saturating_sub(1)..(at + 2).min(lines.len())]
+            .iter()
+            .any(|(reaches, _)| *reaches);
+        if near && bytes.start < bytes.end {
+            spans.push(bytes.clone());
+        }
+    }
+    // The lines are in the order of the text, but the spans are sorted and
+    // joined here so that `touches` may rely on it.
+    spans.sort_by_key(|span| span.start);
+    let mut joined: Vec<Range<usize>> = Vec::new();
+    for span in spans {
+        match joined.last_mut() {
+            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+            _ => joined.push(span),
+        }
+    }
+    joined
+}
+
+/// Whether `range` has a byte in one of the `spans`, which are sorted and
+/// disjoint, as `bytes_on_canvas` gives them.
+fn touches(spans: &[Range<usize>], range: &Range<usize>) -> bool {
+    let at = spans.partition_point(|span| span.end <= range.start);
+    spans
+        .get(at)
+        .is_some_and(|span| span.start < range.end && range.start < range.end)
 }
 
 #[cfg(test)]

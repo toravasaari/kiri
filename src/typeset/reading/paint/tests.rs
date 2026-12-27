@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::*;
 use crate::typeset::color::Underline;
 use crate::typeset::reading::Fonts;
-use crate::typeset::reading::text::{Look, Run, Script, lay_out};
+use crate::typeset::reading::text::{Look, Run, Script, boxes_run, lay_out};
 
 const INK: Brush = [0x20, 0xc0, 0x40];
 const CHIP: Brush = [0x40, 0x40, 0xa0];
@@ -907,4 +907,93 @@ fn rectangles_fill_their_pixels() {
     assert_eq!(image.get_pixel(2, 3).0, [INK[0], INK[1], INK[2], 255]);
     assert_eq!(image.get_pixel(2, 4).0, [0; 4]);
     assert_eq!(count(&image, INK), 4);
+}
+
+/// A long paragraph of `groups` groups: a background, inline code, plain
+/// text, a subscript on a background, and right-to-left text on a
+/// background; each mark covers the first background of a group.
+fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
+    let mut runs = Vec::new();
+    for _ in 0..groups {
+        runs.push(Run {
+            background: Some([240, 230, 120]),
+            ..Run::new("sana ")
+        });
+        runs.push(Run {
+            code: true,
+            ..Run::new("make ")
+        });
+        runs.push(Run::new("check "));
+        runs.push(Run {
+            background: Some([120, 230, 240]),
+            script: Some(Script {
+                size: 0.7,
+                drop: 0.3,
+            }),
+            ..Run::new("2 ")
+        });
+        runs.push(Run {
+            background: Some([240, 180, 200]),
+            ..Run::new("שלום ")
+        });
+    }
+    let paragraph = lay_out(&Fonts::fixture(), &runs, &LOOK, 400.0);
+    let marks = (0..paragraph.backgrounds().len())
+        .map(|at| {
+            let start = paragraph.backgrounds()[at].0.start;
+            TextMark {
+                range: start..start + 4,
+                foreground: Some([0, 200, 0]),
+                background: Some([200, 0, 200]),
+            }
+        })
+        .collect();
+    (paragraph, marks)
+}
+
+#[test]
+fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_the_whole() {
+    bands_match_the_whole(120, 7);
+}
+
+fn bands_match_the_whole(groups: usize, step: usize) {
+    let (paragraph, marks) = long_marked(groups);
+    let height = paragraph.height().ceil() as u32 + 40;
+    let mut glyphs = GlyphCache::default();
+    let mut whole = Canvas::new(420, height, &mut glyphs);
+    whole.text_marked(&paragraph, 4.0, 4.0, Some(CHIP), &marks);
+    let whole = whole.into_image();
+    for top in (0..height.saturating_sub(30)).step_by(step) {
+        let mut glyphs = GlyphCache::default();
+        let mut canvas = Canvas::new(420, 30, &mut glyphs);
+        canvas.text_marked(&paragraph, 4.0, 4.0 - top as f32, Some(CHIP), &marks);
+        // A band and the whole differ in a few pixels by more than a level
+        // at glyph and chip edges, on the old code too; the exact output is
+        // checked against the old build in the report.
+        let rows = |image: &RgbaImage, from: u32| {
+            image::imageops::crop_imm(image, 0, from, 420, 24).to_image()
+        };
+        let (band, cut) = (rows(&canvas.into_image(), 3), rows(&whole, top + 3));
+        let far = (band.pixels().zip(cut.pixels()))
+            .filter(|(a, b)| a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 8))
+            .count();
+        assert!(far <= 4, "{far} pixels of the band at row {top} differ");
+    }
+}
+
+#[test]
+fn drawing_one_band_looks_up_the_boxes_of_the_ranges_on_it_only() {
+    let (paragraph, marks) = long_marked(120);
+    let ranges = paragraph.backgrounds().len() + paragraph.code().len() + marks.len();
+    let middle = paragraph.height() / 2.0;
+    let mut glyphs = GlyphCache::default();
+    let mut canvas = Canvas::new(420, 30, &mut glyphs);
+    let before = boxes_run();
+    canvas.text_marked(&paragraph, 4.0, 4.0 - middle, Some(CHIP), &marks);
+    let found = boxes_run() - before;
+    // A band of 30 rows reaches about three lines of 120 ranges of each kind.
+    assert!(
+        found < ranges / 10,
+        "{found} boxes looked up for a band of {ranges} ranges"
+    );
 }
