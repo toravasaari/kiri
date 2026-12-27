@@ -1909,8 +1909,11 @@ impl State {
             return;
         }
         let new = Edition::new(content, session, view, doc.next.hashes.take());
-        let moves =
-            (doc.edition.as_ref()).map(|old| Moves::new(old, &new, doc.next.changes.as_ref()));
+        let replaced = std::mem::take(&mut doc.next.replaced);
+        let moves = (doc.edition.as_ref()).map(|old| match replaced.is_empty() {
+            true => Moves::new(old, &new, doc.next.changes.as_ref()),
+            false => Moves::replacing(old, &new, &replaced),
+        });
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
@@ -1938,6 +1941,7 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
+            replaced: _,
             page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));

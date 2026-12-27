@@ -1,0 +1,277 @@
+//! A file of the stream gets another document while the reader looks at the
+//! stream, as a PDF that opened late gets its pages in the place of its note:
+//! what the reader has at the top of the view stays there until they move.
+//!
+//! The tests run on the harness, whose `replace` does what the loop does when
+//! documents came. The rule is in `src/session/replaced.rs`.
+
+use super::reading::reading;
+use super::*;
+use crate::session::replaced::Replaced;
+use crate::session::step::harness::Harness;
+use crate::session::view::Need;
+use crate::typeset::model::{Block, PdfPage};
+use crate::typeset::parse::parse;
+use crate::typeset::position::Pos;
+
+/// The window of the tests.
+pub(super) const WINDOW: (u16, u16) = (60, 12);
+
+/// A PDF of `count` pages, each less than a window high.
+pub(super) fn pages(count: usize) -> Document {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 300.0, 200.0));
+    Document::new((1..=count).map(page).collect())
+}
+
+/// The note that stands for a PDF, of a few lines in the window.
+pub(super) fn note() -> Document {
+    parse(
+        "Opening the PDF, which takes a while because the file is on a disk far away and has a great many pages in it.\n",
+    )
+}
+
+/// `count` paragraphs, each with a word of its own: `{word}{n}z`.
+pub(super) fn text(word: &str, count: usize) -> Document {
+    let line = |n| format!("Paragraph {word}{n}z.\n\n");
+    parse(&(1..=count).map(line).collect::<String>())
+}
+
+/// The harness on a stream of `documents`, in reading mode when `read`, the
+/// first frame drawn.
+pub(super) fn stream(documents: Vec<Document>, read: bool) -> Harness {
+    let file = |(at, document): (usize, Document)| File {
+        name: format!("file{at}"),
+        document: document.into(),
+    };
+    let files = documents.into_iter().enumerate().map(file).collect();
+    let caps = Capabilities::kitty_with_cells(WINDOW.0);
+    let mut harness = Harness::new("", WINDOW).caps(caps).stream(files);
+    if read {
+        harness = harness.reading(reading());
+    }
+    harness.seen();
+    harness
+}
+
+/// File `file` shows `document` from now on.
+pub(super) fn replaced(file: usize, document: Document) -> Replaced {
+    Replaced {
+        file,
+        document: document.into(),
+    }
+}
+
+/// The row at the top of the view, which the sticky row may cover, as the
+/// file it is in and the rows down to it from the header's first. A row with
+/// nothing on it goes with what is below it, so those between the last thing
+/// a file shows and the next header are that header's, above it.
+pub(super) fn top_of(harness: &mut Harness) -> (usize, isize) {
+    let view = harness.view().clone();
+    let (laid, top) = (harness.laid(), view.top());
+    let map = laid.map();
+    let below = (top..laid.len()).find_map(|line| map.first_on(line));
+    let on = below.or_else(|| (0..top).rev().find_map(|line| map.first_on(line)));
+    let file = on.expect("a line that shows something").file;
+    let start = map.line_of(&Pos::block(file, &[])).expect("a header");
+    match start <= top {
+        true => (file, view.rows_in(start..top) as isize),
+        false => (file, -(view.rows_in(top..start) as isize)),
+    }
+}
+
+/// The rows from a header's first to the first block below it.
+pub(super) const TO_THE_FIRST_BLOCK: isize = 4;
+
+/// Runs `test` in text and in reading mode.
+fn on_both(test: impl Fn(bool)) {
+    [false, true].into_iter().for_each(test);
+}
+
+#[test]
+fn the_top_in_another_file_stays_when_a_file_above_or_below_it_is_replaced() {
+    on_both(|read| {
+        for above in [true, false] {
+            let mut harness = stream(vec![note(), text("a", 30), note()], read);
+            harness.keys(b":n").keys(b"jjjjjjj").waited_out();
+            let top = top_of(&mut harness);
+            assert_eq!(top.0, 1);
+            let lines = harness.view().top();
+            let at = if above { 0 } else { 2 };
+            harness.replace(vec![replaced(at, pages(3))]);
+            assert_eq!(top_of(&mut harness), top, "read {read}, above {above}");
+            assert_eq!(harness.view().top() > lines, above, "the line moved");
+        }
+    });
+}
+
+#[test]
+fn the_top_on_the_header_stays_and_on_the_note_becomes_the_top_of_the_first_page() {
+    on_both(|read| {
+        let mut on_the_note = 0;
+        for down in 0..8 {
+            let mut harness = stream(vec![text("a", 3), note(), text("b", 30)], read);
+            harness.keys(b":n");
+            for _ in 0..down {
+                harness.keys(b"j");
+            }
+            let (file, rows) = top_of(&mut harness);
+            harness.replace(vec![replaced(1, pages(3))]);
+            let wanted = match (file, rows) {
+                // Past the note is the blank row above the next header.
+                (1, rows) => (1, rows.min(TO_THE_FIRST_BLOCK)),
+                other => other,
+            };
+            on_the_note += usize::from(file == 1 && rows > TO_THE_FIRST_BLOCK);
+            assert_eq!(top_of(&mut harness), wanted, "read {read}, down {down}");
+        }
+        assert!(on_the_note > 0, "a row inside the note was tried");
+    });
+}
+
+#[test]
+fn a_view_at_the_end_stays_where_it_is_and_does_not_go_to_the_new_end() {
+    on_both(|read| {
+        let mut harness = stream(vec![text("a", 30), note()], read);
+        harness.keys(b"G").waited_out();
+        assert!(harness.view().at_end());
+        let top = top_of(&mut harness);
+        assert_eq!(top.0, 0, "the text of the first file is in view");
+        harness.replace(vec![replaced(1, pages(3))]);
+        assert_eq!(top_of(&mut harness), top, "read {read}");
+        assert!(!harness.view().at_end());
+    });
+}
+
+#[test]
+fn a_g_that_waits_goes_to_the_end_of_the_new_files() {
+    let mut harness = stream(vec![text("a", 2000), note()], true);
+    harness.keys(b"G");
+    assert_eq!(harness.view().need(), Some(&Need::End), "G waits");
+    harness.replace(vec![replaced(1, pages(9))]).waited_out();
+    assert!(harness.laid().is_whole());
+    assert!(harness.view().at_end());
+    assert_eq!(top_of(&mut harness).0, 1, "in the pages");
+}
+
+#[test]
+fn a_move_to_a_file_that_waits_ends_on_the_header_of_the_file_replaced() {
+    let mut harness = stream(vec![text("a", 2000), note(), text("b", 30)], true);
+    harness.keys(b":n");
+    assert!(harness.view().need().is_some(), "the move waits");
+    harness.replace(vec![replaced(1, pages(9))]).waited_out();
+    assert_eq!(top_of(&mut harness), (1, 0));
+    // The next `:n` goes on from the file that this one went to.
+    harness.keys(b":n").waited_out();
+    assert_eq!(top_of(&mut harness), (2, 0));
+}
+
+#[test]
+fn the_match_the_reader_is_on_stays_and_one_on_the_note_is_dropped() {
+    let mut harness = stream(vec![note(), text("a", 30), note()], false);
+    // The view goes on from the match, so that it is not the one at the top.
+    harness.keys(b"/paragraph\r").keys(b"n").keys(b"jjjjjjj");
+    let current = |harness: &mut Harness| {
+        let search = harness.state().document().search.as_ref().unwrap();
+        search.current().map(|found| found.range.clone())
+    };
+    let (at, top) = (current(&mut harness), top_of(&mut harness));
+    assert_eq!(at.as_ref().map(|range| range.start.file), Some(1));
+    harness.replace(vec![replaced(0, pages(2)), replaced(2, pages(2))]);
+    assert_eq!((current(&mut harness), top_of(&mut harness)), (at, top));
+
+    let mut harness = stream(vec![text("a", 3), note(), text("b", 30)], false);
+    harness.keys(b"/disk\r");
+    assert_eq!(current(&mut harness).map(|range| range.start.file), Some(1));
+    harness.replace(vec![replaced(1, pages(2))]);
+    assert_eq!(current(&mut harness), None);
+}
+
+#[test]
+fn the_selected_link_stays_selected() {
+    let links = "[one](#x)\n\n[two](#y)\n\n# X\n\n# Y\n";
+    let mut harness = stream(vec![note(), parse(links)], false);
+    harness.keys(b"\t").keys(b"\t");
+    let selected = |harness: &mut Harness| {
+        let document = harness.state().document();
+        let held = document.links.selected.as_ref()?;
+        held.get(document.edition.as_ref()?).cloned()
+    };
+    let link = selected(&mut harness);
+    assert!(link.is_some());
+    harness.replace(vec![replaced(0, pages(2))]);
+    assert_eq!(selected(&mut harness), link);
+}
+
+#[test]
+fn backspace_comes_back_to_the_place_and_not_to_the_new_end() {
+    on_both(|read| {
+        let mut harness = stream(vec![note(), text("a", 30), note()], read);
+        harness.keys(b"G").waited_out();
+        let top = top_of(&mut harness);
+        harness.keys(b":1\r").waited_out();
+        assert_ne!(top_of(&mut harness), top, "the jump moved the view");
+        harness.replace(vec![replaced(2, pages(4))]);
+        harness.replace(vec![replaced(0, pages(4))]);
+        harness.keys(b"\x7f").waited_out();
+        // Going back puts a blank line at the top out of view, as always.
+        let line = harness.view().top();
+        assert!(harness.laid().map().first_on(line).is_some());
+        let (file, rows) = top_of(&mut harness);
+        assert!(
+            file == top.0 && (0..=1).contains(&(rows - top.1)),
+            "read {read}: {rows}, {top:?}"
+        );
+    });
+}
+
+#[test]
+fn a_file_that_is_replaced_is_no_reload() {
+    let mut harness = stream(vec![text("a", 1), note()], false);
+    let hashes = crate::typeset::model::hashes_made();
+    harness.replace(vec![replaced(1, pages(2))]);
+    let made = crate::typeset::model::hashes_made() - hashes;
+    assert_eq!(made, 1, "the file that stayed is not hashed again");
+    let document = harness.state().document();
+    assert!(document.changed.is_none(), "nothing is tinted");
+    let screen = harness.seen().last().unwrap().text();
+    assert!(!screen.contains("reload"), "{screen}");
+    assert!(screen.contains("⟦p1 r0"), "{screen}");
+}
+
+#[test]
+fn the_images_are_planned_again_for_the_new_documents() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let files = [("a.md", text("a", 2)), ("b.pdf", note())].map(|(name, document)| File {
+        name: name.to_owned(),
+        document: document.into(),
+    });
+    let mut terminal = Fake::new(60, 12, &[]);
+    let mut inputs = Inputs::new(Capabilities::kitty_with_cells(60));
+    let options = Options {
+        planner: Some(Box::new(|planned, _, _, _| {
+            let documents = crate::session::edition::documents(planned.content);
+            let blocks = documents.iter().map(|document| document.blocks.len());
+            asked.borrow_mut().push(blocks.collect::<Vec<_>>());
+            Vec::new()
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::new();
+    let mut driver = Driver::new(
+        Content::Files(&files),
+        None,
+        Session::new(["a.md", "b.pdf"]),
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    driver.begin();
+    driver.begin();
+    driver.tools.source.replaced = vec![replaced(1, pages(3))];
+    driver.begin();
+    driver.begin();
+    drop(driver);
+    // Once for each content, and not again when nothing is replaced.
+    assert_eq!(*asked.borrow(), [[2, 1], [2, 3]]);
+}

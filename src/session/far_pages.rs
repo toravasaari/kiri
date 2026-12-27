@@ -209,7 +209,7 @@ pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
 }
 
 /// [`anchor_of`] for the lines, view and map of a layout.
-fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
+pub(crate) fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
     match view.anchor(map, exact) {
         Anchor::At { pos, lines: count } => Anchor::At {
             lines: rows_between(lines, view, map, &pos).unwrap_or(count),

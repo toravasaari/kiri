@@ -20,10 +20,11 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::session::replaced;
 use crate::session::sources::{Session, Version, ViewId};
 use crate::typeset::align::Align;
 use crate::typeset::compare::Comparison;
-use crate::typeset::contents::{Contents, contents};
+use crate::typeset::contents::{Contents, Entry, contents};
 use crate::typeset::driver::Content;
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -122,6 +123,11 @@ impl Edition {
     pub(crate) fn hashes(&self, file: usize) -> Option<&Hashes> {
         self.hashes.get(file)
     }
+
+    /// The hashes of the blocks of each file.
+    pub(crate) fn all_hashes(&self) -> &[Hashes] {
+        &self.hashes
+    }
 }
 
 /// A value that is made of places, and the versions of the files whose
@@ -187,6 +193,12 @@ pub(crate) struct Moves<'a> {
     from: Vec<Version>,
     to: Vec<Version>,
     files: Vec<Option<Align<'a>>>,
+    /// The files that show another document, which no place in what they
+    /// showed before is to be aligned to (`src/session/replaced.rs`).
+    replaced: Vec<usize>,
+    /// The number each entry of the old contents has in the new, when files
+    /// were replaced.
+    entries: Vec<Option<usize>>,
 }
 
 impl<'a> Moves<'a> {
@@ -208,12 +220,59 @@ impl<'a> Moves<'a> {
             from: old.versions().to_vec(),
             to: new.versions().to_vec(),
             files,
+            replaced: Vec::new(),
+            entries: Vec::new(),
         }
+    }
+
+    /// The moves from `old` to `new`, where the files `replaced` show other
+    /// documents and the rest stayed.
+    pub(crate) fn replacing(old: &Edition, new: &'a Edition, replaced: &[usize]) -> Self {
+        let entry = |(at, entry): (usize, &Entry)| {
+            // The entries of a file follow each other, its own first.
+            let first = |edition: &Edition| {
+                let entries = edition.contents.entries();
+                entries.partition_point(|other| other.file < entry.file)
+            };
+            let below = at - first(old);
+            (below == 0 || !replaced.contains(&entry.file)).then(|| first(new) + below)
+        };
+        Self {
+            replaced: replaced.to_vec(),
+            entries: (old.contents.entries().iter().enumerate())
+                .map(entry)
+                .collect(),
+            ..Self::new(old, new, None)
+        }
+    }
+
+    /// Whether files show other documents, and none was read again.
+    pub(crate) fn replaces(&self) -> bool {
+        !self.replaced.is_empty()
+    }
+
+    /// The number that entry `entry` of the old contents has in the new;
+    /// `None` when it is gone, and for a document read again, whose contents
+    /// are not compared.
+    pub(crate) fn entry(&self, entry: usize) -> Option<usize> {
+        *self.entries.get(entry)?
+    }
+
+    /// Whether `pos` is on what a file that was replaced showed, and not on
+    /// its header.
+    fn is_gone(&self, pos: &Pos) -> bool {
+        self.replaced.contains(&pos.file) && !replaced::on_header(pos)
     }
 
     /// `pos` in the new versions; `None` for a place in a file that changed
     /// with nothing to align it by.
     pub(crate) fn pos(&self, pos: &Pos) -> Option<Pos> {
+        if self.is_gone(pos) {
+            return Some(replaced::first_block(pos.file));
+        }
+        if self.replaced.contains(&pos.file) {
+            return Some(pos.clone());
+        }
         let changed = self.from.get(pos.file) != self.to.get(pos.file);
         match changed {
             false => Some(pos.clone()),
@@ -221,18 +280,37 @@ impl<'a> Moves<'a> {
         }
     }
 
+    /// The lines from the line of `pos` in the new versions down to the top of
+    /// a view that had the top `lines` below that of `pos`: as many, but none
+    /// into the first block of a file that was replaced.
+    pub(crate) fn lines(&self, pos: &Pos, lines: isize) -> isize {
+        match self.is_gone(pos) {
+            false => lines,
+            // The blank line above the file's first block is still there.
+            true if replaced::starts_file(pos) => lines.min(0),
+            true => 0,
+        }
+    }
+
     /// The path in the new versions of the block at `path` of file `file`;
     /// `None` when the block is gone, or its file changed with nothing to
     /// align by.
     pub(crate) fn block(&self, file: usize, path: &[usize]) -> Option<Vec<usize>> {
+        if self.replaced.contains(&file) {
+            return path.is_empty().then(Vec::new);
+        }
         match self.from.get(file) != self.to.get(file) {
             false => Some(path.to_vec()),
             true => self.files.get(file)?.as_ref()?.block(path),
         }
     }
 
-    /// `range` in the new versions.
+    /// `range` in the new versions; `None` too when it starts or ends in what
+    /// a file that was replaced showed.
     pub(crate) fn range(&self, range: &Range<Pos>) -> Option<Range<Pos>> {
+        if self.is_gone(&range.start) || self.is_gone(&range.end) {
+            return None;
+        }
         let changed = self.from.get(range.start.file) != self.to.get(range.start.file)
             || self.from.get(range.end.file) != self.to.get(range.end.file);
         match changed {

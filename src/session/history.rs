@@ -98,6 +98,18 @@ impl History {
         self.backs.pop()
     }
 
+    /// Has the places of the view of `edition` that are the end of its
+    /// documents be the place `end`, where the end is now.
+    pub(crate) fn pin_end(&mut self, edition: &Edition, end: &Anchor) {
+        for back in &mut self.backs {
+            if back.view == edition.view()
+                && let Spot::Anchor(held) = &mut back.place
+            {
+                held.pin_end(edition, end);
+            }
+        }
+    }
+
     /// Moves the places of `view` to `edition` by `moves`; a place that is
     /// no more is dropped. The places of other views stay as they are.
     pub(crate) fn align(&mut self, view: ViewId, moves: &Moves, edition: &Edition) {

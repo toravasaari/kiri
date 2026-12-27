@@ -448,6 +448,7 @@ mod tests {
             started: std::time::Instant::now(),
             watcher: Default::default(),
             arrived: Vec::new(),
+            replaced: Vec::new(),
             window: None,
             planner: None,
             settings: None,

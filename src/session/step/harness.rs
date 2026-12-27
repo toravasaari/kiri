@@ -19,11 +19,13 @@
 //! What the harness answers, effect by effect:
 //!
 //! - The polls get "nothing came": no watch changed, no load came, no band
-//!   moves; the window is the one the test sets with [`Harness::resize`].
+//!   moves, and the files of a stream get other documents only by
+//!   [`Harness::replace`]; the window is the one the test sets with [`Harness::resize`].
 //! - `Draw` keeps what the frame shows. A picture in it is allowed only where
 //!   the frame is told drawn by an answer, kitty's direct mode, and only the
-//!   pages and bands of reading mode (`ReadingKey::Page`, `ReadingKey::Band`),
-//!   which show as markers. The harness panics on any other image key, such as
+//!   pages and bands of reading mode (`ReadingKey::Page`, `ReadingKey::Band`)
+//!   and the pages of a PDF (`ImageKey::Page`), whose pictures never come;
+//!   they show as markers. The harness panics on any other image key, such as
 //!   the formulas, diagrams (`ImageKey::diagram`) and image files
 //!   (`ImageKey::from(url)`) that reading mode also puts in a scene, and on
 //!   any picture where a cursor query tells a frame drawn (sixel, blocks,
@@ -45,6 +47,7 @@ use std::time::Instant;
 
 use super::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::pager::idle::{self, Again};
+use crate::pager::layouts::replace::take_in;
 use crate::pager::layouts::{Layouts, RoundEnd, Views};
 use crate::pager::ready::{self, Ready};
 use crate::pager::{columns_of, rows_of, run_of};
@@ -56,16 +59,19 @@ use crate::session::deck::Sheet;
 use crate::session::follow::Turn;
 use crate::session::frame::Frame;
 use crate::session::look::Look;
+use crate::session::replaced::Replaced;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Session, SourceFile, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::images::PlacedKey;
+use crate::typeset::driver::Content;
+use crate::typeset::images::{ImageKey, PlacedKey};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
+use crate::typeset::model::File;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::stretch::Tables;
@@ -78,6 +84,7 @@ const NAME: &str = "notes.md";
 struct Setup {
     source: String,
     document: Option<crate::typeset::model::Document>,
+    stream: Option<Vec<File>>,
     window: WindowSize,
     inputs: Inputs,
     other: Option<Reading>,
@@ -107,6 +114,7 @@ impl Harness {
             setup: Some(Setup {
                 source: source.to_owned(),
                 document: None,
+                stream: None,
                 window,
                 inputs: Inputs::new(Capabilities::kitty(columns)),
                 other: None,
@@ -122,6 +130,12 @@ impl Harness {
     /// the Markdown it began with.
     pub(crate) fn document(self, document: crate::typeset::model::Document) -> Self {
         self.set_up(|setup| setup.document = Some(document))
+    }
+
+    /// As `self`, on the stream of `files` in place of the lone document, each
+    /// named as it is.
+    pub(crate) fn stream(self, files: Vec<File>) -> Self {
+        self.set_up(|setup| setup.stream = Some(files))
     }
 
     /// As `self`, with the terminal's capabilities `caps`.
@@ -198,6 +212,16 @@ impl Harness {
     /// otherwise the wait runs out, as a poll's does.
     pub(crate) fn idle(&mut self) -> &mut Self {
         self.keys(b"")
+    }
+
+    /// Files of the stream get other documents while the pager waits for keys,
+    /// as the loop has it when they came: the next layout shows them.
+    pub(crate) fn replace(&mut self, files: Vec<Replaced>) -> &mut Self {
+        let world = self.world();
+        world.replaced.clone_from(&files);
+        let ended = world.show(Entry::Came(files));
+        world.settle(ended);
+        self
     }
 
     /// Empty reads until the view has what it waited for: the reader of a
@@ -280,6 +304,8 @@ enum Entry {
     Fresh(Option<Again>),
     /// The pager had waited for keys, and gets `bytes`.
     Keys(Vec<u8>),
+    /// The pager had waited for keys, and documents came for these files.
+    Came(Vec<Replaced>),
 }
 
 /// How showing a layout ended.
@@ -315,6 +341,8 @@ struct World {
     inputs: Inputs,
     other: Option<Reading>,
     files: HashMap<PathBuf, String>,
+    /// The files that show other documents from the next round on.
+    replaced: Vec<Replaced>,
     source: String,
     edited: Option<String>,
     facts: crate::present::adapter::Facts,
@@ -354,6 +382,7 @@ impl World {
         let Setup {
             source,
             document,
+            stream,
             window,
             mut inputs,
             other,
@@ -362,7 +391,8 @@ impl World {
             reloadable,
         } = setup;
         let now = Instant::now();
-        let mut session = Session::new([NAME]);
+        let names = |files: &Vec<File>| files.iter().map(|file| file.name.clone()).collect();
+        let mut session = Session::new(stream.as_ref().map_or(vec![NAME.to_owned()], names));
         if reloadable {
             let (path, input, look) = (NAME.into(), Input::Markdown, None);
             session.read_from(session.sources()[0].id(), SourceFile { path, input, look });
@@ -376,11 +406,12 @@ impl World {
             now,
         );
         let facts = Encoder::with(Sending::default(), &inputs.caps).facts();
-        let mut views = Views::starting_with(
-            crate::typeset::driver::Content::Files(&[]),
-            Tables::default(),
-        );
-        views.read(Sheet::Base, document.unwrap_or_else(|| parse(&source)));
+        // The stream is lent for the run, as the frontend lends it.
+        let lent: &'static [File] = Box::leak(stream.unwrap_or_default().into_boxed_slice());
+        let mut views = Views::starting_with(Content::Files(lent), Tables::default());
+        if lent.is_empty() {
+            views.read(Sheet::Base, document.unwrap_or_else(|| parse(&source)));
+        }
         let other = other.filter(|_| inputs.reading.is_none());
         let run = run_of(facts, (reads, false), now, &inputs);
         Self {
@@ -392,6 +423,7 @@ impl World {
             inputs,
             other,
             files,
+            replaced: Vec::new(),
             source,
             edited: None,
             facts,
@@ -425,6 +457,11 @@ impl World {
     /// A round starts as the loop's `Driver::begin` and `Driver::round` do,
     /// up to the first showing of the layout.
     fn begin_round(&mut self) -> Ended {
+        let replaced = std::mem::take(&mut self.replaced);
+        if !replaced.is_empty() {
+            let kept = (&mut self.layouts, &mut self.views, &mut self.session);
+            take_in(replaced, kept);
+        }
         let (sheet, view_id) = ready::top(&self.state, &self.session);
         let content = self.views.content(sheet);
         let caps = (&mut self.inputs.caps, &mut self.window_cell);
@@ -631,20 +668,22 @@ impl World {
         let status = made.status(waiting, laid, inputs, at);
         let mut layout = made.layout(laid, &status, view.as_mut().expect("a view on the layout"));
         layout.panel = layouts.open_panel(state);
-        let fresh = matches!(entry, Entry::Fresh(None));
-        if fresh {
+        if matches!(entry, Entry::Fresh(None)) {
             state.lay_out(&layout);
         }
         let now = match entry {
             Entry::Fresh(_) => self.round_at,
-            Entry::Keys(_) => *turn_at,
+            Entry::Keys(_) | Entry::Came(_) => *turn_at,
         };
         let mut pager = Pager::new(state, &mut layout, self.run.clone(), self.cells, now);
         let top = pager.layout.view.top();
+        if !matches!(entry, Entry::Fresh(_)) {
+            pager.shown = shown.take();
+        }
         let (mut first, mut msg) = match entry {
             Entry::Fresh(again) => fresh_start(&mut pager, again, *clock),
+            Entry::Came(files) => (None, Some(Msg::Replaced(files))),
             Entry::Keys(bytes) => {
-                pager.shown = shown.take();
                 let probing = idle::pending(laid, (top, self.rows));
                 match (probing, bytes.is_empty()) {
                     // No key waits and there is work to do.
@@ -714,7 +753,7 @@ impl World {
 fn laying_note(
     entry: &Entry,
     view: Option<&View>,
-    (laid, content): (&Laid, crate::typeset::driver::Content),
+    (laid, content): (&Laid, Content),
 ) -> Option<String> {
     let waiting = view.is_some_and(|view| view.need().is_some());
     (waiting && matches!(entry, Entry::Fresh(Some(_))))
@@ -894,8 +933,11 @@ fn picture_check(frame: &Frame, run: &Run) {
             "the harness does not draw pictures where a cursor query tells a frame drawn, as sixel, blocks and kitty's placed mode do: a test with a picture stays on the loop"
         );
         assert!(
-            matches!(key, PlacedKey::Reading(_)),
-            "the harness lets only the pages and bands of reading mode into a frame, and this is {key:?}: a test with other pictures stays on the loop"
+            matches!(
+                key,
+                PlacedKey::Reading(_) | PlacedKey::Image(ImageKey::Page { .. })
+            ),
+            "the harness lets only the pages and bands of reading mode and a PDF's pages, which wait for their pictures, into a frame, and this is {key:?}: a test with other pictures stays on the loop"
         );
     }
 }

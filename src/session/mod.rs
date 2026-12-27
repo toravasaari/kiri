@@ -38,6 +38,7 @@ pub(crate) mod panels;
 pub mod plan;
 pub(crate) mod polls;
 pub mod prompt;
+pub(crate) mod replaced;
 pub(crate) mod reveal;
 pub mod search;
 pub mod settings;

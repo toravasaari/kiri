@@ -60,6 +60,7 @@ use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
 use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
+use crate::session::replaced::Replaced;
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
@@ -443,6 +444,9 @@ struct Origin<'r, 'l> {
     /// The loads that came, which go into the images as the next layout
     /// starts, as the images are in use until then.
     arrived: Vec<Arrived>,
+    /// The files of the stream that show other documents as the next layout
+    /// starts, which the step was given with `Msg::Replaced`.
+    replaced: Vec<Replaced>,
     /// The size the window was found to be of, when it changed.
     window: Option<Option<WindowSize>>,
     /// When each watch of the session was last looked at.

@@ -111,6 +111,9 @@ pub(crate) struct Next {
     /// The hashes of the reloaded document, made when it was compared with
     /// the one before it, until the edition of the new version takes them.
     pub(crate) hashes: Option<Vec<Hashes>>,
+    /// The files of a stream that show other documents in the next layout,
+    /// until the edition of the new versions is made.
+    pub(crate) replaced: Vec<usize>,
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
@@ -380,18 +383,25 @@ impl BarPlace {
     }
 
     /// Moves what is kept with its version to `edition` by `moves`: the last
-    /// jump is forgotten, since an index of the old contents names another
-    /// entry in the new; the kept view is moved, knowing no jump and no move
-    /// to a file, and is gone when its place cannot be. Where the list starts
-    /// and the reader's scroll of it stay as they are.
+    /// jump is forgotten in a document read again, since an index of the old
+    /// contents names another entry in the new; the kept view is moved,
+    /// knowing no jump and no move to a file then, and is gone when its place
+    /// cannot be. When files of a stream were replaced, the jumps and the move
+    /// stay, and take their top from the view of the new layout. Where the
+    /// list starts and the reader's scroll of it stay as they are.
     pub(crate) fn realigned(&mut self, moves: &Moves, edition: &Edition) {
-        self.reached = None;
+        let reached = |reached: Reached| {
+            let entry = moves.entry(reached.entry)?;
+            Some(Reached { entry, top: None })
+        };
+        self.reached = self.reached.and_then(reached);
         self.before = self.before.take().and_then(|before| {
             let place = before.place.align(moves, edition)?;
+            let went = before.went.filter(|_| moves.replaces());
             Some(Preview {
                 place,
-                reached: None,
-                went: None,
+                reached: before.reached.and_then(reached),
+                went: went.map(|went| Went { top: None, ..went }),
                 link: before.link.and_then(|link| link.align(moves, edition)),
             })
         });

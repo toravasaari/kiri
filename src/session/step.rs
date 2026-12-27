@@ -29,6 +29,7 @@ use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
 use crate::session::polls::Polled;
+use crate::session::replaced::Replaced;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
@@ -172,6 +173,13 @@ pub(crate) enum Msg {
     /// layout that is on takes it in: the reread goes on as one that is
     /// asked for does.
     Answered,
+    /// These files of the stream show other documents from the next layout on:
+    /// the loop puts them in once this layout has ended.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no file of a stream is read late yet")
+    )]
+    Replaced(Vec<Replaced>),
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
     Settings(Checked),
@@ -424,6 +432,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         // What ends the layout for any reload: the tint of a change is
         // cleared, the place is kept, and the watches start afresh.
         Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
+        Msg::Replaced(files) => replaced(pager, &files),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
@@ -780,6 +789,13 @@ fn loaded(pager: &mut Pager) -> Vec<Effect> {
     pager.state.document_mut().next.keep_top = true;
     let lines = Lines::Pictures;
     finish(pager, vec![Effect::Relayout { lines }])
+}
+
+/// Files of the stream get other documents: the next layout has new lines for
+/// those files alone, and keeps its top line.
+fn replaced(pager: &mut Pager, files: &[Replaced]) -> Vec<Effect> {
+    pager.state.replace_files(files, pager.layout);
+    loaded(pager)
 }
 
 /// The last turn: if the window changed size the layout ends, and

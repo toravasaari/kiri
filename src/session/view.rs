@@ -117,7 +117,7 @@ impl Aligned for Anchor {
         match self {
             Self::At { pos, lines } => Some(Self::At {
                 pos: moves.pos(pos)?,
-                lines: *lines,
+                lines: moves.lines(pos, *lines),
             }),
             other => Some(other.clone()),
         }
@@ -199,6 +199,11 @@ impl View {
             self.heights.push(height);
             self.total += height;
         }
+    }
+
+    /// Whether the view has every line of the document.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole
     }
 
     /// Tells whether the lines are every line of the document. A view that

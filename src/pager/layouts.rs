@@ -22,6 +22,7 @@
 //! opens a view, and Backspace goes back to one below.
 
 mod again;
+pub(crate) mod replace;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -49,7 +50,7 @@ use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::Document;
+use crate::typeset::model::{Document, File};
 use crate::typeset::stretch::Tables;
 use crate::typeset::style::Line;
 
@@ -72,8 +73,8 @@ enum Keeps {
     /// the layout goes on into it when what its long tables were measured
     /// to ask for, kept here as it was when it was made, still is.
     Grown(Option<Tables>),
-    /// The files of a stream whose pictures did not change, the others being
-    /// laid out again in place.
+    /// The files of a stream that did not change, nor their pictures, the
+    /// others being laid out again in place.
     Files(Again),
 }
 
@@ -372,11 +373,13 @@ pub(super) fn path<'s>(session: &'s Session, state: &State) -> Vec<&'s str> {
     }
 }
 
-/// What a view shows: the content lent at the start, or a document the
-/// loop read, as a reload or an open.
+/// What a view shows: the content lent at the start, a document the loop
+/// read, as a reload or an open, or the stream lent at the start with other
+/// documents for some of its files.
 pub(super) enum Shows<'a> {
     Lent(Content<'a>),
     Read(Document),
+    Stream(Vec<File>),
 }
 
 impl Shows<'_> {
@@ -384,6 +387,7 @@ impl Shows<'_> {
         match self {
             Shows::Lent(content) => *content,
             Shows::Read(document) => Content::Document(document),
+            Shows::Stream(files) => Content::Files(files),
         }
     }
 }
@@ -553,6 +557,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     started: terminal.now(),
                     watcher: Watcher::default(),
                     arrived: Vec::new(),
+                    replaced: Vec::new(),
                     window: None,
                     planner,
                     settings,
@@ -578,11 +583,18 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
     }
 
-    /// What a round starts with: the images that came go in, the window's
-    /// size is taken in and the images of the document on top are planned.
-    /// Gives the sheet on top, its view, and the capabilities the layout
-    /// is made for.
+    /// What a round starts with: the files of the stream that are replaced get
+    /// their documents, the images that came go in, the window's size is taken
+    /// in and the images of the document on top are planned. Gives the sheet on
+    /// top, its view, and the capabilities the layout is made for.
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
+        let replaced = std::mem::take(&mut self.tools.source.replaced);
+        if !replaced.is_empty() {
+            let kept = (&mut self.layouts, &mut self.views, &mut self.session);
+            replace::take_in(replaced, kept);
+            // The new documents have images of their own.
+            self.tools.source.planned_for = None;
+        }
         // Nothing uses the images yet, so the ones that came go in now.
         let arrived = self.tools.source.arrived.iter();
         self.layouts.pictures_changed(arrived.map(|came| &came.key));
