@@ -652,14 +652,17 @@ proptest! {
 }
 
 #[test]
-fn the_end_from_before_a_page_jump_stays_while_its_file_is_replaced_among_far_pages() {
-    // A case the property once failed on: the jump leaves the end of the
-    // stream in pages that stand in, where no line shows where the end is.
-    let mut reader = Reader::new(&[Kind::Pages(20); 4], false);
+fn the_end_from_before_a_page_jump_stays_while_a_file_above_is_replaced() {
+    // The jump leaves the end of the stream in pages that stand in, where no
+    // line shows where the end is.
+    let mut reader = Reader::new(&[Kind::Pages(20); 2], false);
+    reader.replace(&[(1, Kind::Note)]).unwrap();
     reader.press(b"G");
-    reader.replace(&[(3, Kind::Note)]).unwrap();
-    reader.replace(&[(2, Kind::Pages(20))]).unwrap();
-    reader.does(&Event::Back).unwrap();
+    reader.press(b":1\r");
+    reader.replace(&[(0, Kind::Pages(20))]).unwrap();
+    while !reader.kept.is_empty() {
+        reader.does(&Event::Back).unwrap();
+    }
 }
 
 #[test]
