@@ -292,7 +292,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
     /// Lays the document out and shows it until it ends; whether to go on
     /// with another layout.
     fn round(&mut self) -> io::Result<bool> {
-        let (sheet, view, laid_for) = self.begin();
+        let (sheet, view, laid_for, pdf) = self.begin();
         let (bar, rows) = rows_of(&self.tools.inputs.caps);
         let first = (self.session.view(view)).map(|shown| shown.document(0));
         let first = first.expect("a view on the deck is open");
@@ -329,7 +329,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         (self.tools.source).want(&inputs.images, laid.lines(), shown.visible());
         let loading = (self.tools.source.loads.rendering())
             .map(|(done, total)| format!("[rendering: {done}/{total}]"));
-        let (job, pdf) = (self.session.reread(view), self.session.shows_pdf(content));
+        let job = self.session.reread(view);
         let (facts, started) = (writer.facts(), self.tools.source.started);
         let run = run_of(facts, (job.is_some(), pdf), started, inputs);
         let cells = inputs.caps.cell_pixels;

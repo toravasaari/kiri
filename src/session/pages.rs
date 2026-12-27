@@ -441,14 +441,18 @@ pub(crate) fn is_pages(document: &Document) -> bool {
     matches!(document.blocks.first(), Some(Block::PdfPage(_)))
 }
 
-/// Whether there are pages of a PDF, alone or among the files of a stream,
-/// that a terminal of `inputs` draws as pictures.
+/// Whether there are pages of a PDF, alone or among the files of a stream.
+pub(crate) fn has_pages(content: Content) -> bool {
+    match content {
+        Content::Document(document) => is_pages(document),
+        Content::Files(files) => files.iter().any(|file| is_pages(&file.document)),
+    }
+}
+
+/// Whether there are pages of a PDF that a terminal of `inputs` draws as
+/// pictures.
 pub(crate) fn has_drawn_pages(content: Content, inputs: &Inputs) -> bool {
-    inputs.caps.draws_images()
-        && match content {
-            Content::Document(document) => is_pages(document),
-            Content::Files(files) => files.iter().any(|file| is_pages(&file.document)),
-        }
+    inputs.caps.draws_images() && has_pages(content)
 }
 
 /// The document of `content` when it is a PDF whose pages are drawn as

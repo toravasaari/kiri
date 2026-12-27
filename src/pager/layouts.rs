@@ -580,9 +580,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
 
     /// What a round starts with: the images that came go in, the window's
     /// size is taken in and the images of the document on top are planned.
-    /// Gives the sheet on top, its view, and the capabilities the layout
-    /// is made for.
-    pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
+    /// Gives the sheet on top, its view, the capabilities the layout is made
+    /// for, and whether the run shows a PDF.
+    pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities, bool) {
         // Nothing uses the images yet, so the ones that came go in now.
         let arrived = self.tools.source.arrived.iter();
         self.layouts.pictures_changed(arrived.map(|came| &came.key));
@@ -620,7 +620,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let next = &mut self.state.document_mut().next;
         next.scale_place(content, self.tools.inputs, first.unwrap_or(0));
         self.plan(sheet, view);
-        (sheet, view, self.tools.inputs.caps.clone())
+        let pdf = self.session.shows_pdf(self.views.content(Sheet::Base));
+        (sheet, view, self.tools.inputs.caps.clone(), pdf)
     }
 
     /// Tells the PDF's document, the base whatever view is on top of it, each

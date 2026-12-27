@@ -2,7 +2,7 @@
 //! the stream are shown, zoomed and followed as in a PDF alone, and a place
 //! names a file and a page. What the tests of streams of pages share is here.
 
-use super::opening::BACKSPACE;
+use super::opening::{self, BACKSPACE};
 use super::pdf_ahead::{ROWS, drive_content, drive_tuned};
 use super::pdf_place::{
     PORTRAIT, SHORT, TINY, arriving, arriving_with, number, pages_of, rested, top, tops,
@@ -386,6 +386,57 @@ fn a_jump_to_a_typed_page_of_a_stream_lays_no_layout_anew() {
     let to_file = rested(&[b":n"]);
     let jump = rested(&[b":n", b":3\r"]);
     assert_eq!(layouts_of(&files, &jump), layouts_of(&files, &to_file));
+}
+
+#[test]
+fn a_marks_the_links_of_the_pdfs_of_a_stream() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 3])];
+    let seen = drive_stream(&files, 120, &rested(&[b"A"]), arriving);
+    let status = status_of(seen.last().unwrap());
+    assert!(status.contains("PDF links: all"), "{status}");
+}
+
+#[test]
+fn a_marks_the_links_of_a_stream_from_a_view_that_a_link_opened_over_it() {
+    let linking = File {
+        name: "a.md".to_owned(),
+        document: crate::typeset::parse::parse("[go](other.md)\n").into(),
+    };
+    let files = [linking, pdf("p", &[SHORT])];
+    let mut then = opening::opens([opening::with_rows("Other", 3)]);
+    let options = Options {
+        files: Some(&mut then),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut session = Session::new(["a.md", "p.pdf"]);
+    session.came_from(session.sources()[0].id(), "a.md".into());
+    // The link of the first file, and `A` in the view it opens, which has no
+    // PDF of its own.
+    let keys: [&[u8]; 5] = [b"x", b"\t", b"\r", b"A", b"q"];
+    let mut terminal = Fake::new(120, ROWS, &keys);
+    let mut loads = Loads::inline_builds();
+    let mut inputs = text(120);
+    let content = Content::Files(&files);
+    let mut driver = Driver::new(
+        content,
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    while driver.round().unwrap() {}
+    drop(driver);
+    loads.halt();
+    loads.wait(crate::images::STOPPING);
+    let seen = terminal.seen();
+    let status = status_of(seen.last().unwrap());
+    assert!(
+        status.contains("other.md"),
+        "the link was followed: {status}"
+    );
+    assert!(status.contains("PDF links: all"), "{status}");
 }
 
 /// A stream of a text, a PDF of 30 pages and a text, and keys that bring
