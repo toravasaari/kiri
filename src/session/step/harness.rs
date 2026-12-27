@@ -459,8 +459,9 @@ impl World {
     fn begin_round(&mut self) -> Ended {
         let replaced = std::mem::take(&mut self.replaced);
         if !replaced.is_empty() {
+            let top = self.state.deck.document_sheet();
             let kept = (&mut self.layouts, &mut self.views, &mut self.session);
-            take_in(replaced, kept);
+            take_in(replaced, top, kept);
         }
         let (sheet, view_id) = ready::top(&self.state, &self.session);
         let content = self.views.content(sheet);

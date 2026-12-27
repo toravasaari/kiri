@@ -1,18 +1,23 @@
 //! The rule of files that get other documents, as a property: whatever the
-//! reader did and whichever files are replaced, in any order, the row at the
-//! top of the view stays there, but for a row of what a replaced file showed,
-//! which becomes the first row of the file's first block. A place to go back
-//! to keeps the same rule.
+//! reader did and whichever files are replaced, in any order and however far
+//! the layout had come, what is at the top of the view stays there, but for a
+//! place in what a replaced file showed, which becomes the file's first block.
+//! The places to go back to, the match of the search and a jump that waits
+//! keep the same rule. Between the replaced files the reader scrolls, jumps,
+//! searches, zooms, changes the mode and the window's size, and opens a view
+//! and comes back.
 //!
-//! The rule is held against rows counted from the file's header, and not
-//! against places, which is what the pager keeps.
+//! A replaced file changes no line of the others, so the top is held to its
+//! row. What is kept over other widths is held to the line that shows the
+//! place. [`Reader`] keeps the places as the rule has them.
 
 use proptest::prelude::*;
 
-use super::replaced::{TO_THE_FIRST_BLOCK, note, pages, replaced, stream, text, top_of};
+use super::reading::reading;
+use super::replaced::{WINDOW, named, note, pages, replaced, text};
 use super::*;
 use crate::session::step::harness::Harness;
-use crate::session::view::Motion;
+use crate::session::view::{Motion, Need};
 use crate::testing::props_config;
 use crate::typeset::model::Block;
 use crate::typeset::parse::{csv, file as text_file, parse};
@@ -31,6 +36,8 @@ pub(super) enum Kind {
     Table(usize),
     /// Blocks inside blocks, the first block among them.
     Nested,
+    /// A link to a file that opens in a view of its own.
+    Linked,
 }
 
 impl Kind {
@@ -48,6 +55,10 @@ impl Kind {
                 let rows: String = (0..rows).map(|n| format!("{n},name {n}\n")).collect();
                 csv::parse(&format!("id,name\n{rows}"), Separator::Comma).expect("a CSV")
             }
+            Kind::Linked => parse(&format!(
+                "[other](other.md)\n\n{}",
+                "Below the link.\n\n".repeat(20)
+            )),
             Kind::Nested => {
                 parse("> A quote\n>\n> - one\n> - two\n>\n> ends\n\n## A heading\n\nText.\n")
             }
@@ -61,114 +72,351 @@ pub(super) fn kind() -> impl Strategy<Value = Kind> {
         3 => (1..6usize).prop_map(Kind::Pages),
         1 => Just(Kind::Error),
         2 => (1..12usize).prop_map(Kind::Text),
+        // Longer than what reading mode lays out at first.
+        2 => (300..500usize).prop_map(Kind::Text),
+        1 => Just(Kind::Linked),
         1 => (1..150usize).prop_map(Kind::Code),
         1 => (1..40usize).prop_map(Kind::Table),
         1 => Just(Kind::Nested),
     ]
 }
 
-/// What happens between two looks at the top of the view.
+/// What happens between two looks at the view.
 #[derive(Clone, Debug)]
 enum Event {
-    /// The reader moves: so many times one of the keys of [`KEYS`].
-    Moves(usize, usize),
+    /// So many times one of the keys of [`KEYS`].
+    Keys(usize, usize),
+    /// A search for the word of paragraph so many of a text.
+    Search(usize),
+    /// The window is of another size.
+    Resize(u16, u16),
+    /// The link of the file is followed, the view it opens is scrolled and
+    /// left again.
+    Visit,
+    /// The reader waits until the view is where it goes.
+    Wait,
+    /// Backspace.
+    Back,
     /// Files get other documents at once, each a share of the files there are.
     Replaced(Vec<(prop::sample::Index, Kind)>),
 }
 
-/// The keys that move the view.
-const KEYS: [&[u8]; 8] = [b"j", b"k", b" ", b"b", b"G", b"g", b":n", b":p"];
+/// Keys that move the view, jump, go on in the search, zoom and turn reading
+/// mode on and off.
+const KEYS: [&[u8]; 14] = [
+    b"j", b"k", b" ", b"b", b"G", b"g", b":n", b":p", b":1\r", b"n", b"N", b"z", b"Z", b"M",
+];
 
 fn event() -> impl Strategy<Value = Event> {
     let files = proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
     prop_oneof![
-        1 => (0..KEYS.len(), 1..8usize).prop_map(|(key, times)| Event::Moves(key, times)),
-        1 => files.prop_map(Event::Replaced),
+        6 => (0..KEYS.len(), 1..4usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (1..500usize).prop_map(Event::Search),
+        1 => (30..90u16, 6..20u16).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
+        1 => Just(Event::Visit),
+        1 => Just(Event::Wait),
+        2 => Just(Event::Back),
+        5 => files.prop_map(Event::Replaced),
     ]
 }
 
-/// The row that `(file, rows)` is once `files` were replaced.
-fn after((file, rows): (usize, isize), files: &[usize]) -> (usize, isize) {
-    match files.contains(&file) {
-        true => (file, rows.min(TO_THE_FIRST_BLOCK)),
-        false => (file, rows),
+/// Whether `pos` is on what one of `files` shows, and not on its header.
+fn is_gone(pos: &Pos, files: &[usize]) -> bool {
+    files.contains(&pos.file) && !pos.path.is_empty()
+}
+
+/// Where the reader was or goes to.
+#[derive(Clone, Debug)]
+enum Place {
+    /// The place at the top, and how many lines below its first the top is,
+    /// as within a tall row of a table. Those lines are of the layout it was
+    /// kept in, and another mode or width may count them on to the next row.
+    At(Pos, usize),
+    /// The end of the stream, wherever it is.
+    End,
+}
+
+/// A row of the lines: the place first shown on it or below it, the rows from
+/// the line of that down to it, and whether the place is on the first line of
+/// what its file shows.
+#[derive(Debug)]
+struct Row {
+    place: Pos,
+    rows: isize,
+    first: bool,
+}
+
+/// A reader of a stream, and the places that the pager is to keep for them.
+struct Reader {
+    harness: Harness,
+    /// The places to go back to, the last one last.
+    kept: Vec<Place>,
+    /// What the top of the last page shows in the last whole layout of the
+    /// files as they are.
+    end: Option<Place>,
+}
+
+impl Reader {
+    fn new(kinds: &[Kind], read: bool) -> Self {
+        let documents = kinds.iter().map(|kind| kind.document()).collect();
+        let harness = Harness::new("", WINDOW)
+            .caps(Capabilities::kitty_with_cells(WINDOW.0))
+            .stream(named(documents))
+            .with_file("other.md", &"Another file.\n\n".repeat(30));
+        let mut harness = match read {
+            true => harness.reading(reading()),
+            false => harness.reading_on_m(reading()),
+        };
+        harness.seen();
+        let mut reader = Self {
+            harness,
+            kept: Vec::new(),
+            end: None,
+        };
+        reader.note_end();
+        reader
     }
-}
 
-/// Whether the top of the view is the row `wanted`, or the last it can be
-/// when the lines below that row are too few.
-fn is_at(harness: &mut Harness, wanted: (usize, isize)) -> bool {
-    let start = Pos::block(wanted.0, &[]);
-    let start = harness.laid().map().line_of(&start).expect("a header");
-    let view = harness.view();
-    let above = view.rows_in(0..start) as isize + wanted.1;
-    let top = view.rows_in(0..view.top()) as isize;
-    let mut last = view.clone();
-    last.scroll(Motion::End);
-    top == above || (top < above && last.top() == view.top())
-}
+    fn in_stream(&mut self) -> bool {
+        self.harness.state().deck.document().is_none()
+    }
 
-/// Runs the events on a stream of `kinds`, in reading mode when `read`.
-fn holds(kinds: &[Kind], events: &[Event], read: bool) -> Result<(), TestCaseError> {
-    let documents = kinds.iter().map(|kind| kind.document()).collect();
-    let mut harness = stream(documents, read);
-    // The place that Backspace goes back to, which a row with nothing on it
-    // is not.
-    let mut kept = None;
-    for (at, event) in events.iter().enumerate() {
-        match event {
-            Event::Moves(key, times) => {
-                for _ in 0..*times {
-                    harness.keys(KEYS[*key]).waited_out();
+    /// The first place that line `line` or one below it shows, or else the
+    /// last one above.
+    fn place_at(&mut self, line: usize) -> Pos {
+        let laid = self.harness.laid();
+        let mut below = line..laid.len();
+        let place = below
+            .find_map(|line| laid.map().first_on(line))
+            .or_else(|| (0..line).rev().find_map(|line| laid.map().first_on(line)));
+        place.expect("a line that shows something").clone()
+    }
+
+    /// The place of a view whose top is line `top`.
+    fn kept_at(&mut self, top: usize) -> Place {
+        let pos = self.place_at(top);
+        let line = self.harness.laid().map().line_of(&pos).expect("a line");
+        Place::At(pos, top.saturating_sub(line))
+    }
+
+    /// The top of the last page.
+    fn last_top(&mut self) -> usize {
+        let mut view = self.harness.view().clone();
+        view.scroll(Motion::End);
+        view.top()
+    }
+
+    fn note_end(&mut self) {
+        if self.in_stream() && self.harness.laid().is_whole() {
+            let top = self.last_top();
+            self.end = Some(self.kept_at(top));
+        }
+    }
+
+    /// Where the reader is, or where the view goes while it waits.
+    fn aim(&mut self) -> Place {
+        let top = self.harness.view().top();
+        match self.harness.view().need().cloned() {
+            Some(Need::End | Need::KeptEnd) => Place::End,
+            Some(Need::Place(pos)) => Place::At(pos, 0),
+            Some(Need::Reveal(range, _)) => Place::At(range.start, 0),
+            Some(Need::Line(_)) | None => {
+                let whole = self.harness.laid().is_whole();
+                match top > 0 && whole && top == self.last_top() {
+                    true => Place::End,
+                    false => self.kept_at(top),
                 }
-                let line = harness.view().top();
-                if kept.is_none() && line > 0 && harness.laid().map().first_on(line).is_some() {
-                    let top = top_of(&mut harness);
-                    harness.keys(b":1\r").waited_out();
-                    let jumped = harness.view().top() != line;
-                    kept = jumped.then_some(top);
-                }
-            }
-            Event::Replaced(files) => {
-                let files: Vec<_> = (files.iter())
-                    .map(|(file, kind)| (file.index(kinds.len()), *kind))
-                    .collect();
-                let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
-                let top = top_of(&mut harness);
-                let wanted = after(top, &numbers);
-                let files = files
-                    .iter()
-                    .map(|(file, kind)| replaced(*file, kind.document()));
-                harness.replace(files.collect()).waited_out();
-                prop_assert!(
-                    is_at(&mut harness, wanted),
-                    "event {at}: from {top:?} to {:?}, not {wanted:?}",
-                    top_of(&mut harness)
-                );
-                kept = kept.map(|kept| after(kept, &numbers));
             }
         }
     }
-    if let Some(kept) = kept {
-        harness.keys(b"\x7f").waited_out();
-        prop_assert!(
-            is_at(&mut harness, kept),
-            "back at {:?}, not {kept:?}",
-            top_of(&mut harness)
-        );
+
+    /// Presses `keys`, and keeps the place they leave when they jump.
+    fn press(&mut self, keys: &[u8]) {
+        let (aim, before) = (self.aim(), self.harness.state().history.len());
+        self.harness.keys(keys);
+        if self.harness.state().history.len() > before {
+            self.kept.push(aim);
+        }
+        self.note_end();
     }
-    Ok(())
+
+    /// Holds the view, once it waits for nothing, against `place`: the line
+    /// that shows it is at the top, or the view is on the last page above it.
+    fn is_at(&mut self, place: &Place) -> Result<(), TestCaseError> {
+        self.harness.waited_out();
+        let (top, last) = (self.harness.view().top(), self.last_top());
+        let whole = self.harness.laid().is_whole();
+        let Place::At(pos, below) = place else {
+            prop_assert!(whole && top == last, "at {top}, not at the end, {last}");
+            return Ok(());
+        };
+        let shown = self.place_at(top);
+        let map = self.harness.laid().map();
+        let (line, at) = (map.line_of(pos), map.line_of(&shown));
+        let short = whole && top == last && line.is_none_or(|line| line >= top);
+        prop_assert!(
+            line == at || short || line.is_some_and(|line| (line..=line + below).contains(&top)),
+            "at {shown:?} on line {top}, not {pos:?}, line {line:?}"
+        );
+        Ok(())
+    }
+
+    /// The range of the current match.
+    fn current(&mut self) -> Option<Range<Pos>> {
+        let search = self.harness.state().document().search.as_ref()?;
+        Some(search.current()?.range)
+    }
+
+    /// Files get other documents: what stays is held against the rule.
+    fn replace(&mut self, files: &[(usize, Kind)]) -> Result<(), TestCaseError> {
+        let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
+        let after = |place: &Place| match place {
+            Place::At(pos, _) if is_gone(pos, &numbers) => Place::At(Pos::block(pos.file, &[0]), 0),
+            place => place.clone(),
+        };
+        let gone =
+            |range: &Range<Pos>| is_gone(&range.start, &numbers) || is_gone(&range.end, &numbers);
+        let old_end = self.end.take().map_or(Place::End, |end| after(&end));
+        for place in &mut self.kept {
+            *place = match place {
+                Place::End => old_end.clone(),
+                Place::At(..) => after(place),
+            };
+        }
+        let (row, need) = (self.row(), self.harness.view().need().cloned());
+        let current = self.current().filter(|range| !gone(range));
+        // A search that found nothing is at the first match that comes.
+        let search = self.harness.state().document().search.as_ref();
+        let found = search.is_some_and(|search| !search.matches().is_empty());
+        let documents = files
+            .iter()
+            .map(|(file, kind)| replaced(*file, kind.document()));
+        self.harness.replace(documents.collect());
+        if found {
+            prop_assert_eq!(self.current(), current);
+        }
+        match need {
+            Some(Need::End) => self.is_at(&Place::End)?,
+            Some(Need::KeptEnd) => self.is_at(&old_end)?,
+            Some(Need::Place(pos)) => self.is_at(&after(&Place::At(pos, 0)))?,
+            Some(Need::Reveal(range, _)) if !gone(&range) => {
+                self.harness.waited_out();
+                let line = self.harness.laid().map().line_of(&range.start);
+                let shown = self.harness.view().visible();
+                prop_assert!(
+                    line.is_some_and(|line| shown.contains(&line)),
+                    "the match on line {line:?} is not in {shown:?}"
+                );
+            }
+            _ if is_gone(&row.place, &numbers) => self.stays(&Row {
+                place: Pos::block(row.place.file, &[0]),
+                // The blank row above the first block is still there.
+                rows: if row.first { row.rows.min(0) } else { 0 },
+                ..row
+            })?,
+            _ => self.stays(&row)?,
+        }
+        self.note_end();
+        Ok(())
+    }
+
+    /// The row at the top of the view.
+    fn row(&mut self) -> Row {
+        let top = self.harness.view().top();
+        let place = self.place_at(top);
+        let map = self.harness.laid().map();
+        let line = map.line_of(&place).expect("a line");
+        let first = map.line_of(&Pos::block(place.file, &[0])) == Some(line);
+        let view = self.harness.view();
+        let rows = view.rows_in(0..top) as isize - view.rows_in(0..line) as isize;
+        Row { place, rows, first }
+    }
+
+    /// Holds the top against `wanted`, which it is short of only when the
+    /// lines below that row are too few.
+    fn stays(&mut self, wanted: &Row) -> Result<(), TestCaseError> {
+        let line = self.harness.laid().map().line_of(&wanted.place);
+        let last = self.last_top();
+        let whole = self.harness.laid().is_whole();
+        let view = self.harness.view();
+        let above = line.map(|line| view.rows_in(0..line) as isize + wanted.rows);
+        let top = view.rows_in(0..view.top()) as isize;
+        let short = whole && last == view.top() && above.is_none_or(|above| top < above);
+        prop_assert!(
+            above == Some(top) || short,
+            "at {:?}, not {wanted:?}",
+            self.row()
+        );
+        Ok(())
+    }
+
+    fn does(&mut self, event: &Event) -> Result<(), TestCaseError> {
+        match event {
+            Event::Keys(key, times) => {
+                for _ in 0..*times {
+                    self.press(KEYS[*key]);
+                }
+            }
+            Event::Search(word) => self.press(format!("/m{word}z\r").as_bytes()),
+            Event::Resize(columns, rows) => {
+                self.harness.resize(*columns, *rows);
+                self.press(b"");
+            }
+            Event::Visit => {
+                self.press(b"\t");
+                self.press(b"\r");
+                if !self.in_stream() {
+                    self.harness.keys(b"jj").keys(b"\x7f");
+                    prop_assert!(self.in_stream(), "Backspace leaves the view");
+                    let place = self.kept.pop().expect("the place the link was at");
+                    self.is_at(&place)?;
+                    self.note_end();
+                }
+            }
+            Event::Wait => {
+                self.harness.waited_out();
+                self.note_end();
+            }
+            Event::Back => {
+                if let Some(place) = self.kept.pop() {
+                    self.harness.keys(b"\x7f");
+                    // Half of the time the view is still on its way.
+                    if self.kept.len().is_multiple_of(2) {
+                        self.is_at(&place)?;
+                    }
+                    self.note_end();
+                }
+            }
+            Event::Replaced(files) => {
+                let count = self.harness.state().document().edition.as_ref();
+                let count = count.expect("an edition").versions().len();
+                let files: Vec<_> = (files.iter())
+                    .map(|(file, kind)| (file.index(count), *kind))
+                    .collect();
+                self.replace(&files)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 proptest! {
     #![proptest_config(props_config())]
 
     #[test]
-    fn the_top_of_the_view_stays_whichever_files_are_replaced(
+    fn the_readers_places_stay_whichever_files_are_replaced(
         kinds in proptest::collection::vec(kind(), 1..5),
-        events in proptest::collection::vec(event(), 1..8),
+        events in proptest::collection::vec(event(), 1..14),
         read in any::<bool>(),
     ) {
-        holds(&kinds, &events, read)?;
+        let mut reader = Reader::new(&kinds, read);
+        for (at, event) in events.iter().enumerate() {
+            let held = reader.does(event);
+            prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
+        }
+        // Every place that is left to go back to.
+        while !reader.kept.is_empty() {
+            reader.does(&Event::Back)?;
+        }
     }
 }

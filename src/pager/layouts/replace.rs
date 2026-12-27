@@ -16,11 +16,15 @@ use crate::typeset::driver::Content;
 /// from the round that begins on: their sources come to the next version,
 /// without which the state would keep what it worked out of the documents
 /// before, and only they are laid out again. The other files share the
-/// documents they had. A base that is no stream has no files to replace.
+/// documents they had. A base that is no stream has no files to replace. Files
+/// are replaced only while the stream is on top, so `top`, the sheet of the
+/// document on top, is the base's: the state keeps the places of that one.
 pub(crate) fn take_in(
     replaced: Vec<Replaced>,
+    top: Sheet,
     (layouts, views, session): (&mut Layouts, &mut Views, &mut Session),
 ) {
+    debug_assert!(top == Sheet::Base, "the stream is on top");
     let Content::Files(files) = views.content(Sheet::Base) else {
         return;
     };

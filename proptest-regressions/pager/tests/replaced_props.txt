@@ -9,3 +9,7 @@ cc a64260eceacbd64013b167a84fc6e5d4c2c4704ded2d168ed62cb4220bab70d3 # shrinks to
 cc fc07c6f7bfc45779684f34b4d7a706e5dcfc9872aca03923d9623874d0de3224 # shrinks to kinds = [Code(6)], events = [Moves(0, 1), Replaced([(Index(0), Pages(1))])], read = true
 cc 1beec7521bc7605f1bdc45b7e379dc914c5b0ba737415a834847ccbb63c92271 # shrinks to kinds = [Code(10)], events = [Moves(2, 1), Replaced([(Index(0), Pages(1))])], read = false
 cc 20a1d4a1801f7e6644372cc41252cdadda28e8d03126be48ce44642df04cb0c5 # shrinks to kinds = [Note], events = [Replaced([(Index(0), Pages(2))]), Moves(2, 2), Replaced([(Index(0), Pages(1))])], read = false
+cc 27ff6cded7f462b809af9e7fc3fc99c5d1b136fe237393fbc7eebf2869c25530 # shrinks to kinds = [Note], events = [Search(1), Replaced([(Index(0), Text(1))])], read = false
+cc 375aed400c91dff50767ed5f41ef259a138284b18fa85758a3817ee06f449f79 # shrinks to kinds = [Text(4)], events = [Keys(11, 2), Keys(2, 1), Replaced([(Index(0), Code(6))])], read = true
+cc f4ab25014077c906974d96af2b7716efe2a7431fcb4e1b1b47487ade0b070a78 # shrinks to kinds = [Note], events = [Replaced([(Index(0), Text(4))]), Keys(2, 1), Keys(8, 1), Replaced([(Index(0), Text(6))])], read = true
+cc c84822411111b8e998649576ad08e0009eb6d1adf71bdc184947a283274fe2e9 # shrinks to kinds = [Note], events = [Keys(0, 1), Keys(11, 3), Replaced([(Index(0), Code(28))]), Keys(2, 1), Keys(8, 1), Keys(12, 1)], read = true

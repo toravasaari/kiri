@@ -88,6 +88,12 @@ impl History {
         self.backs.push(back);
     }
 
+    /// How many places are kept.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.backs.len()
+    }
+
     /// The last place of `view` that is kept, which stays.
     pub(crate) fn last_of(&self, view: ViewId) -> Option<&Back> {
         self.backs.iter().rev().find(|back| back.view == view)

@@ -38,7 +38,7 @@ pub(super) fn text(word: &str, count: usize) -> Document {
 }
 
 /// `documents` as the files of a stream, named `file0` and on.
-fn named(documents: Vec<Document>) -> Vec<File> {
+pub(super) fn named(documents: Vec<Document>) -> Vec<File> {
     let file = |(at, document): (usize, Document)| File {
         name: format!("file{at}"),
         document: document.into(),
@@ -86,7 +86,7 @@ pub(super) fn top_of(harness: &mut Harness) -> (usize, isize) {
 }
 
 /// The rows from a header's first to the first block below it.
-pub(super) const TO_THE_FIRST_BLOCK: isize = 4;
+const TO_THE_FIRST_BLOCK: isize = 4;
 
 /// Runs `test` in text and in reading mode.
 fn on_both(test: impl Fn(bool)) {
@@ -419,4 +419,14 @@ fn a_match_in_a_file_that_is_replaced_is_dropped_though_the_new_file_has_it_too(
     // `n` goes on from the top of the window, as from a match out of it.
     harness.keys(b"n");
     assert_eq!(current(&mut harness), Some(old));
+}
+
+#[test]
+#[should_panic(expected = "the stream is on top")]
+fn files_are_not_replaced_under_an_opened_view() {
+    let mut harness = Harness::new("", WINDOW)
+        .stream(named(vec![parse("[other](other.md)\n"), note()]))
+        .with_file("other.md", "# Other\n");
+    harness.keys(b"\t").keys(b"\r");
+    harness.replace(vec![replaced(1, pages(1))]);
 }

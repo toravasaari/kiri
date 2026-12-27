@@ -45,6 +45,9 @@
 //! A file that is replaced is no reload: nothing is compared or tinted, and
 //! the status line shows no message.
 //!
+//! Files are replaced only while the stream is on top, with no view opened over
+//! it: the places kept are those of the view on top.
+//!
 //! [`State::note_end`] keeps where the end is as each layout ends,
 //! [`State::replace_files`] keeps the places while the lines they were on
 //! still are there, and [`Moves::replacing`](super::edition::Moves::replacing)
@@ -117,8 +120,11 @@ impl State {
 
     /// Has the places that `layout`, which has ended with them kept, was left
     /// with be those of the layout that has the documents of `files`: that one
-    /// is to be of the next versions of the files.
+    /// is to be of the next versions of the files. Files are replaced only
+    /// while the stream is on top, as the places kept are those of the view on
+    /// top.
     pub(crate) fn replace_files(&mut self, files: &[Replaced], layout: &Layout) {
+        debug_assert!(self.deck.document().is_none(), "the stream is on top");
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
             return;

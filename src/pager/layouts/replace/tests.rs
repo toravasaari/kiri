@@ -23,8 +23,10 @@ fn pages(count: usize) -> Document {
     Document::new((1..=count).map(page).collect())
 }
 
-#[test]
-fn only_the_files_replaced_are_laid_out_and_have_a_next_version() {
+/// Two of four files get other documents after a layout that ended with
+/// `lines`: how many layouts are begun for the next round, whose lines are
+/// held against those of a layout made anew.
+fn begun_after(lines: Lines) -> usize {
     let code = || text_file(&"a line\n".repeat(600), None);
     let files = [
         file("a.txt", code()),
@@ -39,7 +41,7 @@ fn only_the_files_replaced_are_laid_out_and_have_a_next_version() {
     let first = session.base().document(0);
     let laid = driver::laid_measured(Content::Files(&files), first, &inputs);
     let end = RoundEnd {
-        lines: Lines::Pictures,
+        lines,
         ..RoundEnd::default()
     };
     layouts.end_round(Sheet::Base, (inputs.caps.clone(), laid), end, &inputs);
@@ -49,7 +51,11 @@ fn only_the_files_replaced_are_laid_out_and_have_a_next_version() {
         file,
         document: document.into(),
     });
-    take_in(replaced.to_vec(), (&mut layouts, &mut views, &mut session));
+    take_in(
+        replaced.to_vec(),
+        Sheet::Base,
+        (&mut layouts, &mut views, &mut session),
+    );
 
     let after: Vec<_> = session.sources().iter().map(|at| at.version()).collect();
     let next = |at: usize| before[at].next();
@@ -64,11 +70,46 @@ fn only_the_files_replaced_are_laid_out_and_have_a_next_version() {
     }
     let begun = driver::layouts_begun();
     let mut laid = layouts.laid(Sheet::Base, content, first, &inputs, (10, &None, None));
-    assert_eq!(driver::layouts_begun(), begun, "no layout is begun");
+    let begun = driver::layouts_begun() - begun;
     let mut anew = driver::laid_measured(content, first, &inputs);
     for laid in [&mut laid, &mut anew] {
         laid.show(content, &inputs, 0..usize::MAX);
     }
     assert!(laid.is_whole());
     assert_prefix(&laid, &anew, "as made anew");
+    begun
+}
+
+#[test]
+fn only_the_files_replaced_are_laid_out_and_have_a_next_version() {
+    assert_eq!(begun_after(Lines::Pictures), 0, "no layout is begun");
+}
+
+/// A layout kept for the same lines, as when the terminal is asked for its
+/// place at the same time, is of the documents before.
+#[test]
+fn a_layout_kept_whole_is_not_used_for_the_new_documents() {
+    assert_eq!(begun_after(Lines::Same), 1);
+}
+
+#[test]
+#[should_panic(expected = "the stream is on top")]
+fn files_are_not_taken_in_under_an_opened_view() {
+    let files = [file("a.md", parse("One\n"))];
+    let mut session = Session::new(["a.md"]);
+    let view = session.open(
+        "b.md".to_owned(),
+        crate::session::sources::SourceFile {
+            path: "b.md".into(),
+            input: crate::typeset::input::Input::Markdown,
+            look: None,
+        },
+    );
+    let mut views = Views::starting_with(Content::Files(&files), Tables::default());
+    let mut layouts = Layouts::default();
+    take_in(
+        Vec::new(),
+        Sheet::View(view),
+        (&mut layouts, &mut views, &mut session),
+    );
 }

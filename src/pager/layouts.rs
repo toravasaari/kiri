@@ -590,8 +590,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
         let replaced = std::mem::take(&mut self.tools.source.replaced);
         if !replaced.is_empty() {
+            let top = self.state.deck.document_sheet();
             let kept = (&mut self.layouts, &mut self.views, &mut self.session);
-            replace::take_in(replaced, kept);
+            replace::take_in(replaced, top, kept);
             // The new documents have images of their own.
             self.tools.source.planned_for = None;
         }
