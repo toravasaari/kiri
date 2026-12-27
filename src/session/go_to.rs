@@ -11,7 +11,7 @@ use std::time::Instant;
 use crate::session::areas::Role;
 use crate::session::edition::{document_of, documents};
 use crate::session::frame::Layout;
-use crate::session::pages::{PageAt, is_pages};
+use crate::session::pages::PageAt;
 use crate::session::reveal::{Seen, Show, bring};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
@@ -80,7 +80,7 @@ impl State {
             return Vec::new();
         }
         // Only pages that are drawn are numbered.
-        let pdf = document.filter(|document| layout.shown.pages.is_some() && is_pages(document));
+        let pdf = document.filter(|document| layout.shown.pages.is_some() && document.is_pages());
         let Some(document) = pdf else {
             return self.go_to_line(number, layout, now);
         };

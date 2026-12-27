@@ -15,7 +15,8 @@
 //! a text, a page and whether it starts folded, such as the bookmarks of a
 //! PDF; their levels may go past 6 and their pages need not be in order.
 //! `Contents::current` finds the entry that a line of either layout is in, and
-//! `Contents::at_page` the one a page of a file is in, by binary search. The state engine's `Edition` holds the list.
+//! `Contents::at_page` the one a page of a file is in, by binary search. The
+//! state engine's `Edition` holds the list.
 //! `Contents::grown` puts more of a given list of a file under its header,
 //! such as the bookmarks of a PDF among several files.
 
