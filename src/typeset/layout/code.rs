@@ -53,8 +53,8 @@ pub(super) enum CodeBox {
     Frame,
 }
 
-/// The narrowest block, in cells, that has a frame: its two sides and a cell
-/// of padding inside each.
+/// The narrowest block, in cells, that has a frame: two sides, a cell of
+/// padding inside each and two cells of code.
 const FRAME_MIN_CELLS: usize = 6;
 
 /// The code block whose stretches the pen is laying out, between its first
@@ -155,8 +155,8 @@ impl Layout<'_> {
         }
     }
 
-    /// The cells a line of code gives up to a box of `kind`, on each side of
-    /// it in total.
+    /// The cells a line of code gives up to a box of `kind`, on both sides
+    /// together.
     pub(super) fn box_cells(&self, kind: CodeBox) -> usize {
         match kind {
             CodeBox::Bare => 0,

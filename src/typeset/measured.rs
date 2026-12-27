@@ -668,3 +668,26 @@ fn a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_o
         }
     }
 }
+
+#[test]
+fn a_measured_plain_code_block_wraps_to_as_many_rows_as_the_whole_one() {
+    // Unbroken lines of every length from 40 to 70 cells, so that some of
+    // them wrap at the plain indent and not without it, at each of the
+    // widths.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    for width in [60, 58, 56] {
+        let inputs = Inputs::new(Capabilities::plain(width));
+        let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+        let all = driver::laid(Content::Document(&document), &inputs);
+        assert!(part.measured().len() >= 3, "{width}");
+        assert_eq!(part.len(), all.len(), "{width}");
+        assert_eq!(
+            part.height(&inputs.caps),
+            all.height(&inputs.caps),
+            "{width}"
+        );
+    }
+}

@@ -1797,7 +1797,7 @@ fn the_line_below_a_code_block_starts_at_its_box_or_its_plain_indent() {
 fn reading_mode_takes_a_language_label_only_from_a_padded_block_with_colours() {
     let label = |inputs: &Inputs| with_layout(inputs, 0, |layout, _, _| layout.code_colors().label);
     assert!(label(&inputs()).is_some());
-    // Without colours the label is not given yet; the frame of a later step gives it a name.
+    // Without colours there is no label.
     assert_eq!(label(&Inputs::new(Capabilities::plain(60))), None);
     let mut unpadded = inputs();
     unpadded.theme = unpadded.theme.without_margins();
