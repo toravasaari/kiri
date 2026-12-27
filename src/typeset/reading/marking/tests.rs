@@ -612,7 +612,7 @@ mod rule {
 
     use super::*;
     use crate::testing::props_config;
-    use crate::typeset::color::{Color, DISCERNIBLE};
+    use crate::typeset::color::{Color, VISIBLE};
     use crate::typeset::reading::marking::brush as brush_of;
     use crate::typeset::reading::page::Look;
     use crate::typeset::reading::text::Run;
@@ -648,7 +648,7 @@ mod rule {
         let contrast = color(text).contrast(color(ground)).unwrap();
         // Reversed, it is as clear as the page's text is.
         prop_assert!(
-            look.hidden.warning.is_none() || contrast >= DISCERNIBLE - 0.05,
+            look.hidden.warning.is_none() || contrast >= VISIBLE - 0.05,
             "{contrast}: {mark:?}"
         );
         let turned = marked("\u{202E}x");

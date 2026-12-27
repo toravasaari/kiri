@@ -582,7 +582,7 @@ mod rule {
 
     use super::*;
     use crate::testing::props_config;
-    use crate::typeset::color::{DISCERNIBLE, Underline};
+    use crate::typeset::color::{Underline, VISIBLE};
     use crate::typeset::style::Style;
     use crate::typeset::theme::{CodeBackground, MarkTheme};
 
@@ -705,7 +705,7 @@ mod rule {
         // Reversed, it is as clear as the page's text is.
         let contrast = text.contrast(ground).unwrap();
         prop_assert!(
-            style.reverse || contrast >= DISCERNIBLE - 0.05,
+            style.reverse || contrast >= VISIBLE - 0.05,
             "a mark in {under:?} has {contrast}: {style:?}"
         );
         let (turned, after) = shown(under, "\u{202E}x\u{202C}", 'x', inputs);

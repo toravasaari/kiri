@@ -15,7 +15,7 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::{Color, DISCERNIBLE, READABLE};
+use crate::typeset::color::{Color, READABLE, VISIBLE};
 use crate::typeset::hidden::{self, Kind, Marks, Place};
 use crate::typeset::inputs::{Bidi, HiddenCharacters};
 
@@ -101,11 +101,7 @@ impl Under {
         ([Some(ground), self.page, text, Some(self.ink)]
             .into_iter()
             .flatten())
-        .find(|color| {
-            color
-                .contrast(warning)
-                .is_some_and(|has| has >= DISCERNIBLE)
-        })
+        .find(|color| color.contrast(warning).is_some_and(|has| has >= VISIBLE))
         .unwrap_or_else(|| ground.readable_on(warning, READABLE))
     }
 }

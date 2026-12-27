@@ -4,7 +4,7 @@
 //! the user's kitty theme instead of imposing one.
 
 use crate::typeset::caps::Capabilities;
-use crate::typeset::color::{Color, Underline};
+use crate::typeset::color::{Color, Underline, VISIBLE};
 use crate::typeset::model::AlertKind;
 use crate::typeset::size::{TextSize, VerticalAlign};
 
@@ -386,10 +386,6 @@ const RED: Option<Color> = Some(Color::Palette(1));
 const BLUE: Option<Color> = Some(Color::Palette(4));
 const MAGENTA: Option<Color> = Some(Color::Palette(5));
 const GREY: Option<Color> = Some(Color::Palette(8));
-
-/// The least contrast with the background that WCAG asks for lines and
-/// other parts of a page that are not text.
-pub const VISIBLE: f64 = 3.0;
 
 impl Default for Theme {
     fn default() -> Self {

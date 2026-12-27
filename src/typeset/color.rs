@@ -9,9 +9,9 @@ use crate::typeset::theme::Theme;
 /// their background.
 pub const READABLE: f64 = 4.5;
 
-/// The contrast WCAG asks of graphics, which a sign such as a mark gets on its
-/// background.
-pub const DISCERNIBLE: f64 = 3.0;
+/// The least contrast with the background that WCAG asks for lines, signs such
+/// as a mark and other parts of a page that are not text.
+pub const VISIBLE: f64 = 3.0;
 
 /// How far apart two backgrounds are in OKLab when one stands out from the
 /// other: less than a pale yellow is from white, and more than an amber tint
