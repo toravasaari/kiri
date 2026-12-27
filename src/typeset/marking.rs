@@ -22,7 +22,8 @@ use crate::typeset::inputs::{Bidi, HiddenCharacters};
 /// What is drawn in the place of hidden characters.
 pub const MARK: &str = "▯";
 
-/// What a picture among the pieces of a text is in the text.
+/// What a picture among the pieces of a text is in the text, which is what
+/// parley wants where a picture's box is.
 pub const PICTURE: &str = "\u{FFFC}";
 
 /// How much of the warning colour is in the background of turned text.

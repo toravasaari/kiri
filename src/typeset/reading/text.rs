@@ -14,6 +14,7 @@ use parley::{
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use crate::typeset::marking::PICTURE;
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::style::{Origin, Origins};
@@ -124,9 +125,6 @@ pub struct Script {
 /// How wide the line break at the end of a line is in the box of a range that
 /// has it, as a share of the height of the font.
 const LINE_BREAK_WIDTH: f64 = 0.25;
-
-/// What parley wants in the text where a picture's box is.
-const OBJECT: char = '\u{FFFC}';
 
 /// A piece of text in one style, or a picture in its place.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -276,7 +274,7 @@ fn emoji_of(text: &str) -> Vec<Range<usize>> {
 /// Whether `text` is plain: ASCII, and the object characters that stand
 /// for pictures, so that no emoji lookup is needed.
 fn has_no_emoji(text: &str) -> bool {
-    text.chars().all(|c| c.is_ascii() || c == OBJECT)
+    text.chars().all(|c| c.is_ascii() || PICTURE.contains(c))
 }
 
 /// The emoji of `emoji`, in order, that start in `range`.
@@ -394,7 +392,7 @@ pub fn lay_out(fonts: &Fonts, runs: &[Run], look: &Look, width: f32) -> Paragrap
         text.push_str(&run.text);
         // parley wants the character that an in-flow box stands for.
         if run.picture.is_some() {
-            text.push(OBJECT);
+            text.push_str(PICTURE);
         }
         ranges.push(start..text.len());
     }

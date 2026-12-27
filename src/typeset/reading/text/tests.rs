@@ -475,12 +475,12 @@ fn a_point_is_at_a_byte_of_the_text_or_on_a_picture() {
 
 #[test]
 fn ascii_with_a_picture_takes_the_fast_path_of_the_emoji_lookup() {
-    let text = format!("before {OBJECT} after");
+    let text = format!("before {PICTURE} after");
     assert!(has_no_emoji(&text), "{text:?}");
     assert!(emoji_of(&text).is_empty());
     // Other non-ASCII text still goes through the lookup.
     assert!(!has_no_emoji("caf\u{e9}"));
-    assert!(!has_no_emoji(&format!("{OBJECT} \u{1f389}")));
+    assert!(!has_no_emoji(&format!("{PICTURE} \u{1f389}")));
 }
 
 /// The boxes of `range` as parley's own selection gives them.
