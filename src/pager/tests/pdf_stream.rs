@@ -722,3 +722,47 @@ fn the_bar_marks_the_bookmark_of_the_page_that_the_status_line_numbers() {
     let rows = ["p.pdf", "P one", "", "q.pdf", "Q one", "Q two"];
     assert_eq!(marked(last, &rows), ["Q two"], "{}", last.text());
 }
+
+/// Two PDFs, each with a bookmark of a page past its first.
+fn two_bookmarked() -> [File; 2] {
+    [
+        bookmarked("p", &[SHORT; 4], &[("P two", 1)]),
+        bookmarked("q", &[SHORT; 4], &[("Q three", 2)]),
+    ]
+}
+
+/// `keys` once the top of the view is well into the first page of the first
+/// PDF of [`two_bookmarked`].
+fn from_page_1(keys: &[&'static [u8]]) -> Vec<&'static [u8]> {
+    let mut typed = down(5);
+    typed.extend([b"".as_slice(); 3]);
+    typed.extend(rested(keys));
+    typed
+}
+
+#[test]
+fn enter_on_a_bookmark_in_a_stream_goes_to_that_page_of_its_own_pdf() {
+    let to = |keys: &[&'static [u8]]| {
+        let seen = drive_stream(&two_bookmarked(), 120, &from_page_1(keys), arriving);
+        last_top(&seen).0
+    };
+    let q = to(&[b"t", b"G", b"\r"]);
+    assert_eq!(q.as_deref(), Some("p3@1 r0"));
+    let p = to(&[b"t", b"G", b"k", b"k", b"\r"]);
+    assert_eq!(p.as_deref(), Some("p2 r0"));
+    let back = to(&[b"t", b"G", b"\r", BACKSPACE]);
+    assert_eq!(back, to(&[]));
+}
+
+#[test]
+fn a_preview_of_a_bookmark_in_a_stream_shows_that_page_of_its_own_pdf() {
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    let to = |keys: &[&'static [u8]]| {
+        let files = two_bookmarked();
+        let seen = drive_stream_tuned(&files, 120, &from_page_1(keys), arriving, preview);
+        last_top(&seen).0
+    };
+    assert_eq!(to(&[b"t", b"G"]).as_deref(), Some("p3@1 r0"));
+    assert_eq!(to(&[b"t", b"G", b"k", b"k"]).as_deref(), Some("p2 r0"));
+    assert_eq!(to(&[b"t", b"G", b"\x1b"]), to(&[]));
+}
