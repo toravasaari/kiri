@@ -325,6 +325,69 @@ fn a_page_of_another_file_than_the_one_named_gives_no_page_number() {
     assert!(status.contains('%'), "{status}");
 }
 
+/// The rows of `seen` above the status line.
+fn above_status(seen: &Seen) -> Vec<String> {
+    let mut rows: Vec<String> = seen.text().lines().map(str::to_owned).collect();
+    rows.pop();
+    rows
+}
+
+#[test]
+fn a_colon_number_goes_to_that_page_of_the_pdf_the_status_line_names_and_back() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 3]), pdf("q", &[SHORT; 5])];
+    let before = drive_stream(&files, 120, &rested(&[b":n", b":n"]), arriving);
+    let jumped = drive_stream(&files, 120, &rested(&[b":n", b":n", b":4\r"]), arriving);
+    let last = jumped.last().unwrap();
+    assert_eq!(top(last).as_deref(), Some("p4@2 r0"), "{}", last.text());
+    assert_eq!(
+        named_page(last),
+        ("q.pdf [3/3]".to_owned(), Some("4/5".to_owned()))
+    );
+    // The place left is of that file, and Backspace comes back to it.
+    let keys = rested(&[b":n", b":n", b":4\r", BACKSPACE]);
+    let back = drive_stream(&files, 120, &keys, arriving);
+    let back = back.last().unwrap();
+    assert_eq!(above_status(back), above_status(before.last().unwrap()));
+}
+
+#[test]
+fn a_page_number_past_the_last_of_the_named_pdf_says_so_and_stays() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 3]), pdf("q", &[SHORT; 5])];
+    let keys = rested(&[b":n", b":4\r"]);
+    let seen = drive_stream(&files, 120, &keys, arriving);
+    let status = status_of(seen.last().unwrap());
+    assert!(status.contains("no page 4, the last is 3"), "{status}");
+    let stayed = drive_stream(&files, 120, &rested(&[b":n"]), arriving);
+    assert_eq!(
+        above_status(seen.last().unwrap()),
+        above_status(stayed.last().unwrap())
+    );
+}
+
+#[test]
+fn a_colon_number_on_a_text_file_of_a_stream_goes_to_its_line() {
+    // Line 5 of the file is its third paragraph, with the pages of the PDF
+    // below in the view.
+    let files = [words("a", 40), pdf("p", &[SHORT; 3])];
+    let seen = drive_stream(&files, 120, &rested(&[b":5\r"]), arriving);
+    let last = seen.last().unwrap();
+    assert!(seen_first_row(last).contains("a3"), "{}", last.text());
+    assert_eq!(named_page(last), ("a.md [1/2]".to_owned(), None));
+}
+
+/// The first row of the document in `seen`.
+fn seen_first_row(seen: &Seen) -> String {
+    seen.row(1).to_owned()
+}
+
+#[test]
+fn a_jump_to_a_typed_page_of_a_stream_lays_no_layout_anew() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 4]), pdf("q", &[SHORT; 4])];
+    let to_file = rested(&[b":n"]);
+    let jump = rested(&[b":n", b":3\r"]);
+    assert_eq!(layouts_of(&files, &jump), layouts_of(&files, &to_file));
+}
+
 /// A stream of a text, a PDF of 30 pages and a text, and keys that bring
 /// the second page of the PDF to the top, deep into it: its far pages stand
 /// in, so that a place counted in lines from its page is many pages on once

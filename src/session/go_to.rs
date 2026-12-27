@@ -1,20 +1,19 @@
 //! Going to a number typed after a colon: page 12 of a PDF, or line 12 of a
 //! file.
 //!
-//! `:12` and Enter goes there. The file of a line is the one the status line
-//! names.
+//! `:12` and Enter goes there. The file of a page or a line is the one the
+//! status line names: a PDF has its pages, any other file its lines.
 
 use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::areas::Role;
-use crate::session::edition::documents;
+use crate::session::edition::{document_of, documents};
 use crate::session::frame::Layout;
-use crate::session::pages::PageAt;
+use crate::session::pages::{PageAt, is_pages};
 use crate::session::reveal::{Seen, Show, bring};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
-use crate::typeset::driver::Content;
 use crate::typeset::locate::Hidden;
 use crate::typeset::position::Pos;
 use crate::typeset::source_lines::{self, LineAt};
@@ -70,11 +69,13 @@ impl State {
         layout: &mut Layout,
         now: Instant,
     ) -> Vec<Effect> {
-        // Pages are numbered in a drawn PDF alone only.
-        let pdf = match layout.shown.content {
-            Content::Document(document) if layout.shown.lone_pdf().is_some() => Some(document),
-            _ => None,
-        };
+        let file = self
+            .document()
+            .file(&layout.status.files, layout.view.top())
+            .unwrap_or(0);
+        // Only pages that are drawn are numbered.
+        let pdf = document_of(layout.shown.content, file)
+            .filter(|document| layout.shown.pages.is_some() && is_pages(document));
         let Some(document) = pdf else {
             return self.go_to_line(number, layout, now);
         };
@@ -87,7 +88,11 @@ impl State {
             return Vec::new();
         }
         let restore = self.leave_bar_for_jump(layout);
-        let jump = self.jump_to_page(PageAt::lone(number - 1), layout);
+        let at = PageAt {
+            file,
+            page: number - 1,
+        };
+        let jump = self.jump_to_page(at, layout);
         self.jumped(jump, restore)
     }
 
@@ -159,7 +164,7 @@ mod tests {
     use super::*;
     use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
-    use crate::typeset::driver::content;
+    use crate::typeset::driver::{Content, content};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
     use crate::typeset::model::{Block, Document};
