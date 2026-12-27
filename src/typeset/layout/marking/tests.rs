@@ -2,6 +2,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::driver::layout;
 use crate::typeset::inputs::{Bidi, HiddenCharacters, Inputs};
+use crate::typeset::model::File;
 use crate::typeset::parse::{file, parse};
 use crate::typeset::style::{Line, Span, text};
 use crate::typeset::theme::{AlertColor, AlertColors};
@@ -756,4 +757,94 @@ mod rule {
             holds(under, &inputs)?;
         }
     }
+}
+
+/// The lines of the header of a file named `name`, with its sticky row.
+fn header(name: &str, inputs: &Inputs) -> (Vec<Line>, Line) {
+    let files = [File {
+        name: name.to_owned(),
+        document: parse("Text\n"),
+    }];
+    let stream = crate::typeset::driver::files(&files, inputs);
+    let header = &stream.blocks.headers()[&0];
+    let sticky = header.sticky.clone();
+    let lines = stream.lines.into_iter().take(header.rows).collect();
+    (lines, sticky)
+}
+
+/// What the header of `name` shows, the bar and the spaces of its band aside.
+fn named(name: &str, inputs: &Inputs) -> Vec<String> {
+    let (lines, sticky) = header(name, inputs);
+    (texts(&lines).iter())
+        .chain(&texts(&[sticky]))
+        .map(|row| row.trim_start_matches('▌').trim().to_owned())
+        .filter(|row| !row.is_empty())
+        .collect()
+}
+
+#[test]
+fn a_file_name_in_a_header_is_marked_as_running_text_is() {
+    use {Bidi::*, HiddenCharacters::*};
+    let of = |hidden_characters, bidi, name: &str| {
+        let inputs = Inputs {
+            hidden_characters,
+            bidi,
+            ..inputs()
+        };
+        named(name, &inputs)
+    };
+    let name = "a\u{202E}b\u{E0041}.md";
+    for (hidden_characters, bidi, shown) in [
+        (Mark, On, "a\u{202E}b▯.md"),
+        (Mark, Off, "a▯b▯.md"),
+        (Keep, On, "a\u{202E}b\u{E0041}.md"),
+        (Keep, Off, "ab\u{E0041}.md"),
+    ] {
+        assert_eq!(
+            of(hidden_characters, bidi, name),
+            [shown, shown],
+            "{hidden_characters:?} {bidi:?}"
+        );
+    }
+    // A blank of no width is left alone in running text.
+    assert_eq!(named("a\u{200B}b.md", &inputs()), ["a\u{200B}b.md"; 2]);
+    // The turned part is highlighted, in the header and in the sticky row.
+    let (lines, sticky) = header(name, &inputs());
+    for line in lines.iter().skip(1).take(1).chain([&sticky]) {
+        let marked = those(&line.spans, |span| span.style.bg == Some(WARNING));
+        assert_eq!(marked, "▯", "{line:?}");
+        let turned = (line.spans.iter()).find(|span| span.text.contains('b'));
+        assert!(
+            turned.is_some_and(|span| span.style.bg.is_some() || span.style.reverse),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_file_name_with_marks_fits_the_window_in_the_sticky_row() {
+    let mut inputs = inputs();
+    inputs.caps = Capabilities::kitty(20);
+    let name = format!("dir\u{202E}/{}\u{E0041}.md", "long".repeat(8));
+    let (lines, sticky) = header(&name, &inputs);
+    assert!(
+        crate::typeset::wrap::width(&sticky.spans) <= 20,
+        "{sticky:?}"
+    );
+    let shown = text(&sticky.spans);
+    assert!(shown.contains("▯.md"), "{shown:?}");
+    assert!(
+        lines
+            .iter()
+            .all(|line| crate::typeset::wrap::width(&line.spans) <= 20),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_file_name_without_styling_is_written_as_it_is() {
+    let mut inputs = inputs();
+    inputs.caps = Capabilities::plain(60);
+    let (lines, _) = header("a\u{202E}b\u{E0041}.md", &inputs);
+    assert_eq!(texts(&lines), ["==> a\u{202E}b\u{E0041}.md <=="]);
 }
