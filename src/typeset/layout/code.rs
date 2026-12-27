@@ -222,13 +222,12 @@ impl Layout<'_> {
                     .collect()
             }
         };
-        let highlighted = run.highlighter.is_some();
         let inner = width.saturating_sub(self.box_cells(kind)).max(1);
         let mut lines = Vec::new();
         if ends.first {
             match kind {
                 CodeBox::Frame => lines.push(self.frame_top(language, width)),
-                CodeBox::Coloured | CodeBox::Indented if highlighted => {
+                CodeBox::Coloured => {
                     let label = language
                         .filter(|_| self.look.code.show_language_label)
                         .and_then(|language| self.language_label(language, background, width));
@@ -242,14 +241,14 @@ impl Layout<'_> {
             let chunks = wrap::split(&marked, inner);
             let drawn = chunks
                 .into_iter()
-                .map(|chunk| self.code_row(chunk, kind, highlighted, background, width))
+                .map(|chunk| self.code_row(chunk, kind, background, width))
                 .collect();
             lines.extend(with_place(drawn, row));
         }
         if ends.last {
             match kind {
                 CodeBox::Frame => lines.push(self.frame_bottom(width)),
-                CodeBox::Coloured | CodeBox::Indented if highlighted => {
+                CodeBox::Coloured => {
                     lines.push(padded_line(Vec::new(), width, background));
                 }
                 _ => {}
@@ -266,20 +265,19 @@ impl Layout<'_> {
         &self,
         chunk: Vec<Span>,
         kind: CodeBox,
-        highlighted: bool,
         background: Option<Color>,
         width: usize,
     ) -> Line {
         match kind {
             CodeBox::Bare => Line::new(chunk),
             CodeBox::Frame => self.frame_row(chunk, width),
-            CodeBox::Indented if !highlighted => {
+            CodeBox::Indented => {
                 let indent = " ".repeat(self.look.cells.plain_code_indent);
                 let mut spans = vec![Span::new(&indent, Style::default())];
                 spans.extend(chunk);
                 Line::new(spans)
             }
-            CodeBox::Coloured | CodeBox::Indented => padded_line(chunk, width, background),
+            CodeBox::Coloured => padded_line(chunk, width, background),
         }
     }
 
