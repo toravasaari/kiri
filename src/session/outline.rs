@@ -23,6 +23,22 @@ use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 pub(super) const READING: &str = "reading the contents…";
 
 impl Edition {
+    /// Takes over from `old`, an edition of the same files, what was read of
+    /// the outlines of those that are as they were: a PDF that came since has
+    /// none read, and the others keep theirs.
+    pub(super) fn carry_outlines(&mut self, old: &Edition) {
+        let unread: Vec<usize> = self.contents.partial_files().collect();
+        for file in unread {
+            if old.versions().get(file) != self.versions().get(file) {
+                continue;
+            }
+            self.contents = self.contents.carried(&old.contents, file);
+            if old.lost.contains(&file) {
+                self.lost.insert(file);
+            }
+        }
+    }
+
     /// The files whose contents can be read further, in their order.
     fn to_read(&self) -> impl Iterator<Item = usize> + '_ {
         (self.contents.partial_files()).filter(|file| !self.lost.contains(file))

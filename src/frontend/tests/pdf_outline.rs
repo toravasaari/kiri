@@ -487,3 +487,28 @@ fn a_pdf_that_comes_later_has_its_bookmarks_and_a_broken_one_has_none() {
     ];
     assert_eq!(listed_last(&ran), listed);
 }
+
+#[test]
+fn a_pdf_that_comes_later_leaves_the_bookmarks_read_of_the_others() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run_among(
+        among(&dir, 120)
+            .opens_at(2, Some(1000))
+            .keys(500, "tjjjj")
+            .keys(3000, "q"),
+    );
+    assert_eq!(slices(&dir), ["outline one 0", "outline two 0"]);
+    let listed = ["a.md", "Start", "one.pdf", "First", "two.pdf", "Second"];
+    assert_eq!(listed_last(&ran), listed);
+}
+
+#[test]
+fn an_outline_that_failed_is_not_asked_again_when_a_pdf_comes_later() {
+    let dir = Scratch::new("pdf-outline");
+    let log = dir.join("log");
+    let noted = format!("echo outline one $number >> {}; exit 1", log.display());
+    let failing = format!("{}; {}", pages_answer(&SIZES), requests(&noted, ":"));
+    let sim = among(&dir, 120).worker_of("one.pdf", &failing);
+    run_among(sim.opens_at(2, Some(1000)).keys(3000, "q"));
+    assert_eq!(slices(&dir), ["outline one 0", "outline two 0"]);
+}

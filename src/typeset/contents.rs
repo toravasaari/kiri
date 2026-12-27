@@ -82,6 +82,21 @@ pub struct Entry {
     pub folded: bool,
 }
 
+impl Entry {
+    /// What the entry was given as.
+    fn as_given(&self) -> Given {
+        Given {
+            level: self.level,
+            text: self.text.clone(),
+            page: match self.target {
+                Target::Page(page) => Some(page),
+                Target::Top | Target::Heading(_) | Target::Nowhere => None,
+            },
+            folded: self.folded,
+        }
+    }
+}
+
 /// The entries of the shown documents, in the order of the documents.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Contents {
@@ -255,16 +270,16 @@ impl Contents {
     /// their keys, and those before them their indexes. `more` is whether the
     /// list of the file goes on past them still.
     pub fn grown(&self, file: usize, given: impl IntoIterator<Item = Given>, more: bool) -> Self {
-        let own = self.given_of(file).map(|entry| Given {
-            level: entry.level,
-            text: entry.text.clone(),
-            page: match entry.target {
-                Target::Page(page) => Some(page),
-                Target::Top | Target::Heading(_) | Target::Nowhere => None,
-            },
-            folded: entry.folded,
-        });
+        let own = self.given_of(file).map(Entry::as_given);
         let listed = Self::listed(own.chain(given), more);
+        self.with_given(file, &listed, more)
+    }
+
+    /// This list with what `old` had of the given entries of file `file`,
+    /// when this one has read none of them yet.
+    pub fn carried(&self, old: &Self, file: usize) -> Self {
+        let more = old.partial.contains(&file);
+        let listed = Self::listed(old.given_of(file).map(Entry::as_given), more);
         self.with_given(file, &listed, more)
     }
 

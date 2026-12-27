@@ -1934,7 +1934,10 @@ impl State {
         if (doc.edition.as_ref()).is_some_and(|edition| edition.versions() == versions) {
             return;
         }
-        let new = Edition::new(content, session, view, doc.next.hashes.take());
+        let mut new = Edition::new(content, session, view, doc.next.hashes.take());
+        if let Some(old) = &doc.edition {
+            new.carry_outlines(old);
+        }
         let replaced = std::mem::take(&mut doc.next.replaced);
         let moves = (doc.edition.as_ref()).map(|old| match replaced.is_empty() {
             true => Moves::new(old, &new, doc.next.changes.as_ref()),
