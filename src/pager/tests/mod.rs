@@ -9,7 +9,7 @@ use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
 use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
-use crate::session::settings::{self, FollowJump};
+use crate::session::settings::{self, FollowJump, PagerSettings, SearchCase};
 use crate::session::sources::{Session, SourceFile};
 use crate::session::state::{FRAME, POLL, Told};
 use crate::typeset::caps::Depth;

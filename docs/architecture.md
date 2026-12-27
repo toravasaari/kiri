@@ -332,7 +332,7 @@ fresh layout of the grown file; `r`, a change elsewhere in the file, or other
 widths of a long table's columns lay it out afresh. The pager loads what
 the new document wants and does not hold in the background, in its
 `Loads`, which it polls beside the follow poll. What a document wants is
-asked of the frontend's planner (`Planner`, in `src/pager/mod.rs`), which is
+asked of the frontend's planner (`Planner`, in `src/pager/options.rs`), which is
 given the content of a view, the number the keys of its first document's
 images carry, and the file each document was read from (`Planned`): the
 jobs of its images, diagrams and headings, in the order of the document,
