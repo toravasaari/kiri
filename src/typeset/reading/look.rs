@@ -164,9 +164,9 @@ pub fn page_look(
     }
 }
 
-/// The colour of a code block's name, or `None` for no name: that of
-/// `colour`, or for a framed block, which has no code theme to take one from
-/// without colours, `muted`.
+/// The name's colour, or `None` for no name. A block that is not framed has
+/// `colour`, and no name without it. A framed block has a name when `code`
+/// says so, and takes `muted` when it has no colour for it.
 fn label_brush(code: &CodeColors, colour: Option<Brush>, muted: Brush) -> Option<Brush> {
     match code.frame {
         true => code.named.then(|| colour.unwrap_or(muted)),

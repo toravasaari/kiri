@@ -2266,6 +2266,55 @@ fn the_outline_of_a_band_scrolls_with_the_code_and_its_name_stays() {
 }
 
 #[test]
+fn a_cut_code_block_in_a_band_has_one_top_one_bottom_and_unbroken_sides() {
+    let code = format!("{}\n", "a".repeat(200)).repeat(3);
+    let document = parse(&format!("```rust\n{code}```\n"));
+    let pieces: Vec<centred::Piece> = (0..3)
+        .map(|n| centred::Piece {
+            block: &document.blocks[0],
+            centred: false,
+            stretch: Some(Slice {
+                start: 201 * n,
+                end: 201 * n + 201,
+                first: n == 0,
+                last: n == 2,
+            }),
+        })
+        .collect();
+    let frame = Frame {
+        wide: Wide::Scroll,
+        ..FRAME
+    };
+    let page = lay_out(&pieces, &FRAMED, &Fonts::fixture(), (&Plain, &Plain), frame);
+    let ends: Vec<_> = (page.bands.iter())
+        .map(|band| open_ends(&band.items))
+        .collect();
+    assert_eq!(
+        ends,
+        [[(false, true)], [(true, true)], [(true, false)]].map(Vec::from)
+    );
+    let names = page
+        .bands
+        .iter()
+        .filter(|band| band.label.is_some())
+        .count();
+    assert_eq!(names, 1);
+    assert!(texts(&page).iter().all(|(text, ..)| text != "rust"));
+    // The sides of each stretch end where those of the next start.
+    let sides: Vec<(f32, f32)> = (page.bands.iter())
+        .flat_map(|band| {
+            band.items.iter().filter_map(|item| match item.shape {
+                Shape::Frame { y, height, .. } => Some((band.top + y, band.top + y + height)),
+                _ => None,
+            })
+        })
+        .collect();
+    for pair in sides.windows(2) {
+        assert_eq!(pair[0].1, pair[1].0, "{sides:?}");
+    }
+}
+
+#[test]
 fn an_open_end_of_an_outline_has_no_line() {
     let ink = |open, x, y| {
         let mut glyphs = GlyphCache::default();
