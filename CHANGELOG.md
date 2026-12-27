@@ -29,19 +29,16 @@ kiri stays at 0.x until its command line settles.
 - Links and inline code inside marked text are readable without colours.
 - Long paragraphs with marked text, inline code or highlights are drawn faster
   in reading mode.
-
-### Security
-
-- Characters that hide or reorder text, such as those of the Trojan Source
-  attack, are marked on the screen.
-
-### Fixed
-
 - Code blocks marked `caddy` or `gradle-kotlin-dsl` are highlighted.
 - A search no longer crashes kiri on a line with a control character, such as
   a form feed.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
+
+### Security
+
+- Characters that hide or reorder text, such as those of the Trojan Source
+  attack, are marked on the screen.
 
 ## [0.5.0] - 2026-12-25
 
