@@ -164,6 +164,43 @@ fn a_link_of_a_page_of_the_second_pdf_goes_to_a_page_of_that_pdf_and_back() {
     assert_eq!(rows(&seen[3]), rows(seen.last().unwrap()));
 }
 
+/// How many layouts a run of `keys` on `files` begins, with the contents bar's
+/// preview on and a link of each PDF's first page to its third.
+fn layouts_of(files: &[File], keys: &[&[u8]]) -> usize {
+    let before = crate::typeset::driver::layouts_begun();
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    let pictures = linked(LinkTarget::Page(3));
+    drive_stream_tuned(files, 120, keys, pictures, preview);
+    crate::typeset::driver::layouts_begun() - before
+}
+
+#[test]
+fn a_jump_to_a_page_of_a_stream_lays_no_layout_anew() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 4]), pdf("q", &[SHORT; 4])];
+    // To the link of a PDF's first page, through it, and back.
+    let to_link = rested(&[b":n", b"\t"]);
+    let jump = rested(&[b":n", b"\t", b"\r", BACKSPACE]);
+    assert_eq!(layouts_of(&files, &jump), layouts_of(&files, &to_link));
+}
+
+#[test]
+fn backspace_to_a_page_of_a_stream_lays_no_layout_anew() {
+    let (files, mut typed) = deep_in_a_page();
+    typed.extend(rested(&[b"t", b"G", b"\r"]));
+    let mut back = typed.clone();
+    back.extend(rested(&[BACKSPACE]));
+    assert_eq!(layouts_of(&files, &back), layouts_of(&files, &typed));
+}
+
+#[test]
+fn a_preview_of_a_page_of_a_stream_and_esc_lay_no_layout_anew() {
+    let (files, mut typed) = deep_in_a_page();
+    typed.extend(rested(&[b"t"]));
+    let mut previewed = typed.clone();
+    previewed.extend(rested(&[b"G", b"\x1b"]));
+    assert_eq!(layouts_of(&files, &previewed), layouts_of(&files, &typed));
+}
+
 #[test]
 fn tab_selects_the_stops_of_a_stream_in_the_order_of_its_files() {
     let source = "[md](https://md.example/)\n";

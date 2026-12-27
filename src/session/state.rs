@@ -1162,7 +1162,9 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
-                    vec![Effect::Relayout { lines: Lines::Anew }]
+                    vec![Effect::Relayout {
+                        lines: Lines::Pictures,
+                    }]
                 })
             }
         }

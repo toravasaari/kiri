@@ -84,7 +84,9 @@ impl State {
     pub(super) fn preview_page(&mut self, at: PageAt, layout: &mut Layout) -> Vec<Effect> {
         layout.view.settled();
         self.document_mut().go_to_page(at, layout);
-        vec![Effect::Relayout { lines: Lines::Anew }]
+        vec![Effect::Relayout {
+            lines: Lines::Pictures,
+        }]
     }
 
     /// Takes the reader to the top of the page `at`, as `v` does, with the
@@ -106,7 +108,9 @@ impl State {
         if let Some(left) = left {
             self.history.push(left);
         }
-        vec![Effect::Relayout { lines: Lines::Anew }]
+        vec![Effect::Relayout {
+            lines: Lines::Pictures,
+        }]
     }
 }
 
