@@ -1167,14 +1167,15 @@ or Cyrillic script, a space or a punctuation mark, but not after `0` to `9`,
 when it does not follow a CJK ideograph. What a selector follows is looked for
 past these characters: the direction controls, the tag characters, U+00AD,
 U+061C, U+115F, U+1160, U+200B to U+200F, U+2060 to U+2064, U+3164, U+FEFF and
-U+FFA0. A selector right after a picture or a formula is stray. The tags of a
-flag emoji are not marked. A blank of no width, such as a zero-width space, is
-marked only in code, inline code too. The joiners and marks that emoji and
-writing need are never marked. A code block that holds a mark gets a line below
-it, such as `⚠ line 5: 14 hidden characters`. `keep` writes them as they are,
-with no highlight and no line (see [Bidi](#bidi) for `bidi = "off"`). Output
-without styling (a pipe, `--mode plain`) is written as it is, whatever
-this is set to. On a terminal `-P` is styled, so its marks show.
+U+FFA0. A selector right after a picture, a formula or the number of a footnote
+is stray. The tags of a flag emoji are not marked. A blank of no width, such as
+a zero-width space, is marked only in code, inline code too. The joiners and
+marks that emoji and writing need are never marked. A code block that holds a
+mark gets a line below it, such as `⚠ line 5: 14 hidden characters`. `keep`
+writes them as they are, with no highlight and no line (see [Bidi](#bidi) for
+`bidi = "off"`). Output without styling (a pipe, `--mode plain`) is written as
+it is, whatever this is set to. On a terminal `-P` is styled, so its marks
+show.
 
 The name in a file's header is marked like running text. The status line, the
 contents bar and messages on standard error are kiri's own, so they show a
