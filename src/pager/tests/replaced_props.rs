@@ -221,6 +221,24 @@ struct Reader {
     end: Option<Place>,
     /// The files that came and are not taken in yet.
     came: Vec<(usize, Kind)>,
+    /// Whether each file shows pages.
+    pages: Vec<bool>,
+    /// The place on a page that the reader came to, while the view's top
+    /// does not move: a row of a page is kept also where the end of the
+    /// stream holds the view back, as after a typed number.
+    stands: Option<Place>,
+}
+
+/// Whether `keys` zoom or only let the window take its size, which leave the
+/// reader where they are.
+fn keeps_the_place(keys: &[u8]) -> bool {
+    [b"z".as_slice(), b"Z", FOCUS_IN, b""].contains(&keys)
+}
+
+/// The number that `keys` type, as `:12` does.
+fn typed_number(keys: &[u8]) -> Option<usize> {
+    let digits = keys.strip_prefix(b":")?.strip_suffix(b"\r")?;
+    std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
 impl Reader {
@@ -240,6 +258,10 @@ impl Reader {
             kept: Vec::new(),
             end: None,
             came: Vec::new(),
+            pages: (kinds.iter())
+                .map(|kind| matches!(kind, Kind::Pages(_)))
+                .collect(),
+            stands: None,
         };
         reader.note_end();
         reader
@@ -294,6 +316,9 @@ impl Reader {
             Some(Need::End | Need::KeptEnd) => Place::End,
             Some(Need::Place { pos, lines }) => Place::At(pos, lines.max(0) as usize),
             Some(Need::Reveal(range, _)) => Place::At(range.start, 0),
+            Some(Need::Line(_)) | None if self.stands.is_some() => {
+                self.stands.clone().expect("a place")
+            }
             Some(Need::Line(_)) | None => {
                 let whole = self.harness.laid().is_whole();
                 match top > 0 && whole && top == self.last_top() {
@@ -304,14 +329,44 @@ impl Reader {
         }
     }
 
+    /// Whether `pos` is on a page, and not on its file's header.
+    fn on_page(&self, pos: &Pos) -> bool {
+        self.pages[pos.file] && !pos.path.is_empty()
+    }
+
     /// Presses `keys`, and keeps the place they leave when they jump.
     fn press(&mut self, keys: &[u8]) {
         let (aim, before) = (self.aim(), self.harness.state().history.len());
+        let top = self.harness.view().top();
         self.harness.keys(keys);
+        let moved = self.harness.view().top() != top || self.harness.view().need().is_some();
+        if moved && !keeps_the_place(keys) {
+            self.stands = None;
+        }
+        if let Some(number) = typed_number(keys) {
+            self.went_to_page(number);
+        }
         if self.harness.state().history.len() > before {
             self.kept.push(aim);
         }
         self.note_end();
+    }
+
+    /// Keeps page `number` as the reader's place when the jump to it stopped
+    /// at the end, short of the page's top.
+    fn went_to_page(&mut self, number: usize) {
+        // A stream of one file notes no move to it.
+        let went = self.harness.state().document().went;
+        let file = went.map(|went| went.file);
+        let file = file.or_else(|| (self.pages.len() == 1).then_some(0));
+        let Some(file) = file.filter(|&file| self.pages[file]) else {
+            return;
+        };
+        let page = Pos::block(file, &[number - 1]);
+        let (top, last) = (self.harness.view().top(), self.last_top());
+        if top == last && self.harness.laid().map().line_of(&page).is_some() {
+            self.stands = Some(Place::At(page, 0));
+        }
     }
 
     /// Holds the view, once it waits for nothing, against `place`: the line
@@ -421,6 +476,11 @@ impl Reader {
             })?,
             _ => self.stays(&row)?,
         }
+        for (file, kind) in files {
+            self.pages[file] = matches!(kind, Kind::Pages(_));
+        }
+        // The pager keeps the row at the top, not the typed page.
+        self.stands = None;
         self.note_end();
         Ok(())
     }
@@ -464,9 +524,18 @@ impl Reader {
         }
         let place = self.kept.pop().expect("a place to go back to");
         self.is_at(&place)?;
+        self.come_back_to(&place);
         self.take_in()?;
         self.note_end();
         Ok(())
+    }
+
+    /// The reader is at `place` again, by Backspace.
+    fn come_back_to(&mut self, place: &Place) {
+        self.stands = match place {
+            Place::At(pos, _) if self.on_page(pos) => Some(place.clone()),
+            _ => None,
+        };
     }
 
     /// Holds the file that the status line names, once the view waits for
@@ -572,8 +641,9 @@ impl Reader {
                 for _ in 0..*idle {
                     self.press(b"");
                 }
-                if *back && self.kept.pop().is_some() {
+                if *back && let Some(place) = self.kept.pop() {
                     self.harness.keys(b"\x7f");
+                    self.come_back_to(&place);
                     self.note_end();
                 }
                 let mut files = self.shares(files);
