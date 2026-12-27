@@ -1151,15 +1151,20 @@ these that is given decides what kiri does with them:
 3. `hidden_characters` in the configuration file
 4. `mark`
 
-`mark` marks direction controls and tag characters: the text they turn is
-highlighted, and each such character, or a run of them, is a highlighted `▯` in
-its place. A blank of no width, such as a zero-width space, is marked only in
-code, inline code too. The joiners and marks that emoji and writing need are
-never marked. A code block that holds a mark gets a line below it, such as
-`⚠ line 5: 14 hidden characters`. `keep` writes them as they are, with no
-highlight and no line. Output without styling (a pipe, `--mode plain`) is
-written as it is, whatever this is set to. On a terminal `-P` is styled, so its
-marks show.
+`mark` marks direction controls, tag characters and stray variation selectors.
+With `bidi = "on"`, the default, a direction control is written as it is, so
+the text turns, and the turned stretch is highlighted. Tag characters and stray
+selectors, and with `bidi = "off"` direction controls too, show as a
+highlighted `▯` in their place, one for a run of them. A variation selector
+(U+FE00 to U+FE0F) is stray when it follows another, and an ideographic
+selector (U+E0100 to U+E01EF) when it does not follow a CJK ideograph. The tags
+of a flag emoji are not marked. A blank of no width, such as a zero-width
+space, is marked only in code, inline code too. The joiners and marks that
+emoji and writing need are never marked. A code block that holds a mark gets a
+line below it, such as `⚠ line 5: 14 hidden characters`. `keep` writes them as
+they are, with no highlight and no line (see [Bidi](#bidi) for `bidi = "off"`).
+Output without styling (a pipe, `--mode plain`) is written as it is, whatever
+this is set to. On a terminal `-P` is styled, so its marks show.
 
 The name in a file's header is marked like running text. The status line, the
 contents bar and messages on standard error are kiri's own, so they show a
