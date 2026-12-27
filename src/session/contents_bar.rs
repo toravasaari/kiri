@@ -16,7 +16,6 @@ use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::{Effect, Lines};
 use crate::typeset::contents::{Contents, Target};
-use crate::typeset::driver::Content;
 
 /// Told when the contents bar is asked for and the document has no headings.
 pub(super) const NO_HEADINGS: &str = "no headings to list";
@@ -107,19 +106,17 @@ impl State {
         if !self.sidebar.preview {
             return;
         }
-        // In a stream the place is the one going back would keep, which a
-        // page that stands in does not move; a PDF alone keeps its anchor.
-        let stream = matches!(layout.shown.content, Content::Files(_));
-        let spot = stream.then(|| self.here(0, layout)).flatten();
+        let spot = self.here(0, layout);
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
             return;
         };
-        let place = spot
-            .map(|back| back.place)
-            .unwrap_or_else(|| Spot::Anchor(Held::new(edition, layout.view.aim(layout.map))));
+        let anchor = || Spot::Anchor(Held::new(edition, layout.view.aim(layout.map)));
+        let place = spot.map(|back| back.place).unwrap_or_else(anchor);
+        let anchored = is_pdf(layout.shown.content).then(anchor);
         let (went, link) = (doc.went, doc.links.selected.clone());
-        doc.bar.save_view((place, layout.view.top()), went, link);
+        doc.bar
+            .save_view((place, anchored, layout.view.top()), went, link);
     }
 
     /// Puts the view back where the focus came to the contents bar, when the
@@ -127,6 +124,13 @@ impl State {
     /// bar without a jump do this; Enter starts from it. The effects ask for
     /// the layout that a place on a page needs.
     pub(super) fn restore_place(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        self.restore_kept(layout, false)
+    }
+
+    /// [`State::restore_place`], or with `hidden` what a bar that a resize
+    /// hid puts back: in a PDF alone the anchor, so that no layout takes the
+    /// key.
+    fn restore_kept(&mut self, layout: &mut Layout, hidden: bool) -> Vec<Effect> {
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
             return Vec::new();
@@ -134,7 +138,9 @@ impl State {
         let Some(restored) = doc.bar.restore_view(edition) else {
             return Vec::new();
         };
-        let effects = self.put_place(restored.place, layout).unwrap_or_default();
+        let anchored = restored.anchored.filter(|_| hidden);
+        let place = anchored.unwrap_or(restored.place);
+        let effects = self.put_place(place, layout).unwrap_or_default();
         let doc = doc!(self);
         if layout.shown.pages.is_some() {
             // The lines may be others than those the jump was noted in.
@@ -213,7 +219,7 @@ impl State {
                     if !is_pdf(layout.shown.content) {
                         doc!(self).bar.forget_unmoved();
                     }
-                    self.restore_place(layout)
+                    self.restore_kept(layout, true)
                 }
                 _ => Vec::new(),
             };

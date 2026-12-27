@@ -215,8 +215,12 @@ pub(crate) struct Scrolled {
 /// place, and Enter goes on from the view as it is.
 #[derive(Debug, Clone)]
 pub(crate) struct Preview {
-    /// Where the view was when the focus came to the bar.
+    /// Where the view was when the focus came to the bar, as going back
+    /// keeps it: a page that stands in does not move it.
     pub(crate) place: Spot,
+    /// What a hidden bar puts back in a PDF alone instead: the view's
+    /// anchor, which the layout on the screen takes at once.
+    anchored: Option<Spot>,
     /// The heading the reader was in then, as it was marked.
     pub(crate) reached: Option<Reached>,
     /// The last move to a file, as it was then.
@@ -260,6 +264,8 @@ pub(crate) struct BarPlace {
 pub(crate) struct Restored {
     /// Where the view was, of the version that is shown.
     pub(crate) place: Spot,
+    /// What a hidden bar puts back instead, in a PDF alone.
+    pub(crate) anchored: Option<Spot>,
     /// The last move to a file, as it was.
     pub(crate) went: Option<Went>,
     /// The link that was selected.
@@ -348,17 +354,18 @@ impl BarPlace {
         self.scrolled.filter(|scrolled| scrolled.top == top)
     }
 
-    /// Keeps the view as the focus comes to the bar: its `place`, which has
-    /// the line `top` at the top, the last move to a file, `went`, and the
+    /// Keeps the view as the focus comes to the bar: its `place` and
+    /// `anchored`, the line `top` at the top, the last move to a file, `went`, and the
     /// selected `link`, with the last jump the bar has now.
     pub(crate) fn save_view(
         &mut self,
-        (place, top): (Spot, usize),
+        (place, anchored, top): (Spot, Option<Spot>, usize),
         went: Option<Went>,
         link: Option<Held<Range<Pos>>>,
     ) {
         self.before = Some(Preview {
             place,
+            anchored,
             reached: self.reached,
             went,
             link,
@@ -402,6 +409,7 @@ impl BarPlace {
         self.reached = before.reached;
         Some(Restored {
             place: before.place,
+            anchored: before.anchored,
             went: before.went,
             link: before.link,
         })
@@ -418,6 +426,9 @@ impl BarPlace {
             let place = before.place.align(moves, edition)?;
             Some(Preview {
                 place,
+                anchored: before
+                    .anchored
+                    .and_then(|place| place.align(moves, edition)),
                 reached: None,
                 went: None,
                 link: before.link.and_then(|link| link.align(moves, edition)),
