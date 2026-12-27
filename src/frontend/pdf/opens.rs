@@ -19,7 +19,7 @@ use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::term::progress::{DELAY, while_waiting};
 
-use super::{Pdf, STEP, open_failure, pages_document};
+use super::{Pdf, STEP, STOPPED, open_failure, pages_document};
 use crate::frontend::loads::Guard;
 use crate::frontend::route::Run;
 use crate::frontend::{Failure, Platform};
@@ -80,7 +80,7 @@ impl Opening {
         guard: &mut Guard,
     ) -> Result<Result<Pdf, String>, Failure> {
         let opened = wait_for(platform, vec![self], guard)?.pop();
-        Ok(opened.unwrap_or_else(|| Err("the open was stopped".to_owned())))
+        Ok(opened.unwrap_or_else(|| Err(STOPPED.to_owned())))
     }
 
     /// Asks for the open, unless it has been asked.
@@ -147,7 +147,7 @@ pub(in crate::frontend) fn wait_for(
     guard: &mut Guard,
 ) -> Result<Vec<Result<Pdf, String>>, Failure> {
     let taken = take(platform, openings, None, guard)?;
-    let stopped = |_| Err("the open was stopped".to_owned());
+    let stopped = |_| Err(STOPPED.to_owned());
     Ok(taken
         .into_iter()
         .map(|taken| taken.unwrap_or_else(stopped))

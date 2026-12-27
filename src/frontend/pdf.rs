@@ -48,6 +48,9 @@ thread_local! {
     pub(super) static STARTED: Counter = const { Counter::new() };
 }
 
+/// Why there are no pages when an open ended before it came.
+const STOPPED: &str = "the open was stopped";
+
 /// A PDF's pages as a document, and the handle of the worker that draws
 /// them.
 pub(super) struct Pdf {
@@ -190,7 +193,7 @@ pub(super) fn open_failure(failure: &WorkerFailure) -> String {
         WorkerFailure::Slow => "the PDF is too slow to open".to_owned(),
         WorkerFailure::Changed => "the file changed while it was opened".to_owned(),
         WorkerFailure::Protocol(why) => format!("the worker broke the protocol: {why}"),
-        WorkerFailure::Stopped => "the open was stopped".to_owned(),
+        WorkerFailure::Stopped => STOPPED.to_owned(),
         WorkerFailure::NotTried => WorkerFailure::NotTried.to_string(),
     }
 }
@@ -223,7 +226,7 @@ pub(super) fn reopening(worker: Share) -> Ask {
             move |opened| drop(sender.send(opened)),
             move |read| drop(tell.send(read)),
         );
-        let stopped = || ImageError::Corrupt("the open was stopped".to_owned());
+        let stopped = || ImageError::Corrupt(STOPPED.to_owned());
         let opened = heard(&pages, stop).ok_or_else(stopped)?;
         let read = heard(&outline, stop).ok_or_else(stopped)?;
         let reopened: Reopened =
