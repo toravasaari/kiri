@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use crate::typeset::images::page_links::Piece;
 
-/// The most characters of the glyphs of a page that are read. The text of a
+/// The most characters of the glyphs of a page that are kept. The text of a
 /// page, with the spaces and line breaks it adds, has at most
 /// [`MOST_TEXT`].
 pub const MOST_CHARS: usize = 100_000;

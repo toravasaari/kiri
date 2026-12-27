@@ -211,3 +211,36 @@ fn a_text_is_at_most_three_times_its_glyphs() {
     assert_eq!(text, "a\nb\nc\n");
     const { assert!(MOST_TEXT == 3 * MOST_CHARS) };
 }
+
+/// A page of 200 by 100 points that draws `content` in `F1`, Helvetica whose
+/// code of `A` stands for `controls` control characters.
+fn page_of_long_mapping(content: &str, controls: usize) -> Vec<u8> {
+    let cmap = format!(
+        "begincmap 1 begincodespacerange <00> <FF> endcodespacerange \
+         2 beginbfchar <41> <{}> <62> <0062> endbfchar endcmap",
+        "0001".repeat(controls)
+    );
+    let stream = |of: &str| format!("<< /Length {} >>\nstream\n{of}\nendstream", of.len());
+    pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_owned(),
+        stream(content),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>".to_owned(),
+        stream(&cmap),
+    ])
+}
+
+#[test]
+fn a_long_mapping_that_adds_nothing_still_spends_the_limit() {
+    let glyphs = "A".repeat(10);
+    let content = at(&[(20.0, 60.0, &glyphs), (20.0, 40.0, "b")]);
+    let pdf = opened(&page_of_long_mapping(&content, 100));
+    let text = |most| read(&pdf.pdf.pages()[0], &pdf.settings, most).text;
+    // Within the budget of work, the glyphs after them are read.
+    assert_eq!(text(MOST_CHARS), "b\n");
+    // 10 glyphs of 100 characters each are past that of 10 characters.
+    assert_eq!(text(10), "");
+}

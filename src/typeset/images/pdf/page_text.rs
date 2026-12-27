@@ -6,8 +6,9 @@
 //! for, so a file that draws two columns a row at a time has their lines in
 //! turns. Invisible text, as that of a scan, counts. Text that is rotated,
 //! vertical or off the page is left out. The file may be hostile, so the
-//! characters read have a limit; what is done with them takes time in line
-//! with that limit, but hayro reads the whole page, whatever it draws.
+//! characters kept, and those that the glyphs stand for, have limits; what is
+//! done with them takes time in line with those, but hayro reads the whole
+//! page, whatever it draws.
 
 use hayro::hayro_interpret::font::{Glyph as HayroGlyph, GlyphRun, PositionedGlyph};
 use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
@@ -44,6 +45,12 @@ const DESCENT: f32 = 0.2;
 /// The width of a glyph whose font gives none, in parts of the font's size.
 const NO_WIDTH: f32 = 0.5;
 
+/// The work of a page is at most this many times the characters it may keep:
+/// the characters that its glyphs stand for, those left out too. A file may
+/// give a glyph a long mapping of characters that are dropped, and draw it
+/// over and over.
+const WORK: usize = 4;
+
 /// The character of a glyph whose own is not known.
 const UNKNOWN: char = '\u{fffd}';
 
@@ -57,6 +64,7 @@ pub(super) fn read(page: &Page<'_>, settings: &InterpreterSettings, most: usize)
         height,
         most,
         characters: 0,
+        work: 0,
         read: Vec::new(),
         text: String::new(),
     };
@@ -85,6 +93,8 @@ struct Glyphs {
     height: f32,
     most: usize,
     characters: usize,
+    /// The characters that the glyphs stood for, those left out too.
+    work: usize,
     read: Vec<Placed>,
     /// The characters of the glyphs.
     text: String,
@@ -115,11 +125,13 @@ impl Glyphs {
         }
         let from = self.text.len();
         let unicode = glyph.as_unicode();
-        let characters = match &unicode {
-            Some(BfString::Char(c)) => std::slice::from_ref(c).iter().copied().collect(),
-            Some(BfString::String(text)) => text.clone(),
-            None => UNKNOWN.to_string(),
+        let mut one = [0; 4];
+        let characters: &str = match &unicode {
+            Some(BfString::Char(c)) => c.encode_utf8(&mut one),
+            Some(BfString::String(text)) => text,
+            None => UNKNOWN.encode_utf8(&mut one),
         };
+        self.work = self.work.saturating_add(characters.chars().count().max(1));
         let blank = characters.chars().all(char::is_whitespace);
         let room = self.most - self.characters;
         let written = characters.chars().flat_map(written_out);
@@ -286,7 +298,7 @@ impl<'a> Device<'a> for Glyphs {
             return;
         }
         for glyph in run.glyphs() {
-            if self.characters >= self.most {
+            if self.characters >= self.most || self.work >= self.most.saturating_mul(WORK) {
                 return;
             }
             self.keep(glyph, props.transform);
