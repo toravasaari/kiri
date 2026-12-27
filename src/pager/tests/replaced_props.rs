@@ -7,6 +7,10 @@
 //! searches, zooms, changes the mode and the window's size, and opens a view
 //! and comes back.
 //!
+//! The documents come as those of PDFs that open late do: they wait while keys
+//! are pressed and while a view is open over the stream, and are taken in
+//! together at the first read that gives no key.
+//!
 //! A replaced file changes no line of the others, so the top is held to its
 //! row. What is kept over other widths is held to the line that shows the
 //! place. [`Reader`] keeps the places as the rule has them.
@@ -17,6 +21,7 @@ use super::animations::FOCUS_IN;
 use super::reading::reading;
 use super::replaced::{WINDOW, named, note, pages, replaced, text};
 use super::*;
+use crate::session::arrivals::GAP;
 use crate::session::step::harness::Harness;
 use crate::session::view::{Motion, Need};
 use crate::testing::props_config;
@@ -91,14 +96,18 @@ enum Event {
     Search(usize),
     /// The window is of another size.
     Resize(u16, u16),
-    /// The link of the file is followed, the view it opens is scrolled and
-    /// left again.
-    Visit,
+    /// The link of the file is followed, and the view it opens is scrolled and
+    /// left again. Meanwhile documents come for files, each a share of the
+    /// files there are.
+    Visit(Vec<(prop::sample::Index, Kind)>),
     /// The reader waits until the view is where it goes.
     Wait,
     /// Backspace.
     Back,
-    /// Files get other documents at once, each a share of the files there are.
+    /// Documents come for files, each a share of the files there are, and wait
+    /// for the reader to press nothing.
+    Came(Vec<(prop::sample::Index, Kind)>),
+    /// The same, and the reader presses nothing.
     Replaced(Vec<(prop::sample::Index, Kind)>),
     /// The last file becomes a note and the one above it a text of so many
     /// paragraphs, which the layout stops at the end of. The reader leaves the
@@ -129,9 +138,11 @@ fn event() -> impl Strategy<Value = Event> {
         6 => (0..KEYS.len(), 1..4usize).prop_map(|(key, times)| Event::Keys(key, times)),
         1 => (1..500usize).prop_map(Event::Search),
         1 => size().prop_map(|(columns, rows)| Event::Resize(columns, rows)),
-        1 => Just(Event::Visit),
+        1 => proptest::collection::vec((any::<prop::sample::Index>(), kind()), 0..3)
+            .prop_map(Event::Visit),
         1 => Just(Event::Wait),
         2 => Just(Event::Back),
+        3 => files().prop_map(Event::Came),
         5 => files().prop_map(Event::Replaced),
         3 => (150..400usize, size(), idle, any::<bool>(), kind(), files()).prop_map(
             |(above, size, idle, back, last, files)| Event::FromEnd {
@@ -180,6 +191,8 @@ struct Reader {
     /// What the top of the last page shows in the last whole layout of the
     /// files as they are.
     end: Option<Place>,
+    /// The files that came and are not taken in yet.
+    came: Vec<(usize, Kind)>,
 }
 
 impl Reader {
@@ -198,6 +211,7 @@ impl Reader {
             harness,
             kept: Vec::new(),
             end: None,
+            came: Vec::new(),
         };
         reader.note_end();
         reader
@@ -306,8 +320,26 @@ impl Reader {
         edition.expect("an edition").versions().len()
     }
 
-    /// Files get other documents: what stays is held against the rule.
+    /// Documents come for `files`.
+    fn came(&mut self, files: &[(usize, Kind)]) {
+        let documents = (files.iter()).map(|(file, kind)| replaced(*file, kind.document()));
+        self.harness.came(documents.collect());
+        self.came.extend(files);
+    }
+
+    /// Files get other documents: `files`, and those that came before.
     fn replace(&mut self, files: &[(usize, Kind)]) -> Result<(), TestCaseError> {
+        self.came(files);
+        self.take_in()
+    }
+
+    /// The reader presses nothing, long after the files before were taken in,
+    /// and those that came since are: what stays is held against the rule.
+    fn take_in(&mut self) -> Result<(), TestCaseError> {
+        let files = std::mem::take(&mut self.came);
+        if files.is_empty() {
+            return Ok(());
+        }
         let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
         let after = |place: &Place| match place {
             Place::At(pos, _) if is_gone(pos, &numbers) => Place::At(Pos::block(pos.file, &[0]), 0),
@@ -327,10 +359,8 @@ impl Reader {
         // A search that found nothing is at the first match that comes.
         let search = self.harness.state().document().search.as_ref();
         let found = search.is_some_and(|search| !search.matches().is_empty());
-        let documents = files
-            .iter()
-            .map(|(file, kind)| replaced(*file, kind.document()));
-        self.harness.replace(documents.collect());
+        self.harness.pass(GAP).idle();
+        prop_assert_eq!(self.harness.arrivals_left(), None, "all are taken in");
         if found {
             prop_assert_eq!(self.current(), current);
         }
@@ -391,6 +421,20 @@ impl Reader {
         Ok(())
     }
 
+    /// Holds the view that a Backspace brought back against the last place
+    /// kept. The files that came meanwhile are taken in after that, or while
+    /// the view still waits for the place, which then goes with its file.
+    fn is_back(&mut self) -> Result<(), TestCaseError> {
+        if self.harness.view().need().is_some() {
+            self.take_in()?;
+        }
+        let place = self.kept.pop().expect("a place to go back to");
+        self.is_at(&place)?;
+        self.take_in()?;
+        self.note_end();
+        Ok(())
+    }
+
     fn does(&mut self, event: &Event) -> Result<(), TestCaseError> {
         match event {
             Event::Keys(key, times) => {
@@ -405,27 +449,35 @@ impl Reader {
                 self.press(FOCUS_IN);
                 prop_assert_eq!(self.harness.view().rows(), usize::from(*rows) - 1);
             }
-            Event::Visit => {
+            Event::Visit(files) => {
                 self.press(b"\t");
                 self.press(b"\r");
                 if !self.in_stream() {
-                    self.harness.keys(b"jj").keys(b"\x7f");
+                    let files = self.shares(files);
+                    self.came(&files);
+                    self.harness.keys(b"jj").pass(GAP).idle().idle();
+                    prop_assert_eq!(self.harness.arrivals_left(), None, "they wait");
+                    self.harness.keys(b"\x7f");
                     prop_assert!(self.in_stream(), "Backspace leaves the view");
-                    let place = self.kept.pop().expect("the place the link was at");
-                    self.is_at(&place)?;
-                    self.note_end();
+                    let waits = self.harness.arrivals_left().is_some();
+                    prop_assert_eq!(waits, !self.came.is_empty(), "none is lost");
+                    self.is_back()?;
                 }
             }
             Event::Wait => {
+                self.take_in()?;
                 self.harness.waited_out();
                 self.note_end();
             }
             Event::Back => {
-                if let Some(place) = self.kept.pop() {
+                if !self.kept.is_empty() {
                     self.harness.keys(b"\x7f");
-                    self.is_at(&place)?;
-                    self.note_end();
+                    self.is_back()?;
                 }
+            }
+            Event::Came(files) => {
+                let files = self.shares(files);
+                self.came(&files);
             }
             Event::Replaced(files) => {
                 let files = self.shares(files);

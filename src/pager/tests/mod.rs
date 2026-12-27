@@ -35,6 +35,7 @@ fn numbers_source(count: usize) -> String {
 }
 
 mod animations;
+mod arrivals;
 mod bar_place;
 mod budget;
 mod commands;

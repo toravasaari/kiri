@@ -13,6 +13,7 @@ macro_rules! doc {
 
 pub mod animation;
 pub(crate) mod areas;
+pub(crate) mod arrivals;
 pub(crate) mod bands;
 pub mod changes;
 pub(crate) mod commands;

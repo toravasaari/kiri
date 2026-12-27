@@ -14,6 +14,7 @@ use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
+use crate::session::arrivals::Arrivals;
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
@@ -127,6 +128,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// The files of the stream that came late and are not taken in yet.
+    pub(crate) arrivals: Arrivals,
     /// Whether more of the outline of a PDF came since the step last looked.
     pub(crate) outline_grew: bool,
     /// Following the documents as they change.
@@ -360,6 +363,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             rereading: Waiting::No,
+            arrivals: Arrivals::default(),
             outline_grew: false,
             follow: Follow::default(),
             polls: Polls::default(),

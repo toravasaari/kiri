@@ -422,16 +422,6 @@ fn a_match_in_a_file_that_is_replaced_is_dropped_though_the_new_file_has_it_too(
 }
 
 #[test]
-#[should_panic(expected = "the stream is on top")]
-fn files_are_not_replaced_under_an_opened_view() {
-    let mut harness = Harness::new("", WINDOW)
-        .stream(named(vec![parse("[other](other.md)\n"), note()]))
-        .with_file("other.md", "# Other\n");
-    harness.keys(b"\t").keys(b"\r");
-    harness.replace(vec![replaced(1, pages(1))]);
-}
-
-#[test]
 fn going_back_to_the_old_end_lands_on_its_line_before_the_layout_is_whole() {
     let end = |count: usize, again: Again, whole: bool| {
         let mut harness = stream(vec![text("a", count), note()], true);

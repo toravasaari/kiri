@@ -718,11 +718,13 @@ fn show(
                 }
                 return Ok(Ended::Measured);
             }
-            // Before a wait for keys, the layout does what it has left to
-            // do, a piece at a time, as long as no key waits.
+            // Before a wait for keys, the files that came are taken in, and
+            // the layout does what it has left to do, a piece at a time, as
+            // long as no key waits.
             let top = pager.layout.view.top();
-            match idle::before_wait(&effect, laid, (top, rows), terminal)? {
+            match idle::before_wait(&effect, laid, (top, rows), pager.state, terminal)? {
                 Before::Carry => {}
+                Before::Files(files) => return Ok(idle::taken_in(files, pager, source)),
                 Before::Idle => return Ok(Ended::Idle),
                 Before::Keys(msg) => {
                     next = Some(msg);

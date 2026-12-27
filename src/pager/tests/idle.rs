@@ -2,8 +2,10 @@
 //! that has work left, and of one that has none.
 
 use super::reading::reading_on;
+use super::replaced::{pages, replaced};
 use super::*;
 use crate::pager::idle::{Before, before_wait};
+use crate::session::state::State;
 use crate::testing::long;
 use crate::typeset::driver::{Content, laid_measured};
 use crate::typeset::parse::file;
@@ -21,6 +23,16 @@ fn layouts() -> (Laid, Laid) {
     (large, small)
 }
 
+/// The state of a stream for which nothing came.
+fn nothing_came() -> State {
+    State::new(SearchCase::Smart)
+}
+
+/// [`before_wait`] of `effect` for `laid`, whose view is at the top.
+fn hooked(effect: &Effect, laid: &Laid, state: &mut State, terminal: &mut Fake) -> Before {
+    before_wait(effect, laid, (0, ROWS), state, terminal).unwrap()
+}
+
 #[test]
 fn a_wait_for_keys_with_work_left_and_no_key_is_idle() {
     let (large, _) = layouts();
@@ -29,7 +41,7 @@ fn a_wait_for_keys_with_work_left_and_no_key_is_idle() {
         "the layout has work"
     );
     let mut terminal = Fake::new(80, 24, &[b""]);
-    let before = before_wait(&Effect::Read, &large, (0, ROWS), &mut terminal).unwrap();
+    let before = hooked(&Effect::Read, &large, &mut nothing_came(), &mut terminal);
     assert!(matches!(before, Before::Idle));
     // The read did not wait.
     assert_eq!(terminal.waits, [Duration::ZERO]);
@@ -39,7 +51,7 @@ fn a_wait_for_keys_with_work_left_and_no_key_is_idle() {
 fn a_wait_for_keys_with_work_left_and_a_key_gives_the_key() {
     let (large, _) = layouts();
     let mut terminal = Fake::new(80, 24, &[b"j"]);
-    let before = before_wait(&Effect::Read, &large, (0, ROWS), &mut terminal).unwrap();
+    let before = hooked(&Effect::Read, &large, &mut nothing_came(), &mut terminal);
     match before {
         Before::Keys(Msg::Input(bytes, _)) => assert_eq!(bytes, b"j"),
         _ => panic!("the key that was waiting is the next message"),
@@ -55,12 +67,35 @@ fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
         "the layout has none"
     );
     let mut terminal = Fake::new(80, 24, &[b"j"]);
-    let done = before_wait(&Effect::Read, &small, (0, ROWS), &mut terminal).unwrap();
+    let done = hooked(&Effect::Read, &small, &mut nothing_came(), &mut terminal);
     assert!(matches!(done, Before::Carry));
-    let other = before_wait(&Effect::Check, &large, (0, ROWS), &mut terminal).unwrap();
+    let other = hooked(&Effect::Check, &large, &mut nothing_came(), &mut terminal);
     assert!(matches!(other, Before::Carry));
     // Neither read the terminal, so the key is still there.
     assert!(terminal.waits.is_empty());
+}
+
+#[test]
+fn files_that_came_go_before_the_work_of_the_layout_and_after_a_key() {
+    let (large, small) = layouts();
+    for laid in [&large, &small] {
+        let mut state = nothing_came();
+        state.arrivals.came([replaced(1, pages(2))]);
+        let mut terminal = Fake::new(80, 24, &[b"j", b"", b"k"]);
+        let key = hooked(&Effect::Read, laid, &mut state, &mut terminal);
+        assert!(matches!(key, Before::Keys(_)), "a key comes first");
+        let other = hooked(&Effect::Check, laid, &mut state, &mut terminal);
+        assert!(matches!(other, Before::Carry));
+        match hooked(&Effect::Read, laid, &mut state, &mut terminal) {
+            Before::Files(files) => assert_eq!(files.len(), 1),
+            _ => panic!("no key waits: the file is taken in"),
+        }
+        assert_eq!(terminal.waits, [Duration::ZERO; 2]);
+        // The next one waits for the gap, and the layout does its work.
+        state.arrivals.came([replaced(0, pages(2))]);
+        let next = hooked(&Effect::Read, laid, &mut state, &mut terminal);
+        assert!(!matches!(next, Before::Files(_)), "within the gap");
+    }
 }
 
 #[test]
@@ -71,10 +106,10 @@ fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
     assert!(!laid.is_whole());
     assert!(crate::pager::idle::pending(&laid, (0, ROWS)));
     let mut terminal = Fake::new(80, 24, &[b""]);
-    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    let before = hooked(&Effect::Read, &laid, &mut nothing_came(), &mut terminal);
     assert!(matches!(before, Before::Idle), "no key waits: idle");
     let mut terminal = Fake::new(80, 24, &[b"j"]);
-    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    let before = hooked(&Effect::Read, &laid, &mut nothing_came(), &mut terminal);
     assert!(matches!(before, Before::Keys(_)), "a key comes first");
     // Laid out whole, with the first page back near the view, the layout
     // has nothing left for the idle time.
@@ -83,7 +118,7 @@ fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
     laid.show(Content::Document(&document), &inputs, extend::near(0, ROWS));
     assert!(!crate::pager::idle::pending(&laid, (0, ROWS)));
     let mut terminal = Fake::new(80, 24, &[b"j"]);
-    let done = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    let done = hooked(&Effect::Read, &laid, &mut nothing_came(), &mut terminal);
     assert!(matches!(done, Before::Carry));
 }
 

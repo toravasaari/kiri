@@ -334,6 +334,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 |---|---|
 | [`animation.rs`](../src/session/animation.rs) | When which frame of an animated image shows: the state of each animation of the document, as the pager decides it, on the clock it is given. Tests: `tests.rs`. |
 | [`areas.rs`](../src/session/areas.rs) | The map of the window's areas: the one place that drawing and the mouse both ask which part of the window is what, and the order a key goes in. Tests: `tests.rs`. |
+| [`arrivals.rs`](../src/session/arrivals.rs) | Documents that come for files of the stream while the pager shows it, as the pages of a PDF that had not opened when the pager did: when they are taken in. Tests: `tests.rs`. |
 | [`bands.rs`](../src/session/bands.rs) | Reading mode's bands in the pager: the code blocks and tables that scroll sideways. Tests: `tests.rs`. |
 | [`changes.rs`](../src/session/changes.rs) | Where a reload changed the document, as ranges of the new version, and which of the changes auto-follow moves the view to. |
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |

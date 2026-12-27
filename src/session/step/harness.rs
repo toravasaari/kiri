@@ -43,7 +43,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::pager::idle::{self, Again};
@@ -55,6 +55,7 @@ use crate::present::adapter::{FrameSignal, Sending};
 use crate::present::encoder::Encoder;
 use crate::present::output;
 use crate::present::seen::Seen;
+use crate::session::arrivals::GAP;
 use crate::session::deck::Sheet;
 use crate::session::follow::Turn;
 use crate::session::frame::Frame;
@@ -202,7 +203,16 @@ impl Harness {
     pub(crate) fn keys(&mut self, bytes: &[u8]) -> &mut Self {
         let world = self.world();
         assert!(!world.quit, "the run is over: the pager quit");
-        let ended = world.show(Entry::Keys(bytes.to_vec()));
+        // As the loop has it before a wait, only when no key waits.
+        let files = match bytes.is_empty() {
+            true => world.state.take_arrivals(world.clock),
+            false => Vec::new(),
+        };
+        world.replaced.clone_from(&files);
+        let ended = world.show(match files.is_empty() {
+            true => Entry::Keys(bytes.to_vec()),
+            false => Entry::Came(files),
+        });
         world.settle(ended);
         self
     }
@@ -214,13 +224,31 @@ impl Harness {
         self.keys(b"")
     }
 
-    /// Files of the stream get other documents while the pager waits for keys,
-    /// as the loop has it when they came: the next layout shows them.
+    /// Files of the stream get other documents while the pager waits for keys:
+    /// they came, long after any before them, and an empty read takes them in.
     pub(crate) fn replace(&mut self, files: Vec<Replaced>) -> &mut Self {
+        self.pass(GAP).came(files).idle();
+        assert_eq!(self.arrivals_left(), None, "they are taken in");
+        self
+    }
+
+    /// Documents come for `files` of the stream, as a poll of the loads finds
+    /// them: an empty read takes them in once they are due.
+    pub(crate) fn came(&mut self, files: Vec<Replaced>) -> &mut Self {
+        self.world().state.arrivals.came(files);
+        self
+    }
+
+    /// How long the files that came have to wait still, `None` when none waits
+    /// or a view is open over the stream.
+    pub(crate) fn arrivals_left(&mut self) -> Option<Duration> {
         let world = self.world();
-        world.replaced.clone_from(&files);
-        let ended = world.show(Entry::Came(files));
-        world.settle(ended);
+        world.state.arrivals_left(world.clock)
+    }
+
+    /// `time` goes by in which the pager does nothing.
+    pub(crate) fn pass(&mut self, time: Duration) -> &mut Self {
+        self.world().clock += time;
         self
     }
 
@@ -304,7 +332,8 @@ enum Entry {
     Fresh(Option<Again>),
     /// The pager had waited for keys, and gets `bytes`.
     Keys(Vec<u8>),
-    /// The pager had waited for keys, and documents came for these files.
+    /// The pager had waited for keys, none came, and it takes in documents
+    /// that came for these files.
     Came(Vec<Replaced>),
 }
 
@@ -502,7 +531,7 @@ impl World {
     fn settle(&mut self, mut ended: Ended) {
         loop {
             ended = match ended {
-                Ended::Waiting => return,
+                Ended::Waiting => return self.state.arrivals.shown(self.clock),
                 Ended::Measured | Ended::Idle => {
                     let idle = matches!(ended, Ended::Idle);
                     let again = self.inner_turn(idle);

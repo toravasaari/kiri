@@ -175,10 +175,6 @@ pub(crate) enum Msg {
     Answered,
     /// These files of the stream show other documents from the next layout on:
     /// the loop puts them in once this layout has ended.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no file of a stream is read late yet")
-    )]
     Replaced(Vec<Replaced>),
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
@@ -559,6 +555,10 @@ impl Pager<'_, '_> {
         // So does the end of the hold on the pages' new widths.
         if let Some(end) = self.state.settling {
             wait = shorter(wait, end.saturating_duration_since(self.now));
+        }
+        // So does the gap before files that came are taken in.
+        if let Some(left) = self.state.arrivals_left(self.now) {
+            wait = shorter(wait, left);
         }
         // So does the cursor move that is due.
         if let Some(nudge) = self.state.nudge {

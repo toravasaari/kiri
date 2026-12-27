@@ -105,6 +105,14 @@ pub trait SourceFiles {
         None
     }
 
+    /// The documents that came since the last call for files of the stream
+    /// that the run began without, each by the number of its file. The pager
+    /// asks at each poll of the loads. Files that are all there from the
+    /// start give none.
+    fn files_came(&mut self) -> Vec<(usize, Document)> {
+        Vec::new()
+    }
+
     /// Opens the file at `path`, read as `input`, as a document of its
     /// own: as [`SourceFiles::reread`] reads one, but the document is new,
     /// and the keys of its images carry `document`, a number no other
