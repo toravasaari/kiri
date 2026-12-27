@@ -11,7 +11,7 @@ use crate::session::edition::{Edition, Held};
 use crate::session::frame::Layout;
 use crate::session::history::Spot;
 use crate::session::outline::READING;
-use crate::session::pages::{PageAt, page_in_view};
+use crate::session::pages::{PageAt, is_pdf, page_in_view};
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::{Effect, Lines};
@@ -201,12 +201,16 @@ impl State {
         layout: &mut Layout,
     ) -> Option<Vec<Effect>> {
         if role != Role::Contents || layout.status.contents == 0 {
-            // A resize hid the bar under a preview: the place comes back,
-            // and a place on a page takes the key, as it is laid out first.
-            // With the view not moved there is nothing to come back to.
+            // A resize hid the bar under the focus: the kept place comes
+            // back. A PDF alone puts it back also when the view has not
+            // moved; elsewhere there is then nothing to come back to. A
+            // place on a page of a stream takes the key, as it is laid out
+            // first.
             let restore = match role {
                 Role::Contents => {
-                    doc!(self).bar.forget_unmoved();
+                    if !is_pdf(layout.shown.content) {
+                        doc!(self).bar.forget_unmoved();
+                    }
                     self.restore_place(layout)
                 }
                 _ => Vec::new(),

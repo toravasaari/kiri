@@ -52,6 +52,7 @@ mod idle;
 mod image_budget;
 mod images;
 mod in_place;
+mod kept_place;
 mod layers;
 mod links;
 mod loading;
