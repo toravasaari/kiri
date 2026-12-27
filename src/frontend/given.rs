@@ -27,9 +27,9 @@ use crate::typeset::source_lines;
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, image_reader, parse_options};
-use super::pdf;
 use super::pdf::late::first_wait;
 use super::pdf::opens::{self, Opening, Taken};
+use super::pdf::{self, Pdf};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
@@ -96,14 +96,7 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
         let file = &mut given[at];
         match opened {
             Err(opening) => file.shown = Shown::Pdf(opening),
-            Ok(Ok(pdf)) => {
-                file.shown = Shown::Document {
-                    document: pdf.document,
-                    images: true,
-                };
-                file.pdf = Some(pdf.worker);
-            }
-            Ok(Err(why)) => file.shown = Shown::Failed(format!("{}: {why}", file.name)),
+            Ok(opened) => (file.shown, file.pdf) = opened_pdf(opened, &file.name),
         }
     }
     Ok(())
@@ -292,6 +285,21 @@ pub(super) enum Shown {
     /// A PDF whose open has not been taken: it is opened at its turn to print,
     /// or had not come when the first wait was over.
     Pdf(Opening),
+}
+
+/// What the file called `name` is once its PDF has `opened`: the document of
+/// its pages and the worker that draws them, or a file that failed.
+pub(super) fn opened_pdf(opened: Result<Pdf, String>, name: &str) -> (Shown, Option<Share>) {
+    match opened {
+        Ok(pdf) => {
+            let shown = Shown::Document {
+                document: pdf.document,
+                images: true,
+            };
+            (shown, Some(pdf.worker))
+        }
+        Err(why) => (Shown::Failed(format!("{name}: {why}")), None),
+    }
 }
 
 impl Given {

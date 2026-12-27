@@ -26,7 +26,7 @@ use crate::typeset::driver::joined;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
-use super::given::{Drawn, Given, Shown, image_file};
+use super::given::{Drawn, Given, Shown, image_file, opened_pdf};
 use super::loads::{Guard, load_parts_of, part, read_image_file};
 use super::open::image_reader;
 use super::pdf;
@@ -181,16 +181,7 @@ fn at_turn(
     let Shown::Pdf(opening) = shown else {
         return Ok((shown, worker));
     };
-    Ok(match opening.wait(platform, guard)? {
-        Ok(pdf) => {
-            let shown = Shown::Document {
-                document: pdf.document,
-                images: true,
-            };
-            (shown, Some(pdf.worker))
-        }
-        Err(why) => (Shown::Failed(format!("{name}: {why}")), None),
-    })
+    Ok(opened_pdf(opening.wait(platform, guard)?, name))
 }
 
 /// Prints a PDF, `pages` as [`print_pdf_pages`] takes them: among several
