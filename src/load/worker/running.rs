@@ -46,7 +46,7 @@ pub(super) struct Running {
     pub(super) pages: Pages,
     /// Whether it has drawn a page or read the text of one.
     pub(super) drew: bool,
-    /// The bytes of pixels it has drawn.
+    /// The bytes of pixels it has drawn, and what its texts count for.
     pub(super) drawn: usize,
     /// Its place, given back by the drop of this field, after the worker is
     /// ended; there until another worker is to have it.

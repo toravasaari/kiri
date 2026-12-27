@@ -136,7 +136,7 @@ pub const CEILING: usize = 100000;
 
 /// How long the worker reads the texts of pages for one answer, about: a page
 /// begun is read to its end. A page that the view wants waits this long at most
-/// behind an ordinary one, and some 60 pages are read in it.
+/// behind an ordinary one, and some 50 pages are read in it.
 pub const TEXT_SLICE: Duration = Duration::from_millis(50);
 
 /// The most pages whose text one answer may bring, far more than are read in

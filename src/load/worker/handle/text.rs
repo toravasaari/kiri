@@ -23,6 +23,12 @@ use crate::load::worker::running::Running;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_text::PageText;
 
+/// What reading a text leaves in the worker's heap, for each byte of the text
+/// and its places: an estimate for the mark of the rules, as the pixels are of a
+/// page drawn. It was measured to be 1.7 over the 100,000 pages of one document,
+/// whose texts would else pass the heap limit at some 90,000.
+pub(super) const LEFT_BY_TEXT: usize = 4;
+
 /// The pages whose texts are asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Texts {
@@ -145,12 +151,12 @@ impl Shared {
         });
         let refused = |why: &str| Err(failure(How::Refused(why.into())).into());
         match asked? {
-            (mut running, Answer::Text(texts)) => {
+            (running, Answer::Text(texts)) => {
                 if from - 1 + texts.len() > running.pages.sizes.len() {
                     return refused("the text of a page that the document does not have");
                 }
-                running.drew = true;
-                self.seat.put_back(running);
+                let bytes: usize = texts.iter().flatten().map(PageText::bytes).sum();
+                self.used(running, bytes.saturating_mul(LEFT_BY_TEXT));
                 Ok(texts)
             }
             (running, Answer::Error(line)) => {

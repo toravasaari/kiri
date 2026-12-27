@@ -521,6 +521,12 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
 | [`workers.rs`](../src/load/worker/workers.rs) | The workers of a run's PDFs, found by the number of the document each draws. |
 
+### `src/load/worker/handle/`
+
+| File | What it does |
+|---|---|
+| [`text.rs`](../src/load/worker/handle/text.rs) | The texts of pages that a handle asks its worker for: behind all else, a slice of pages at a time, and what a page that ends its worker costs. |
+
 ### [`src/pager/`](../src/pager/mod.rs)
 
 The interactive pager: the document on a screen of its own, scrolled with keys. Tests: `tests/`.

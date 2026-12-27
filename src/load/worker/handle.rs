@@ -33,8 +33,8 @@
 //! failed, a newer one took its place or it has no pages, leaves the baseline
 //! before. The worker is ended, and the next request starts a new one unless
 //! the limit below holds, when it ends by itself, passes the time a request
-//! may take, says what the protocol does not allow, or has drawn pages past
-//! the mark; and when the request at work is no longer wanted, has run over a
+//! may take, says what the protocol does not allow, or has drawn pages and
+//! read texts past the mark; and when the request at work is no longer wanted, has run over a
 //! while, and a wanted one waits, here or in the pool. A page whose worker
 //! ends at its heap limit or is killed (SIGKILL or SIGTERM) after drawing
 //! other pages is asked once more of a new worker, once in all.
@@ -128,7 +128,8 @@ pub(crate) struct Rules {
     /// ms in the median of 501 files and 16 ms at most, while the unwanted page
     /// may take up to the CPU limit.
     pub unwanted: Duration,
-    /// The bytes of pixels a worker may draw before a new one takes its
+    /// The bytes of pixels a worker may draw, and of texts it may read, times
+    /// [`LEFT_BY_TEXT`](text::LEFT_BY_TEXT), before a new one takes its
     /// place: an estimate of what drawing leaves in its heap, from the page
     /// sizes, since the worker does not report its heap. It is cautious: a
     /// worker held 4 to 30 MB after 300 pages, and 80 MB at most, when that
@@ -792,7 +793,7 @@ impl Shared {
             match self.request(running, &bytes, expect, self.rules.page, &|ran| {
                 self.gives_way(Some(stop), ran)
             }) {
-                Ok((mut running, Answer::Page(mut page))) => {
+                Ok((running, Answer::Page(mut page))) => {
                     // The regions are the handle's to keep; the links go with
                     // the picture.
                     lock(&self.missing).extend(std::mem::take(&mut page.missing));
@@ -800,12 +801,7 @@ impl Shared {
                     let pages = running.pages.sizes.len();
                     (page.links)
                         .retain(|link| !matches!(link.target, LinkTarget::Page(to) if to > pages));
-                    running.drew = true;
-                    running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
-                    // Past the mark, the next request starts a new worker.
-                    if running.drawn < self.rules.mark {
-                        self.seat.put_back(running);
-                    }
+                    self.used(running, page.image.as_raw().len());
                     return Ok(page);
                 }
                 Ok((running, Answer::Error(line))) => {
@@ -823,6 +819,17 @@ impl Shared {
                 Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
                 Err(why) => return Err(why.into()),
             }
+        }
+    }
+
+    /// Puts back `running`, which has drawn a page or read texts that left some
+    /// `bytes` in its heap; past the mark it is ended instead, and the next
+    /// request starts a new one.
+    fn used(&self, mut running: Running, bytes: usize) {
+        running.drew = true;
+        running.drawn = running.drawn.saturating_add(bytes);
+        if running.drawn < self.rules.mark {
+            self.seat.put_back(running);
         }
     }
 
