@@ -44,8 +44,7 @@ pub(crate) fn near_differs(
     file: usize,
     document: &Document,
 ) -> bool {
-    let near =
-        |near: Option<&NearPages>, page| near.is_none_or(|near| near.pages.contains(&(file, page)));
+    let near = |near: Option<&NearPages>, page| near.is_none_or(|near| near.holds(file, page));
     let rows = |near: Option<&NearPages>| near.map(|near| near.rows);
     document.blocks.iter().any(|block| match block {
         Block::PdfPage(page) => {

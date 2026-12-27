@@ -76,6 +76,13 @@ pub struct NearPages {
     pub rows: u8,
 }
 
+impl NearPages {
+    /// Whether page `page` of file `file` is laid out as its rows.
+    pub(crate) fn holds(&self, file: usize, page: usize) -> bool {
+        self.pages.contains(&(file, page))
+    }
+}
+
 /// Where kiri tells why something it draws from source, such as a
 /// diagram, could not be drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
