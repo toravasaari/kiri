@@ -111,8 +111,8 @@ impl Input {
 
     /// Whether a file of this input can be read again when it changes: a
     /// document, a table, text or a PDF, but not an image or a diagram. The
-    /// answer is separate from `shown_alone` because a PDF is shown alone and
-    /// yet read again, so the two answers differ.
+    /// answer is separate from `shown_alone` because a PDF, which is no text
+    /// document, is read again all the same, so the two answers differ.
     pub fn reloads(self) -> bool {
         !matches!(self, Input::Image(_) | Input::Diagram(_))
     }

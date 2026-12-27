@@ -41,7 +41,7 @@ pub(super) struct Opened {
 impl Opened {
     /// Whether it is a document read from a regular file, which can be read
     /// again: not an image or a diagram, nor a pipe given by its path. A PDF
-    /// reloads, though it is shown alone.
+    /// reloads, unlike an image.
     pub(super) fn reloadable(&self, platform: &dyn Platform) -> bool {
         self.input.reloads() && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
     }
