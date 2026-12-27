@@ -172,6 +172,58 @@ fn a_move_to_a_file_that_waits_ends_on_the_header_of_the_file_replaced() {
 }
 
 #[test]
+fn a_file_the_reader_went_to_is_left_once_the_new_pages_put_it_off_the_screen() {
+    on_both(|read| {
+        let mut harness = stream(vec![note(), note()], read);
+        let status = |harness: &mut Harness| {
+            let text = harness.seen().last().expect("a frame").text();
+            text.lines().last().unwrap_or_default().to_owned()
+        };
+        // The stream is too short to put the header at the top.
+        harness.keys(b":n");
+        assert_eq!(top_of(&mut harness).0, 0);
+        assert!(status(&mut harness).contains("file1 2/2"), "read {read}");
+        harness.replace(vec![replaced(0, pages(9))]).waited_out();
+        assert_eq!(top_of(&mut harness).0, 0, "the top stays");
+        let shown = status(&mut harness);
+        assert!(shown.contains("file0 1/2"), "read {read}: {shown}");
+        // The next `:n` goes on from there, to the header on the last page.
+        harness.keys(b":n").waited_out();
+        let shown = status(&mut harness);
+        assert!(shown.contains("file1 2/2"), "read {read}: {shown}");
+        assert!(harness.view().at_end());
+    });
+}
+
+#[test]
+fn a_file_the_reader_went_to_stays_the_current_one_while_it_is_on_the_screen() {
+    on_both(|read| {
+        let mut harness = stream(vec![note(), note()], read);
+        harness.keys(b":n");
+        harness.replace(vec![replaced(1, pages(9))]).waited_out();
+        assert_eq!(top_of(&mut harness).0, 0, "the top stays");
+        let went = harness.state().document().went;
+        assert_eq!(went.map(|went| went.file), Some(1), "read {read}");
+    });
+}
+
+#[test]
+fn an_entry_jumped_to_is_left_once_the_new_pages_put_it_off_the_screen() {
+    on_both(|read| {
+        let mut harness = with_bar(vec![note(), parse("# Last\n\nText.\n")], read);
+        harness.keys(b"t").keys(b"G").keys(b"\r").waited_out();
+        let current = |harness: &mut Harness| {
+            let top = harness.view().top();
+            let reached = harness.state().document().bar.reached_at(top);
+            entry_text(harness, reached.map(|reached| reached.entry))
+        };
+        assert_eq!(current(&mut harness).as_deref(), Some("Last"));
+        harness.replace(vec![replaced(0, pages(9))]).waited_out();
+        assert_eq!(current(&mut harness), None, "read {read}");
+    });
+}
+
+#[test]
 fn the_match_the_reader_is_on_stays_and_one_on_the_note_is_dropped() {
     let mut harness = stream(vec![note(), text("a", 30), note()], false);
     // The view goes on from the match, so that it is not the one at the top.

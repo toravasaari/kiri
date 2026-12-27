@@ -131,6 +131,7 @@ impl State {
         doc.went = restored.went;
         // A jump kept while the view waited has its place by now.
         doc.land(layout.view);
+        doc.leave_unseen(layout);
         doc.links.selected = restored.link;
     }
 

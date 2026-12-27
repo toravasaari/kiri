@@ -42,11 +42,19 @@
 //! the file. A search whose match was dropped is at none of its matches, and
 //! `n` goes on from the top of the window.
 //!
+//! A move to a file, or to an entry of the contents, may stop short of the
+//! top. The status line and the bar name what it went to only while some of it
+//! is on the screen ([`DocumentState::leave_unseen`]): pages that push it off
+//! the screen end that, and `:n` goes on from the file at the top.
+//!
 //! A file that is replaced is no reload: nothing is compared or tinted, and
 //! the status line shows no message.
 //!
 //! Files are replaced only while the stream is on top, with no view opened over
 //! it: the places kept are those of the view on top.
+//!
+//! [`DocumentState::leave_unseen`]:
+//! super::document::DocumentState::leave_unseen
 //!
 //! [`State::note_end`] keeps where the end is as each layout ends,
 //! [`State::replace_files`] keeps the places while the lines they were on

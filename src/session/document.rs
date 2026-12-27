@@ -685,6 +685,36 @@ impl DocumentState {
         }
     }
 
+    /// Forgets the last move to a file, and the last jump to an entry of the
+    /// contents, once `layout` has put what it went to off the screen. A move
+    /// may stop short of the top, on the last page, and names its file and
+    /// its entry as the current ones only while some of them is on the
+    /// screen: the view is on the same place, but other lines may be below it
+    /// now. A page of a PDF alone is its entry's, wherever the view is on it.
+    pub(crate) fn leave_unseen(&mut self, layout: &Layout) {
+        if layout.view.waits_for_place() {
+            return;
+        }
+        let shown = layout.view.visible();
+        if let Some(went) = self.went {
+            let on = |line| layout.map.first_on(line);
+            let seen = (shown.clone().filter_map(on)).any(|pos| pos.file == went.file);
+            self.went = seen.then_some(went);
+        }
+        if layout.shown.pages.is_none()
+            && let Some(edition) = &self.edition
+        {
+            let entries = edition.contents.entries();
+            self.bar.reached = self.bar.reached.filter(|reached| {
+                (entries
+                    .get(reached.entry)
+                    .and_then(|entry| entry.start.as_ref()))
+                .and_then(|start| layout.map.line_of(start))
+                .is_some_and(|line| shown.contains(&line))
+            });
+        }
+    }
+
     /// The stops of the layout, in the order of the document: the links
     /// and the animations that no link has, which some line shows.
     pub(crate) fn stops(&self, layout: &Layout) -> Vec<Placed> {

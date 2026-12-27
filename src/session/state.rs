@@ -1852,8 +1852,10 @@ impl State {
         if layout.shown.pages.is_some() {
             doc.bar.note_place_top(stands);
         }
-        // This layout may have the place the view waited for.
+        // This layout may have the place the view waited for, or have put
+        // what a move went to off the screen.
         doc.land(layout.view);
+        doc.leave_unseen(layout);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());

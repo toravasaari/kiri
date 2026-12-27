@@ -3,7 +3,8 @@
 //! the layout had come, what is at the top of the view stays there, but for a
 //! place in what a replaced file showed, which becomes the file's first block.
 //! The places to go back to, the match of the search and a jump that waits
-//! keep the same rule. Between the replaced files the reader scrolls, jumps,
+//! keep the same rule. The file that the status line names, from which `:n` and
+//! `:p` go on, is one that the screen shows. Between the replaced files the reader scrolls, jumps,
 //! searches, zooms, changes the mode and the window's size, and opens a view
 //! and comes back.
 //!
@@ -435,6 +436,26 @@ impl Reader {
         Ok(())
     }
 
+    /// Holds the file that the status line names, once the view waits for
+    /// nothing: it has a line on the screen, or the line at the top is in it.
+    fn names_what_is_shown(&mut self) -> Result<(), TestCaseError> {
+        let went = self.harness.state().document().went;
+        let Some(went) = went.filter(|_| self.harness.view().need().is_none()) else {
+            return Ok(());
+        };
+        let view = self.harness.view();
+        let (top, shown) = (view.top(), view.visible());
+        let map = self.harness.laid().map();
+        let above = (0..=top).rev().find_map(|line| map.first_on(line));
+        let mut files = shown.filter_map(|line| map.first_on(line)).chain(above);
+        prop_assert!(
+            files.any(|pos| pos.file == went.file),
+            "the status line names file {}, which is not shown, at {top}",
+            went.file
+        );
+        Ok(())
+    }
+
     fn does(&mut self, event: &Event) -> Result<(), TestCaseError> {
         match event {
             Event::Keys(key, times) => {
@@ -530,12 +551,53 @@ proptest! {
     ) {
         let mut reader = Reader::new(&kinds, read);
         for (at, event) in events.iter().enumerate() {
-            let held = reader.does(event);
+            let held = reader.does(event).and_then(|()| reader.names_what_is_shown());
             prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
         }
         // Every place that is left to go back to.
         while !reader.kept.is_empty() {
             reader.does(&Event::Back)?;
+        }
+    }
+}
+
+/// What a file of a short stream shows: a few lines, or pages.
+fn short_kind() -> impl Strategy<Value = Kind> {
+    prop_oneof![
+        3 => Just(Kind::Note),
+        2 => (1..4usize).prop_map(Kind::Pages),
+        1 => Just(Kind::Error),
+        1 => (1..4usize).prop_map(Kind::Text),
+    ]
+}
+
+/// Moves between the files of a short stream, with documents that come.
+fn short_event() -> impl Strategy<Value = Event> {
+    let files = || proptest::collection::vec((any::<prop::sample::Index>(), short_kind()), 1..3);
+    let moves = KEYS.iter().position(|key| *key == b":n").expect("a key");
+    prop_oneof![
+        5 => (moves..moves + 2, 1..3usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (0..KEYS.len(), 1..2usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (30..90u16, 6..20u16).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
+        1 => Just(Event::Back),
+        2 => files().prop_map(Event::Came),
+        4 => files().prop_map(Event::Replaced),
+    ]
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    #[test]
+    fn a_short_stream_names_a_file_that_is_shown(
+        kinds in proptest::collection::vec(short_kind(), 2..5),
+        events in proptest::collection::vec(short_event(), 2..12),
+        read in any::<bool>(),
+    ) {
+        let mut reader = Reader::new(&kinds, read);
+        for (at, event) in events.iter().enumerate() {
+            let held = reader.does(event).and_then(|()| reader.names_what_is_shown());
+            prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
         }
     }
 }
