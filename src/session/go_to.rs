@@ -72,8 +72,7 @@ impl State {
     ) -> Vec<Effect> {
         let file = self
             .document()
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+            .file_or_first(&layout.status.files, layout.view.top());
         let document = document_of(layout.shown.content, file);
         if document.is_some_and(|document| document.opening) {
             self.told = Some(Told::fading("the PDF is still opening".to_owned(), now));
@@ -115,8 +114,7 @@ impl State {
     fn go_to_line(&mut self, number: usize, layout: &mut Layout, now: Instant) -> Vec<Effect> {
         let file = self
             .document()
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+            .file_or_first(&layout.status.files, layout.view.top());
         let found = source_lines::find(documents(layout.shown.content)[file], file, number);
         let not_shown = format!("line {number} is not shown");
         let wrong = match found {
@@ -136,8 +134,7 @@ impl State {
         let restore = self.leave_bar_for_jump(layout);
         let from = self
             .document()
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+            .file_or_first(&layout.status.files, layout.view.top());
         let back = self.here(from, layout);
         let went = match target {
             Target::Range(range) => self.move_to_range(file, &range, layout).is_ok(),

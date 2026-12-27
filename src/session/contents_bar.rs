@@ -44,9 +44,7 @@ impl State {
             return restore;
         };
         let (file, target) = (entry.file, entry.target.clone());
-        let from = doc
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+        let from = doc.file_or_first(&layout.status.files, layout.view.top());
         let mut effects = Vec::new();
         match target {
             Target::Top => self.go_to_target((file, None), from, layout),
@@ -182,8 +180,8 @@ impl State {
             return Some(reached.entry);
         }
         // In the pages of a PDF, alone or among files.
-        let named = self.document().file(&layout.status.files, top);
-        if let Some((at, _)) = layout.numbered_page(named.unwrap_or(0)) {
+        let named = self.document().file_or_first(&layout.status.files, top);
+        if let Some((at, _)) = layout.numbered_page(named) {
             return contents.at_page(at.file, at.page);
         }
         // The heading of the first line that is not under a sticky row.

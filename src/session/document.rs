@@ -722,6 +722,11 @@ impl DocumentState {
         self.went.map(|went| went.file).or_else(|| files.at(top))
     }
 
+    /// [`Self::file`], and the first file where there is none.
+    pub(crate) fn file_or_first(&self, files: &Files, top: usize) -> usize {
+        self.file(files, top).unwrap_or(0)
+    }
+
     /// Keeps `file` as the one the reader went to, with the top `view` came
     /// to, until the view moves on.
     pub(crate) fn went_to(&mut self, file: usize, view: &View) {

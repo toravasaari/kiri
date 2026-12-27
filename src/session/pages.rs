@@ -96,9 +96,7 @@ impl State {
     pub(crate) fn jump_to_page(&mut self, at: PageAt, layout: &mut Layout) -> Vec<Effect> {
         // Taken before the jump: the view it is read off is the one left, or
         // the place it waits for.
-        let from = (self.document())
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+        let from = (self.document()).file_or_first(&layout.status.files, layout.view.top());
         let left = self.here(from, layout);
         // A move: a `G` that still waits for pages is done waiting.
         layout.view.settled();

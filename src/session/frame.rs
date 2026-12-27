@@ -707,9 +707,11 @@ impl Layout<'_> {
         let fade = state.document().fade(now, self.rgb);
         let out = state.fade_out(now, self.rgb);
         let link = state.document().link_on_screen(self);
-        let named = state.document().file(&self.status.files, self.view.top());
+        let named = state
+            .document()
+            .file_or_first(&self.status.files, self.view.top());
         let (status, path) = self.status.spans(
-            (self.view, self.position(named.unwrap_or(0))),
+            (self.view, self.position(named)),
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.
