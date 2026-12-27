@@ -229,6 +229,20 @@ fn with_paging_on_auto_a_pdf_that_has_not_opened_is_longer_than_the_window() {
     assert!(screens(&ran)[0].contains(NOTE));
 }
 
+#[test]
+fn a_pdf_that_fails_after_the_screen_did_not_open_is_told() {
+    let ran = stream(&refuses("the PDF is damaged"))
+        .opens_at(1, Some(5000))
+        .screen_fails()
+        .kiri(&FILES);
+    let text = plain(&ran.out);
+    assert!(text.contains("alpha") && text.contains("gamma"), "{text}");
+    let told = "kiri: late.pdf: the PDF is damaged\n";
+    assert_eq!(ran.err.matches(told).count(), 1, "{}", ran.err);
+    let result = &ran.result;
+    assert!(matches!(result, Some(Err(Failure::Told))), "{result:?}");
+}
+
 /// SIGTERM, caught for real, arriving at the moment `when` says, with a PDF
 /// that does not open and a diagram that a program draws before the pager.
 fn sigterm(when: Raise) {

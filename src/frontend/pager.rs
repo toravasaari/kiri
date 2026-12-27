@@ -407,7 +407,7 @@ pub(super) fn page_files(
         inputs.images.extend(images);
         parts.clear();
     }
-    let tell_before = |errors: &[Option<String>], number: usize| {
+    let tell_before = |number: usize| {
         for warning in &warnings[number] {
             tell(platform, warning);
         }
@@ -417,7 +417,7 @@ pub(super) fn page_files(
     };
     let told_before = Cell::new(false);
     let opening = || {
-        (0..files.len()).for_each(|number| tell_before(&errors, number));
+        (0..files.len()).for_each(tell_before);
         told_before.set(true);
         guard.caught();
     };
@@ -506,11 +506,14 @@ pub(super) fn page_files(
     }
     // Printed after all, so the PDFs that have not opened yet are waited for:
     // their notes are never printed.
-    let (mut files, mut errors) = (files.clone(), errors);
+    let mut files = files.clone();
+    // Why those that came to nothing did, which is told in any case: the
+    // screen may have told the errors of the other files and then not opened.
+    let mut late_errors = vec![None; files.len()];
     for (number, opened) in pdfs.wait(platform, &mut guard)? {
         match opened {
             Ok(document) => files[number].document = document.into(),
-            Err(why) => errors[number] = Some(why),
+            Err(why) => late_errors[number] = Some(why),
         }
     }
     let workers = pdfs.workers();
@@ -567,12 +570,15 @@ pub(super) fn page_files(
     let mut next = show.sending.print_start;
     for (number, file) in files.iter().enumerate() {
         if !told_before.get() {
-            tell_before(&errors, number);
+            tell_before(number);
+        }
+        if let Some(error) = &late_errors[number] {
+            told(platform, failed, error.clone());
         }
         for warning in &images_told[number] {
             tell(platform, warning);
         }
-        if errors[number].is_some() {
+        if errors[number].is_some() || late_errors[number].is_some() {
             continue;
         }
         // An image file is read as it is printed, and let go after, so that

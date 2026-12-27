@@ -91,6 +91,8 @@ pub(super) struct SimPlatform {
     pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// Whether the screen catches the signals and then does not open.
+    pub(super) screen_fails: bool,
 }
 
 /// How long a look at the open of a PDF waits for its fake worker, which runs
@@ -129,6 +131,7 @@ impl SimPlatform {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            screen_fails: false,
         }
     }
 
@@ -344,6 +347,9 @@ impl Platform for SimPlatform {
         // The screen catches the signals for real where a script raises one.
         terminal.signals = self.raising.and_then(|_| crate::term::Interrupt::catch());
         caught();
+        if self.screen_fails {
+            return None;
+        }
         Some(Box::new(terminal))
     }
 }

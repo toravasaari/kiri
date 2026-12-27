@@ -91,6 +91,8 @@ pub(crate) struct Sim {
     pub(super) opens_at: Vec<(usize, Option<Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// Whether the screen catches the signals and then does not open.
+    pub(super) screen_fails: bool,
     /// What the test looks at as the screen closes.
     pub(super) closing: Option<Closing>,
     /// Whether the pages of a PDF are asked of its worker.
@@ -153,6 +155,7 @@ impl Sim {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            screen_fails: false,
             closing: None,
             pages_by_worker: false,
             slices_take: Duration::ZERO,
@@ -409,6 +412,13 @@ impl Sim {
         self
     }
 
+    /// The pager's screen catches the signals and then cannot open, as when
+    /// the terminal cannot be made raw.
+    pub(crate) fn screen_fails(mut self) -> Self {
+        self.screen_fails = true;
+        self
+    }
+
     /// Runs `starts` as the pager's screen starts to close, and `over` once
     /// what kiri does on the way is over. A signal that came while the pager
     /// showed ends the real kiri right then, so nothing done later counts.
@@ -642,6 +652,7 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            screen_fails,
             closing,
             pages_by_worker,
             slices_take,
@@ -683,6 +694,7 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            screen_fails,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         // What `.settings` makes of the defaults, which it makes again when
