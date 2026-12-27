@@ -38,7 +38,8 @@ type Opens = Result<Opened, (PathBuf, String)>;
 /// The files `opened`, ready to show, in their order. The PDFs among them
 /// come first, so that their opens are asked side by side before any other
 /// file is parsed, and they are waited for after. Those that are opened at
-/// their turn ([`opens_at_turn`]) are left unopened. A signal that comes meanwhile is the failure.
+/// their turn ([`opens_at_turn`]) are left unopened. A signal that comes
+/// meanwhile is the failure.
 pub(super) fn given_all(run: &Run, opened: Vec<Opens>) -> Result<Vec<Given>, Failure> {
     let mut opened: Vec<(usize, Opens)> = opened.into_iter().enumerate().collect();
     opened.sort_by_key(
