@@ -1164,8 +1164,10 @@ highlighted `▯` in their place, one for a run of them. A variation selector
 line, or after a character below U+1000, such as a letter of the Latin, Greek
 or Cyrillic script, a space or a punctuation mark, but not after `0` to `9`,
 `#`, `*`, `©` and `®`. An ideographic selector (U+E0100 to U+E01EF) is stray
-when it does not follow a CJK ideograph. Characters that draw nothing, such as
-a zero-width joiner, do not count as what a selector follows. The tags of a
+when it does not follow a CJK ideograph. What a selector follows is looked for
+past these characters: the direction controls, the tag characters, U+00AD,
+U+061C, U+115F, U+1160, U+200B to U+200F, U+2060 to U+2064, U+3164, U+FEFF and
+U+FFA0. A selector right after a picture or a formula is stray. The tags of a
 flag emoji are not marked. A blank of no width, such as a zero-width space, is
 marked only in code, inline code too. The joiners and marks that emoji and
 writing need are never marked. A code block that holds a mark gets a line below
