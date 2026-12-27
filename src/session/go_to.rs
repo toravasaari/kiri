@@ -70,9 +70,9 @@ impl State {
         layout: &mut Layout,
         now: Instant,
     ) -> Vec<Effect> {
-        // Pages are shown of a drawn PDF only.
+        // Pages are numbered in a drawn PDF alone only.
         let pdf = match layout.shown.content {
-            Content::Document(document) if layout.shown.pages.is_some() => Some(document),
+            Content::Document(document) if layout.shown.lone_pdf().is_some() => Some(document),
             _ => None,
         };
         let Some(document) = pdf else {

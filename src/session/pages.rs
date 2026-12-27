@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::document::{DocumentState, Went};
-use crate::session::edition::{Aligned, Held, Moves};
+use crate::session::edition::{Aligned, Held, Moves, document_of};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
@@ -446,14 +446,6 @@ pub(crate) fn has_drawn_pages(content: Content, inputs: &Inputs) -> bool {
         }
 }
 
-/// The document of file `file` of `content`; a lone document is file 0.
-pub(crate) fn document_of<'a>(content: Content<'a>, file: usize) -> Option<&'a Document> {
-    match content {
-        Content::Document(document) => (file == 0).then_some(document),
-        Content::Files(files) => files.get(file).map(|file| &*file.document),
-    }
-}
-
 /// The document of `content` when it is a PDF whose pages are drawn as
 /// pictures on a terminal of `inputs`.
 pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a Document> {
@@ -541,16 +533,14 @@ impl Layout<'_> {
     /// Moves the view by `motion`. A page turn in the drawn pages of a PDF
     /// stops at their tops.
     pub(crate) fn scroll(&mut self, motion: Motion) {
-        let Content::Document(document) = self.shown.content else {
-            return self.view.scroll(motion);
-        };
-        match motion {
-            Motion::TurnDown if self.shown.pages.is_some() => {
+        let lone = self.shown.lone_pdf().is_some();
+        match (motion, self.shown.content) {
+            (Motion::TurnDown, Content::Document(document)) if lone => {
                 let size = (self.lines.len(), document.blocks.len());
                 next_page(self.view, self.map, size);
             }
-            Motion::TurnUp if self.shown.pages.is_some() => page_above(self.view, self.map),
-            motion => self.view.scroll(motion),
+            (Motion::TurnUp, _) if lone => page_above(self.view, self.map),
+            (motion, _) => self.view.scroll(motion),
         }
     }
 }

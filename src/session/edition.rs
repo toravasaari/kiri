@@ -261,6 +261,14 @@ impl Aligned for Range<Pos> {
     }
 }
 
+/// The document of file `file` of `content`; a lone document is file 0.
+pub(crate) fn document_of<'a>(content: Content<'a>, file: usize) -> Option<&'a Document> {
+    match content {
+        Content::Document(document) => (file == 0).then_some(document),
+        Content::Files(files) => files.get(file).map(|file| &*file.document),
+    }
+}
+
 /// The documents of `content`, in the order they are shown.
 pub(crate) fn documents<'a>(content: Content<'a>) -> Vec<&'a Document> {
     match content {
