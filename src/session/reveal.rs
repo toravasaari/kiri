@@ -14,7 +14,7 @@ use crate::session::bands::Bands;
 use crate::session::document::DocumentState;
 use crate::session::edition::Edition;
 use crate::session::frame::Layout;
-use crate::session::view::View;
+use crate::session::view::{Need, View};
 use crate::typeset::locate::{Hidden, Map, Part};
 use crate::typeset::position::Pos;
 use crate::typeset::style::Line;
@@ -76,6 +76,33 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
         Show::Whole => view.show_whole(lines),
         Show::Change => view.show_change(lines),
     }
+}
+
+/// Ends the wait of a jump for what `need` names, in the lines `at` tells of.
+///
+/// The rule this holds: a jump that waits for a place ends where it would on
+/// a whole layout, whether or not the next layout is whole. So a layout that
+/// shows what was waited for, one that went on or a new one, brings the view
+/// there by this function. A line that a motion waited for is of the layout
+/// it was asked in, and nothing is done for it.
+pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
+    if *need == Need::End {
+        view.go_to(usize::MAX);
+        view.settled();
+        return;
+    }
+    let Some(line) = need.place().and_then(|place| at.map.line_of(place)) else {
+        return;
+    };
+    let shown = match need {
+        Need::Reveal(range, show) => at.shown(range).ok().map(|(_, lines)| (*show, lines)),
+        _ => None,
+    };
+    match shown {
+        Some((show, lines)) => bring(view, show, lines, at.lines.len()),
+        None => view.go_to(line),
+    }
+    view.settled();
 }
 
 /// Brings `range` into `view` as `show` says, and scrolls the band that

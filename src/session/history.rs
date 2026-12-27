@@ -51,8 +51,17 @@ impl Spot {
         }
     }
 
+    /// Whether this place is of the versions of `edition`, so that it can be
+    /// put back.
+    pub(crate) fn is_of(&self, edition: &Edition) -> bool {
+        match self {
+            Spot::Anchor(anchor) => anchor.get(edition).is_some(),
+            Spot::Page(page) => page.get(edition).is_some(),
+        }
+    }
+
     /// This place in the versions `moves` leads to; `None` when it is gone.
-    fn align(&self, moves: &Moves, edition: &Edition) -> Option<Self> {
+    pub(crate) fn align(&self, moves: &Moves, edition: &Edition) -> Option<Self> {
         Some(match self {
             Spot::Anchor(anchor) => Spot::Anchor(anchor.align(moves, edition)?),
             Spot::Page(page) => Spot::Page(page.align(moves, edition)?),

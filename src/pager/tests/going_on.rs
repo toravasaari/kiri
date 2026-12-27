@@ -232,7 +232,7 @@ fn a_page_turn_waits_for_a_page_that_is_not_laid_out() {
     let document = pages(500);
     // Every page laid as its rows, and the pages past the second as stand-ins.
     let near = NearPages {
-        pages: 1..=2,
+        pages: (0, 1)..=(0, 2),
         rows: 23,
     };
     for near_pages in [None, Some(near)] {

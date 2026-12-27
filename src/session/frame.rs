@@ -17,7 +17,7 @@ use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
 use crate::session::links::{self, Kind};
-use crate::session::pages::{drawn_pdf, page_in_view, page_of, page_start};
+use crate::session::pages::{has_drawn_pages, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
 use crate::session::sidebar;
@@ -319,8 +319,9 @@ pub(crate) struct Shown<'a> {
     /// the text shows the address after the link, and there is nothing to
     /// select.
     pub(crate) links: bool,
-    /// The room the pages of a PDF are shown in, when the content is a PDF
-    /// whose pages are drawn as pictures.
+    /// The room the pages of a PDF are shown in, when there are pages among
+    /// the lines that are drawn as pictures: those of a PDF alone, or of the
+    /// PDFs of a stream. [`Shown::lone_pdf`] asks for a PDF alone.
     pub(crate) pages: Option<PageRoom>,
     /// Whether the window's height is known, which `v` needs to fill the
     /// window with a page.
@@ -339,10 +340,18 @@ impl<'a> Shown<'a> {
         }
     }
 
-    /// As `self`, with the room that `inputs` give the pages, when the
-    /// content is a PDF whose pages they draw.
+    /// [`Shown::pages`] when what is shown is a PDF alone, which page turns,
+    /// `v` and `G` act on as a PDF: a stream with pages among its lines is
+    /// none.
+    pub(crate) fn lone_pdf(&self) -> Option<PageRoom> {
+        self.pages
+            .filter(|_| matches!(self.content, Content::Document(_)))
+    }
+
+    /// As `self`, with the room that `inputs` give the pages, when there are
+    /// pages of a PDF that they draw.
     pub(crate) fn with_pages(self, inputs: &Inputs) -> Self {
-        let pages = drawn_pdf(self.content, inputs).map(|_| inputs.page_room());
+        let pages = has_drawn_pages(self.content, inputs).then(|| inputs.page_room());
         let fits = inputs.caps.height.is_some();
         Self {
             pages,
@@ -396,13 +405,18 @@ impl<'a> Layout<'a> {
     }
 
     /// The page of a PDF at the top of the view, and the room it is shown
-    /// in: the first page that a line from the top on is of. `None` when no
-    /// pages of a PDF are shown.
+    /// in: the first page that a line from the top on is of, in a stream one
+    /// on the screen only, as text may be all there is. `None` when no pages
+    /// of a PDF are shown.
     pub(crate) fn top_page(&self) -> Option<(&'a PdfPage, PageRoom)> {
         let room = self.shown.pages?;
-        let page = (self.view.top()..self.lines.len())
-            .filter_map(|line| page_on(self.map, line))
-            .find_map(|number| page_of(self.shown.content, &page_start(number)))?;
+        let end = match self.shown.lone_pdf() {
+            Some(_) => self.lines.len(),
+            None => self.view.visible().end,
+        };
+        let page = (self.view.top()..end)
+            .filter_map(|line| page_on(self.shown.content, self.map, line))
+            .find_map(|at| page_of(self.shown.content, &page_start(at)))?;
         Some((page, room))
     }
 
@@ -665,14 +679,18 @@ impl Layout<'_> {
 
     /// How far down the document the view is: by the rows laid, as long as
     /// that is the document, and by the bytes of its source while the layout
-    /// is only laid so far. On the pages of a PDF, the page the view shows
-    /// most of, and the number of pages, in its place.
-    fn position(&self) -> Position {
+    /// is only laid so far. While the page the view shows most of is one of
+    /// the file `named`, the one the status line names, that page's number and
+    /// the number of pages of its PDF are in its place.
+    fn position(&self, named: usize) -> Position {
         let at = self.view.bottom();
         let share = (at..self.lines.len().min(at + self.view.rows()))
             .find_map(|line| self.map.first_on(line))
             .and_then(|pos| self.shown.content.share_at(pos));
-        let page = page_in_view(self).map(|(page, count)| (page + 1, count));
+        // A PDF alone is file 0.
+        let page = page_in_view(self)
+            .filter(|(at, _)| at.file == named)
+            .map(|(at, count)| (at.page + 1, count));
         Position {
             page,
             ..self.view.position_by(share)
@@ -685,8 +703,9 @@ impl Layout<'_> {
         let fade = state.document().fade(now, self.rgb);
         let out = state.fade_out(now, self.rgb);
         let link = state.document().link_on_screen(self);
+        let named = state.document().file(&self.status.files, self.view.top());
         let (status, path) = self.status.spans(
-            (self.view, self.position()),
+            (self.view, self.position(named.unwrap_or(0))),
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.

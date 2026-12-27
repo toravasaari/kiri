@@ -311,7 +311,8 @@ pub(crate) enum Lines {
     /// The same lines.
     Same,
     /// New lines for the files whose pictures came or went, or whose pages
-    /// near the view are others, and the same lines for the rest.
+    /// near the view are others, as after a jump to a page, and the same lines
+    /// for the rest. A document alone is laid out anew.
     Pictures,
     /// New lines.
     #[default]

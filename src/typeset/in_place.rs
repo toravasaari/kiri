@@ -15,6 +15,9 @@
 //! blocks are numbered within their file, so no line of another file changes.
 //! The map of the lines is made again when it is asked.
 //!
+//! Other near pages change the lines of a PDF only when they are others in
+//! that PDF ([`near_differs`]).
+//!
 //! A layout that is not whole is laid out up to some file. One before it is
 //! laid out again as above. When it is that file itself, the layout goes back
 //! to its start and on from there, and of one after it only the blocks change.
@@ -25,11 +28,33 @@ use std::ops::Range;
 use std::time::Duration;
 
 use crate::typeset::driver::{Content, Unit, add_unit, units};
-use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
+use crate::typeset::model::{Block, Document};
 use crate::typeset::near::{Kind, Part, keeps, let_page_go};
 use crate::typeset::progress::{Checkpoint, Progress, Run, begin_pictures, frontier_after, lay};
 use crate::typeset::style::Line;
+
+/// Whether `new` lays out other lines than `old` for the pages of `document`,
+/// file `file` of a stream: other pages of it are their rows, or a stand-in has
+/// another height. With `None` every page is its rows.
+pub(crate) fn near_differs(
+    old: Option<&NearPages>,
+    new: Option<&NearPages>,
+    file: usize,
+    document: &Document,
+) -> bool {
+    let near =
+        |near: Option<&NearPages>, page| near.is_none_or(|near| near.pages.contains(&(file, page)));
+    let rows = |near: Option<&NearPages>| near.map(|near| near.rows);
+    document.blocks.iter().any(|block| match block {
+        Block::PdfPage(page) => {
+            let (was, is) = (near(old, page.number), near(new, page.number));
+            was != is || (!is && rows(old) != rows(new))
+        }
+        _ => false,
+    })
+}
 
 impl Laid {
     /// Lays the files numbered `files` of `content` out again with `inputs`,

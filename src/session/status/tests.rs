@@ -251,7 +251,7 @@ fn several_files_tell_the_file_s_place_after_its_name() {
     );
     assert_eq!(
         text(&spans),
-        " kiri  b.md 2/3                       42%   ? help   q quit "
+        " kiri  b.md [2/3]                     42%   ? help   q quit "
     );
     assert_eq!(width(&spans), 60);
 }
@@ -271,11 +271,33 @@ fn a_narrow_window_shortens_the_name_before_its_place() {
         assert_eq!(wrap::width(&spans), width, "{spans:?}");
         text(&spans)
     };
-    assert_eq!(shown(30), " kiri  docs/notes.md 2/3  42% ");
-    assert_eq!(shown(22), " kiri  …es.md 2/3 42% ");
-    assert_eq!(shown(17), " kiri  … 2/3 42% ");
-    assert_eq!(shown(15), " kiri  …/3 42% ");
+    assert_eq!(shown(30), " kiri  …cs/notes.md [2/3] 42% ");
+    assert_eq!(shown(22), " kiri  ….md [2/3] 42% ");
+    assert_eq!(shown(17), " kiri  …2/3] 42% ");
+    assert_eq!(shown(15), " kiri  …3] 42% ");
     assert_eq!(shown(13), " kiri    42% ");
+}
+
+#[test]
+fn a_narrow_window_keeps_the_page_number_of_a_pdf_among_files_and_its_place() {
+    let position = Position {
+        percent: 42,
+        page: Some((7, 10)),
+    };
+    let shown = |width| {
+        let spans = spans(
+            "report.pdf",
+            Some((2, 3)),
+            position,
+            Follow::Off,
+            None,
+            width,
+            &styles(),
+        );
+        text(&spans)
+    };
+    assert_eq!(shown(30), " kiri  report.pdf [2/3]  7/10 ");
+    assert_eq!(shown(22), " kiri  …df [2/3] 7/10 ");
 }
 
 #[test]

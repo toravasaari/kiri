@@ -42,14 +42,16 @@ pub enum Motion {
 pub struct Position {
     /// The document's rows down to the bottom of the view, in percent.
     pub percent: u8,
-    /// On the pages of a PDF: the page the view shows most of, counted from 1,
-    /// and the number of pages.
+    /// On the pages of a PDF, of the file that the status line names in a
+    /// stream: the page the view shows most of, counted from 1, and the number
+    /// of pages.
     pub page: Option<(usize, usize)>,
 }
 
 impl Position {
     /// What the status line says of the position: the page and the number of
-    /// pages, `7/10`, on the pages of a PDF, and the percent elsewhere.
+    /// pages, `7/10`, on a page of the PDF it names, and the percent
+    /// elsewhere.
     pub fn word(&self) -> String {
         match self.page {
             Some((number, count)) => format!("{number}/{count}"),
@@ -72,6 +74,18 @@ pub enum Need {
     /// A range that no laid line shows, which a jump brings into view as
     /// `Show` says once the layout has laid its lines out.
     Reveal(Range<Pos>, Show),
+}
+
+impl Need {
+    /// The place that a line has to show for the wait to end, when the need
+    /// names one.
+    pub(crate) fn place(&self) -> Option<&Pos> {
+        match self {
+            Self::Place(pos) => Some(pos),
+            Self::Reveal(range, _) => Some(&range.start),
+            Self::End | Self::Line(_) => None,
+        }
+    }
 }
 
 impl Aligned for Need {
@@ -254,7 +268,7 @@ impl View {
     /// Whether the view waits for a place or a range to be laid out, as a
     /// jump that the lines cannot make yet does.
     pub fn waits_for_place(&self) -> bool {
-        matches!(self.need, Some(Need::Place(_)) | Some(Need::Reveal(..)))
+        self.need.as_ref().and_then(Need::place).is_some()
     }
 
     /// The top of the view, or `None` while it waits for a place to be laid
@@ -280,7 +294,10 @@ impl View {
     }
 
     /// Waits for `need`, which a layout before this one waited for, when the
-    /// view is not whole: the places it names are the same in this layout.
+    /// view is not whole: the places it names are the same in this layout. On
+    /// a whole layout the wait ends instead, as [`reveal::land`] ends it.
+    ///
+    /// [`reveal::land`]: crate::session::reveal::land
     pub(crate) fn carry(&mut self, need: Need) {
         self.wish(need);
     }

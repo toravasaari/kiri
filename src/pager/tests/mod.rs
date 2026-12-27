@@ -52,6 +52,7 @@ mod idle;
 mod image_budget;
 mod images;
 mod in_place;
+mod kept_place;
 mod layers;
 mod links;
 mod loading;
@@ -73,6 +74,8 @@ mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
 mod pdf_standins_props;
+mod pdf_stream;
+mod pdf_stream_props;
 mod pdf_turns;
 mod pdf_zoom;
 mod placed;
@@ -97,6 +100,7 @@ mod stream_measure;
 mod stretches;
 mod view;
 mod views;
+mod waited_jumps;
 mod window;
 
 thread_local! {

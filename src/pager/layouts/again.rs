@@ -1,7 +1,7 @@
 //! A stream's layout kept to have files of it laid out again in place.
 //!
 //! Those are the files whose pictures came or went since the layout was made,
-//! and the PDFs when other pages of them are near the view. The laying out is
+//! and the PDFs of which other pages are near the view. The laying out is
 //! [`Laid::lay_again`].
 
 use std::collections::BTreeSet;
@@ -10,11 +10,13 @@ use super::super::extend::NEAR;
 use super::{Keeps, Kept, Layouts};
 use crate::images::ImageKey;
 use crate::session::deck::Sheet;
+use crate::session::pages::is_pages;
 use crate::session::view::Anchor;
 use crate::typeset::driver::Content;
-use crate::typeset::inputs::Inputs;
+use crate::typeset::in_place::near_differs;
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::{Block, File};
+use crate::typeset::model::File;
 use crate::typeset::stretch::Tables;
 
 /// What a layout kept for this is laid out again by.
@@ -80,10 +82,7 @@ pub(super) fn laid_again(
     if again.tables != inputs.tables {
         return None;
     }
-    let near_changed = kept.near != inputs.near_pages;
-    let changed = files.iter().enumerate().filter(|(at, file)| {
-        again.documents.contains(&(first + at)) || (near_changed && has_pages(file))
-    });
+    let changed = changed_files(files, again, first, (&kept.near, &inputs.near_pages));
     // The cell layout is always whole. Reading mode lays out what the first
     // frame needs and the rest while the pager is idle, so of a long file the
     // view is in or before only as much is laid out at once.
@@ -92,19 +91,32 @@ pub(super) fn laid_again(
         Some(Anchor::At { pos, .. }) => pos.file,
         Some(Anchor::End) => usize::MAX,
     };
-    let until = |at: usize| match inputs.reading.is_none() || at < view || has_pages(&files[at]) {
-        true => usize::MAX,
-        false => rows + NEAR,
-    };
+    let until =
+        |at: usize| match inputs.reading.is_none() || at < view || is_pages(&files[at].document) {
+            true => usize::MAX,
+            false => rows + NEAR,
+        };
     let mut laid = kept.laid;
-    let changed = changed.map(|(at, _)| at);
     laid.lay_again(content, inputs, changed, until)
         .then_some(laid)
 }
 
-/// Whether `file` is a PDF.
-fn has_pages(file: &File) -> bool {
-    matches!(file.document.blocks.first(), Some(Block::PdfPage(_)))
+/// The files of `files`, whose images' keys carry the numbers from `first`,
+/// to lay out again: those whose pictures changed, and the PDFs of which the
+/// pages near the view are others in `new` than in `old`.
+fn changed_files(
+    files: &[File],
+    again: &Again,
+    first: usize,
+    (old, new): (&Option<NearPages>, &Option<NearPages>),
+) -> Vec<usize> {
+    (files.iter().enumerate())
+        .filter(|(at, file)| {
+            let near = near_differs(old.as_ref(), new.as_ref(), *at, &file.document);
+            again.documents.contains(&(first + at)) || near
+        })
+        .map(|(at, _)| at)
+        .collect()
 }
 
 #[cfg(test)]

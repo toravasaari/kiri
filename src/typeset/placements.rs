@@ -23,6 +23,8 @@ pub struct Placed<'a> {
     /// How many lines the nearest of its lines is from `visible`: 0 when
     /// any of them is in view.
     pub distance: usize,
+    /// Whether its nearest line is above `visible`; not one that is in view.
+    pub above: bool,
 }
 
 impl Placed<'_> {
@@ -43,6 +45,8 @@ pub fn walk<'a>(lines: &'a [Line], visible: Range<usize>) -> Vec<Placed<'a>> {
     // as near and the row of the line that has one.
     let mut nearest: HashMap<&Placement, (usize, usize)> = HashMap::new();
     let mut order: Vec<(&Placement, Option<&ImageRow>)> = Vec::new();
+    // Whether the nearest line of each, in that order, is above the view.
+    let mut above: Vec<bool> = Vec::new();
     for (at, line) in lines.iter().enumerate() {
         let distance = if at < visible.start {
             visible.start - at
@@ -54,10 +58,12 @@ pub fn walk<'a>(lines: &'a [Line], visible: Range<usize>) -> Vec<Placed<'a>> {
         for (placement, row) in placed_on(line) {
             let entry = nearest.entry(placement).or_insert_with(|| {
                 order.push((placement, row));
+                above.push(at < visible.start);
                 (distance, order.len() - 1)
             });
             if distance < entry.0 {
                 entry.0 = distance;
+                above[entry.1] = at < visible.start;
             }
         }
     }
@@ -70,6 +76,7 @@ pub fn walk<'a>(lines: &'a [Line], visible: Range<usize>) -> Vec<Placed<'a>> {
                     placement,
                     row,
                     distance,
+                    above: above[first],
                 },
             )
         })
@@ -194,12 +201,14 @@ impl<'a> Outwards<'a> {
                 _ => lines[first].image.as_deref(),
             };
             let distance = self.distance;
+            let above = at < self.visible.start;
             found.push((
                 first,
                 Placed {
                     placement,
                     row,
                     distance,
+                    above,
                 },
             ));
         }

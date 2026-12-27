@@ -296,10 +296,11 @@ impl Session {
         self.add_view(shows)
     }
 
-    /// Whether the run shows a PDF, which `A` marks the links of: the document
-    /// laid out, `content`, is one, or a source is a lone PDF file.
+    /// Whether the run shows a PDF, which `A` marks the links of: what was
+    /// shown first, `content`, has pages of one, alone or among its files, or
+    /// a source is a lone PDF file.
     pub(crate) fn shows_pdf(&self, content: Content) -> bool {
-        crate::session::pages::is_pdf(content) || self.sources.iter().any(Source::is_pdf)
+        crate::session::pages::has_pages(content) || self.sources.iter().any(Source::is_pdf)
     }
 
     /// The sources, in the order they were given.

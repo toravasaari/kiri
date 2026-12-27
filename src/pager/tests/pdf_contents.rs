@@ -35,7 +35,7 @@ fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) ->
 
 /// [`listing`] with `files` to read the document again from, and the pages
 /// coming as `pictures` has them.
-fn listing_on(
+pub(super) fn listing_on(
     entries: &[(&str, Option<usize>)],
     preview: bool,
     typed: &[&[u8]],

@@ -18,6 +18,7 @@ use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY
 use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
+use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
 use crate::session::pages::PagePlace;
@@ -215,13 +216,16 @@ pub(crate) struct Scrolled {
 #[derive(Debug, Clone)]
 pub(crate) struct Preview {
     /// Where the view was when the focus came to the bar.
-    pub(crate) place: Held<Anchor>,
+    pub(crate) place: Spot,
     /// The heading the reader was in then, as it was marked.
     pub(crate) reached: Option<Reached>,
     /// The last move to a file, as it was then.
     pub(crate) went: Option<Went>,
     /// The link that was selected then.
     pub(crate) link: Option<Held<Range<Pos>>>,
+    /// The top of the view, while nothing has moved the view since the focus
+    /// came: a new layout is no move, a preview and a scroll are.
+    unmoved: Option<usize>,
 }
 
 /// The contents bar's place in a view, which each view has of its own: where
@@ -254,8 +258,8 @@ pub(crate) struct BarPlace {
 /// What the view had before the bar's selection moved it, but the jump:
 /// [`BarPlace::restore_view`] puts that back itself.
 pub(crate) struct Restored {
-    /// Where the view was.
-    pub(crate) anchor: Anchor,
+    /// Where the view was, of the version that is shown.
+    pub(crate) place: Spot,
     /// The last move to a file, as it was.
     pub(crate) went: Option<Went>,
     /// The link that was selected.
@@ -287,6 +291,9 @@ impl BarPlace {
         if let Some(scrolled) = &mut self.scrolled {
             scrolled.top = top;
         }
+        if let Some(before) = &mut self.before {
+            before.unmoved = before.unmoved.map(|_| top);
+        }
     }
 
     /// Forgets what the move of `view` ends: the last jump, which makes the
@@ -295,6 +302,9 @@ impl BarPlace {
     pub(crate) fn moved(&mut self, view: &View) {
         self.reached = (self.reached).filter(|reached| stands(reached.top, view));
         self.scrolled = self.scrolled_at(view.top());
+        if let Some(before) = &mut self.before {
+            before.unmoved = (before.unmoved).filter(|&top| stands(Some(top), view));
+        }
     }
 
     /// Keeps the last jump only while the view's top, now on the line `top`,
@@ -303,9 +313,9 @@ impl BarPlace {
         self.reached = self.reached_at(top);
     }
 
-    /// Notes that the view of a new layout, put at the reader's place in the
-    /// pages of a PDF, has its top on the line `top`: that is no move, so the
-    /// entry the last jump reached stays the current one. What moves the view
+    /// Notes that the view of a new layout, put at the reader's place, has its
+    /// top on the line `top`: that is no move, so the entry the last jump
+    /// reached stays the current one. What moves the view
     /// ends the jump before that ([`BarPlace::keep_reached`],
     /// [`BarPlace::leave_reached`]).
     pub(crate) fn note_place_top(&mut self, top: Option<usize>) {
@@ -338,12 +348,12 @@ impl BarPlace {
         self.scrolled.filter(|scrolled| scrolled.top == top)
     }
 
-    /// Keeps the view as the focus comes to the bar: its `place`, the last
-    /// move to a file, `went`, and the selected `link`, with the last jump
-    /// the bar has now.
+    /// Keeps the view as the focus comes to the bar: its `place`, which has
+    /// the line `top` at the top, the last move to a file, `went`, and the
+    /// selected `link`, with the last jump the bar has now.
     pub(crate) fn save_view(
         &mut self,
-        place: Held<Anchor>,
+        (place, top): (Spot, usize),
         went: Option<Went>,
         link: Option<Held<Range<Pos>>>,
     ) {
@@ -352,7 +362,23 @@ impl BarPlace {
             reached: self.reached,
             went,
             link,
+            unmoved: Some(top),
         });
+    }
+
+    /// Notes that the view moved, or moves in the next layout, while the bar
+    /// has the focus: by the bar's selection, or by a jump that goes
+    /// through a new layout, which ends before the move is seen.
+    pub(crate) fn note_move(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.unmoved = None;
+        }
+    }
+
+    /// Drops the kept view when nothing has moved the view since it was
+    /// kept: there is nothing to put back.
+    pub(crate) fn forget_unmoved(&mut self) {
+        self.before = self.before.take().filter(|before| before.unmoved.is_none());
     }
 
     /// Drops the link that was selected from the kept view, so that Esc
@@ -370,10 +396,12 @@ impl BarPlace {
     /// jump stays as it is.
     pub(crate) fn restore_view(&mut self, edition: &Edition) -> Option<Restored> {
         let before = self.before.take()?;
-        let anchor = before.place.get(edition)?.clone();
+        if !before.place.is_of(edition) {
+            return None;
+        }
         self.reached = before.reached;
         Some(Restored {
-            anchor,
+            place: before.place,
             went: before.went,
             link: before.link,
         })
@@ -393,6 +421,7 @@ impl BarPlace {
                 reached: None,
                 went: None,
                 link: before.link.and_then(|link| link.align(moves, edition)),
+                unmoved: before.unmoved,
             })
         });
     }
@@ -685,9 +714,12 @@ impl DocumentState {
         };
         let seen = layout.seen();
         let mut all = links::of_document(edition, &self.animation, seen, layout.shown.links);
-        // A PDF has no other stops than those of its pages' links.
+        // The links of the pages come with their pictures, and join those of
+        // the documents in their order: a PDF alone has no others, a stream
+        // has those of its other files too.
         if layout.shown.pages.is_some() {
             all.extend(links::page_stops(seen));
+            all.sort_by(|a, b| a.range.start.cmp(&b.range.start));
         }
         all
     }

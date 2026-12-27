@@ -263,10 +263,9 @@ pub(crate) fn viewed(
         pages::last_stop(content, inputs, laid.map(), rows),
     );
     let shown = state.view_for(place, sized, (tintable(inputs), now), held);
-    if state
-        .document_mut()
-        .refresh_bands(laid.map(), shown.uncovered())
-    {
+    let document = state.document_mut();
+    let moved = std::mem::take(&mut document.bands_moved);
+    if document.refresh_bands(laid.map(), shown.uncovered()) || moved {
         bands_applied(state, laid);
     }
     shown

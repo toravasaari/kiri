@@ -113,6 +113,10 @@ NEXTEST = python3 scripts/slow-tests.py
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
 	load::worker::handle::tests::pool::props::every_request_of_ten_documents_is_told_with_four_workers_alive_at_most \
+	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \
+	pager::tests::files::colon_n_colon_n_that_waited_ends_as_the_laid_out_one \
+	pager::tests::files::colon_n_that_waited_ends_as_the_laid_out_one \
+	pager::tests::files::colon_n_colon_p_that_waited_ends_as_the_laid_out_one \
 	pager::tests::image_budget::a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy \
 	load::worker::handle::tests::versions_props::a_page_whose_file_is_gone_or_damaged_says_it_changed_and_starts_no_more_workers \
 	load::worker::handle::tests::a_reload_after_the_limit_starts_workers_again_from_none_ended \
