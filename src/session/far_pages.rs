@@ -13,7 +13,8 @@
 //! covers, one more each way that the check wants and the pictures drawn
 //! ahead need, one for the place the top is found at, and [`SPARE`] pages
 //! more, so that the view moves a few pages before the check comes true
-//! again.
+//! again. Up, they also reach a window of rows past the top, which a page up
+//! moves over, however many short pages that is.
 //!
 //! In a stream of several files the pages of its PDFs are chosen by their
 //! order in the whole, the files between them counted as their blocks.
@@ -90,7 +91,8 @@ pub(crate) fn near_of(
     let (mut from, mut to) = (top, top);
     if at_end {
         let mut seen = 0;
-        while from > 0 && seen < rows {
+        // The window, and one more above it.
+        while from > 0 && seen < 2 * rows {
             seen += rows_of(from);
             from -= 1;
         }
@@ -106,6 +108,12 @@ pub(crate) fn near_of(
         while from > 0 && seen < offset + rows {
             from -= 1;
             seen += rows_of(from);
+        }
+        // A window of rows above the top.
+        let mut above = offset;
+        while from > 0 && above < rows {
+            from -= 1;
+            above += rows_of(from);
         }
     }
     // One page up for a top found at the place below it, one that the check
@@ -209,9 +217,10 @@ fn block_rows(block: &Block, inputs: &Inputs, keys: usize) -> usize {
     }
 }
 
-/// Whether a stand-in is in the window of `layout`'s view, or within a page
-/// of it either way: the pages of the lines the window shows and the one
-/// before and the one after. It works on the view's top and its heights, not
+/// Whether a stand-in is in the window of `layout`'s view, within a page
+/// of it either way, or within a window of lines above it: the pages of the
+/// lines the window shows, the one before and the one after, and those a page
+/// up moves over. It works on the view's top and its heights, not
 /// on what is visible, as a stand-in is never a line that fits whole.
 pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
     let seen = (layout.shown.content, layout.map);
@@ -229,7 +238,8 @@ fn stand_in_near(lines: &[Line], seen: (Content, &Map), view: &View) -> bool {
     let end = view
         .left_over()
         .map_or(view.visible().end, |(line, _)| line + 1);
-    let start = go_back(lines.len(), seen, top, PAGES_AWAY);
+    // Also a window of lines up, which a page up moves over at most.
+    let start = go_back(lines.len(), seen, top, PAGES_AWAY).min(top.saturating_sub(view.rows()));
     let end = go_on(lines.len(), seen, end.max(top + 1), PAGES_AWAY);
     lines[start..end].iter().any(|line| line.stand_in > 0)
 }
@@ -433,8 +443,8 @@ mod tests {
 
     #[test]
     fn a_need_for_a_place_has_the_pages_around_it_near_whatever_the_anchor_says() {
-        // The place is in page 50, as in the anchor of the test above, and
-        // the anchor, which is the old top, names page 3: the need rules.
+        // The place is the top of page 50, and the anchor, which is the old
+        // top, names page 3: the need rules. A window up is in page 49.
         let need = Need::Place {
             pos: Pos::block(0, &[49]),
             lines: 0,
@@ -444,7 +454,7 @@ mod tests {
             lines: 0,
         };
         let choice = near_needing(100, Some(&old), Some(&need), 23).unwrap();
-        assert_eq!(choice.pages, (0, 46)..=(0, 53));
+        assert_eq!(choice.pages, (0, 45)..=(0, 53));
     }
 
     #[test]
@@ -518,14 +528,14 @@ mod tests {
         let files = stream();
         let inputs = Inputs::new(caps());
         // At the top of the second PDF: its first four pages, and the last
-        // four of the PDF before the text between.
+        // five of the PDF before the text between, one of them a window up.
         let pages = |at| near_in(&files, at, &inputs).map(|choice| choice.pages);
-        assert_eq!(pages((3, 0)), Some((1, 97)..=(3, 4)));
+        assert_eq!(pages((3, 0)), Some((1, 96)..=(3, 4)));
         // In the text between them, the same pages of the PDF before, and
         // the first of the PDF after, which the window reaches.
-        assert_eq!(pages((2, 0)), Some((1, 97)..=(3, 4)));
+        assert_eq!(pages((2, 0)), Some((1, 96)..=(3, 4)));
         // In the middle of a PDF, as in a PDF alone.
-        assert_eq!(pages((1, 49)), Some((1, 46)..=(1, 53)));
+        assert_eq!(pages((1, 49)), Some((1, 45)..=(1, 53)));
     }
 
     #[test]

@@ -565,6 +565,21 @@ fn g_comes_to_the_very_end_of_a_stream_through_pages_that_stand_in() {
     assert_eq!(differs(&files, false, &[], &events), None);
 }
 
+#[test]
+fn page_up_moves_a_window_past_short_pages_above_the_view() {
+    // A case the property once failed on: in a window taller than several
+    // pages, the pages far above the view stood in within reach of the move.
+    let pages = [PORTRAIT, LANDSCAPE, SHORT].repeat(4);
+    let files = [words("a", 1), pdf("b", &pages)];
+    let events = [
+        Event::Resize(30, 34),
+        Event::Last,
+        Event::TurnUp,
+        Event::PageUp,
+    ];
+    assert_eq!(differs(&files, false, &[], &events), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
