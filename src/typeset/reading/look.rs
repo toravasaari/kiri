@@ -112,11 +112,13 @@ pub fn page_look(
         Marked {
             foreground: rgb(one.mark.foreground),
             background: rgb(one.mark.background),
+            reversed: false,
         }
     } else {
         Marked {
             foreground: Some(page),
             background: Some(text),
+            reversed: true,
         }
     };
     PageLook {

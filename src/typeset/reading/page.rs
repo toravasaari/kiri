@@ -128,6 +128,9 @@ pub struct Look {
 pub struct Marked {
     pub foreground: Option<Brush>,
     pub background: Option<Brush>,
+    /// Whether the marks are reversed, as without colours: then what is inside
+    /// a mark, a link or a code span too, is drawn in the mark's foreground.
+    pub reversed: bool,
 }
 
 /// How a table is drawn.

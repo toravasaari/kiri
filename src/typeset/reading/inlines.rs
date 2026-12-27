@@ -210,7 +210,23 @@ fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mu
                     background: look.marked.background.or(style.background),
                     ..style.clone()
                 };
-                collect(inner, &mark, (look, ink), runs);
+                if look.marked.reversed {
+                    // Reversed, the mark is a box in the text's colour, so
+                    // what is inside it, a link or code too, takes the page's.
+                    let mut inside = Vec::new();
+                    collect(inner, &mark, (look, ink), &mut inside);
+                    for run in inside {
+                        push_run(
+                            runs,
+                            Run {
+                                color: mark.color,
+                                ..run
+                            },
+                        );
+                    }
+                } else {
+                    collect(inner, &mark, (look, ink), runs);
+                }
             }
             Inline::Subscript(inner) | Inline::Superscript(inner) => {
                 let spacing = &look.spacing;
@@ -364,3 +380,6 @@ fn same_style(a: &Run, b: &Run) -> bool {
         &b.link,
     ) && (a.background, a.script) == (b.background, b.script)
 }
+
+#[cfg(test)]
+mod tests;
