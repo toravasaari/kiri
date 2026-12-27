@@ -37,6 +37,11 @@
 //! header. A jump that has landed waits for nothing. Going back to the end is
 //! no `G`: it ends where the end was.
 //!
+//! In the contents bar the selected entry and the one last jumped to stay the
+//! same entries. A selected heading of a replaced file becomes the entry of
+//! the file. A search whose match was dropped is at none of its matches, and
+//! `n` goes on from the top of the window.
+//!
 //! A file that is replaced is no reload: nothing is compared or tinted, and
 //! the status line shows no message.
 //!

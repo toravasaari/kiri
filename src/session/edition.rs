@@ -197,8 +197,9 @@ pub(crate) struct Moves<'a> {
     /// showed before is to be aligned to (`src/session/replaced.rs`).
     replaced: Vec<usize>,
     /// The number each entry of the old contents has in the new, when files
-    /// were replaced.
-    entries: Vec<Option<usize>>,
+    /// were replaced, and whether it is the same entry: for one of what a
+    /// replaced file showed it is the file's own.
+    entries: Vec<(usize, bool)>,
 }
 
 impl<'a> Moves<'a> {
@@ -235,7 +236,10 @@ impl<'a> Moves<'a> {
                 entries.partition_point(|other| other.file < entry.file)
             };
             let below = at - first(old);
-            (below == 0 || !replaced.contains(&entry.file)).then(|| first(new) + below)
+            match below == 0 || !replaced.contains(&entry.file) {
+                true => (first(new) + below, true),
+                false => (first(new), false),
+            }
         };
         Self {
             replaced: replaced.to_vec(),
@@ -255,7 +259,17 @@ impl<'a> Moves<'a> {
     /// `None` when it is gone, and for a document read again, whose contents
     /// are not compared.
     pub(crate) fn entry(&self, entry: usize) -> Option<usize> {
-        *self.entries.get(entry)?
+        self.entries
+            .get(entry)
+            .filter(|(_, same)| *same)
+            .map(|(at, _)| *at)
+    }
+
+    /// The entry of the new contents that a selection of entry `entry` of the
+    /// old ones moves to when files were replaced: the same one, or its
+    /// file's when it is gone. `None` for a document read again.
+    pub(crate) fn selection(&self, entry: usize) -> Option<usize> {
+        self.entries.get(entry).map(|(at, _)| *at)
     }
 
     /// Whether `pos` is on what a file that was replaced showed, and not on

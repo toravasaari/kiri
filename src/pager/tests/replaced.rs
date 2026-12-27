@@ -193,7 +193,7 @@ fn the_match_the_reader_is_on_stays_and_one_on_the_note_is_dropped() {
 }
 
 #[test]
-fn the_selected_link_stays_selected() {
+fn the_selected_link_stays_selected_unless_its_file_is_replaced() {
     let links = "[one](#x)\n\n[two](#y)\n\n# X\n\n# Y\n";
     let mut harness = stream(vec![note(), parse(links)], false);
     harness.keys(b"\t").keys(b"\t");
@@ -206,6 +206,9 @@ fn the_selected_link_stays_selected() {
     assert!(link.is_some());
     harness.replace(vec![replaced(0, pages(2))]);
     assert_eq!(selected(&mut harness), link);
+    // The new file has a link at the same place, which is another one.
+    harness.replace(vec![replaced(1, parse(links))]);
+    assert_eq!(selected(&mut harness), None);
 }
 
 #[test]
@@ -355,4 +358,65 @@ fn escape_from_the_bar_comes_back_to_the_old_end() {
         harness.keys(b"\x1b").keys(b"").waited_out();
         assert_eq!(place_of(&mut harness), end, "read {read}");
     });
+}
+
+/// The text of the entry of the contents numbered `entry`.
+fn entry_text(harness: &mut Harness, entry: Option<usize>) -> Option<String> {
+    let edition = harness.state().document().edition.as_ref().unwrap();
+    let entry = edition.contents.entries().get(entry?)?;
+    Some(entry.text.to_string())
+}
+
+#[test]
+fn the_entry_selected_in_the_bar_stays_selected() {
+    let two = || parse("# One\n\nText.\n\n# Two\n\nText.\n");
+    let selected = |harness: &mut Harness| {
+        let at = harness.state().selected_entry();
+        entry_text(harness, at)
+    };
+    let mut harness = with_bar(vec![note(), two(), note()], false);
+    harness.keys(b"t").keys(b"g").keys(b"jjj");
+    assert_eq!(selected(&mut harness).as_deref(), Some("Two"));
+    harness.replace(vec![replaced(0, parse("# New\n\n# Newer\n"))]);
+    assert_eq!(selected(&mut harness).as_deref(), Some("Two"));
+    // The heading of a file that is replaced is gone: its file is selected.
+    harness.replace(vec![replaced(1, note())]);
+    assert_eq!(selected(&mut harness).as_deref(), Some("file1"));
+}
+
+#[test]
+fn an_entry_the_view_has_left_does_not_become_the_current_one_again() {
+    let headings: String = (0..30)
+        .map(|n| format!("# H{n}\n\nText {n}.\n\n"))
+        .collect();
+    let mut harness = with_bar(vec![note(), parse(&headings)], false);
+    // The view stops short of the last headings, on the last page.
+    harness.keys(b"t").keys(b"G").keys(b"k").keys(b"\r");
+    let current = |harness: &mut Harness| {
+        let top = harness.view().top();
+        let reached = harness.state().document().bar.reached_at(top);
+        entry_text(harness, reached.map(|reached| reached.entry))
+    };
+    assert_eq!(current(&mut harness).as_deref(), Some("H28"));
+    // A narrower window wraps the note above, which moves the top's line.
+    harness.resize(50, 14).keys(b"");
+    assert_eq!(current(&mut harness), None, "the resize ended the jump");
+    harness.replace(vec![replaced(0, pages(2))]);
+    assert_eq!(current(&mut harness), None);
+}
+
+#[test]
+fn a_match_in_a_file_that_is_replaced_is_dropped_though_the_new_file_has_it_too() {
+    let mut harness = stream(vec![parse("the disk one\n"), text("b", 30)], false);
+    harness.keys(b"/disk\r");
+    let current = |harness: &mut Harness| {
+        let search = harness.state().document().search.as_ref().unwrap();
+        search.current().map(|found| found.range.clone())
+    };
+    let old = current(&mut harness).expect("a match");
+    harness.replace(vec![replaced(0, parse("the disk two\n\nanother disk\n"))]);
+    assert_eq!(current(&mut harness), None);
+    // `n` goes on from the top of the window, as from a match out of it.
+    harness.keys(b"n");
+    assert_eq!(current(&mut harness), Some(old));
 }

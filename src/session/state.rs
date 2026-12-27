@@ -1953,6 +1953,17 @@ impl State {
         *current = current.take().and_then(|held| held.align(moves, edition));
         doc.bands.align(moves, edition);
         doc.bar.realigned(moves, edition);
+        if moves.replaces() {
+            let gone = |search: &Search| {
+                let current = search.current();
+                current.is_some_and(|found| moves.range(&found.range).is_none())
+            };
+            if let Some(search) = doc.search.as_mut().filter(|search| gone(search)) {
+                search.drop_current();
+            }
+            let selected = &mut self.sidebar.selected;
+            *selected = selected.and_then(|entry| moves.selection(entry));
+        }
     }
 
     /// Moves the last search to another match by `step` at `now`, and
