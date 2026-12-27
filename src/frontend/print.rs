@@ -11,9 +11,11 @@
 //! (`src/session/plan.rs`) nor the rendering itself (`src/present/render.rs`).
 
 use std::cell::Cell;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::path::Path;
 
-use crate::images::{ImageKey, Images, Source};
+use crate::images::{Format, ImageKey, Images, Source};
+use crate::load::worker::share::Share;
 use crate::load::worker::workers::PdfWorkers;
 use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
@@ -28,7 +30,7 @@ use super::given::{Drawn, Given, Shown, image_file};
 use super::loads::{Guard, load_parts_of, part, read_image_file};
 use super::open::image_reader;
 use super::pdf;
-use super::route::{self, Show, tell_drawn, told, told_line};
+use super::route::{self, Context, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, tell};
 
 /// Prints `given`, each file under its header, as it comes: an image file
@@ -40,7 +42,6 @@ use super::{Failure, Platform, tell};
 /// ([`print_pdf`]), and a signal that `guard`
 /// catches meanwhile stops it and is the failure. Writing stops at a closed
 /// pipe, which is no failure.
-#[expect(clippy::too_many_lines)]
 pub(super) fn print_files(
     show: &Show,
     given: Vec<Given>,
@@ -75,17 +76,15 @@ pub(super) fn print_files(
             true => print_alone(image, Page::default(), inputs, &held, out),
             false => print_image(image, name, number, apart, inputs, (&held, &mut next), out),
         };
-        let shown = match given.shown {
+        let (shown, pdf) = at_turn(platform, (given.shown, given.pdf), &name, guard)?;
+        let shown = match shown {
             Shown::Failed(error) => {
                 told(platform, failed, error);
                 continue;
             }
             Shown::Image { format, head, rest } => {
-                let reader = image_reader(platform, given.file.as_deref(), head, rest)
-                    .map_err(|error| format!("{name}: {error}"));
-                match reader.and_then(|reader| {
-                    read_image_file(context, &inputs.caps, &given.path, format, reader)
-                }) {
+                let file = (given.file.as_deref(), given.path.as_path(), name.as_str());
+                match read_now(context, &inputs.caps, file, (format, head, rest)) {
                     Ok(read) => image(read, name, inputs, &mut out),
                     Err(error) => {
                         told(platform, failed, error);
@@ -94,27 +93,13 @@ pub(super) fn print_files(
                 }
             }
             Shown::Read(read) => image(read, name, inputs, &mut out),
-            Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
-            // A PDF, opened now, its pages drawn by its worker.
-            Shown::Pdf(opening) => {
-                let pdf = match opening.wait(platform, guard)? {
-                    Ok(pdf) => pdf,
-                    Err(why) => {
-                        told(platform, failed, format!("{name}: {why}"));
-                        continue;
-                    }
-                };
-                let workers = PdfWorkers::one(number, pdf.worker);
-                let pages = (&pdf.document, number, name.as_str(), &workers);
-                print_pdf(
-                    show,
-                    pages,
-                    apart,
-                    inputs,
-                    (&held, &mut next),
-                    guard,
-                    &mut out,
-                )?
+            Shown::Sized { .. } | Shown::Pdf(_) => unreachable!("neither is left to print"),
+            // A PDF, its pages drawn by its worker.
+            Shown::Document { ref document, .. } if let Some(worker) = &pdf => {
+                let workers = PdfWorkers::one(number, worker.clone());
+                let pages = (document, number, name.as_str(), &workers);
+                let counter = (&held, &mut next);
+                print_pdf(show, pages, apart, inputs, counter, guard, &mut out)?
             }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
@@ -169,6 +154,43 @@ pub(super) fn print_files(
         }
     }
     Ok(())
+}
+
+/// The image file in `format`, read from `file`, called `path` in errors and
+/// `name` among the files, now that it is printed.
+fn read_now(
+    context: &Context,
+    caps: &Capabilities,
+    (file, path, name): (Option<&Path>, &Path, &str),
+    (format, head, rest): (Format, Vec<u8>, Option<Box<dyn Read>>),
+) -> Result<Source, String> {
+    let reader = image_reader(context.platform, file, head, rest)
+        .map_err(|error| format!("{name}: {error}"))?;
+    read_image_file(context, caps, path, format, reader)
+}
+
+/// The file called `name` that is `shown`, with its worker, now that its turn
+/// has come: a PDF not opened yet is opened, and comes to its pages as a
+/// document with the worker that draws them, or to a file that failed.
+fn at_turn(
+    platform: &dyn Platform,
+    (shown, worker): (Shown, Option<Share>),
+    name: &str,
+    guard: &mut Guard,
+) -> Result<(Shown, Option<Share>), Failure> {
+    let Shown::Pdf(opening) = shown else {
+        return Ok((shown, worker));
+    };
+    Ok(match opening.wait(platform, guard)? {
+        Ok(pdf) => {
+            let shown = Shown::Document {
+                document: pdf.document,
+                images: true,
+            };
+            (shown, Some(pdf.worker))
+        }
+        Err(why) => (Shown::Failed(format!("{name}: {why}")), None),
+    })
 }
 
 /// Prints a PDF, `pages` as [`print_pdf_pages`] takes them: among several
