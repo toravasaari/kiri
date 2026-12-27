@@ -1,7 +1,7 @@
 use super::*;
 use crate::typeset::images::page_links::Piece;
 use crate::typeset::images::page_text::{MOST_CHARS, MOST_TEXT};
-use crate::typeset::images::pdf::tests::{opened, pdf_of};
+use crate::typeset::images::pdf::tests::{one_page, opened, pdf_of};
 
 /// A page of 200 by 100 points that draws `content`, with `more` in its
 /// dictionary. `F1` is Helvetica, 10 points when `content` selects it so, and
@@ -329,4 +329,13 @@ fn a_long_mapping_that_adds_nothing_still_spends_the_limit() {
     assert_eq!(text(MOST_CHARS), "b\n");
     // 10 glyphs of 100 characters each are past that of 10 characters.
     assert_eq!(text(10), "");
+}
+
+#[test]
+fn a_page_whose_box_is_refused_has_no_text() {
+    for media_box in ["0 0 200 100000000", "0 0 100000000 100"] {
+        let pdf = opened(&one_page(media_box, ""));
+        assert!(pdf.size(0).is_err(), "{media_box}");
+        assert_eq!(pdf.text(0), PageText::default(), "{media_box}");
+    }
 }

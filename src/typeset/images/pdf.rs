@@ -170,14 +170,19 @@ impl Pdf {
     }
 
     /// The text of page `index`, the first being 0, with where on the page
-    /// as [`Pdf::draw`] draws it each character is. There must be such a
-    /// page. hayro may panic.
+    /// as [`Pdf::draw`] draws it each character is. A page whose box
+    /// [`Pdf::size`] refuses has none. There must be such a page. hayro may
+    /// panic.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the worker is to send it to the pager")
     )]
     pub(crate) fn text(&self, index: usize) -> PageText {
-        page_text::read(&self.pdf.pages()[index], &self.settings, MOST_CHARS)
+        let page = &self.pdf.pages()[index];
+        match page_size(page, index) {
+            Ok(_) => page_text::read(page, &self.settings, MOST_CHARS),
+            Err(_) => PageText::default(),
+        }
     }
 
     /// Reads entries of the outline into `read`, from the one numbered
