@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use super::replaced::{WINDOW, named, note, pages, replaced, stream, text};
 use super::*;
 use crate::session::arrivals::GAP;
+use crate::session::state::POLL;
 use crate::session::step::harness::Harness;
 use crate::typeset::parse::parse;
 
@@ -23,17 +24,17 @@ fn a_file_that_comes_within_the_gap_waits_for_its_end() {
     let mut harness = stream(vec![note(), note()], false);
     harness.came(vec![replaced(1, text("a", 2))]).idle();
     assert_eq!(harness.arrivals_left(), None, "the first is taken in");
+    let shown = harness.now();
     harness.came(vec![replaced(0, pages(1))]);
     assert_eq!(harness.arrivals_left(), Some(GAP));
-    // The wait for keys ends with the gap, and not at a later poll.
-    let mut reads = 0;
+    // The gap does not end at a poll: the last wait for keys is shorter.
+    harness.pass(POLL / 4);
     while harness.arrivals_left().is_some() {
         assert!(!screen(&mut harness).contains(PAGE));
         harness.idle();
-        reads += 1;
     }
     assert!(screen(&mut harness).contains(PAGE));
-    assert_eq!(reads, 3, "two polls, and the read that takes it in");
+    assert_eq!(harness.now() - shown, GAP, "taken in as the gap ends");
 }
 
 #[test]

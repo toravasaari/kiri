@@ -217,17 +217,13 @@ pub(super) fn wait_for_a_worker(dir: &Path) {
     }
 }
 
-/// Asserts that every worker that noted its process in `dir` has ended, and
-/// gives how many there were.
+/// Asserts that every worker that noted its process in `dir` has ended.
 #[track_caller]
-pub(super) fn none_lives(dir: &Path) -> usize {
-    let mut count = 0;
+pub(super) fn none_lives(dir: &Path) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let pid = entry.unwrap().file_name().into_string().unwrap();
         assert!(!Path::new("/proc").join(&pid).exists(), "{pid} lives");
-        count += 1;
     }
-    count
 }
 
 /// Run on its own by [`ctrl_c_during_the_opens_ends_kiri`].

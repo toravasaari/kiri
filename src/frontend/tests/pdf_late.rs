@@ -38,9 +38,7 @@ fn ends_its_worker(sim: Sim, dir: &Scratch) -> Sim {
     let (starts, over) = (dir.to_path_buf(), dir.to_path_buf());
     sim.closing(
         move || wait_for_a_worker(&starts),
-        move || {
-            none_lives(&over);
-        },
+        move || none_lives(&over),
     )
 }
 
@@ -226,6 +224,23 @@ fn with_paging_on_auto_a_pdf_that_has_not_opened_is_longer_than_the_window() {
     assert_eq!(ran.shown().len(), 0, "printed: {}", ran.out);
     let ran = short().opens_at(1, None).kiri(&FILES);
     fine(&ran);
+    assert!(screens(&ran)[0].contains(NOTE));
+}
+
+#[test]
+fn with_paging_on_auto_the_pager_does_not_wait_for_images_while_a_pdf_opens() {
+    let ran = stream(&drawing(&SIZES, ":"))
+        .settings(|settings| {
+            settings.paging = Paging::Auto;
+            settings.initial_load = InitialLoad::Background;
+        })
+        .file("a.md", "![a](a.png)\n")
+        .loads("a.png", Duration::from_millis(1000), Err(gone()))
+        .opens_at(1, None)
+        .keys(3000, "q")
+        .kiri(&FILES);
+    let first = ran.out.find("\x1b[?2026h").expect("a frame");
+    assert!(ran.time_of(first) < Duration::from_millis(1000));
     assert!(screens(&ran)[0].contains(NOTE));
 }
 

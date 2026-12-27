@@ -246,6 +246,11 @@ impl Harness {
         world.state.arrivals_left(world.clock)
     }
 
+    /// The time on the pager's clock.
+    pub(crate) fn now(&mut self) -> Instant {
+        self.world().clock
+    }
+
     /// `time` goes by in which the pager does nothing.
     pub(crate) fn pass(&mut self, time: Duration) -> &mut Self {
         self.world().clock += time;
