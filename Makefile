@@ -112,6 +112,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	load::worker::handle::tests::a_document_mostly_drawn_is_drawn_to_the_end \
 	typeset::measured::a_measured_layout_has_as_many_lines_as_the_whole_one_and_most_hold_nothing \
 	typeset::measured::a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout \
 	typeset::measured::tables::a_long_table_laid_out_in_steps_is_the_table_laid_out_in_one \
