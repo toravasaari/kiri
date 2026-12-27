@@ -202,6 +202,25 @@ fn a_preview_of_a_page_of_a_stream_and_esc_lay_no_layout_anew() {
 }
 
 #[test]
+fn past_the_image_budget_pages_that_come_lay_no_layout_anew_in_reading_mode() {
+    // No file has a picture that reading mode makes a copy of, so a layout
+    // holds nothing that the budget could be kept by letting go of.
+    let files = [words("a", 3), pdf("p", &[PORTRAIT; 8])];
+    let keys = rested(&[b" ", b" ", b" ", b" ", b" ", b" ", b"q"]);
+    let layouts = |budget| {
+        let before = crate::typeset::driver::layouts_begun();
+        let session = Session::new(files.iter().map(|file| file.name.as_str()));
+        let content = (Content::Files(&files), Some(session), Visibility::Closed);
+        let mut inputs = text(120);
+        inputs.reading = Some(super::reading::reading());
+        let window = (inputs, (120, ROWS));
+        drive_content(content, None, window, &keys, budget, arriving, || {});
+        crate::typeset::driver::layouts_begun() - before
+    };
+    assert_eq!(layouts(Some(100)), layouts(None));
+}
+
+#[test]
 fn tab_selects_the_stops_of_a_stream_in_the_order_of_its_files() {
     let source = "[md](https://md.example/)\n";
     let markdown = File {

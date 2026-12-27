@@ -659,14 +659,16 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         self.tools.source.copied.forget_closed();
         let copies = self.tools.source.copied.weigh();
         // The copies that a layout holds are not let go of, so past the budget
-        // reading mode's is, as far as it was to have lines anew.
+        // a layout of reading mode that was to have lines anew goes, when
+        // there are such copies.
         let bytes = eviction::total(
             &self.tools.inputs.images,
             &copies,
             self.tools.source.prepared,
         );
         let top = self.top().0;
-        let over = bytes > self.tools.source.budget && self.layouts.has_again(top);
+        let held = copies.weights.iter().any(|copy| copy.in_use);
+        let over = held && bytes > self.tools.source.budget && self.layouts.has_again(top);
         let copies = match over && self.tools.inputs.reading.is_some() {
             true => {
                 self.layouts.drop_layout(top);
