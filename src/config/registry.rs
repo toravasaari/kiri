@@ -710,9 +710,9 @@ settings! {
         /// Whether direction controls turn the text they are in.
         bidi: Bidi = Bidi::default();
         key "bidi", effect Layout, medium Both, scope General,
-        flag Some("--bidi"), help Some("Whether direction controls turn the text\n\n\
-        on (the text between a control and its end turns) or off (it does not \
-        turn; with mark it shows a highlighted mark, with keep nothing); on unless set."), env Env::is("KIRI_BIDI");
+        flag Some("--bidi"), help Some("Whether direction controls reorder the text\n\n\
+        on (the text between a control and its end is reordered) or off (it is not \
+        reordered; with mark it shows a highlighted mark, with keep nothing); on unless set."), env Env::is("KIRI_BIDI");
 
         /// Whether the pager takes the mouse, to scroll on the wheel.
         mouse: bool = true;

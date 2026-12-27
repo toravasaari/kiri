@@ -1,5 +1,6 @@
 ---
 source: tests/it/cli_config.rs
+assertion_line: 592
 expression: text(&out.stdout)
 ---
 Render a Markdown document, or show an image, in the terminal
@@ -58,7 +59,8 @@ Options:
       --render-errors <WHERE>    Where to show why a diagram could not be drawn [possible values:
                                  inline, stderr, both]
       --hidden-characters <HOW>  How characters that are hidden show [possible values: mark, keep]
-      --bidi <SWITCH>            Whether direction controls turn the text [possible values: on, off]
+      --bidi <SWITCH>            Whether direction controls reorder the text [possible values: on,
+                                 off]
       --no-mouse                 Leave the mouse to the terminal in the pager
       --mouse                    Let the pager take the mouse
       --reading                  Experimental: text in a proportional font, as a browser shows it

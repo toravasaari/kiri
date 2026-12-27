@@ -139,7 +139,7 @@ render_errors = "both"
 # How hidden characters show: "mark" or "keep"; see Hidden characters below.
 hidden_characters = "mark"
 
-# Whether direction controls turn the text: "on" or "off"; see Bidi below.
+# Whether direction controls reorder the text: "on" or "off"; see Bidi below.
 bidi = "on"
 
 # How the HTML in Markdown is read; see HTML in Markdown below.
@@ -1153,7 +1153,7 @@ these that is given decides what kiri does with them:
 
 `mark` marks direction controls, tag characters and stray variation selectors.
 With `bidi = "on"`, the default, a direction control is written as it is, so
-the text turns, and the turned stretch is highlighted: on a background with a
+the text is reordered, and the reordered stretch is highlighted: on a background with a
 little of the warning colour, or, where that cannot be drawn, as with
 `NO_COLOR` or without a warning colour, in reverse video with a curly
 underline. In text mode a terminal without curly underlines gets a straight one,
@@ -1184,10 +1184,10 @@ file named `a<U+202E>b.md`.
 
 ## Bidi
 
-Direction controls, such as U+202E, turn the text after them, up to the end of
+Direction controls, such as U+202E, reorder the text after them, up to the end of
 the paragraph or line or the control that ends them. `on`, the default, lets them
-turn it and highlights the turned part; with `hidden_characters = "keep"` the
-text turns with no highlight. `off` does not turn the text: the control
+reorder it and highlights the reordered part; with `hidden_characters = "keep"` the
+text is reordered with no highlight. `off` does not reorder the text: the control
 is then shown as `hidden_characters` says, a `▯` with `mark` and nothing with
 `keep`. Hebrew and Arabic run from right to left either way, as their letters do.
 
@@ -1309,7 +1309,7 @@ links = "all"
 | `KIRI_DIAGRAMS` | Diagrams drawn or shown as code; see [Diagrams](diagrams.md) |
 | `KIRI_RENDER_ERRORS` | Where kiri shows why a diagram was not drawn; see [Render errors](#render-errors) |
 | `KIRI_HIDDEN_CHARACTERS` | How hidden characters show, `mark` or `keep`; see [Hidden characters](#hidden-characters) |
-| `KIRI_BIDI` | Whether direction controls turn the text, `on` or `off`, `1` or `0`; see [Bidi](#bidi) |
+| `KIRI_BIDI` | Whether direction controls reorder the text, `on` or `off`, `1` or `0`; see [Bidi](#bidi) |
 | `NO_COLOR` | No colours, when set and not empty; see [no-color.org](https://no-color.org) |
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |

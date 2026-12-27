@@ -20,7 +20,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Security
 
-- Characters that hide or turn text, such as those of the Trojan Source
+- Characters that hide or reorder text, such as those of the Trojan Source
   attack, are marked on the screen.
 
 ### Fixed

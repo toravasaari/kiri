@@ -128,11 +128,12 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 
 ## Hidden characters
 
-Some characters are invisible or turn the text around them. Below, the
+Some characters are invisible or reorder the text around them. Below, the
 first block has a direction control inside a string. The rest of the line,
-its `//` included, is highlighted. Reading mode also draws it turned, so the
+its `//` included, is highlighted. Reading mode also draws it reordered, so the
 comment seems to end the line while the compiler reads it as part of the
-string. In text mode the terminal decides whether it turns; kitty does not.
+string. In text mode the terminal decides whether it reorders the text; kitty
+does not.
 
 ```javascript
 function checkAccess(accessLevel) {
@@ -156,6 +157,6 @@ const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
 
 Below each block, a line names each kind of character with its line number,
 such as `⚠ line 2: direction controls reorder the text`. With `--bidi off`, the
-direction controls are drawn as marks and turn nothing. With
+direction controls are drawn as marks and reorder nothing. With
 `--hidden-characters keep`, nothing is marked and no line is shown below the
 block, and the characters are written as they are.

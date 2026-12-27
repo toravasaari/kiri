@@ -433,14 +433,14 @@ In a quote or a list item it is as wide as the text there:
 
 ## Hidden characters
 
-This sentence has a turned stretch, ‮the words between the two controls‬,
+This sentence has a reordered stretch, ‮the words between the two controls‬,
 which a warning background marks, and a run of tag characters󠁨󠁩󠁤󠁤󠁥󠁮
-that shows as one mark. Without colours, as with `NO_COLOR=1`, the turned
+that shows as one mark. Without colours, as with `NO_COLOR=1`, the reordered
 stretch is in reverse video with a curly underline.
 
 The curly line shows it among marked text, which is in reverse video there
-too: <mark>marked, [‮a turned link‬](https://example.com/turned),
-marked</mark>, and <mark>marked </mark>‮turned‬<mark> marked</mark>.
+too: <mark>marked, [‮a reordered link‬](https://example.com/turned),
+marked</mark>, and <mark>marked </mark>‮reordered‬<mark> marked</mark>.
 
 Each letter of the word s️e️c️r️e️t️ has a variation selector after it, and each
 selector shows as a mark, as no Latin letter takes one. The emoji ❤️ and the
