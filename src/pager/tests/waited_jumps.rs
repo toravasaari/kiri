@@ -478,30 +478,56 @@ fn the_entry_jumped_to_from_the_bar_stays_after_a_resize_and_a_key_that_does_not
     assert_eq!(reached(&mut harness), Some(1599));
 }
 
-#[test]
-fn a_match_in_a_band_is_scrolled_to_when_the_next_layout_is_whole() {
+/// Sections `of` of a long document, each with a wide code block that holds
+/// the word of its number.
+fn wide_sections(of: std::ops::Range<usize>) -> String {
     let wide = "x".repeat(160);
-    let section =
-        |n| format!("## Section {n}\n\nParagraph {n}.\n\n```\n{wide} needle{n}x\n```\n\n");
+    of.map(|n| format!("## Section {n}\n\nParagraph {n}.\n\n```\n{wide} needle{n}x\n```\n\n"))
+        .collect()
+}
+
+/// A run on 315 wide sections in reading mode, whose first layout ends before
+/// the last one, with the word of the last one searched for.
+fn searching_the_last_section() -> Harness {
     // Past the first page of reading mode at 100 %, and all in it at 90 %.
-    let source: String = (0..315).map(section).collect();
     let mode = Reading {
         wide: Wide::Scroll,
         ..super::reading::reading()
     };
-    let mut harness = Harness::new(&source, (60, 24))
+    let mut harness = Harness::new(&wide_sections(0..315), (60, 24))
         .caps(Capabilities::kitty_with_cells(60))
-        .reading(mode);
+        .reading(mode)
+        .reloadable();
     harness.seen();
     assert!(!harness.laid().is_whole(), "the jump has a wait ahead");
     harness.keys(b"/").keys(b"needle314x").keys(b"\r");
     assert!(harness.view().need().is_some(), "the jump waits");
-    harness.keys(b"Z");
-    assert!(harness.laid().is_whole(), "the next layout is whole");
-    let code = Pos::block(0, &[3 * 314 + 2]);
-    let (offset, selected) = super::reading::band_at(&mut harness, &code);
+    harness
+}
+
+/// Asserts that the code block of section `n` of the sections shown is
+/// scrolled to its word, and selected.
+fn assert_scrolled_to(harness: &mut Harness, n: usize) {
+    let code = Pos::block(0, &[3 * n + 2]);
+    let (offset, selected) = super::reading::band_at(harness, &code);
     assert!(
         offset > 0 && selected,
         "the band shows the match: {offset} {selected}"
     );
+}
+
+#[test]
+fn a_match_in_a_band_is_scrolled_to_when_the_next_layout_is_whole() {
+    let mut harness = searching_the_last_section();
+    harness.keys(b"Z");
+    assert!(harness.laid().is_whole(), "the next layout is whole");
+    assert_scrolled_to(&mut harness, 314);
+}
+
+#[test]
+fn a_match_in_a_band_is_scrolled_to_after_a_reload_that_moves_its_block() {
+    let mut harness = searching_the_last_section();
+    harness.edit(&wide_sections(40..315));
+    harness.keys(b"r").waited_out();
+    assert_scrolled_to(&mut harness, 314 - 40);
 }

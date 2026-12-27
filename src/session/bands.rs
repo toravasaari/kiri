@@ -143,9 +143,12 @@ impl Bands {
         }
     }
 
-    /// Moves the bands to the version `edition` is of, by `moves`.
+    /// Moves the bands to the version `edition` is of, by `moves`, and the
+    /// range that waits for its lines with them: the view's need moves the
+    /// same way.
     pub(crate) fn align(&mut self, moves: &Moves, edition: &Edition) {
         self.held = self.held.take().and_then(|held| held.align(moves, edition));
+        self.waiting = self.waiting.take().and_then(|range| moves.range(&range));
     }
 
     /// Shows each band on `lines`, of which `map` is the map, as far
