@@ -1,6 +1,6 @@
 use super::*;
 use crate::typeset::images::page_links::Piece;
-use crate::typeset::images::page_text::MOST_CHARS;
+use crate::typeset::images::page_text::{MOST_CHARS, MOST_TEXT};
 use crate::typeset::images::pdf::tests::{opened, pdf_of};
 
 /// A page of 200 by 100 points that draws `content`, with `more` in its
@@ -200,4 +200,14 @@ fn a_page_of_more_characters_than_the_limit_keeps_the_first_drawn() {
     let text = |most| read(&pdf.pdf.pages()[0], &pdf.settings, most).text;
     assert_eq!(text(4), "abc\nd\n");
     assert_eq!(text(MOST_CHARS), "abc\ndef\n");
+}
+
+#[test]
+fn a_text_is_at_most_three_times_its_glyphs() {
+    // Glyphs of a line each, each with its line break.
+    let words = [(20.0, 80.0, "a"), (20.0, 60.0, "b"), (20.0, 40.0, "c")];
+    let pdf = opened(&page_with(&at(&words), ""));
+    let text = read(&pdf.pdf.pages()[0], &pdf.settings, 3).text;
+    assert_eq!(text, "a\nb\nc\n");
+    const { assert!(MOST_TEXT == 3 * MOST_CHARS) };
 }
