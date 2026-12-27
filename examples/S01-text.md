@@ -438,13 +438,13 @@ which a warning background marks, and a run of tag characters󠁨󠁩󠁤󠁤�
 that shows as one mark. Without colours, as with `NO_COLOR=1`, the turned
 stretch is in reverse video with a curly underline.
 
-Each letter of the word s️e️c️r️e️t️ has a variation selector after it, and each
-selector shows as a mark, as no Latin letter takes one. The emoji ❤️ and the
-keycap 1️⃣ need theirs, so they have no mark.
-
 The curly line shows it among marked text, which is in reverse video there
 too: <mark>marked, [‮a turned link‬](https://example.com/turned),
 marked</mark>, and <mark>marked </mark>‮turned‬<mark> marked</mark>.
+
+Each letter of the word s️e️c️r️e️t️ has a variation selector after it, and each
+selector shows as a mark, as no Latin letter takes one. The emoji ❤️ and the
+keycap 1️⃣ need theirs, so they have no mark.
 
 Inline code with a zero-width space, `pri​nt`, shows a mark where the
 space is. In the table below, the `Space` row has a zero-width space outside
