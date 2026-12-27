@@ -27,6 +27,8 @@ kiri stays at 0.x until its command line settles.
 ### Fixed
 
 - Links and inline code inside marked text are readable without colours.
+- Long paragraphs with marked text, inline code or highlights are drawn faster
+  in reading mode.
 
 ### Security
 
