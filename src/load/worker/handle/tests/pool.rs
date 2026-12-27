@@ -357,10 +357,13 @@ fn a_page_that_is_stopped_reloaded_or_whose_handle_ends_waits_no_longer() {
     assert!(run.started().is_empty());
 }
 
-/// Asks for a page of a fifth document while four others have a page at work
-/// that never answers, or an open for it if `opens`, and checks that it is
-/// drawn once those pages are stopped.
-fn a_page_behind_four_that_never_answer(opens: bool) {
+/// Has `ask` ask a fifth document for something while four others have a page
+/// at work that never answers, or an open for it if `opens`, and checks that
+/// it comes once those pages are stopped.
+fn behind_four_that_never_answer<T, D>(opens: bool, ask: impl Fn(&Fake) -> Receiver<T>, came: D)
+where
+    D: Fn(Result<T, mpsc::RecvTimeoutError>),
+{
     let run = Run::new(Rules {
         page: Duration::from_secs(60),
         open: Duration::from_secs(60),
@@ -381,19 +384,25 @@ fn a_page_behind_four_that_never_answer(opens: bool) {
     let sent = if opens { 1 } else { 2 };
     hung.iter().for_each(|fake| fake.until_sent(sent));
     let fifth = run.document(MOST_ALIVE, DRAW);
-    let wanted = fifth.ask(2, &Arc::default());
+    let wanted = ask(&fifth);
     run.until_waiting(1);
     // While they are wanted, none is ended for it.
     std::thread::sleep(2 * run.rules.unwanted);
     assert_eq!(run.pool.waiting(), 1);
     stop.store(true, Ordering::SeqCst);
-    let drawn = wanted
-        .recv_timeout(WAIT)
-        .map(|page| height(page.map(|page| page.image)));
-    assert_eq!(drawn, Ok(2), "the page of the fifth, behind stopped ones");
+    came(wanted.recv_timeout(WAIT));
     assert_eq!(run.most(), MOST_ALIVE);
     hung.into_iter().for_each(Fake::end);
     fifth.end();
+}
+
+/// The same, for a page of the fifth.
+fn a_page_behind_four_that_never_answer(opens: bool) {
+    let ask = |fifth: &Fake| fifth.ask(2, &Arc::default());
+    behind_four_that_never_answer(opens, ask, |page| {
+        let drawn = page.map(|page| height(page.map(|page| page.image)));
+        assert_eq!(drawn, Ok(2), "the page of the fifth, behind stopped ones");
+    });
 }
 
 #[test]
@@ -404,6 +413,18 @@ fn four_stopped_pages_that_never_answer_do_not_hold_up_a_page_of_a_fifth_documen
 #[test]
 fn four_opens_that_never_answer_for_stopped_pages_do_not_hold_up_a_page_of_a_fifth_document() {
     a_page_behind_four_that_never_answer(true);
+}
+
+#[test]
+fn four_stopped_pages_that_never_answer_do_not_hold_up_the_open_of_a_fifth_document() {
+    behind_four_that_never_answer(false, opening, |opened| {
+        let opened = opened.map(|opened| opened.map(|pages| pages.sizes.len()));
+        assert_eq!(
+            opened,
+            Ok(Ok(2)),
+            "the open of the fifth, behind stopped pages"
+        );
+    });
 }
 
 mod props;

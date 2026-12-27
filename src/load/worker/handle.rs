@@ -98,7 +98,7 @@ pub(crate) struct Rules {
     pub outline: Duration,
     /// How long a page that is no longer wanted is waited for when a wanted
     /// one waits behind it, of its document or of another that has no place
-    /// for its worker. Ending it early costs the next one a new worker,
+    /// for its worker, or when the open of another waits for a place. Ending it early costs the next one a new worker,
     /// about 3 ms to start, and its open, 0.15 ms in the median of 501
     /// files and 16 ms at most, while the unwanted page may take up to the
     /// CPU limit.
@@ -895,8 +895,8 @@ impl Shared {
     }
 
     /// Whether a request at work gives way to one that waits: `stop` is set,
-    /// and one that is wanted waits in the queue, or a page of another
-    /// document for a place, which is asked first, since the pool counts the
+    /// and one that is wanted waits in the queue, or a page or the open of
+    /// another document for a place, which is asked first, since the pool counts the
     /// workers that end for one.
     fn gives_way(&self, stop: Option<&AtomicBool>) -> bool {
         is_set(stop) && (self.seat.gives_way() || self.waits.any())

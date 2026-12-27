@@ -90,8 +90,8 @@ proptest! {
     fn every_request_of_ten_documents_is_told_with_four_workers_alive_at_most(
         events in prop::collection::vec(event(), 1..=20),
     ) {
-        // A stopped page that never answers holds up what is no page, such as
-        // an open, until its time is up.
+        // A stopped page that never answers holds up the pages and the opens
+        // that wait for this long.
         let run = Run::new(Rules {
             unwanted: Duration::from_millis(20),
             ..rules()

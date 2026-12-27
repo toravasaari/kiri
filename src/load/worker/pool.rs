@@ -16,7 +16,9 @@
 //!    the same rank the one that came first: a place that is freed goes to it.
 //! 4. No worker that works on a wanted page is ended for a place. One whose
 //!    page was stopped, and has run over a while, is ended when a wanted page
-//!    waits here, and no more of them than pages wait ([`Seat::gives_way`]).
+//!    or an open waits here, and no more of them than pages and opens wait
+//!    ([`Seat::gives_way`]). An open counts because its document is not shown
+//!    before it; a slice of an outline does not.
 //!
 //! A handle does one request at a time, so the pages behind the one it is at
 //! wait in its own queue. The first of them that has a place in the order of
@@ -93,8 +95,8 @@ struct Places {
     idle: Vec<(u64, Running)>,
     /// One at most for a seat.
     waiting: Vec<Waiter>,
-    /// The seats whose worker is being ended for a page that waits, until its
-    /// place is given back.
+    /// The seats whose worker is being ended for a page or an open that waits,
+    /// until its place is given back.
     ending: Vec<u64>,
     /// The number of the next seat, and of the next to wait.
     next: u64,
@@ -416,18 +418,18 @@ impl Seat {
     }
 
     /// Whether this seat's worker, at work on a page that was stopped, is to be
-    /// ended for a page that is wanted and waits: no other place is free or
-    /// about to be. The caller then ends it, which is counted from now on, so
-    /// that no more workers end than pages wait.
+    /// ended for a page that is wanted, or an open, that waits: no other place
+    /// is free or about to be. The caller then ends it, which is counted from
+    /// now on, so that no more workers end than pages and opens wait.
     pub(super) fn gives_way(&self) -> bool {
         let mut places = lock(&self.places);
         let number = self.owner.number;
         if places.ending.contains(&number) {
             return true;
         }
-        let page = |waiter: &&Waiter| matches!(waiter.rank, Rank::Page(_));
-        let pages = places.waiting.iter().filter(page).count();
-        let gives = !places.any() && pages > places.ending.len();
+        let counts = |waiter: &&Waiter| matches!(waiter.rank, Rank::Page(_) | Rank::Open(_));
+        let waiting = places.waiting.iter().filter(counts).count();
+        let gives = !places.any() && waiting > places.ending.len();
         if gives {
             places.ending.push(number);
         }
