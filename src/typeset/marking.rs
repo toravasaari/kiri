@@ -284,12 +284,12 @@ impl Marking {
     /// The lines that go below `code`, a whole code block, about the
     /// characters marked in it: at most one of each kind, and none when the
     /// characters are kept.
-    pub fn notices(self, code: &str, starts_file: bool) -> Vec<String> {
+    pub fn notices(self, code: &str, whole_file: bool) -> Vec<String> {
         if self.hidden_characters == HiddenCharacters::Keep || code.is_ascii() {
             return Vec::new();
         }
         let lines = (code.lines().enumerate()).map(|(index, line)| {
-            let marks = hidden::marks(line, Place::Code, starts_file && index == 0);
+            let marks = hidden::marks(line, Place::Code, starts_file(whole_file, 0, index));
             (index + 1, marks)
         });
         hidden::notices(lines)
@@ -343,6 +343,13 @@ impl Marking {
             })
             .collect()
     }
+}
+
+/// Whether line `line` of the part of a code block that starts `offset` bytes
+/// into it is the first line of a file, which a byte order mark may start:
+/// `whole_file` says that the block is a file's whole text.
+pub fn starts_file(whole_file: bool, offset: usize, line: usize) -> bool {
+    whole_file && offset == 0 && line == 0
 }
 
 /// The text of `pieces` put together, as [`Marking::apply`] reads it.

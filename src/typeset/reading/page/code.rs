@@ -9,6 +9,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::typeset::layout::highlight;
 use crate::typeset::layout::{code_rows, columns, shown_line};
+use crate::typeset::marking::starts_file;
 use crate::typeset::model::Block;
 use crate::typeset::reading::inlines::push_run;
 use crate::typeset::reading::marking::Ground;
@@ -442,8 +443,8 @@ impl Flow<'_> {
                     ..run
                 })
                 .collect();
-            let starts_file = source.whole_file && offset == 0 && index == 0;
-            let line = (self.look.hidden).code(line, ground, starts_file);
+            let of_file = starts_file(source.whole_file, offset, index);
+            let line = (self.look.hidden).code(line, ground, of_file);
             written += line.iter().map(|run| run.text.len()).sum::<usize>();
             carried = line.iter().any(|run| !run.from.is_empty());
             for run in line.into_iter().filter(|run| !run.text.is_empty()) {
@@ -537,11 +538,11 @@ impl Flow<'_> {
         let marking = self.look.hidden.marking;
         let widest = (source.code.split('\n').enumerate())
             .map(|(index, line)| {
-                let starts_file = source.whole_file && index == 0;
-                match marking.filter(|marking| marking.changes_code(line, starts_file)) {
+                let of_file = starts_file(source.whole_file, 0, index);
+                match marking.filter(|marking| marking.changes_code(line, of_file)) {
                     Some(marking) => {
                         let line = line.strip_suffix('\r').unwrap_or(line);
-                        upper_columns(&marking.code_text(&shown_line(line), starts_file))
+                        upper_columns(&marking.code_text(&shown_line(line), of_file))
                     }
                     None => upper_columns(line),
                 }

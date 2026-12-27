@@ -1,6 +1,7 @@
 //! Code blocks and the colours code takes from its highlighting theme.
 
 use crate::typeset::controls::{Special, shown_char};
+use crate::typeset::marking::starts_file;
 use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::block::BlockId;
@@ -148,7 +149,7 @@ impl Layout<'_> {
         width: usize,
     ) -> Vec<Line> {
         let rows = code_rows(code, run.text, offset);
-        let starts_file = |row: usize| run.whole_file && offset == 0 && row == 0;
+        let of_file = |row: usize| starts_file(run.whole_file, offset, row);
         let Some(highlighter) = &mut run.highlighter else {
             let indent = if run.padding {
                 " ".repeat(self.look.cells.plain_code_indent)
@@ -159,7 +160,7 @@ impl Layout<'_> {
                 .flat_map(|(index, row)| {
                     let max = width.saturating_sub(indent.len()).max(1);
                     let spans = vec![row.span(Style::default())];
-                    let spans = self.marked_code(spans, starts_file(index));
+                    let spans = self.marked_code(spans, of_file(index));
                     let chunks = wrap::split(&spans, max);
                     let lines = chunks.into_iter().map(|mut spans| {
                         spans.insert(0, Span::new(&indent, Style::default()));
@@ -217,7 +218,7 @@ impl Layout<'_> {
         for (index, (source_line, row)) in highlighted.into_iter().zip(&rows).enumerate() {
             let source_line = row.give(source_line);
             let with_background = on_background(source_line, background);
-            let marked = self.marked_code(with_background, starts_file(index));
+            let marked = self.marked_code(with_background, of_file(index));
             let chunks = wrap::split(&marked, inner.max(1));
             lines.extend(with_place(chunks.into_iter().map(padded).collect(), row));
         }
