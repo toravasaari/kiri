@@ -75,6 +75,11 @@ impl Work for Fake {
             _ => Err("no more".into()),
         }
     }
+
+    fn text(&mut self, pages: Range<usize>) -> Result<Vec<Option<PageText>>, String> {
+        self.log.borrow_mut().push(format!("text {pages:?}"));
+        Ok(pages.map(|_| None).collect())
+    }
 }
 
 /// Answers written: each flush logs one.
@@ -147,6 +152,7 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
         let expect = match bytes {
             _ if bytes.starts_with(b"PAGES") => Expect::Pages,
             _ if bytes.starts_with(b"OUTLINE") => Expect::Outline,
+            _ if bytes.starts_with(b"TEXT") => Expect::Text { most: 1000 },
             _ => Expect::Page {
                 width,
                 tallest: 100_000,
@@ -217,6 +223,28 @@ fn a_slice_of_the_outline_is_read_from_the_entry_asked_for() {
     assert!(log.contains(&"outline 1 500".into()), "{log:?}");
     // With no document there is no outline to read.
     let (_, answers, log) = served(b"outline 0 200\n");
+    assert_eq!(error(&answers[0]), "no document is open");
+    assert_eq!(log, ["limit", "answer"]);
+}
+
+#[test]
+fn the_texts_of_the_pages_there_are_are_read_from_the_one_asked_for() {
+    let mut requests = open("a.pdf");
+    requests.extend_from_slice(b"text 1 1\ntext 2 1000\ntext 3 1\n");
+    let (ended, answers, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        answers[1..3],
+        [Answer::Text(vec![None]), Answer::Text(vec![None])]
+    );
+    let said = "there is no page 3: the document has 2 pages";
+    assert_eq!(error(&answers[3]), said);
+    let asked: Vec<_> = log
+        .iter()
+        .filter(|event| event.starts_with("text"))
+        .collect();
+    assert_eq!(asked, ["text 0..1", "text 1..2"]);
+    let (_, answers, log) = served(b"text 1 1\n");
     assert_eq!(error(&answers[0]), "no document is open");
     assert_eq!(log, ["limit", "answer"]);
 }

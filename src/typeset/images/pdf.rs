@@ -173,10 +173,6 @@ impl Pdf {
     /// as [`Pdf::draw`] draws it each character is. A page whose box
     /// [`Pdf::size`] refuses has none. There must be such a page. hayro may
     /// panic.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the worker is to send it to the pager")
-    )]
     pub(crate) fn text(&self, index: usize) -> PageText {
         let page = &self.pdf.pages()[index];
         match page_size(page, index) {

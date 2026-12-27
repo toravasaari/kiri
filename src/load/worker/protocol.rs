@@ -11,6 +11,7 @@
 //! open bytes 52340\n%PDF-1.7…
 //! page 3 1200\n
 //! outline 0 200\n
+//! text 12 1000\n
 //! ```
 //!
 //! An answer is a header line, `KIND LENGTH WORD…`, and then `LENGTH`
@@ -54,13 +55,23 @@
 //! 2 open - An entry with no page
 //! ```
 //!
+//! `TEXT` answers a request for the text of pages: those from the one numbered
+//! as the request says, from 1, as many as the worker read in [`TEXT_SLICE`]
+//! and at least one, but no more than the request says. `TEXT LENGTH COUNT` is
+//! followed by the pages, one after another. A page is a line, `BYTES LINES`,
+//! and then the bytes of its text, how far each character of it starts from
+//! the left, and the top and the bottom of each of its lines, as
+//! [`PageText`] has them, each a number of 4 bytes, the least significant
+//! first. A page whose text could not be read is the line `-` alone.
+//!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
 //! taller than it allows, or a length that is not the pixels' is refused. The
 //! links that come are checked again as they are read: their numbers and
 //! lengths against the limits of [`page_links`](crate::typeset::images::page_links),
 //! and their addresses against that rule. So are the entries of an outline,
-//! against [`bookmarks`](crate::typeset::images::bookmarks).
+//! against [`bookmarks`](crate::typeset::images::bookmarks), and the texts of
+//! pages ([`PageText::holds`]).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -81,12 +92,13 @@ use crate::typeset::images::page_links::{
     LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece, WIDEST_FRAME,
     takes_address,
 };
+use crate::typeset::images::page_text::{MOST_TEXT, PageText};
 
 /// The number of this protocol, the worker's first argument: a worker that
 /// uses another number refuses to start. It changes when a request or an answer
 /// that a worker or a pager knows changes, not when a kind is added that
 /// the other side may skip.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// The error a worker answers a page with when the file is no longer the
 /// one it opened, which the pager tells as a file that changed.
@@ -122,6 +134,27 @@ const LONGEST_ENTRY: usize = LONGEST_TITLE * 4 + 32;
 /// is refused from its header, before its sizes come.
 pub const CEILING: usize = 100000;
 
+/// How long the worker reads the texts of pages for one answer, about: a page
+/// begun is read to its end. A page that the view wants waits this long at most
+/// behind an ordinary one, and some 60 pages are read in it.
+pub const TEXT_SLICE: Duration = Duration::from_millis(50);
+
+/// The most pages whose text one answer may bring, far more than are read in
+/// [`TEXT_SLICE`].
+pub const MOST_TEXTS: usize = 1000;
+
+/// The bytes of the texts and places of an answer ([`PageText::bytes`]) after
+/// which the worker reads no more pages for it. At 12 kB for a page it is met
+/// only by pages that a file made large.
+pub const TEXTS_BYTES: usize = 4_000_000;
+
+/// The most bytes of a page's text and places: 4 for a character and 4 for its
+/// place, and 8 for a line, of at least a character.
+const LONGEST_TEXT: usize = MOST_TEXT * 16;
+
+/// The longest line before a page's text, its newline included.
+const LONGEST_TEXT_LINE: usize = 32;
+
 /// The kinds of answer this kiri knows.
 const PAGES: &str = "PAGES";
 const RGBA: &str = "RGBA";
@@ -130,6 +163,7 @@ const FILE: &str = "FILE";
 const NOTE: &str = "NOTE";
 const LINKS: &str = "LINKS";
 const OUTLINE: &str = "OUTLINE";
+const TEXT: &str = "TEXT";
 
 /// Whether an outline goes on after the entries of an answer.
 const MORE: &str = "more";
@@ -151,6 +185,10 @@ pub enum Request {
     /// most `most`, in whole milliseconds; answered with
     /// [`Answer::Outline`].
     Outline { from: usize, most: Duration },
+    /// Reads the texts of the pages from `from`, the first being 1, of at
+    /// most `most` of them, which is 1 to [`MOST_TEXTS`]; answered with
+    /// [`Answer::Text`].
+    Text { from: usize, most: usize },
 }
 
 /// Where the document of an open is.
@@ -176,6 +214,9 @@ pub enum Answer {
     Page(Drawn),
     /// A slice of the outline.
     Outline(Bookmarks),
+    /// The texts of pages, one after the other from the one asked for: `None`
+    /// for a page whose text could not be read.
+    Text(Vec<Option<PageText>>),
     /// Why the request could not be done, as one line of text.
     Error(String),
 }
@@ -250,6 +291,8 @@ pub enum Expect {
     Page { width: u32, tallest: u32 },
     /// A slice of the outline.
     Outline,
+    /// The texts of 1 to `most` pages.
+    Text { most: usize },
 }
 
 impl Request {
@@ -267,6 +310,7 @@ impl Request {
             Request::Outline { from, most } => {
                 format!("outline {from} {}\n", most.as_millis()).into_bytes()
             }
+            Request::Text { from, most } => format!("text {from} {most}\n").into_bytes(),
         }
     }
 
@@ -280,6 +324,7 @@ impl Request {
                 tallest,
             },
             Request::Outline { .. } => Expect::Outline,
+            Request::Text { most, .. } => Expect::Text { most: *most },
         }
     }
 }
@@ -365,6 +410,14 @@ pub fn read_request(
             }),
             _ => Err(unknown()),
         },
+        ["text", from, most] => {
+            let from = positive(from).and_then(|from| usize::try_from(from).ok());
+            let most = number(most).filter(|most| (1..=MOST_TEXTS).contains(most));
+            match (from, most) {
+                (Some(from), Some(most)) => Ok(Request::Text { from, most }),
+                _ => Err(unknown()),
+            }
+        }
         _ => Err(unknown()),
     }
 }
@@ -415,6 +468,14 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
             writeln!(to, "{OUTLINE} {} {} {rest}", body.len(), entries.len())?;
             to.write_all(body.as_bytes())?;
         }
+        Answer::Text(pages) => {
+            let mut body = Vec::new();
+            for page in pages {
+                write_text(&mut body, page.as_ref())?;
+            }
+            writeln!(to, "{TEXT} {} {}", body.len(), pages.len())?;
+            to.write_all(&body)?;
+        }
         Answer::Error(text) => {
             let text = one_line(text);
             writeln!(to, "{ERROR} {}", text.len())?;
@@ -452,6 +513,19 @@ fn entry_line(entry: &Given) -> String {
         .page
         .map_or("-".to_owned(), |page| (page + 1).to_string());
     format!("{} {fold} {page} {}\n", entry.level, entry.text)
+}
+
+/// Writes the text of a page, `page`, to the body of an answer.
+fn write_text(body: &mut Vec<u8>, page: Option<&PageText>) -> io::Result<()> {
+    let Some(PageText { text, edges, lines }) = page else {
+        return body.write_all(b"-\n");
+    };
+    writeln!(body, "{} {}", text.len(), lines.len())?;
+    body.extend_from_slice(text.as_bytes());
+    let sides = lines.iter().flat_map(|&(top, bottom)| [top, bottom]);
+    let numbers = edges.iter().copied().chain(sides);
+    body.extend(numbers.flat_map(f32::to_le_bytes));
+    Ok(())
 }
 
 /// How many bytes at the start of `heard` the first answer is, once it is
@@ -508,6 +582,7 @@ pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, Stri
             entries: lines(body()?, count, "an entry of an outline", entry)?,
             more,
         }),
+        Kind::Text { count } => Answer::Text(texts(body()?, count)?),
         Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body()?))),
         Kind::Unknown => {
             body()?;
@@ -669,6 +744,53 @@ fn entry(line: &str) -> Option<Given> {
     })
 }
 
+/// The texts of `count` pages that `body` is.
+fn texts(mut body: &[u8], count: usize) -> Result<Vec<Option<PageText>>, String> {
+    let pages: Option<Vec<_>> = (0..count).map(|_| page_text(&mut body)).collect();
+    pages
+        .filter(|_| body.is_empty())
+        .ok_or_else(|| format!("not the text of {count} pages"))
+}
+
+/// The next page's text in `body`, which is then what comes after it; the
+/// inner `None` for a page whose text could not be read. `None` when it is not
+/// the text of a page.
+fn page_text(body: &mut &[u8]) -> Option<Option<PageText>> {
+    let line = body
+        .iter()
+        .take(LONGEST_TEXT_LINE)
+        .position(|&b| b == b'\n')?;
+    let line = std::str::from_utf8(taken(body, line + 1)?).ok()?;
+    let line = line.strip_suffix('\n')?;
+    if line == "-" {
+        return Some(None);
+    }
+    let (bytes, lines) = line.split_once(' ')?;
+    let text = std::str::from_utf8(taken(body, number(bytes)?)?).ok()?;
+    let edges = taken(body, text.chars().count().checked_mul(4)?)?;
+    let sides = taken(body, number::<usize>(lines)?.checked_mul(8)?)?;
+    let (edges, _) = edges.as_chunks::<4>();
+    let (sides, _) = sides.as_chunks::<8>();
+    let side = |[a, b, c, d, e, f, g, h]: [u8; 8]| {
+        let (top, bottom) = ([a, b, c, d], [e, f, g, h]);
+        (f32::from_le_bytes(top), f32::from_le_bytes(bottom))
+    };
+    let page = PageText {
+        text: text.to_owned(),
+        edges: edges.iter().copied().map(f32::from_le_bytes).collect(),
+        lines: sides.iter().copied().map(side).collect(),
+    };
+    page.holds().then_some(Some(page))
+}
+
+/// The first `count` bytes of `body`, which is then the rest; `None` when it
+/// has fewer.
+fn taken<'a>(body: &mut &'a [u8], count: usize) -> Option<&'a [u8]> {
+    let (first, rest) = body.split_at_checked(count)?;
+    *body = rest;
+    Some(first)
+}
+
 /// Why an answer `kind`, which comes before one of `follows`, is refused
 /// when it does not.
 fn unfollowed(kind: &str, follows: &[&str]) -> String {
@@ -739,6 +861,10 @@ enum Kind {
     Outline {
         count: usize,
         more: bool,
+    },
+    /// The texts of pages.
+    Text {
+        count: usize,
     },
     Unknown,
 }
@@ -822,17 +948,7 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
         }
         (NOTE, Expect::Page { .. }) => {
             longest(0)?;
-            let mut missing = BTreeSet::new();
-            for word in words {
-                let region = (Region::ALL.into_iter()).find(|region| region.word() == *word);
-                if !missing.insert(region.ok_or_else(wrong)?) {
-                    return Err(wrong());
-                }
-            }
-            match missing.is_empty() {
-                true => Err(wrong()),
-                false => Ok(Kind::Note(missing)),
-            }
+            regions(words).map(Kind::Note).ok_or_else(wrong)
         }
         (LINKS, Expect::Page { .. }) => {
             let [count] = words else { return Err(wrong()) };
@@ -846,17 +962,38 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
             longest(count * LONGEST_ENTRY)?;
             Ok(Kind::Outline { count, more })
         }
-        (PAGES | RGBA | FILE | NOTE | LINKS | OUTLINE, _) => Err(format!(
+        (TEXT, Expect::Text { most }) => {
+            let [count] = words else { return Err(wrong()) };
+            let count = number(count).filter(|count| (1..=most).contains(count));
+            let count: usize = count.ok_or_else(wrong)?;
+            // The last page may begin just under the bytes of an answer.
+            longest(TEXTS_BYTES + LONGEST_TEXT + count * LONGEST_TEXT_LINE)?;
+            Ok(Kind::Text { count })
+        }
+        (PAGES | RGBA | FILE | NOTE | LINKS | OUTLINE | TEXT, _) => Err(format!(
             "an answer {} to {}",
             header.kind,
             match expect {
                 Expect::Pages => "an open",
                 Expect::Page { .. } => "a page",
                 Expect::Outline => "an outline",
+                Expect::Text { .. } => "a text",
             }
         )),
         _ => Ok(Kind::Unknown),
     }
+}
+
+/// The regions that the `words` of a header are, each once, and at least one.
+fn regions(words: &[&str]) -> Option<BTreeSet<Region>> {
+    let mut regions = BTreeSet::new();
+    for word in words {
+        let region = (Region::ALL.into_iter()).find(|region| region.word() == *word)?;
+        if !regions.insert(region) {
+            return None;
+        }
+    }
+    (!regions.is_empty()).then_some(regions)
 }
 
 /// The identity of the file that the `words` of a header are: its device,

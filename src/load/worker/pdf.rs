@@ -1,6 +1,6 @@
 //! The worker's work on a PDF: the document opened from its file, mapped
 //! into memory, or from the bytes of an open, and its pages drawn, with
-//! their links.
+//! their links, and their texts read.
 //!
 //! The drawing is `typeset::images::pdf`'s, by hayro; this file opens and
 //! maps the file. It is built with the feature `pdf`; a kiri built without
@@ -9,16 +9,20 @@
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::fs::File;
+use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
+use super::protocol::{
+    CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source, TEXT_SLICE, TEXTS_BYTES,
+};
 use super::serve::{Opened, Work};
 use crate::typeset::fonts::{Fonts, Region};
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::page_links::PageLink;
+use crate::typeset::images::page_text::PageText;
 use crate::typeset::images::pdf::{A4, Pdf};
 
 /// The work of a worker that draws PDF pages: the document open, if one is.
@@ -105,6 +109,34 @@ impl Work for Drawing {
         self.unchanged()?;
         Ok(bookmarks)
     }
+
+    fn text(&mut self, pages: Range<usize>) -> Result<Vec<Option<PageText>>, String> {
+        let pdf = self.pdf.as_ref().ok_or("no document is open")?;
+        let texts = texts(pages, Instant::now() + TEXT_SLICE, |index| pdf.text(index));
+        self.unchanged()?;
+        Ok(texts)
+    }
+}
+
+/// The texts that `read` gives of `pages`, until `until` or the bytes of an
+/// answer are passed, but at least that of the first. A panic of hayro loses
+/// the text of its page alone.
+fn texts(
+    pages: Range<usize>,
+    until: Instant,
+    read: impl Fn(usize) -> PageText,
+) -> Vec<Option<PageText>> {
+    let mut texts = Vec::new();
+    let mut bytes = 0;
+    for index in pages {
+        let text = caught(|| read(index)).ok();
+        bytes += text.as_ref().map_or(0, PageText::bytes);
+        texts.push(text);
+        if bytes >= TEXTS_BYTES || Instant::now() >= until {
+            break;
+        }
+    }
+    texts
 }
 
 /// The entries that `read` gives. A panic of hayro ends the outline there:

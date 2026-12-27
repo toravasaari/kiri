@@ -2,8 +2,8 @@
 //! on the page, so that a part of the text can be boxed.
 //!
 //! The types are apart from `pdf.rs`, which reads them from a file and is
-//! built only with the feature `pdf`: the worker's protocol is to carry them
-//! in both builds. The limits of a page's text are here too, for both sides
+//! built only with the feature `pdf`: the worker's protocol carries them in
+//! both builds. The limits of a page's text are here too, for both sides
 //! of that protocol.
 
 use std::ops::Range;
@@ -35,6 +35,39 @@ pub struct PageText {
 }
 
 impl PageText {
+    /// Whether it is as its fields say, within [`MOST_TEXT`], so that the
+    /// boxes of any part of it can be had: a text that came from a worker may
+    /// be anything. No line has a control character.
+    pub fn holds(&self) -> bool {
+        let PageText { text, edges, lines } = self;
+        let place = |at: f32| at.is_finite() && at >= 0.0;
+        let across = |line: &[f32]| line.iter().all(|&at| place(at)) && line.is_sorted();
+        let mut characters = 0;
+        let mut found = 0;
+        for line in text.split_inclusive('\n') {
+            let Some(line) = line.strip_suffix('\n') else {
+                return false;
+            };
+            let first = characters;
+            characters += line.chars().count() + 1;
+            found += 1;
+            let edges = edges.get(first..characters);
+            if line.chars().any(char::is_control) || !edges.is_some_and(across) {
+                return false;
+            }
+        }
+        let down = |&(top, bottom): &(f32, f32)| place(top) && place(bottom) && top <= bottom;
+        characters <= MOST_TEXT
+            && edges.len() == characters
+            && lines.len() == found
+            && lines.iter().all(down)
+    }
+
+    /// The bytes that its text and its places take.
+    pub fn bytes(&self) -> usize {
+        self.text.len() + size_of_val(&self.edges[..]) + size_of_val(&self.lines[..])
+    }
+
     /// The boxes of the parts of the text asked for.
     pub fn boxes(&self) -> Boxes<'_> {
         let mut starts = Vec::new();

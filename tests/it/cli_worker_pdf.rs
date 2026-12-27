@@ -17,6 +17,7 @@ use kiri::load::worker::protocol::{
     Answer, Drawn, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
 use kiri::typeset::images::bookmarks::Bookmarks;
+use kiri::typeset::images::page_text::PageText;
 
 use crate::cli_worker::{LONG, living, protocol_word, worker};
 use crate::common::{Scratch, fixtures};
@@ -356,6 +357,51 @@ fn an_outline_of_a_file_that_changed_is_an_error() {
     std::io::Write::write_all(&mut &file, b"\n").unwrap();
     let most = Duration::from_millis(200);
     let asked = ask(&mut worker, &Request::Outline { from: 0, most }, 1, LONG).unwrap();
+    assert_eq!(asked, Answer::Error("the file changed".into()));
+}
+
+/// The texts of at most `most` pages of `path` from page `from`, read by
+/// `worker`, which has it open.
+fn texts(worker: &mut Living, from: usize, most: usize) -> Vec<Option<PageText>> {
+    match ask(worker, &Request::Text { from, most }, 1, LONG).unwrap() {
+        Answer::Text(texts) => texts,
+        answer => panic!("not a text: {answer:?}"),
+    }
+}
+
+#[test]
+fn the_worker_reads_the_texts_of_a_document_a_slice_at_a_time() {
+    let dir = Scratch::new("worker-pdf-text");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    let Answer::Pages { sizes, .. } = opened(&mut worker, &example("S11a-pdf.pdf")) else {
+        panic!("no pages");
+    };
+    let mut read = Vec::new();
+    while read.len() < sizes.len() {
+        read.extend(texts(&mut worker, read.len() + 1, 1000));
+    }
+    assert_eq!(read.len(), sizes.len());
+    assert_eq!(texts(&mut worker, 1, 1), read[..1]);
+    let first = read[0].as_ref().unwrap();
+    assert!(first.text.contains("PDF"), "{:?}", first.text);
+    let past = Request::Text {
+        from: sizes.len() + 1,
+        most: 1,
+    };
+    let answer = ask(&mut worker, &past, 1, LONG).unwrap();
+    assert!(matches!(answer, Answer::Error(_)), "{answer:?}");
+}
+
+#[test]
+fn a_text_of_a_file_that_changed_is_an_error() {
+    let dir = Scratch::new("worker-pdf-text-changed");
+    let path = dir.join("changed.pdf");
+    std::fs::copy(pdf("one-page.pdf"), &path).unwrap();
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &path);
+    let file = std::fs::File::options().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut &file, b"\n").unwrap();
+    let asked = ask(&mut worker, &Request::Text { from: 1, most: 1 }, 1, LONG).unwrap();
     assert_eq!(asked, Answer::Error("the file changed".into()));
 }
 

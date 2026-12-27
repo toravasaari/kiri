@@ -93,3 +93,89 @@ fn parts_asked_for_from_last_to_first_take_no_walk_of_the_text_each() {
         "{took:?}"
     );
 }
+
+#[test]
+fn a_text_that_is_not_as_its_fields_say_does_not_hold() {
+    let good = page(&["one", "two"]);
+    assert!(good.holds());
+    assert!(PageText::default().holds());
+    let changed = |change: &dyn Fn(&mut PageText)| {
+        let mut page = good.clone();
+        change(&mut page);
+        page
+    };
+    let cases = [
+        ("an edge missing", changed(&|page| page.edges.truncate(7))),
+        ("an edge too many", changed(&|page| page.edges.push(200.0))),
+        ("a line missing", changed(&|page| page.lines.truncate(1))),
+        (
+            "a line too many",
+            changed(&|page| page.lines.push((1.0, 2.0))),
+        ),
+        (
+            "no break at the end",
+            changed(&|page| {
+                page.text.pop();
+                page.edges.pop();
+                page.lines.pop();
+            }),
+        ),
+        (
+            "an edge that goes back",
+            changed(&|page| page.edges[2] = 1.0),
+        ),
+        (
+            "an edge of no number",
+            changed(&|page| page.edges[0] = f32::NAN),
+        ),
+        (
+            "an edge without end",
+            changed(&|page| page.edges[3] = f32::INFINITY),
+        ),
+        (
+            "an edge off the page",
+            changed(&|page| page.edges[0] = -1.0),
+        ),
+        (
+            "a line upside down",
+            changed(&|page| page.lines[0] = (9.0, 8.0)),
+        ),
+        (
+            "a line of no number",
+            changed(&|page| page.lines[1].0 = f32::NAN),
+        ),
+        (
+            "a line off the page",
+            changed(&|page| page.lines[0].0 = -1.0),
+        ),
+        (
+            "an escape sequence",
+            changed(&|page| page.text.replace_range(0..1, "\x1b")),
+        ),
+        (
+            "a control character of two bytes",
+            changed(&|page| page.text.replace_range(0..1, "\u{9b}")),
+        ),
+    ];
+    for (what, page) in cases {
+        assert!(!page.holds(), "{what}");
+    }
+    // A new line starts anywhere.
+    assert!(changed(&|page| page.edges[4] = 0.0).holds());
+}
+
+#[test]
+fn a_text_longer_than_a_page_may_have_does_not_hold() {
+    let long = |characters: usize| PageText {
+        text: "a".repeat(characters - 1) + "\n",
+        edges: vec![0.0; characters],
+        lines: vec![(0.0, 1.0)],
+    };
+    assert!(long(MOST_TEXT).holds());
+    assert!(!long(MOST_TEXT + 1).holds());
+}
+
+#[test]
+fn the_bytes_of_a_text_are_those_of_its_characters_and_places() {
+    assert_eq!(page(&["é"]).bytes(), 3 + 2 * 4 + 8);
+}

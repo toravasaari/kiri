@@ -708,7 +708,7 @@ impl Shared {
                 Err(Failed::answered(line))
             }
             // The answer is refused as soon as its header is in.
-            Answer::Pages { .. } | Answer::Page(_) => {
+            Answer::Pages { .. } | Answer::Page(_) | Answer::Text(_) => {
                 let why = "no outline in answer to an outline".into();
                 Err(failure(How::Refused(why)).into())
             }
@@ -769,7 +769,7 @@ impl Shared {
                     return Err(Failed::answered(line));
                 }
                 // The answer is refused as soon as its header is in.
-                Ok((_, Answer::Pages { .. } | Answer::Outline(_))) => {
+                Ok((_, Answer::Pages { .. } | Answer::Outline(_) | Answer::Text(_))) => {
                     return Err(failure(How::Refused("no page in answer to a page".into())).into());
                 }
                 // Once more, in a new worker, whose failure is final, when
@@ -877,7 +877,7 @@ impl Shared {
                 Ok(running)
             }
             Answer::Error(line) => Err(failure(How::Answered(line))),
-            Answer::Page(_) | Answer::Outline(_) => Err(failure(How::Refused(
+            Answer::Page(_) | Answer::Outline(_) | Answer::Text(_) => Err(failure(How::Refused(
                 "no pages in answer to an open".into(),
             ))),
         }

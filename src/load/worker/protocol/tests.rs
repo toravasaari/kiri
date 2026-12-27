@@ -750,3 +750,140 @@ fn a_request_for_the_outline_reads_back() {
         assert!(read(line.as_bytes()).is_err(), "{line}");
     }
 }
+
+/// The text of a page of the line `line`, each character 6 points wide.
+fn page_of_text(line: &str) -> PageText {
+    let text = format!("{line}\n");
+    PageText {
+        edges: (0..text.chars().count()).map(|n| 6.5 * n as f32).collect(),
+        lines: vec![(10.0, 20.25)],
+        text,
+    }
+}
+
+const TEXTS: Expect = Expect::Text { most: 3 };
+
+#[test]
+fn the_texts_of_pages_go_round() {
+    let pages = vec![Some(page_of_text("é")), None, Some(PageText::default())];
+    let answer = Answer::Text(pages);
+    let bytes = written(&answer);
+    let mut expected = b"TEXT 29 3\n3 1\n\xc3\xa9\n".to_vec();
+    for number in [0.0_f32, 6.5, 10.0, 20.25] {
+        expected.extend(number.to_le_bytes());
+    }
+    expected.extend(b"-\n0 0\n");
+    assert_eq!(bytes, expected);
+    assert_eq!(read(&bytes, TEXTS), Ok((Some(answer), bytes.len())));
+    for end in 0..bytes.len() {
+        assert_eq!(complete(&bytes[..end], TEXTS), Ok(None), "{end}");
+    }
+}
+
+#[test]
+fn the_text_of_a_page_that_is_not_one_is_refused() {
+    let is_refused = |body: &[u8], count: usize| {
+        let mut heard = format!("TEXT {} {count}\n", body.len()).into_bytes();
+        heard.extend_from_slice(body);
+        read(&heard, TEXTS).is_err()
+    };
+    let places =
+        |numbers: &[f32]| -> Vec<u8> { numbers.iter().flat_map(|n| n.to_le_bytes()).collect() };
+    let good = [&b"2 1\na\n"[..], &places(&[1.0, 2.0, 3.0, 4.0])].concat();
+    assert!(!is_refused(&good, 1));
+    let cases: [(&str, Vec<u8>, usize); 14] = [
+        ("one page for two", good.clone(), 2),
+        ("two pages for one", [&good[..], b"-\n"].concat(), 1),
+        ("cut short", good[..good.len() - 1].to_vec(), 1),
+        ("one byte more", [&good[..], b"x"].concat(), 1),
+        ("no line", b"2 1".to_vec(), 1),
+        ("no lines told", b"0\n".to_vec(), 1),
+        ("a third word", b"0 0 0\n".to_vec(), 1),
+        ("a space after a page not read", b"- \n".to_vec(), 1),
+        ("a sign", b"+0 0\n".to_vec(), 1),
+        (
+            "more than there is",
+            b"18446744073709551615 0\n".to_vec(),
+            1,
+        ),
+        (
+            "lines past counting",
+            b"0 18446744073709551615\n".to_vec(),
+            1,
+        ),
+        (
+            "a line longer than one",
+            [&b"0 "[..], &[b'0'; 40]].concat(),
+            1,
+        ),
+        (
+            "not text",
+            [&b"2 1\n\xff\n"[..], &places(&[1.0, 2.0, 3.0, 4.0])].concat(),
+            1,
+        ),
+        // As every text that does not hold (`PageText::holds`).
+        (
+            "an escape sequence",
+            [&b"2 1\n\x1b\n"[..], &places(&[1.0, 2.0, 3.0, 4.0])].concat(),
+            1,
+        ),
+    ];
+    for (what, body, count) in cases {
+        assert!(is_refused(&body, count), "{what}");
+    }
+}
+
+#[test]
+fn a_header_of_texts_that_claims_too_much_is_refused_before_its_body() {
+    for header in [
+        "TEXT 10 0\n",
+        "TEXT 10 4\n",
+        "TEXT 10\n",
+        "TEXT 10 1 more\n",
+        "TEXT 100000000 1\n",
+        "PAGES 0 0\n",
+        "OUTLINE 0 0 whole\n",
+        "RGBA 4 1 1\n",
+    ] {
+        assert!(refused(header.as_bytes(), TEXTS), "{header}");
+    }
+    assert!(refused(b"TEXT 2 1\n-\n", PAGE));
+    assert!(refused(b"TEXT 2 1\n-\n", Expect::Pages));
+    assert!(refused(b"TEXT 2 1\n-\n", Expect::Outline));
+}
+
+#[test]
+fn the_longest_answer_of_texts_that_the_worker_writes_is_taken() {
+    // A page just under the bytes of an answer, and then the largest page: of
+    // characters of 4 bytes, each on a line of its own.
+    let largest = PageText {
+        text: "𝄞\n".repeat(MOST_TEXT / 2),
+        edges: vec![1.0; MOST_TEXT],
+        lines: vec![(1.0, 2.0); MOST_TEXT / 2],
+    };
+    let mut pages = vec![Some(largest.clone()); TEXTS_BYTES / largest.bytes() + 1];
+    pages.push(Some(largest));
+    let expect = Expect::Text { most: pages.len() };
+    let bytes = written(&Answer::Text(pages));
+    assert!(read(&bytes, expect).is_ok());
+}
+
+#[test]
+fn a_request_for_texts_reads_back() {
+    let request = Request::Text { from: 12, most: 1 };
+    assert_eq!(request.to_bytes(), b"text 12 1\n");
+    let read = |line: &str| read_request(line.as_bytes(), &mut &b""[..], &mut |_| {});
+    assert_eq!(read("text 12 1"), Ok(request));
+    assert!(read(&format!("text 12 {MOST_TEXTS}")).is_ok());
+    let many = format!("text 12 {}", MOST_TEXTS + 1);
+    for line in [
+        "text 1",
+        "text 0 5",
+        "text 1 0",
+        "text 1 5 5",
+        "text -1 5",
+        &many,
+    ] {
+        assert!(read(line).is_err(), "{line}");
+    }
+}

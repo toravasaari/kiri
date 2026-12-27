@@ -339,10 +339,10 @@ RGBA 7680000 1200 1600
 <7,680,000 bytes>
 ```
 
-There are three requests: to open a document, to draw a page, and to read a
-slice of the outline, which is the document's bookmarks. The worker answers each
-with a result or with an error. It gets the next request only after its answer
-has been read. The pager refuses an answer of the wrong
+There are four requests: to open a document, to draw a page, to read a slice of
+the outline, which is the document's bookmarks, and to read the text of pages.
+The worker answers each with a result or with an error. It gets the next request
+only after its answer has been read. The pager refuses an answer of the wrong
 kind or a picture of the wrong size, and replaces control characters in error
 texts, so that a PDF cannot send commands to your terminal through them.
 
@@ -378,6 +378,14 @@ bookmarks at most, among several files in the whole list, 32 levels deep (deeper
 ones are left out), and cuts a title
 at 300 characters. A worker that takes over 3 seconds for a slice is ended, and
 the list then stays as far as it came.
+
+The text of pages is read a slice at a time too. For example, `text 12 1000` asks
+for the text of at most 1,000 pages from page 12 on, and the worker answers with
+as many as it reads in 50 ms, or 4 MB of them, but at least one. With the text
+comes the place of each character on its page. The pager refuses a text of more
+than 200,000 characters for a page, one with a control character in it, and one
+whose places do not fit its characters. A page that hayro cannot read is marked
+as such, and the pages after it are read.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
