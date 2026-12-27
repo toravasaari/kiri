@@ -72,8 +72,9 @@ pub enum Turned {
     },
     /// In reverse video, in the block's two colours, with a curly underline
     /// instead of any other. The line tells it apart from text that is in
-    /// reverse video anyway, such as `<mark>` without colours, and from the
-    /// straight line of a link and of `<ins>`.
+    /// reverse video anyway, such as `<mark>` without colours. Where the
+    /// curl shows, it also differs from the straight line of a link and of
+    /// `<ins>`.
     Reversed,
 }
 
