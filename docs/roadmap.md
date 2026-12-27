@@ -638,7 +638,7 @@ document from the start.
   setting applies to all of them.
 - In the pager the files are one stream, headers and all, so a search
   finds a term in any of them. The status line names the file at the top
-  of the view and its place among them, such as `b.md 2/3`, and `:n` and
+  of the view and its place among them, such as `b.md [2/3]`, and `:n` and
   `:p` move to the next and the previous file, as in `less`; Shift+PgDn
   and Shift+PgUp do the same. Some terminals keep those keys for their
   own scrollback: Ghostty binds
@@ -907,11 +907,11 @@ Needs 4.12.2.1.
 
 - The PDF's title, author, dates and other metadata are shown on request.
 
-##### 4.12.2.12 A PDF among several files
+##### 4.12.2.12 A PDF among several files (done)
 
 Needs 4.12.2.1 and 4.9.2.
 
-- A PDF opens with other files, where its place now has a message.
+- A PDF opens with other files, each PDF's pages at its place among them.
 
 #### 4.12.3 Several images
 
