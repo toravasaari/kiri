@@ -9,6 +9,7 @@ use crate::typeset::images::svg::{Svg, decode_svg};
 use crate::typeset::images::{ImageError, Source};
 use crate::typeset::marking::Marking;
 use crate::typeset::model::{Image, Inline};
+use std::ops::Range;
 
 /// How the headings of each level are drawn, resolved from the theme and
 /// the terminal by the renderer.
@@ -122,6 +123,17 @@ pub fn heading_words(content: &[Inline]) -> Vec<HeadingWord> {
     words
 }
 
+/// Adds `word` to `text`, the words of a heading put together, after a space
+/// unless it is glued to the one before; its bytes there.
+pub(crate) fn push_word(text: &mut String, word: &HeadingWord) -> Range<usize> {
+    if !text.is_empty() && !word.glued {
+        text.push(' ');
+    }
+    let start = text.len();
+    text.push_str(&word.text);
+    start..text.len()
+}
+
 /// Whether the heading of `words` has characters that `marking` marks or
 /// leaves out, or text that it highlights. An image of the words would draw
 /// all of them as they are, so such a heading is drawn as text.
@@ -132,13 +144,9 @@ pub(crate) fn has_marks(words: &[HeadingWord], marking: Option<Marking>) -> bool
     let mut text = String::new();
     let mut code = Vec::new();
     for word in words {
-        if !text.is_empty() && !word.glued {
-            text.push(' ');
-        }
-        let start = text.len();
-        text.push_str(&word.text);
+        let bytes = push_word(&mut text, word);
         if word.code.is_some() {
-            code.push(start..text.len());
+            code.push(bytes);
         }
     }
     marking.changes(&text, Place::Text { code: &code }, false)

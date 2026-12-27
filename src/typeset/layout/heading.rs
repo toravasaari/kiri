@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::{Context, Layout, embed};
 use crate::typeset::images::size::{self, Placement, Shows};
-use crate::typeset::images::{ImageKey, Source, has_marks, heading_words};
+use crate::typeset::images::{ImageKey, Source, has_marks, heading_words, push_word};
 use crate::typeset::inputs::Headings;
 use crate::typeset::model::Inline;
 use crate::typeset::size::TextSize;
@@ -271,10 +271,7 @@ impl Layout<'_> {
                 number.map(|number| Origin::whole(number as u32, doc.start as u32..doc.end as u32));
             let mut text = String::new();
             for word in &words[shown] {
-                if !text.is_empty() && !word.glued {
-                    text.push(' ');
-                }
-                text.push_str(&word.text);
+                push_word(&mut text, word);
             }
             for row in 0..size.rows {
                 let mut line = Line::image(Rc::clone(&placement), row);
