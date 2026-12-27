@@ -2,11 +2,15 @@
 //! would on a whole layout, whether or not the layout that follows it is
 //! whole.
 //!
+//! The rule: a jump that landed stays landed through relayouts until the
+//! reader moves.
+//!
 //! A property tries `:n`, `:p`, `G`, a search and a link, each followed by
-//! zooms, windows of other sizes and pages that come, in the read of the jump
-//! or right after it, in streams of Markdown and PDFs, in cell mode and in
-//! reading mode. The target of the jump is taken from the lines of the stream
-//! as the run left the window and the zoom, all laid out.
+//! zooms, windows of other sizes, pages that come and keys that do nothing, in
+//! the read of the jump, right after it or once it has landed, in streams of
+//! Markdown and PDFs, in cell mode and in reading mode. The target of the jump
+//! is taken from the lines of the stream as the run left the window and the
+//! zoom, all laid out.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -62,6 +66,10 @@ enum Change {
     Resize(u16, u16),
     /// The pictures of the pages that were asked for come.
     Arrive,
+    /// A key that neither moves the view nor ends the layout.
+    Idle,
+    /// Reads with no key, until the layout is whole and a jump has landed.
+    Wait,
 }
 
 impl Change {
@@ -70,7 +78,8 @@ impl Change {
             Self::Larger => b"z",
             Self::Smaller => b"Z",
             Self::Natural => b"V",
-            Self::Resize(..) | Self::Arrive => b"",
+            Self::Idle => b"x",
+            Self::Resize(..) | Self::Arrive | Self::Wait => b"",
         }
     }
 }
@@ -83,6 +92,9 @@ struct Case {
     first: usize,
     /// The paragraphs of the last file before the one that is gone to.
     before_target: usize,
+    /// The last file has only the target and a paragraph, so that a move to
+    /// it stops at the end, with lines of the file before at the top.
+    short: bool,
     reading: bool,
     /// A change in the read before the jump, whose layout is then new.
     before: Option<Change>,
@@ -103,10 +115,17 @@ impl Case {
                 .collect()
         };
         let first = format!("[go](z.md#deep)\n\n{}", paragraphs("a", 1, self.first));
+        // Only a move to a file: a search or a link to a word that is on the
+        // screen already would not move.
+        let short = self.short && matches!(self.jump, Jump::NextFile(_));
+        let (before, after) = match short {
+            true => (0, 1),
+            false => (self.before_target, AFTER),
+        };
         let last = format!(
             "{}<a id=\"deep\"></a>deepword\n\n{}",
-            paragraphs("z", 1, self.before_target),
-            paragraphs("z", self.before_target + 1, AFTER),
+            paragraphs("z", 1, before),
+            paragraphs("z", before + 1, after),
         );
         let middle = (self.middle.iter().zip(["b", "c", "d"])).map(|(shape, name)| match shape {
             Shape::Text(count) => words(name, *count),
@@ -191,6 +210,14 @@ fn script(case: &Case, count: usize, landed: Option<usize>) -> Script {
         if landed == Some(at) {
             script.read(&jump);
             settle(&mut script);
+        }
+        if matches!(change, Change::Wait) {
+            // The runs that settle before each event have waited already.
+            if landed.is_none() {
+                settle(&mut script);
+            }
+            zoomed = false;
+            continue;
         }
         if landed.is_some() || !together {
             script.read(b"");
@@ -319,6 +346,8 @@ fn change() -> impl Strategy<Value = Change> {
         1 => Just(Change::Natural),
         3 => (30u16..=130, 14u16..=40).prop_map(|(columns, rows)| Change::Resize(columns, rows)),
         1 => Just(Change::Arrive),
+        2 => Just(Change::Idle),
+        2 => Just(Change::Wait),
     ]
 }
 
@@ -337,16 +366,18 @@ fn case() -> impl Strategy<Value = Case> {
         prop::collection::vec(shape(), 0..=3),
         0usize..=60,
         30usize..=60,
+        prop::bool::weighted(0.3),
         any::<bool>(),
         prop::option::weighted(0.3, change()),
         jump(),
-        prop::collection::vec((change(), any::<bool>()), 0..=3),
+        prop::collection::vec((change(), any::<bool>()), 0..=4),
     )
         .prop_map(
-            |(middle, first, before_target, reading, before, jump, changes)| Case {
+            |(middle, first, before_target, short, reading, before, jump, changes)| Case {
                 middle,
                 first,
                 before_target,
+                short,
                 reading,
                 before,
                 jump,
@@ -364,6 +395,7 @@ fn stream_of_four(jump: Jump, changes: Vec<(Change, bool)>) -> Case {
         ],
         first: 54,
         before_target: 40,
+        short: false,
         reading: true,
         before: None,
         jump,
@@ -404,6 +436,19 @@ fn a_search_and_a_zoom_end_at_its_match() {
     assert_eq!(differs(&case), None);
 }
 
+#[test]
+fn next_file_stays_landed_through_a_resize_and_a_key_that_does_nothing() {
+    let changes = [Change::Wait, Change::Resize(60, 20), Change::Idle];
+    let case = Case {
+        short: true,
+        ..stream_of_four(
+            Jump::NextFile(3),
+            changes.map(|change| (change, false)).to_vec(),
+        )
+    };
+    assert_eq!(differs(&case), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
@@ -412,6 +457,25 @@ proptest! {
         let found = differs(&case);
         prop_assert!(found.is_none(), "(screen, rule, status): {:?}", found);
     }
+}
+
+#[test]
+fn the_entry_jumped_to_from_the_bar_stays_after_a_resize_and_a_key_that_does_nothing() {
+    let source: String = (0..400)
+        .map(|n| format!("## Section {n}\n\nParagraph {n}.\n\n"))
+        .collect::<String>()
+        .repeat(4);
+    let mut harness = Harness::new(&source, (100, 24)).reading(super::reading::reading());
+    harness.keys(b"t").keys(b"G").keys(b"\r");
+    assert!(harness.view().need().is_some(), "the jump waits");
+    harness.waited_out();
+    let reached = |harness: &mut Harness| {
+        let bar = &harness.state().document().bar;
+        bar.reached.map(|reached| reached.entry)
+    };
+    assert_eq!(reached(&mut harness), Some(1599), "the jump landed");
+    harness.resize(80, 16).keys(b"").keys(b"x");
+    assert_eq!(reached(&mut harness), Some(1599));
 }
 
 #[test]

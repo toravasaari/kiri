@@ -291,14 +291,9 @@ impl View {
         self.landed.take()
     }
 
-    /// Keeps `landed` as the landing of this view, which is a new view of
-    /// the lines the one with `landed` had.
-    pub(crate) fn carrying_landed(mut self, landed: Option<usize>) -> Self {
-        self.landed = landed;
-        self
-    }
-
-    /// The landing of the view, which a view of the same lines carries on.
+    /// The top the view took at a place it waited for, while no jump has
+    /// taken it: a new view of a new layout notes its own when the old one
+    /// was still on it.
     pub(crate) fn landed_mark(&self) -> Option<usize> {
         self.landed
     }

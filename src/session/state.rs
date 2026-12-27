@@ -500,9 +500,9 @@ impl State {
             .and_then(|(edition, held)| held.get(edition).cloned());
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
-        let mut view = View::at(heights.clone(), rows, old.top())
-            .covering(covers)
-            .carrying_landed(old.landed_mark());
+        // The landing that no key has taken yet, with the view still on it.
+        let landed = old.landed_mark() == Some(old.top());
+        let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
         view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
@@ -518,6 +518,11 @@ impl State {
                 true => land(&mut view, &need, seen),
                 false => view.carry(need),
             }
+        }
+        // A jump that landed stays landed until the reader moves, on whatever
+        // line this layout has put its top.
+        if landed && !view.waits_for_place() {
+            view.note_landed();
         }
         // The band of a place jumped to is scrolled to it once it has lines:
         // a whole layout does not go on to do it.
