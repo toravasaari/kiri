@@ -521,6 +521,7 @@ impl State {
                     let _ = reveal(&range, show, Seen { map, lines }, &mut view, bands);
                 }
             }
+            Some(Need::End) if whole => view.scroll(Motion::End),
             Some(need) => view.carry(need),
             None => {}
         }

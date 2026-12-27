@@ -251,6 +251,17 @@ fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
 }
 
 #[test]
+fn a_wait_for_the_end_goes_to_it_in_a_layout_that_is_whole_at_once() {
+    let mut harness = reading_harness(&sections(SECTIONS, ""));
+    harness.keys(b"G");
+    assert_eq!(harness.view().need(), Some(&Need::End), "the view waits");
+    // Without reading mode the layout is whole from its first frame.
+    harness.keys(b"M");
+    assert!(harness.laid().is_whole());
+    assert!(harness.view().at_end(), "{}", harness.view().top());
+}
+
+#[test]
 fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
