@@ -6,6 +6,7 @@ use crate::session::sidebar;
 use crate::session::sources::{Session, ViewId};
 use crate::typeset::contents::Given;
 use crate::typeset::driver::Content;
+use crate::typeset::images::bookmarks::MOST_ENTRIES;
 use crate::typeset::model::{Block, Document, File, PdfPage};
 
 /// `count` entries at the top of an outline, on the first page.

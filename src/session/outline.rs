@@ -17,7 +17,7 @@ use crate::session::edition::Edition;
 use crate::session::sidebar::{self, Visibility};
 use crate::session::state::{State, Told, Waiting};
 use crate::typeset::contents::Contents;
-use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
+use crate::typeset::images::bookmarks::Bookmarks;
 
 /// Told when the contents bar is asked for before any of the outline is read.
 pub(super) const READING: &str = "reading the contents…";
@@ -98,15 +98,8 @@ impl State {
             return;
         }
         match read {
-            Some(Bookmarks { mut entries, more }) => {
-                let contents = &edition.contents;
-                let room = MOST_ENTRIES.saturating_sub(contents.entries().len());
-                let full = entries.len() >= room;
-                entries.truncate(room);
-                let mut grown = contents.grown(file, entries, more);
-                if full {
-                    grown.close();
-                }
+            Some(Bookmarks { entries, more }) => {
+                let grown = edition.contents.grown(file, entries, more);
                 let before = std::mem::replace(&mut edition.contents, grown);
                 self.follow_insert(&before, file);
             }

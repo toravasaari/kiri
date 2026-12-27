@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::typeset::anchors::anchor_text;
-use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
@@ -269,18 +269,29 @@ impl Contents {
     /// [`Contents::listed`] makes it of all of them, so the entries here keep
     /// their keys, and those before them their indexes. `more` is whether the
     /// list of the file goes on past them still.
+    ///
+    /// The whole list holds at most [`MOST_ENTRIES`]: what is past that is
+    /// left out, and a full list goes on for no file.
     pub fn grown(&self, file: usize, given: impl IntoIterator<Item = Given>, more: bool) -> Self {
         let own = self.given_of(file).map(Entry::as_given);
-        let listed = Self::listed(own.chain(given), more);
+        let listed = Self::listed(own.chain(given).take(self.room(file)), more);
         self.with_given(file, &listed, more)
     }
 
     /// This list with what `old` had of the given entries of file `file`,
-    /// when this one has read none of them yet.
+    /// when this one has read none of them yet, as far as there is room.
     pub fn carried(&self, old: &Self, file: usize) -> Self {
         let more = old.partial.contains(&file);
-        let listed = Self::listed(old.given_of(file).map(Entry::as_given), more);
+        let given = old.given_of(file).map(Entry::as_given);
+        let listed = Self::listed(given.take(self.room(file)), more);
         self.with_given(file, &listed, more)
+    }
+
+    /// How many given entries file `file` may have, so that the whole list
+    /// holds no more than [`MOST_ENTRIES`].
+    fn room(&self, file: usize) -> usize {
+        let others = self.entries.len() - self.given_of(file).count();
+        MOST_ENTRIES.saturating_sub(others)
     }
 
     /// This list with the entries of `listed`, a list that is given, as those
@@ -316,6 +327,9 @@ impl Contents {
             true => partial.insert(file),
             false => partial.remove(&file),
         };
+        if entries.len() >= MOST_ENTRIES {
+            partial.clear();
+        }
         Self {
             entries,
             order,
@@ -340,11 +354,6 @@ impl Contents {
     /// The files whose entries go on, in their order.
     pub fn partial_files(&self) -> impl Iterator<Item = usize> + '_ {
         self.partial.iter().copied()
-    }
-
-    /// Lets go of the rest of every list: there is no room for more.
-    pub fn close(&mut self) {
-        self.partial.clear();
     }
 
     pub fn entries(&self) -> &[Entry] {

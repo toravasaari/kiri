@@ -1,7 +1,7 @@
 use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
-use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Block, Document, File, PdfPage};
 use crate::typeset::parse::csv::parse as csv;
@@ -709,4 +709,27 @@ fn the_entry_of_a_page_is_one_of_the_pages_own_file() {
     let seen = seen.map(Option::unwrap);
     // Before its first bookmark a file is at its header.
     assert_eq!(seen, ["Q one", "Q two", "p.pdf", "P three"]);
+}
+
+#[test]
+fn the_bookmarks_of_several_files_are_held_to_the_most_entries_in_all() {
+    let many = vec![("Entry", 0); MOST_ENTRIES - 1];
+    let files = [pdf("p.pdf", &many), pdf("q.pdf", &many)];
+    let contents = of_files(&files);
+    assert_eq!(contents.entries().len(), MOST_ENTRIES);
+    // There is no room for more of any file.
+    assert!(!contents.is_partial());
+}
+
+#[test]
+fn bookmarks_carried_from_the_old_list_are_held_to_the_most_entries_too() {
+    let many = vec![("Entry", 0); MOST_ENTRIES - 1];
+    let half = &many[..MOST_ENTRIES / 2];
+    let old = of_files(&[pdf("p.pdf", &many), pdf("q.pdf", &[])]);
+    let mut unread = pdf("p.pdf", &[]);
+    unread.document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 800.0))]).into();
+    let new = of_files(&[unread, pdf("q.pdf", half)]);
+    let carried = new.carried(&old, 0);
+    assert_eq!(carried.entries().len(), MOST_ENTRIES);
+    assert!(!carried.is_partial());
 }
