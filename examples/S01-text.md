@@ -444,7 +444,8 @@ link‬](https://example.com/turned), marked</mark>, and <mark>marked
 </mark>‮reordered‬<mark> marked</mark>.
 
 The word s️e️c️r️e️t️ has an invisible character after each letter. kiri shows
-each one as a mark, because it does nothing after a Latin letter. The emoji ❤️ and the
+each one as a mark, because the character does
+nothing after a Latin letter. The emoji ❤️ and the
 keycap 1️⃣ need theirs, so they have no mark.
 
 In the inline code `pri​nt`, an invisible zero-width space shows as a mark. In

@@ -157,6 +157,7 @@ const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
 
 Below each block, kiri adds a warning line for each kind, with the line numbers,
 such as `⚠ line 2: direction controls reorder the text`. With `--bidi off`, the
-direction controls show as marks and do not reorder the text. With
+direction controls show as marks and do not reorder the text, and the line
+below the first block reads `⚠ line 2: 4 hidden characters`. With
 `--hidden-characters keep`, nothing is marked, there is no warning line, and
 every character is written as it is.
