@@ -429,7 +429,10 @@ impl Layout<'_> {
     pub(super) fn code_colors(&self) -> CodeColors {
         let theme = self.highlights_code().then(|| self.code_theme().to_owned());
         let background = (theme.as_deref()).and_then(highlight::background).flatten();
-        let text = highlight::foreground(self.code_theme()).flatten();
+        // Without colours code is in the page's text colour, not the theme's.
+        let text = (self.caps.color)
+            .then(|| highlight::foreground(self.code_theme()).flatten())
+            .flatten();
         // Reading mode has no cells for a block: the box it has is the same
         // at any width.
         let boxed = self.code_box(false, usize::MAX) != CodeBox::Bare;

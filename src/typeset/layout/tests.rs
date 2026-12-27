@@ -1804,6 +1804,26 @@ fn reading_mode_takes_a_language_label_only_from_a_padded_block_with_colours() {
     assert_eq!(label(&unpadded), None);
 }
 
+#[test]
+fn reading_mode_code_without_colours_is_in_the_colour_of_the_text() {
+    use crate::typeset::reading::page_look;
+    use crate::typeset::reading::testing::kitty;
+    let colours = |color| {
+        let mut caps = kitty(80);
+        caps.color = color;
+        with_layout(&Inputs::new(caps), 0, |layout, _, _| {
+            let code = layout.code_colors();
+            let look = page_look(layout.look, &code, None, true, layout.caps, 20.0);
+            (look.code_text, look.text)
+        })
+    };
+    let (code, text) = colours(false);
+    assert_eq!(code, text);
+    // With colours the code has the code theme's.
+    let (code, text) = colours(true);
+    assert_ne!(code, text);
+}
+
 /// Python code of two lines in a fence, which gets a frame without colours.
 const PYTHON: &str = "```python\nimport random\nprint(random.randint(0, 10))\n```\n";
 
