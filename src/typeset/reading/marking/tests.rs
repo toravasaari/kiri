@@ -7,11 +7,8 @@ use crate::typeset::layout::highlight;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::{self, Parts, Reading};
 use crate::typeset::reading::page::{Shape, Wide};
-use crate::typeset::reading::testing::{inputs, kitty, page_id};
+use crate::typeset::reading::testing::{WARNING, inputs, kitty, page_id};
 use crate::typeset::reading::text::{Brush, Paragraph};
-
-/// The colour of a warning on a dark page.
-const WARNING: Brush = [0xd2, 0x99, 0x22];
 
 /// A line of JavaScript whose string holds what looks like the end of the
 /// string and a comment, as the direction controls in it have it.

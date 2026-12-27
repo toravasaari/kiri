@@ -8,7 +8,10 @@ use crate::typeset::style::{Line, Span, text};
 use crate::typeset::theme::{AlertColor, AlertColors};
 
 /// The colour of a warning on a dark page, and the panel of the code theme.
-const WARNING: Color = Color::Rgb(0xd2, 0x99, 0x22);
+const WARNING: Color = {
+    let [red, green, blue] = crate::typeset::reading::testing::WARNING;
+    Color::Rgb(red, green, blue)
+};
 const PANEL: Color = Color::Rgb(0x2b, 0x30, 0x3b);
 
 /// Rust with a turned stretch, a mark in it, and a mark after it.
@@ -107,13 +110,13 @@ fn without_a_colour_to_mix_the_highlight_is_reverse_video_in_the_blocks_colours(
     ] {
         let spans = spans(&fenced("rust"), &inputs);
         let reversed: Vec<&Span> = spans.iter().filter(|span| span.style.reverse).collect();
-        let text: String = reversed.iter().map(|span| span.text.as_str()).collect();
+        let turned = those(&spans, |span| span.style.reverse);
         // A mark is a cell of a palette colour, which needs no mixing.
         let want = match what {
             "palette" => "\u{202E}bc\u{202C}",
             _ => "\u{202E}b▯c\u{202C}▯",
         };
-        assert_eq!(text, want, "{what}");
+        assert_eq!(turned, want, "{what}");
         // Every piece is in one colour, not in those of its tokens.
         let colours: Vec<_> = reversed.iter().map(|span| span.style.fg).collect();
         assert!(colours.windows(2).all(|pair| pair[0] == pair[1]), "{what}");
@@ -279,7 +282,7 @@ mod paths {
     /// hidden character.
     fn is_marked(source: &str) {
         let spans = spans(source, &on_a_page());
-        let whole: String = spans.iter().map(|span| span.text.as_str()).collect();
+        let whole = text(&spans);
         assert!(whole.contains("x\u{202E}ab\u{202C}y ▯z"), "{whole:?}");
         let ground = |letter: char| {
             let span = spans.iter().rfind(|span| span.text.contains(letter));
@@ -365,9 +368,11 @@ fn without_a_colour_to_mix_running_text_is_reversed_in_the_pages_colours() {
         let spans = spans(source, &inputs);
         let inside = spans.iter().filter(|span| span.style.reverse);
         let inside: Vec<&Span> = inside.collect();
-        let text: String = inside.iter().map(|span| span.text.as_str()).collect();
-        let text = text.replace(['`', '\u{a0}'], "");
-        assert_eq!(text, "\u{202E}b c d e\u{202C}");
+        let reversed = those(&spans, |span| span.style.reverse);
+        assert_eq!(
+            reversed.replace(['`', '\u{a0}'], ""),
+            "\u{202E}b c d e\u{202C}"
+        );
         let own = |span: &&Span| span.style.fg.is_none() && span.style.bg.is_none();
         assert!(inside.iter().all(own), "{inside:?}");
     }

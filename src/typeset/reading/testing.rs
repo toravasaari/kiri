@@ -15,7 +15,11 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::reading::copies::PictureCache;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::text::Brush;
 use crate::typeset::style::Line;
+
+/// The colour of a warning on a dark page.
+pub(in crate::typeset) const WARNING: Brush = [0xd2, 0x99, 0x22];
 
 /// A kitty terminal of `width` cells, whose cells are 10 by 20 pixels.
 pub(in crate::typeset) fn kitty(width: u16) -> Capabilities {

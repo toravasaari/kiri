@@ -86,7 +86,7 @@ const LOOK: Look = Look {
     },
     hidden: MarkedLook {
         marking: None,
-        warning: Some([0xd2, 0x99, 0x22]),
+        warning: Some(crate::typeset::reading::testing::WARNING),
         behind: None,
     },
     size: 16.0,
