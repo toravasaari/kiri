@@ -722,6 +722,15 @@ impl DocumentState {
         self.went.map(|went| went.file).or_else(|| files.at(top))
     }
 
+    /// Keeps `file` as the one the reader went to, with the top `view` came
+    /// to, until the view moves on.
+    pub(crate) fn went_to(&mut self, file: usize, view: &View) {
+        self.went = Some(Went {
+            file,
+            top: view.top_once_landed(),
+        });
+    }
+
     /// Forgets the last move to a file, and lets go of the reader's place in
     /// the pages of a PDF, once `view` has moved from where each of them left
     /// it.

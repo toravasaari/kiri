@@ -389,10 +389,7 @@ impl DocumentState {
     /// among several files the page's file is the one the reader went to.
     fn go_to_page(&mut self, at: PageAt, layout: &Layout) {
         if layout.status.files.several() {
-            self.went = Some(Went {
-                file: at.file,
-                top: layout.view.top_once_landed(),
-            });
+            self.went_to(at.file, layout.view);
         }
         if let Some(edition) = &self.edition {
             let place = PagePlace::top_of(at, layout.view.top());

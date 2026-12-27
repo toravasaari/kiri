@@ -18,7 +18,7 @@ use crate::session::arrivals::Arrivals;
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
-use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
+use crate::session::document::{Changed, DocumentState, Jump, Next};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -913,10 +913,7 @@ impl State {
         // keeps one: this is where the reader is now.
         doc.next.page = None;
         if layout.status.files.several() {
-            doc.went = Some(Went {
-                file,
-                top: layout.view.top_once_landed(),
-            });
+            doc.went_to(file, layout.view);
         }
     }
 
@@ -1804,10 +1801,7 @@ impl State {
         if layout.view.waits_for_place() {
             doc!(self).bar.clear_free_scroll();
         }
-        doc!(self).went = Some(Went {
-            file,
-            top: layout.view.top_once_landed(),
-        });
+        doc!(self).went_to(file, layout.view);
     }
 
     /// Searches for `term` from the top of the view at `now`, and shows
