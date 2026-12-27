@@ -129,11 +129,12 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 ## Hidden characters
 
 Some characters are invisible, and some change the order of the text around
-them. The first block has several of the second kind inside a string. kiri
-highlights the line from the first one to its end. In reading mode the text is
-also shown in the other order: `// check admin` looks like a comment at the end
-of the line, but the compiler reads it as part of the string. With
-`--no-reading` the terminal decides the order; kitty keeps the written one.
+them. The first block has several of the second kind inside a string. By
+default, kiri adds a background highlight from the first one to the end of the
+line. In reading mode the text is also shown in the other order: `// check
+admin` looks like a comment at the end of the line, but the compiler reads it
+as part of the string. With `--no-reading` the terminal decides the order;
+kitty keeps the written one.
 
 ```javascript
 function checkAccess(accessLevel) {
