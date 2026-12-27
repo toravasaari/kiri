@@ -23,7 +23,10 @@
 //! `Marks::hidden_characters` counts characters, not ranges. Blanks of no
 //! width (U+200B, U+FEFF and the like) are hidden in code only, so the
 //! `Place` says which of the two a text is, and inline code of a paragraph
-//! is given as byte ranges. A U+FEFF that starts the file is never hidden:
+//! is given as byte ranges. A selector is hidden unless it can belong to the
+//! character it follows, and what draws nothing between the two does not part
+//! them, so the text has to be all of the line or the paragraph: at its start a
+//! selector follows nothing. A U+FEFF that starts the file is never hidden:
 //! `starts_file` says that the text is the start of the file.
 //!
 //! Cheap for text without these characters: `marks` returns an empty
@@ -209,11 +212,7 @@ const CANCEL_TAG: char = '\u{E007F}';
 /// Whether `c` can be marked, or can decide whether a neighbour is marked.
 /// Other characters need no look at their neighbours.
 fn is_candidate(c: char) -> bool {
-    is_direction(c)
-        || is_tag(c)
-        || is_variation_selector(c)
-        || is_ideographic_selector(c)
-        || is_blank(c)
+    is_direction(c) || is_tag(c) || is_selector(c) || is_blank(c)
 }
 
 fn is_direction(c: char) -> bool {
@@ -263,6 +262,38 @@ fn is_cjk_ideograph(c: char) -> bool {
     )
 }
 
+fn is_selector(c: char) -> bool {
+    is_variation_selector(c) || is_ideographic_selector(c)
+}
+
+/// Whether `c` draws nothing and is no selector, so that a selector after it
+/// belongs to what comes before it.
+fn draws_nothing(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{061C}') || is_blank(c) || is_direction(c) || is_tag(c)
+}
+
+/// Whether `c` starts a line, or stands for a control character, which a
+/// layout shows as U+FFFD: a selector after it follows no character, as after
+/// a line feed.
+fn is_break_or_control(c: char) -> bool {
+    matches!(c, '\u{2028}' | '\u{2029}' | char::REPLACEMENT_CHARACTER)
+}
+
+/// Whether the selector `selector` may follow `base`, the character before it
+/// that draws something or is a selector, or `None` at the start of the text.
+/// Unicode has no variation sequence that starts with a character below
+/// U+1000, but for the digits, `#`, `*`, `©` and `®`.
+fn selector_fits(selector: char, base: Option<char>) -> bool {
+    let Some(base) = base else { return false };
+    if is_ideographic_selector(selector) {
+        return is_cjk_ideograph(base);
+    }
+    match base {
+        '0'..='9' | '#' | '*' | '©' | '®' => true,
+        _ => base >= '\u{1000}' && !is_selector(base) && !is_break_or_control(base),
+    }
+}
+
 /// The index of the cancel tag that ends a flag starting at `chars[start]`
 /// (U+1F3F4), when three to six flag tags come between them.
 fn flag_end(chars: &[(usize, char)], start: usize) -> Option<usize> {
@@ -286,6 +317,9 @@ fn in_ranges(ranges: &[Range<usize>], at: usize) -> bool {
 /// flag's characters are all `None`.
 fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec<Option<Kind>> {
     let mut kinds = vec![None; chars.len()];
+    // What a selector here would follow: the last character that draws
+    // something or is a selector.
+    let mut base = None;
     let mut index = 0;
     while index < chars.len() {
         let (at, c) = chars[index];
@@ -293,18 +327,15 @@ fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec
             Some(Kind::Direction)
         } else if c == FLAG {
             if let Some(end) = flag_end(chars, index) {
+                base = Some(c);
                 index = end + 1;
                 continue;
             }
             None
         } else if is_tag(c) {
             Some(Kind::Hidden)
-        } else if is_variation_selector(c) {
-            let follows_selector = index > 0 && is_variation_selector(chars[index - 1].1);
-            follows_selector.then_some(Kind::Hidden)
-        } else if is_ideographic_selector(c) {
-            let follows_ideograph = index > 0 && is_cjk_ideograph(chars[index - 1].1);
-            (!follows_ideograph).then_some(Kind::Hidden)
+        } else if is_selector(c) {
+            (!selector_fits(c, base)).then_some(Kind::Hidden)
         } else if is_blank(c) {
             let in_code = match place {
                 Place::Code => true,
@@ -316,6 +347,9 @@ fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec
             None
         };
         kinds[index] = kind;
+        if !draws_nothing(c) {
+            base = Some(c);
+        }
         index += 1;
     }
     kinds
@@ -669,10 +703,104 @@ mod tests {
             replaced("\u{2764}\u{FE0F}\u{FE0F}\u{FE0F}", CODE),
             [("\u{FE0F}\u{FE0F}", Kind::Hidden)]
         );
+        // A row may have selectors of both kinds.
         assert_eq!(
-            replaced("\u{FE00}\u{FE0E}", TEXT),
-            [("\u{FE0E}", Kind::Hidden)]
+            replaced("\u{6F22}\u{E0100}\u{FE00}", TEXT),
+            [("\u{FE00}", Kind::Hidden)]
         );
+    }
+
+    #[test]
+    fn a_row_of_selectors_goes_on_over_characters_that_draw_nothing() {
+        let nothing = [
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{61C}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{FEFF}',
+            '\u{AD}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{202E}',
+            '\u{202C}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{E0041}',
+            '\u{E007F}',
+        ];
+        for between in nothing {
+            for place in [TEXT, CODE] {
+                // The skipped character is marked, or not, as it is alone.
+                let alone = marks(&format!("x{between}y"), place, false).hidden_characters;
+                let hidden = |text: &str| marks(text, place, false).hidden_characters - alone;
+                let row = format!("\u{2764}\u{FE0F}{between}\u{FE0F}");
+                assert_eq!(hidden(&row), 1, "{between:?} in {place:?}");
+                let after_a_letter = format!("a{between}\u{FE0F}");
+                assert_eq!(hidden(&after_a_letter), 1, "{between:?} in {place:?}");
+                let first = format!("\u{2764}{between}\u{FE0F}");
+                assert_eq!(hidden(&first), 0, "{between:?} in {place:?}");
+                let ideographic = format!("\u{6F22}{between}\u{E0100}");
+                assert_eq!(hidden(&ideographic), 0, "{between:?} in {place:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_selector_after_a_character_below_u1000_is_hidden() {
+        for selector in ['\u{FE00}', '\u{FE0E}', '\u{FE0F}', '\u{E0100}', '\u{E01EF}'] {
+            let mark = selector.to_string();
+            for base in [
+                "a", "Z", "ä", "e\u{301}", "ω", "ж", " ", "\u{A0}", ".", "-", "\t", "\n",
+                "\u{FFF}", "\u{2028}", "\u{2029}", "\u{1}", "\u{FFFD}", "",
+            ] {
+                for place in [TEXT, CODE] {
+                    assert_eq!(
+                        replaced(&format!("{base}{selector}b"), place),
+                        [(mark.as_str(), Kind::Hidden)],
+                        "{selector:?} after {base:?}"
+                    );
+                }
+            }
+            let word: String = "word".chars().flat_map(|c| [c, selector]).collect();
+            assert_eq!(replaced(&word, TEXT).len(), 4, "{selector:?}");
+        }
+    }
+
+    #[test]
+    fn emoji_keycaps_and_other_sequences_keep_their_selector() {
+        for text in [
+            "1️⃣",
+            "#️⃣",
+            "*️⃣",
+            "©️",
+            "®️",
+            "❤️",
+            "‼️",
+            "🏳️‍🌈",
+            "❤️‍🔥",
+            "👩‍⚕️",
+            "0︀",
+            "漢󠄀",
+            "a1️⃣ b",
+            "👁️‍🗨️",
+            "1️⃣2️⃣",
+            "❤️❤️",
+        ] {
+            assert!(text.chars().any(is_candidate), "{text:?}");
+            for place in [TEXT, CODE] {
+                assert!(replaced(text, place).is_empty(), "{text:?}");
+            }
+        }
+        // A flag takes the first selector after it, and no other.
+        let flag = format!("{}\u{FE0F}", flag("gbeng"));
+        assert!(replaced(&flag, TEXT).is_empty());
+        assert_eq!(replaced(&format!("{flag}\u{FE0F}"), TEXT).len(), 1);
     }
 
     #[test]
@@ -848,9 +976,13 @@ mod tests {
             1 => Just(tags("gb")),
             1 => Just(CANCEL.to_string()),
             2 => Just("\u{FE0F}".to_owned()),
+            1 => Just("a\u{FE0F}b\u{FE0F}".to_owned()),
+            1 => Just("\u{FE0F}\u{200D}\u{FE0F}".to_owned()),
+            1 => prop::sample::select(vec!["1️⃣", "©️", "❤️", "🏳️‍🌈", "👩‍⚕️", "0︀"]).prop_map(str::to_owned),
             1 => Just("\u{6F22}".to_owned()),
             1 => Just("\u{E0100}".to_owned()),
             1 => Just("\u{200B}".to_owned()),
+            1 => Just("\u{200D}".to_owned()),
             1 => Just("\n".to_owned()),
             1 => Just("\u{2029}".to_owned()),
             1 => Just("\u{FEFF}".to_owned()),

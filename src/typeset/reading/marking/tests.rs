@@ -285,6 +285,10 @@ fn long(count: usize) -> String {
     let line = |n: usize| match n % 21 {
         3 => format!("let a{n} = \"\u{202E} turned \u{2066}text\u{2069}\";\n"),
         10 => format!("let\tb{n}\u{200B}\t= \u{E0041}\u{E0042};\r\n"),
+        14 => format!(
+            "\u{FE0F}let 1\u{FE0F}\t\u{FE0F}{};\n",
+            "e\u{FE0F}".repeat(50)
+        ),
         17 => format!("\u{200B}// {}\n", "c\u{200B}".repeat(90)),
         _ => format!("let d{n} = {n};\n"),
     };
@@ -406,6 +410,16 @@ mod paths {
         assert!(text.contains("x\u{202E}ab\u{202C}y ▯z"), "{text:?}");
         assert!(turned.contains("\u{202E}ab\u{202C}"), "{turned:?}");
         assert_eq!(marks, "▯");
+    }
+}
+
+#[test]
+fn a_selector_belongs_to_the_character_before_it_in_another_run() {
+    for (source, marks) in crate::typeset::marking::paths::SELECTORS {
+        for width in [60, 20] {
+            let whole = all_texts(source, &inputs(kitty(width))).join("\n");
+            assert_eq!(whole.matches('▯').count(), marks, "{source:?} {whole:?}");
+        }
     }
 }
 

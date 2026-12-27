@@ -167,7 +167,9 @@ fn part() -> impl Strategy<Value = String> {
         1 => Just("\u{2069}".to_owned()),
         2 => Just("\u{200B}".to_owned()),
         1 => Just("\u{E0041}".to_owned()),
-        1 => Just("\u{FE0F}".to_owned()),
+        2 => Just("\u{FE0F}".to_owned()),
+        1 => Just("1".to_owned()),
+        1 => Just("\u{200D}".to_owned()),
         1 => Just("❤".to_owned()),
         1 => Just("é漢".to_owned()),
     ];

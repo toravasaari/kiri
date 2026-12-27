@@ -94,7 +94,8 @@ fn with_marks(source: &str) -> String {
         "words to wrap",
         "\u{2067}\u{E0041}wo\u{E0041}rds\u{2069} to wrap",
     );
-    (source.replace("ї", "ї\u{E0041}")).replace("字", "字\u{FE0F}\u{FE0F}")
+    let source = source.replace(" 1", " 1\u{FE0F}\u{200D}\u{FE0F}\u{FE0F}");
+    (source.replace("ї", "ї\u{E0041}\u{FE0F}")).replace("字", "字\u{FE0F}\u{FE0F}")
 }
 
 /// The documents of the tests: a CSV and a Markdown table of `rows` rows.

@@ -47,7 +47,7 @@ fn with_marks(code: &str) -> String {
     (code.lines().enumerate())
         .map(|(number, line)| match number % 5 {
             1 => format!("{line}\u{202E} \"{}\"\n", "a\u{200B}".repeat(number % 80)),
-            3 => format!("\u{200B}\tb\u{E0041}\u{E0042}{line}\u{2066}\u{2069}\u{200B}\r\n"),
+            3 => format!("\u{200B}\t\u{FE0F}b\u{E0041}\u{E0042}{line}\u{2066}\u{2069}\u{200B}\r\n"),
             _ => format!("{line}\n"),
         })
         .collect()

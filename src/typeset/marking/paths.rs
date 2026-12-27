@@ -5,6 +5,70 @@
 /// has it.
 pub(in crate::typeset) const TEXT: &str = "x\u{202E}ab\u{202C}y \u{E0041}z";
 
+/// Documents whose variation selectors stand where one inline, token or row
+/// ends and the next starts, with the number of marks that each is drawn with
+/// in both layouts. A selector there belongs to the character before it, and
+/// only one at the start of a line of the text follows nothing.
+pub(in crate::typeset) const SELECTORS: [(&str, usize); 36] = [
+    // The base is in the inline before.
+    ("**1**\u{FE0F}\u{20E3} b\n", 0),
+    ("<mark>❤</mark>\u{FE0F} b\n", 0),
+    ("[❤](http://b.example)\u{FE0F} b\n", 0),
+    ("*❤*\u{FE0F} b\n", 0),
+    ("<mark>*~~❤~~*</mark>**\u{FE0F}** b\n", 0),
+    ("❤<mark>\u{FE0F}</mark> b\n", 0),
+    ("# **❤**\u{FE0F} b\n", 0),
+    ("- **❤**\u{FE0F} b\n", 0),
+    ("> [!NOTE] ❤\u{FE0F} b\n> c\n", 0),
+    (
+        "<details><summary><b>❤</b>\u{FE0F} b</summary>\n\nc\n\n</details>\n",
+        0,
+    ),
+    (
+        "| **❤**\u{FE0F} | <mark>1</mark>\u{FE0F}\u{20E3} |\n|---|---|\n| **❤**\u{FE0F} | b |\n",
+        0,
+    ),
+    ("---\n❤\u{FE0F}: 1\u{FE0F}\u{20E3}\n---\n", 0),
+    // The character before is there, and takes no selector.
+    ("**a**\u{FE0F} b\n", 1),
+    ("[a](http://b.example)\u{FE0F} b\n", 1),
+    ("a<mark>\u{FE0F}</mark> b\n", 1),
+    ("| **a**\u{FE0F} |\n|---|\n| <mark>a</mark>\u{FE0F} |\n", 2),
+    // A row of selectors goes on over the end of an inline.
+    ("**❤\u{FE0F}**\u{FE0F} b\n", 1),
+    ("❤\u{FE0F}<mark>\u{200D}</mark>\u{FE0F} b\n", 1),
+    // The start of a line of the text.
+    ("\u{FE0F}a\n", 1),
+    ("**\u{FE0F}a**\n", 1),
+    ("❤\n\u{FE0F}a\n", 1),
+    ("❤  \n\u{FE0F}a\n", 1),
+    ("❤\n\n\u{FE0F}a\n", 1),
+    ("- \u{FE0F}a\n", 1),
+    ("# \u{FE0F}a\n", 1),
+    ("| \u{FE0F}a | ❤ |\n|---|---|\n| ❤ | \u{FE0F}b |\n", 2),
+    ("---\nkey: \u{FE0F}a\n---\n", 1),
+    ("<h2 title=\"open>❤\u{FE0F}\n\u{FE0F}</h2>\n", 1),
+    // The tokens of code, and its lines.
+    (
+        "```rust\nlet a = \"❤\u{FE0F}\"; // 1\u{FE0F}\u{20E3}\n```\n",
+        0,
+    ),
+    (
+        "```rust\nlet a = b❤\u{FE0F};\nlet c = 1\u{FE0F};\nx!(#\u{FE0F}, *\u{FE0F}c);\n```\n",
+        0,
+    ),
+    (
+        "```rust\nlet\u{FE0F} a =\u{FE0F} \"b\"\u{FE0F};\u{FE0F}\n```\n",
+        4,
+    ),
+    ("```rust\nlet a = \"❤\n\u{FE0F}\";\n```\n", 1),
+    ("```\n❤\u{FE0F}\n\u{FE0F}a\n\t\u{FE0F}\n```\n", 2),
+    // A control character is drawn as U+FFFD, and takes none either.
+    ("```\na\u{1}\u{FE0F}\n```\n", 1),
+    ("a\u{1}\u{FE0F} b\n", 1),
+    ("**2**\u{E0100} **漢**\u{E0100} b\n", 1),
+];
+
 /// Makes a test of each way, which gives `$check` the document.
 macro_rules! each_path {
     ($check:path) => {

@@ -297,6 +297,19 @@ mod paths {
     }
 }
 
+#[test]
+fn a_selector_belongs_to_the_character_before_it_in_another_span() {
+    for (source, marks) in crate::typeset::marking::paths::SELECTORS {
+        // In narrow rows as well: the start of a row is not that of the text.
+        for width in [60, 12, 5] {
+            let mut inputs = on_a_page();
+            inputs.caps.width = width;
+            let whole = text(&spans(source, &inputs));
+            assert_eq!(whole.matches('▯').count(), marks, "{source:?} {whole:?}");
+        }
+    }
+}
+
 /// The text of `source` that is highlighted as turned.
 fn turned(source: &str, inputs: &Inputs) -> String {
     let lit = |style: &crate::typeset::style::Style| {
@@ -518,7 +531,7 @@ fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
 
 /// Many paragraphs, lists, quotes and headings with marks.
 fn long() -> String {
-    let words = "wo\u{E0041}rd `c\u{200B}` ".repeat(12);
+    let words = "wo\u{E0041}r\u{FE0F}d `c\u{200B}` **1**\u{FE0F}\u{200D}\u{FE0F} ".repeat(12);
     let part = |n: usize| {
         format!(
             "## H{n} \u{202E}turned\n\n{words}\u{2067}open\n{words}\n\n- {words}\n- b\n\n\
@@ -542,11 +555,12 @@ fn a_long_document_with_marks_has_the_rows_it_was_counted_to_have() {
 
 #[test]
 fn running_text_without_styling_is_written_as_it_is() {
-    let source = "# a\u{202E}b\n\nc \u{E0041}d `e\u{200B}f` [g](<u\u{202E}>)\n\n> h\u{2067}i\n";
+    let source =
+        "# a\u{202E}b\n\nc \u{E0041}d `e\u{200B}f` [g](<u\u{202E}>)\n\n> h\u{2067}i\u{FE0F}\n";
     let inputs = Inputs::new(Capabilities::plain(60));
     assert_eq!(
         written(source, &inputs),
-        "  # a\u{202E}b\n\n  c \u{E0041}d `e\u{200B}f` g <u\u{202E}>\n\n  > h\u{2067}i\n"
+        "  # a\u{202E}b\n\n  c \u{E0041}d `e\u{200B}f` g <u\u{202E}>\n\n  > h\u{2067}i\u{FE0F}\n"
     );
 }
 
@@ -842,6 +856,9 @@ fn a_file_name_in_a_header_is_marked_as_running_text_is() {
             "{hidden_characters:?} {bidi:?}"
         );
     }
+    // The directory and the name are one text, and a selector starts neither.
+    let selectors = "\u{FE0F}❤\u{FE0F}/\u{FE0F}1\u{FE0F}.md";
+    assert_eq!(named(selectors, &inputs()), ["▯❤\u{FE0F}/▯1\u{FE0F}.md"; 2]);
     // A blank of no width is left alone in running text.
     assert_eq!(named("a\u{200B}b.md", &inputs()), ["a\u{200B}b.md"; 2]);
     // The turned part is highlighted, in the header and in the sticky row.
