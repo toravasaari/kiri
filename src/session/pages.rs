@@ -126,6 +126,14 @@ impl PageAt {
     pub(crate) fn lone(page: usize) -> Self {
         Self { file: 0, page }
     }
+
+    /// The page that `pos` is in; `None` for a place with no path.
+    pub(crate) fn of(pos: &Pos) -> Option<Self> {
+        Some(Self {
+            file: pos.file,
+            page: pos.top_block()?,
+        })
+    }
 }
 
 /// Where in its page a place inside one is.
@@ -235,10 +243,7 @@ impl PagePlace {
             .find(|link| link.number == number)?;
         let page = page_of(layout.shown.content, &range.start)?;
         let rows = page_rows(page.points(), room);
-        let at = PageAt {
-            file: range.start.file,
-            page: range.start.top_block()?,
-        };
+        let at = PageAt::of(&range.start)?;
         Some(Self {
             anchor: Anchor::At {
                 pos: page_start(at),
@@ -323,12 +328,7 @@ impl PagePlace {
 /// picture or the lines that stand in for a far one, and not as the reason it
 /// failed.
 fn drawn_at(layout: &Layout, pos: &Pos) -> bool {
-    let start = pos.top_block().map(|page| {
-        page_start(PageAt {
-            file: pos.file,
-            page,
-        })
-    });
+    let start = PageAt::of(pos).map(page_start);
     let line = start.and_then(|start| layout.map.line_of(&start));
     line.and_then(|line| layout.lines.get(line))
         .is_none_or(|line| line.image.is_some() || line.stand_in > 0)

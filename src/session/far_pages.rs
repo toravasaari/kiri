@@ -250,10 +250,7 @@ fn stand_in_near(lines: &[Line], seen: (Content, &Map), view: &View) -> bool {
 pub(crate) fn page_on(content: Content, map: &Map, line: usize) -> Option<PageAt> {
     let pos = map.first_on(line)?;
     page_of(content, pos)?;
-    Some(PageAt {
-        file: pos.file,
-        page: pos.top_block()?,
-    })
+    PageAt::of(pos)
 }
 
 /// Which way [`walk`] goes through the lines.
