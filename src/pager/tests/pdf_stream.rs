@@ -5,7 +5,7 @@
 use super::opening::BACKSPACE;
 use super::pdf_ahead::{ROWS, drive_content, drive_tuned};
 use super::pdf_place::{
-    PORTRAIT, SHORT, TINY, arriving, arriving_with, pages_of, rested, top, tops,
+    PORTRAIT, SHORT, TINY, arriving, arriving_with, number, pages_of, rested, top, tops,
 };
 use super::pdf_zoom::{said, text};
 use super::sidebar::{marked, status_of};
@@ -277,6 +277,52 @@ fn moving_far_through_a_stream_of_long_pdfs_never_shows_a_stand_in() {
         let stands_in = rows.windows(3).any(|three| three.iter().all(blank));
         assert!(!stands_in, "frame {frame}: {}", seen.text());
     }
+}
+
+/// The file that the status line of `seen` names, with its number, and the
+/// page number, if it has one in the place of the percent.
+fn named_page(seen: &Seen) -> (String, Option<String>) {
+    let status = status_of(seen);
+    let file = status
+        .split_whitespace()
+        .skip_while(|word| *word != "kiri")
+        .skip(1)
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    (file, number(seen))
+}
+
+#[test]
+fn the_status_line_numbers_the_page_of_the_file_it_names() {
+    let files = [words("a", 3), pdf("p", &[SHORT; 3])];
+    // At the start the first file is named, with a page of the PDF below it.
+    let seen = drive_stream(&files, 120, &rested(&[]), arriving);
+    let first = named_page(seen.last().unwrap());
+    assert_eq!(first, ("a.md [1/2]".to_owned(), None));
+    let seen = drive_stream(&files, 120, &rested(&[b":n"]), arriving);
+    let second = named_page(seen.last().unwrap());
+    assert_eq!(second, ("p.pdf [2/2]".to_owned(), Some("1/3".to_owned())));
+}
+
+#[test]
+fn a_page_of_another_file_than_the_one_named_gives_no_page_number() {
+    // Down to the last rows of the page of the first PDF, with much of the
+    // first page of the second below it.
+    let files = [pdf("p", &[SHORT]), pdf("q", &[PORTRAIT; 2])];
+    let mut keys = down(16);
+    keys.extend([b"".as_slice(); 3]);
+    let seen = drive_stream(&files, 120, &keys, arriving);
+    let last = seen.last().unwrap();
+    assert_eq!(top(last).as_deref(), Some("p1 r12"));
+    assert_eq!(
+        named_page(last),
+        ("p.pdf [1/2]".to_owned(), None),
+        "{}",
+        last.text()
+    );
+    let status = status_of(last);
+    assert!(status.contains('%'), "{status}");
 }
 
 /// A stream of a text, a PDF of 30 pages and a text, and keys that bring

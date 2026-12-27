@@ -679,16 +679,17 @@ impl Layout<'_> {
 
     /// How far down the document the view is: by the rows laid, as long as
     /// that is the document, and by the bytes of its source while the layout
-    /// is only laid so far. On the pages of a PDF, the page the view shows
-    /// most of, and the number of pages, in its place.
-    fn position(&self) -> Position {
+    /// is only laid so far. While the page the view shows most of is one of
+    /// the file `named`, the one the status line names, that page's number and
+    /// the number of pages of its PDF are in its place.
+    fn position(&self, named: usize) -> Position {
         let at = self.view.bottom();
         let share = (at..self.lines.len().min(at + self.view.rows()))
             .find_map(|line| self.map.first_on(line))
             .and_then(|pos| self.shown.content.share_at(pos));
-        // Of a PDF alone.
-        let page = (self.shown.lone_pdf())
-            .and_then(|_| page_in_view(self))
+        // A PDF alone is file 0.
+        let page = page_in_view(self)
+            .filter(|(at, _)| at.file == named)
             .map(|(at, count)| (at.page + 1, count));
         Position {
             page,
@@ -702,8 +703,9 @@ impl Layout<'_> {
         let fade = state.document().fade(now, self.rgb);
         let out = state.fade_out(now, self.rgb);
         let link = state.document().link_on_screen(self);
+        let named = state.document().file(&self.status.files, self.view.top());
         let (status, path) = self.status.spans(
-            (self.view, self.position()),
+            (self.view, self.position(named.unwrap_or(0))),
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.

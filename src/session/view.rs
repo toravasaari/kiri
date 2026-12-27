@@ -42,14 +42,16 @@ pub enum Motion {
 pub struct Position {
     /// The document's rows down to the bottom of the view, in percent.
     pub percent: u8,
-    /// On the pages of a PDF: the page the view shows most of, counted from 1,
-    /// and the number of pages.
+    /// On the pages of a PDF, of the file that the status line names in a
+    /// stream: the page the view shows most of, counted from 1, and the number
+    /// of pages.
     pub page: Option<(usize, usize)>,
 }
 
 impl Position {
     /// What the status line says of the position: the page and the number of
-    /// pages, `7/10`, on the pages of a PDF, and the percent elsewhere.
+    /// pages, `7/10`, on a page of the PDF it names, and the percent
+    /// elsewhere.
     pub fn word(&self) -> String {
         match self.page {
             Some((number, count)) => format!("{number}/{count}"),
