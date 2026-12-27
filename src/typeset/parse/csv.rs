@@ -210,7 +210,7 @@ fn document(source: &str, separator: Separator, found: Found) -> Document {
     let mut document = Document {
         blocks,
         places,
-        outline: None,
+        ..Document::default()
     };
     document.places.insert(vec![0], Place::file(source.len()));
     document

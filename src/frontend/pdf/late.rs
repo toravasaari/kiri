@@ -83,7 +83,7 @@ impl Pdfs {
             name: name.to_owned(),
             opening,
         });
-        Document::new(vec![Block::Note(NOTE.to_owned())])
+        Document::opening(NOTE)
     }
 
     /// The workers of the PDFs that have opened.

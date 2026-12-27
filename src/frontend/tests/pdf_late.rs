@@ -104,6 +104,21 @@ fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
 }
 
 #[test]
+fn a_page_of_a_pdf_that_has_not_opened_is_not_gone_to() {
+    let dir = Scratch::new("pdf-late");
+    let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
+        .opens_at(1, None)
+        .keys(100, ":n")
+        .keys(200, ":12\r")
+        .keys(500, "q")
+        .kiri(&FILES);
+    fine(&ran);
+    let screens = screens(&ran);
+    let told = "the PDF is still opening";
+    assert!(screens.iter().any(|s| s.contains(told)), "{screens:#?}");
+}
+
+#[test]
 fn keys_and_the_pages_of_another_pdf_work_while_one_does_not_open() {
     let dir = Scratch::new("pdf-late");
     let ran = ends_its_worker(paged(on_kitty(20), InitialLoad::Wait), &dir)

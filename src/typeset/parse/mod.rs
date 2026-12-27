@@ -126,7 +126,7 @@ fn parse_with_options(
     let document = Document {
         blocks: front_matter.into_iter().chain(blocks).collect(),
         places,
-        outline: None,
+        ..Document::default()
     };
     (document, unknown.into_warnings(front_matter_lines))
 }
@@ -274,7 +274,7 @@ fn code_block(source: &str, language: Option<&str>, whole_file: bool) -> Documen
             whole_file,
         }],
         places,
-        outline: None,
+        ..Document::default()
     }
 }
 

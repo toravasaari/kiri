@@ -2,7 +2,8 @@
 //! file.
 //!
 //! `:12` and Enter goes there. The file of a page or a line is the one the
-//! status line names: a PDF has its pages, any other file its lines.
+//! status line names: a PDF has its pages, any other file its lines. A PDF
+//! that is still opening has neither, which the status line shows.
 
 use std::ops::Range;
 use std::time::Instant;
@@ -62,7 +63,7 @@ impl State {
     /// Answers `:12` and Enter: the top of page 12 of a PDF, and line 12 of
     /// any other file. A number past the end, or of a line that no line of the
     /// screen's layout shows, leaves the view where it is, and the status line
-    /// says so.
+    /// says so. A PDF that has not opened yet has no pages to go to.
     pub(crate) fn go_to_number(
         &mut self,
         number: usize,
@@ -73,9 +74,13 @@ impl State {
             .document()
             .file(&layout.status.files, layout.view.top())
             .unwrap_or(0);
+        let document = document_of(layout.shown.content, file);
+        if document.is_some_and(|document| document.opening) {
+            self.told = Some(Told::fading("the PDF is still opening".to_owned(), now));
+            return Vec::new();
+        }
         // Only pages that are drawn are numbered.
-        let pdf = document_of(layout.shown.content, file)
-            .filter(|document| layout.shown.pages.is_some() && is_pages(document));
+        let pdf = document.filter(|document| layout.shown.pages.is_some() && is_pages(document));
         let Some(document) = pdf else {
             return self.go_to_line(number, layout, now);
         };
