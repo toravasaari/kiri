@@ -670,8 +670,6 @@ fn halfway(a: Option<Color>, b: Option<Color>) -> Option<Color> {
     Some(b.and_then(|b| a.mix(b, 0.5)).unwrap_or(a))
 }
 
-/// The spans of a highlighted `line` on the code's `background`, which
-/// sets off the code from the page.
 /// A line of a coloured box `width` cells wide: `content` between one cell
 /// of padding on the left and the rest of the row, all in `background`.
 fn padded_line(content: Vec<Span>, width: usize, background: Option<Color>) -> Line {
@@ -690,6 +688,8 @@ fn padded_line(content: Vec<Span>, width: usize, background: Option<Color>) -> L
     Line::new(spans)
 }
 
+/// The spans of a highlighted `line` on the code's `background`, which
+/// sets off the code from the page.
 pub(super) fn on_background(line: Vec<Span>, background: Option<Color>) -> Vec<Span> {
     (line.into_iter())
         .map(|span| Span {

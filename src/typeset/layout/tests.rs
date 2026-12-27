@@ -1826,7 +1826,7 @@ fn a_code_block_without_colours_has_a_frame_with_its_name_in_the_top_line() {
 }
 
 #[test]
-fn a_frame_has_its_sides_on_every_row_and_none_of_its_code_has_a_place_of_its_own() {
+fn a_frame_has_its_sides_on_every_row_and_the_sides_carry_no_place() {
     let inputs = Inputs::new(Capabilities::plain(60));
     let lines = layout(&parse(PYTHON), &inputs);
     let framed: Vec<&Line> = lines
@@ -1908,4 +1908,26 @@ fn a_block_under_six_cells_wide_has_no_frame_and_one_of_six_cells_has_one() {
     let exact = at(6);
     assert_eq!(exact[0], "╭────╮", "{exact:?}");
     assert_eq!(exact[1], "│ im │", "{exact:?}");
+}
+
+#[test]
+fn the_line_below_a_block_under_six_cells_starts_at_its_plain_indent() {
+    // Too narrow for a frame, so the code keeps its plain indent, and what is
+    // below it lines up with that indent.
+    let below = |width: usize| {
+        let plain = Inputs::new(Capabilities::plain(60));
+        with_layout(&with_failed_diagram(plain), 0, |layout, _, _| {
+            let mut lines = layout.code_block(Some("mermaid"), "graph\n", false, width);
+            let code = (Some("mermaid"), "graph\n", false);
+            layout.code_end(code, width, 0, &mut lines);
+            let told = lines
+                .iter()
+                .map(|line| text(&line.spans))
+                .find(|line| line.trim_start().starts_with('✗'))
+                .expect("the reason is shown below the code");
+            told.len() - told.trim_start().len()
+        })
+    };
+    assert_eq!(below(5), 2);
+    assert_eq!(below(40), 0);
 }
