@@ -1249,7 +1249,7 @@ fn heading_planner<'a>(
             playback: crate::typeset::caps::Playback::Terminal,
             fonts: std::sync::Arc::new(crate::typeset::fonts::Fonts::none()),
             pdf: None,
-            headings: crate::typeset::inputs::heading_look(headings, false, &theme, caps),
+            headings: crate::typeset::inputs::heading_look(headings, false, &theme, caps, None),
         };
         crate::images::jobs(&[part], &loading)
     })

@@ -248,6 +248,16 @@ fn graphemes(span: &Span) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// Whether `c` is a direction control or a zero-width space, which takes no
+/// cell where it is written as it is, so that there is no place of its own for
+/// it.
+fn takes_no_cell(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 /// The characters of the document text that the stretch of the text of
 /// `pos` that starts a grapheme shows, as a range: one character on, or
 /// the whole of a whole piece.
@@ -297,6 +307,10 @@ fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds
                     let mut column = wrap::width(&line.lead);
                     for span in &line.spans {
                         for (at, cells) in graphemes(span) {
+                            // A click lands on what is drawn after it.
+                            if span.text[at..].starts_with(takes_no_cell) {
+                                continue;
+                            }
                             let Some(origin) = span.origins.of(at) else {
                                 continue;
                             };
@@ -1536,6 +1550,178 @@ fn what_search_finds_and_a_copy_gives_around_empty_lines_of_code() {
                 _ => "two\n\n\nthree",
             };
             assert_eq!(copy, want, "{what} {engine:?}");
+        }
+    }
+}
+
+#[test]
+fn a_search_finds_a_marked_character_by_the_character_it_is() {
+    use crate::typeset::inputs::{Bidi, HiddenCharacters};
+    let source = "```\none\nab\u{200B}cd\u{202E}ef\u{202C}\n```\n";
+    let document = parse(source);
+    let texts = DocumentText::new([&document]);
+    for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+        let columns = |settings: (HiddenCharacters, Bidi), term: &str| {
+            let inputs = Inputs {
+                hidden_characters: settings.0,
+                bidi: settings.1,
+                ..inputs(engine, FrontMatterStyle::Hide)
+            };
+            let stream = content(Content::Document(&document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let found = texts.find(term, false);
+            assert_eq!(found.len(), 1, "{term:?}");
+            // What is copied is the document's, not the marks.
+            assert_eq!(texts.text(&found[0]), term);
+            map.locate(&stream.lines, &found[0])
+        };
+        let marked = (HiddenCharacters::Mark, Bidi::Off);
+        for term in ["\u{200B}", "\u{202E}", "b\u{200B}c", "cd\u{202E}ef"] {
+            let parts = columns(marked, term).unwrap_or_default();
+            assert!(!parts.is_empty(), "{engine:?}: {term:?}");
+        }
+        // Text round a control that is left out is found as well.
+        let left_out = (HiddenCharacters::Keep, Bidi::Off);
+        let parts = columns(left_out, "cd\u{202E}ef").unwrap_or_default();
+        assert!(!parts.is_empty(), "{engine:?}");
+    }
+}
+
+/// A direction control that is written as it is has no width, so no box is
+/// drawn for it. A page that is laid out and one that is let go still give it
+/// the row of the line it is in, or what a search finds would depend on which
+/// pages are drawn.
+#[test]
+fn a_lone_control_of_no_width_is_on_its_line_on_a_page_drawn_or_let_go() {
+    use crate::typeset::inputs::{Bidi, HiddenCharacters};
+    let words = "some words that go on over the end of the line ".repeat(3);
+    let sources = [
+        (
+            "inside",
+            format!("One.\n\n{words}ab\u{202E}cd\u{202C} ef\n"),
+        ),
+        (
+            "at the end",
+            format!("One.\n\n{words}ab\u{202E}cd\u{202C}\n"),
+        ),
+        ("in code", "```\none\nab\u{202E}cd\u{202C}\n```\n".into()),
+    ];
+    for (what, source) in &sources {
+        let document = parse(source);
+        let texts = DocumentText::new([&document]);
+        for wide in [Wide::Wrap, Wide::Scroll] {
+            let inputs = Inputs {
+                hidden_characters: HiddenCharacters::Keep,
+                bidi: Bidi::On,
+                ..inputs(Engine::Reading(60, wide), FrontMatterStyle::Hide)
+            };
+            let stream = content(Content::Document(&document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let gone = pages_let_go(&stream.lines);
+            let kept = Map::new(&gone, &stream.blocks);
+            let line = map.locate(&stream.lines, &texts.find("ab", false)[0]);
+            let line = unbanded(line);
+            for term in ["\u{202E}", "\u{202C}"] {
+                let at = format!("{what} {wide:?} {term:?}");
+                let found = texts.find(term, false);
+                assert_eq!(found.len(), 1, "{at}");
+                for pos in [&found[0].start, &found[0].end] {
+                    let line = map.line_of(pos);
+                    assert_eq!(line, kept.line_of(pos), "{at}: line of {pos:?}");
+                }
+                let drawn = unbanded(map.locate(&stream.lines, &found[0]));
+                let let_go = kept.locate(&gone, &found[0]);
+                assert_eq!(let_go, line, "{at}: let go");
+                assert_eq!(drawn, line, "{at}: drawn");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_search_finds_a_marked_character_of_running_text() {
+    use crate::typeset::inputs::Bidi;
+    let source = "# He\u{E0041}ad\n\n- one *tw\u{202E}o* `th\u{200B}ree`\n\n\
+                  <h2 title=\"open>f\u{2067}our</h2>\n";
+    let document = parse(source);
+    let texts = DocumentText::new([&document]);
+    for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+        let inputs = Inputs {
+            bidi: Bidi::Off,
+            ..inputs(engine, FrontMatterStyle::Hide)
+        };
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        for term in [
+            "\u{E0041}",
+            "\u{202E}",
+            "\u{200B}",
+            "\u{2067}",
+            "one tw\u{202E}o th\u{200B}r",
+        ] {
+            let found = texts.find(term, false);
+            assert_eq!(found.len(), 1, "{term:?}");
+            assert_eq!(texts.text(&found[0]), term);
+            let parts = map.locate(&stream.lines, &found[0]).unwrap_or_default();
+            assert!(!parts.is_empty(), "{engine:?}: {term:?}");
+        }
+    }
+}
+
+#[test]
+fn a_search_finds_a_marked_character_in_a_cell_of_a_table() {
+    use crate::typeset::inputs::Bidi;
+    use crate::typeset::parse::csv::{self, Separator};
+    let markdown = "| a\u{E0041}b | c |\n|---|---|\n| one tw\u{202E}o | `th\u{200B}ree` |\n";
+    let csv_source = "a\u{E0041}b,c\none tw\u{202E}o,th\u{200B}ree\n";
+    let html = "<table><tr><th>a\u{E0041}b</th></tr><tr><td>one tw\u{202E}o</td></tr>\
+                <tr><td>th\u{200B}ree</td></tr></table>\n";
+    let documents = [
+        ("markdown", parse(markdown)),
+        ("csv", csv::parse(csv_source, Separator::Comma).unwrap()),
+        ("html", parse(html)),
+    ];
+    for (what, document) in &documents {
+        let texts = DocumentText::new([document]);
+        // In a box, and stacked.
+        let engines = [
+            Engine::Text(40),
+            Engine::Text(12),
+            Engine::Reading(60, Wide::Wrap),
+        ];
+        for engine in engines {
+            let inputs = Inputs {
+                bidi: Bidi::Off,
+                ..inputs(engine, FrontMatterStyle::Hide)
+            };
+            let stream = content(Content::Document(document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            for term in [
+                "\u{E0041}",
+                "\u{202E}",
+                "a\u{E0041}b",
+                "tw\u{202E}o",
+                "h\u{200B}r",
+            ] {
+                let found = texts.find(term, false);
+                assert_eq!(found.len(), 1, "{what}: {term:?}");
+                assert_eq!(texts.text(&found[0]), term);
+                let parts = map.locate(&stream.lines, &found[0]).unwrap_or_default();
+                assert!(!parts.is_empty(), "{what} {engine:?}: {term:?}");
+                // A blank of no width is marked in inline code only.
+                let marked = *what == "markdown" || !term.contains('\u{200B}');
+                if let Engine::Text(_) = engine
+                    && marked
+                {
+                    let line =
+                        &stream.lines[map.start(&parts[0].piece).unwrap() + parts[0].rows.start];
+                    let shown = crate::typeset::style::text(&line.spans);
+                    assert!(
+                        shown.contains('▯'),
+                        "{what} {engine:?}: {term:?}: {shown:?}"
+                    );
+                }
+            }
         }
     }
 }

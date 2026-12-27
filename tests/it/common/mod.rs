@@ -78,7 +78,7 @@ pub fn laid_out_heading(key: ImageKey, caps: &Capabilities, headings: Headings) 
     let ImageKey::Heading { level, .. } = key else {
         panic!("a heading's key: {key:?}");
     };
-    let look = kiri::typeset::inputs::heading_look(headings, false, &fixed_theme(), caps);
+    let look = kiri::typeset::inputs::heading_look(headings, false, &fixed_theme(), caps, None);
     key.with_look(
         Looks {
             headings: look,

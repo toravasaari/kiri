@@ -4,6 +4,7 @@ use image::{Rgba, RgbaImage};
 use kiri::images::{HeadingWord, ImageError, ImageKey, Images, Looks, Source};
 use kiri::typeset::caps::{Capabilities, Graphics};
 use kiri::typeset::inputs::{Headings, Inputs};
+use kiri::typeset::theme::Theme;
 
 use crate::common::{
     WIDTH, drawn, example_theme, fixed_inputs, fixed_theme, fixture, graphics_commands, inputs,
@@ -167,6 +168,18 @@ fn heading_inputs(caps: Capabilities, text: &str, image: Source, headings: Headi
     }
 }
 
+/// The example theme `background.toml`, with the code themes of the fixed
+/// theme. The image keys of [`heading_inputs`] are laid out from the fixed
+/// theme, and the inline code background that a key holds comes from the
+/// code themes, so the two must agree.
+fn headings_theme() -> Theme {
+    let mut theme = example_theme("background.toml");
+    let fixed = fixed_theme();
+    theme.code_theme_dark = fixed.code_theme_dark;
+    theme.code_theme_light = fixed.code_theme_light;
+    theme
+}
+
 #[test]
 fn a_heading_without_text_sizing_is_an_image() {
     let inputs = heading_inputs(
@@ -183,7 +196,7 @@ fn a_heading_without_text_sizing_is_an_image() {
 
 #[test]
 fn a_heading_image_keeps_its_indent_background_and_rule() {
-    let mut theme = example_theme("background.toml");
+    let mut theme = headings_theme();
     theme.headings[0].rule = true;
     theme.headings[0].size = fixed_theme().headings[0].size;
     let inputs = Inputs {
@@ -265,7 +278,7 @@ fn a_line_ends_where_the_room_does() {
 
 #[test]
 fn a_wrapped_heading_keeps_its_indent_background_and_rule() {
-    let mut theme = example_theme("background.toml");
+    let mut theme = headings_theme();
     theme.headings[0].rule = true;
     theme.headings[0].size = fixed_theme().headings[0].size;
     let inputs = Inputs {
@@ -442,7 +455,7 @@ fn a_nested_heading_stays_text_with_its_image_loaded() {
 fn a_heading_image_drawn_in_another_look_is_not_used() {
     let caps = no_text_sizing(80);
     let mut look =
-        kiri::typeset::inputs::heading_look(Headings::Auto, false, &fixed_theme(), &caps)
+        kiri::typeset::inputs::heading_look(Headings::Auto, false, &fixed_theme(), &caps, None)
             .expect("headings drawn as images");
     look.levels[0].color = [1, 2, 3];
     let looks = Looks {

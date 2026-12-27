@@ -4,10 +4,12 @@
 //!
 //! What is not drawn stays transparent, so the page shows through.
 
+use std::ops::Range;
+
 use image::RgbaImage;
 use resvg::tiny_skia::{
     self, BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap,
-    PixmapPaint, Point, PremultipliedColorU8, Rect, SpreadMode, Transform,
+    PixmapPaint, Point, PremultipliedColorU8, Rect, SpreadMode, Stroke, Transform,
 };
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -28,6 +30,10 @@ const CHIP_ABOVE: f32 = 0.95;
 const CHIP_HEIGHT: f32 = 1.25;
 const CHIP_PAD: f32 = 0.12;
 const CHIP_RADIUS: f32 = 0.25;
+/// How far a curly underline goes up and down from its middle, and how long
+/// one wave of it is, in font sizes of the text.
+const CURL_HEIGHT: f32 = 0.09;
+const CURL_LENGTH: f32 = 0.5;
 /// The radius of the corners of the box of a selected link, as a part of the
 /// size of its text.
 pub const LINK_RADIUS: f32 = 0.25;
@@ -97,10 +103,40 @@ impl<'a> Canvas<'a> {
         chip: Option<Brush>,
         marks: &[TextMark],
     ) {
+        // The ranges that have no bytes on a line the canvas reaches get no
+        // boxes: a band of a long paragraph does not look up all of them.
+        let height = self.pixmap.height() as f32;
+        let shown = if paragraph.code().is_empty()
+            && paragraph.backgrounds().is_empty()
+            && marks.is_empty()
+        {
+            Vec::new()
+        } else {
+            paragraph.bytes_on_canvas(y, height)
+        };
+        self.draw_marked(paragraph, x, y, chip, marks, &shown);
+    }
+
+    /// `text_marked`, with the bytes that have a line on the canvas given as
+    /// `shown`; the ranges outside them get no boxes. A test gives every byte,
+    /// to draw without the skip.
+    fn draw_marked(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        chip: Option<Brush>,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if let Some(chip) = chip {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for range in paragraph.code() {
+            for range in paragraph
+                .code()
+                .iter()
+                .filter(|range| touches(shown, range))
+            {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
                     let pad = CHIP_PAD * size;
@@ -115,36 +151,49 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
-        for (range, background) in paragraph.backgrounds() {
+        let backgrounds = paragraph.backgrounds();
+        if !backgrounds.is_empty() {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
-            for part in paragraph.boxes(range.clone()) {
-                let baseline = y + lines[part.line].baseline;
-                self.rect(
-                    x + part.left,
-                    baseline - CHIP_ABOVE * size,
-                    part.right - part.left,
-                    CHIP_HEIGHT * size,
-                    *background,
-                );
+            for (range, background) in backgrounds
+                .iter()
+                .filter(|(range, _)| touches(shown, range))
+            {
+                for part in paragraph.boxes(range.clone()) {
+                    let baseline = y + lines[part.line].baseline;
+                    self.rect(
+                        x + part.left,
+                        baseline - CHIP_ABOVE * size,
+                        part.right - part.left,
+                        CHIP_HEIGHT * size,
+                        *background,
+                    );
+                }
             }
         }
         self.glyphs_over(paragraph, x, y, None);
-        self.marks(paragraph, x, y, marks);
+        self.marks(paragraph, x, y, marks, shown);
     }
 
     /// Lays `marks` over the text drawn at (`x`, `y`): a box of its
     /// background colour on each line a mark covers, and the glyphs in the
     /// boxes drawn again in their foreground colour. Marks of one colour
     /// share one mask and one pass over the glyphs.
-    fn marks(&mut self, paragraph: &Paragraph, x: f32, y: f32, marks: &[TextMark]) {
+    fn marks(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if marks.is_empty() {
             return;
         }
         let lines = paragraph.lines();
         // The boxes first, so that no glyph pass is covered by another's.
         let mut groups: Vec<(Option<Brush>, Vec<Rect>)> = Vec::new();
-        for mark in marks {
+        for mark in marks.iter().filter(|mark| touches(shown, &mark.range)) {
             let at = match groups
                 .iter()
                 .position(|(foreground, _)| *foreground == mark.foreground)
@@ -312,8 +361,10 @@ impl<'a> Canvas<'a> {
         (color, mask): (Brush, Option<&tiny_skia::Mask>),
     ) {
         let run = glyphs.run();
-        let line = |offset: f32, size: f32| LineAlong {
-            stretches: stretches(paragraph, start, clusters),
+        let line = |offset: f32, size: f32, curls: bool| LineAlong {
+            stretches: stretches(paragraph, start, clusters, curls),
+            origin: x,
+            font_size: paragraph.look.size,
             left: x + glyphs.offset(),
             baseline: y + glyphs.baseline(),
             offset,
@@ -322,24 +373,63 @@ impl<'a> Canvas<'a> {
         let metrics = run.font_metrics();
         if glyphs.style().underline.is_some() {
             self.line_along(
-                line(metrics.underline_offset, metrics.underline_size),
+                line(metrics.underline_offset, metrics.underline_size, true),
                 color,
                 mask,
             );
         }
         if glyphs.style().strikethrough.is_some() {
             let size = metrics.strikethrough_size;
-            self.line_along(line(metrics.strikethrough_offset, size), color, mask);
+            let line = line(metrics.strikethrough_offset, size, false);
+            self.line_along(line, color, mask);
         }
     }
 
-    /// Draws `line`, one rule for each stretch of equal drop.
+    /// Draws `line`, one rule for each of its stretches.
     fn line_along(&mut self, line: LineAlong, color: Brush, mask: Option<&tiny_skia::Mask>) {
         let mut left = line.left;
-        for (drop, width) in line.stretches {
-            let top = line.baseline + drop - line.offset;
-            self.rect_masked((left, top, width, line.thickness), color, mask);
+        for stretch in &line.stretches {
+            let (top, width) = (line.baseline + stretch.drop - line.offset, stretch.width);
+            match stretch.curly {
+                true => self.wave(&line, (left, top, width), color, mask),
+                false => self.rect_masked((left, top, width, line.thickness), color, mask),
+            }
             left += width;
+        }
+    }
+
+    /// Draws the part of `line` that starts at `left` and is `width` wide as
+    /// a wave round the straight line whose top is `top`. The wave is counted
+    /// from the left of the text, so that it goes on unbroken where the
+    /// style of the text changes.
+    fn wave(
+        &mut self,
+        line: &LineAlong,
+        (left, top, width): (f32, f32, f32),
+        color: Brush,
+        mask: Option<&tiny_skia::Mask>,
+    ) {
+        let height = (line.font_size * CURL_HEIGHT).max(1.0);
+        let turn = std::f32::consts::TAU / (line.font_size * CURL_LENGTH).max(1.0);
+        let middle = top + line.thickness / 2.0;
+        let point = |x: f32| (x, middle + height * ((x - line.origin) * turn).sin());
+        let mut path = PathBuilder::new();
+        let (x, y) = point(left);
+        path.move_to(x, y);
+        // A point for each pixel is as smooth as the pixels show.
+        for step in 1..width.ceil() as u32 {
+            let (x, y) = point(left + step as f32);
+            path.line_to(x, y);
+        }
+        let (x, y) = point(left + width);
+        path.line_to(x, y);
+        let stroke = Stroke {
+            width: line.thickness,
+            ..Stroke::default()
+        };
+        if let Some(path) = path.finish() {
+            let transform = Transform::identity();
+            (self.pixmap).stroke_path(&path, &paint(color, 255), &stroke, transform, mask);
         }
     }
 
@@ -468,23 +558,30 @@ impl<'a> Canvas<'a> {
     }
 
     /// Draws the outline of a rectangle with corners rounded to `radius`,
-    /// one pixel thick, inside it.
+    /// one pixel thick, inside it. `open` leaves out the top and the bottom
+    /// side: at an open end the two sides run straight to the edge.
     pub fn round_frame(
         &mut self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
+        (x, y, width, height): (f32, f32, f32, f32),
         radius: f32,
         color: Brush,
+        (open_top, open_bottom): (bool, bool),
     ) {
-        let outer = rounded_path(x, y, width, height, [radius; 4]);
+        let radii = |radius: f32| {
+            let top = if open_top { 0.0 } else { radius };
+            let bottom = if open_bottom { 0.0 } else { radius };
+            [top, top, bottom, bottom]
+        };
+        // The inside reaches an open edge, so that no line is left there.
+        let above = if open_top { 0.0 } else { 1.0 };
+        let below = if open_bottom { 0.0 } else { 1.0 };
+        let outer = rounded_path(x, y, width, height, radii(radius));
         let inner = rounded_path(
             x + 1.0,
-            y + 1.0,
+            y + above,
             width - 2.0,
-            height - 2.0,
-            [(radius - 1.0).max(0.0); 4],
+            height - above - below,
+            radii((radius - 1.0).max(0.0)),
         );
         let (Some(outer), Some(inner)) = (outer, inner) else {
             return;
@@ -717,8 +814,10 @@ impl OutlinePen for Pen<'_> {
 
 /// A rule along text: an underline or a line through it.
 struct LineAlong {
-    /// The stretches of equal drop, each with its drop and width.
-    stretches: Vec<(f32, f32)>,
+    stretches: Vec<Stretch>,
+    /// The left of the text that the line is in, and the size of its font.
+    origin: f32,
+    font_size: f32,
     left: f32,
     baseline: f32,
     /// How far above the baseline the rule is, and how thick.
@@ -726,20 +825,31 @@ struct LineAlong {
     thickness: f32,
 }
 
-/// The stretches of `clusters` with the same drop, each with its drop and
-/// its width.
+/// A part of a rule that is drawn as one: how far down it is moved, whether
+/// it is a wave, and its width.
+struct Stretch {
+    drop: f32,
+    curly: bool,
+    width: f32,
+}
+
+/// The stretches of `clusters` with the same drop and, when `curls` says that
+/// the rule can be curly, the same form.
 fn stretches<B: parley::Brush>(
     paragraph: &Paragraph,
     start: usize,
     clusters: &[parley::Cluster<'_, B>],
-) -> Vec<(f32, f32)> {
-    let mut stretches: Vec<(f32, f32)> = Vec::new();
+    curls: bool,
+) -> Vec<Stretch> {
+    let mut stretches: Vec<Stretch> = Vec::new();
     for cluster in clusters {
         let range = cluster.text_range();
         let drop = paragraph.drop_at(&(start + range.start..start + range.end));
+        let curly = curls && paragraph.curly_at(start + range.start);
+        let width = cluster.advance();
         match stretches.last_mut() {
-            Some((last, width)) if *last == drop => *width += cluster.advance(),
-            _ => stretches.push((drop, cluster.advance())),
+            Some(last) if (last.drop, last.curly) == (drop, curly) => last.width += width,
+            _ => stretches.push(Stretch { drop, curly, width }),
         }
     }
     stretches
@@ -760,6 +870,15 @@ fn clusters_after<'a, B: parley::Brush>(
         passed += cluster.glyphs().count();
     }
     clusters
+}
+
+/// Whether `range` has a byte in one of the `spans`, which are sorted and
+/// disjoint, as `bytes_on_canvas` gives them.
+fn touches(spans: &[Range<usize>], range: &Range<usize>) -> bool {
+    let at = spans.partition_point(|span| span.end <= range.start);
+    spans
+        .get(at)
+        .is_some_and(|span| span.start < range.end && range.start < range.end)
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ impl Inputs {
         let (theme, caps) = (&self.theme, &self.caps);
         let looks = crate::typeset::images::Looks {
             diagram_base: crate::typeset::images::diagram_look_for(theme, caps, self.diagram_panel),
-            headings: heading_look(self.headings, false, theme, caps),
+            headings: heading_look(self.headings, false, theme, caps, None),
             page: crate::typeset::images::size::PageRoom::of(caps),
             fonts: self.fonts.clone(),
         };
@@ -72,7 +72,7 @@ fn heading_images_keep_no_colour_of_the_theme_without_colours() {
         color: false,
         ..no_text_sizing()
     };
-    let look = heading_look(Headings::Images, false, &theme, &caps).expect("images");
+    let look = heading_look(Headings::Images, false, &theme, &caps, None).expect("images");
     // Without a colour of its own the text is the terminal's: light on
     // a dark page, as the layouts take it.
     assert_eq!(look.levels[0].color, [0xff; 3]);
@@ -81,7 +81,7 @@ fn heading_images_keep_no_colour_of_the_theme_without_colours() {
 #[test]
 fn auto_uses_images_only_without_text_sizing() {
     let theme = Theme::default();
-    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing());
+    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing(), None);
     let look = look.expect("images without text sizing");
     assert_eq!(look.cell, (8, 16));
     let h1 = theme.heading(1);
@@ -90,8 +90,11 @@ fn auto_uses_images_only_without_text_sizing() {
     assert!((look.levels[0].font_px - px).abs() < 0.01, "{look:?}");
     assert_eq!(look.levels[0].bold, h1.bold);
     let kitty = Capabilities::kitty(80);
-    assert_eq!(heading_look(Headings::Auto, false, &theme, &kitty), None);
-    let images = heading_look(Headings::Images, false, &theme, &kitty);
+    assert_eq!(
+        heading_look(Headings::Auto, false, &theme, &kitty, None),
+        None
+    );
+    let images = heading_look(Headings::Images, false, &theme, &kitty, None);
     assert!(images.is_some());
 }
 
@@ -113,7 +116,7 @@ fn heading_images_draw_code_in_the_colours_the_text_layout_gives_it() {
     // The terminal's magenta, the default theme's inline code.
     caps.palette[5] = Some(Color::Rgb(0xc0, 0x30, 0xc0));
     let theme = Theme::default();
-    let look = heading_look(Headings::Auto, false, &theme, &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &caps, None).unwrap();
     let code = look.levels[0].code;
     let (color, background) = laid_out_code(&caps);
     assert_eq!(Some(code.color), color);
@@ -127,14 +130,14 @@ fn heading_code_without_a_background_of_its_own_is_padded_on_the_heading_s() {
     let mut theme = Theme::default();
     theme.inline_code_background = crate::typeset::theme::CodeBackground::Color(None);
     theme.headings[0].background = Some(Color::Rgb(0x20, 0x20, 0x30));
-    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing()).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing(), None).unwrap();
     let code = look.levels[0].code;
     // The heading's background shows through; the padding still
     // stands, as the text layout pads it on the heading's.
     assert_eq!(code.background, None);
     assert!(code.padding);
     theme.headings[0].background = None;
-    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing()).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &no_text_sizing(), None).unwrap();
     assert!(!look.levels[0].code.padding);
 }
 
@@ -144,7 +147,7 @@ fn heading_images_take_xterm_s_colours_where_the_terminal_tells_none() {
         palette: [None; 16],
         ..no_text_sizing()
     };
-    let look = heading_look(Headings::Auto, false, &Theme::default(), &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &Theme::default(), &caps, None).unwrap();
     // The default theme's blue headings and magenta code.
     let level = look.levels[0];
     assert_eq!(level.color, [0, 0, 0xee]);
@@ -157,7 +160,7 @@ fn without_colours_heading_code_has_no_background() {
         color: false,
         ..no_text_sizing()
     };
-    let look = heading_look(Headings::Auto, false, &Theme::default(), &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &Theme::default(), &caps, None).unwrap();
     let level = look.levels[0];
     assert_eq!(level.code.color, level.color);
     assert_eq!(level.code.background, None);
@@ -168,7 +171,7 @@ fn without_colours_heading_code_has_no_background() {
 fn plain_and_sized_never_use_images() {
     let theme = Theme::default();
     for headings in [Headings::Plain, Headings::Sized] {
-        let look = heading_look(headings, false, &theme, &no_text_sizing());
+        let look = heading_look(headings, false, &theme, &no_text_sizing(), None);
         assert_eq!(look, None, "{headings:?}");
     }
 }
@@ -177,7 +180,7 @@ fn plain_and_sized_never_use_images() {
 fn no_images_means_no_heading_images() {
     let theme = Theme::default();
     for headings in [Headings::Auto, Headings::Images] {
-        let look = heading_look(headings, true, &theme, &no_text_sizing());
+        let look = heading_look(headings, true, &theme, &no_text_sizing(), None);
         assert_eq!(look, None, "{headings:?}");
     }
 }
@@ -194,8 +197,14 @@ fn without_images_headings_show_as_sized_says() {
 fn images_need_a_terminal_that_draws_them() {
     let theme = Theme::default();
     let ansi = Capabilities::ansi(80);
-    assert_eq!(heading_look(Headings::Images, false, &theme, &ansi), None);
-    assert_eq!(heading_look(Headings::Auto, false, &theme, &ansi), None);
+    assert_eq!(
+        heading_look(Headings::Images, false, &theme, &ansi, None),
+        None
+    );
+    assert_eq!(
+        heading_look(Headings::Auto, false, &theme, &ansi, None),
+        None
+    );
 }
 
 #[test]
@@ -203,14 +212,14 @@ fn heading_images_take_the_heading_colour_or_else_the_text_colour() {
     let mut theme = Theme::default();
     let caps = no_text_sizing();
     theme.headings[0].color = Some(Color::Rgb(9, 8, 7));
-    let look = heading_look(Headings::Auto, false, &theme, &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &caps, None).unwrap();
     assert_eq!(look.levels[0].color, [9, 8, 7]);
     // A colour of the palette, as the terminal tells it.
     theme.headings[0].color = Some(Color::Palette(4));
     let mut palette = caps.palette;
     palette[4] = Some(Color::Rgb(0, 0, 0xee));
     let caps = Capabilities { palette, ..caps };
-    let look = heading_look(Headings::Auto, false, &theme, &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &caps, None).unwrap();
     assert_eq!(look.levels[0].color, [0, 0, 0xee]);
     // Without a colour of its own, in the text's: the theme's, or else
     // the terminal's, or else white on a dark page.
@@ -219,7 +228,7 @@ fn heading_images_take_the_heading_colour_or_else_the_text_colour() {
         .iter_mut()
         .for_each(|heading| heading.color = None);
     theme.foreground = Some(Color::Rgb(1, 2, 3));
-    let look = heading_look(Headings::Auto, false, &theme, &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &caps, None).unwrap();
     assert_eq!(look.levels[0].color, [1, 2, 3]);
     theme.foreground = None;
     let caps = Capabilities {
@@ -227,7 +236,7 @@ fn heading_images_take_the_heading_colour_or_else_the_text_colour() {
         dark_background: Some(true),
         ..caps
     };
-    let look = heading_look(Headings::Auto, false, &theme, &caps).unwrap();
+    let look = heading_look(Headings::Auto, false, &theme, &caps, None).unwrap();
     assert_eq!(look.levels[0].color, [0xff, 0xff, 0xff]);
 }
 
@@ -300,10 +309,13 @@ fn headings_are_images_on_kitty_and_sixel_where_asked() {
     let sixel = Capabilities::sixel(80);
     for caps in [no_text_sizing(), sixel] {
         assert!(
-            heading_look(Headings::Images, false, &theme, &caps).is_some(),
+            heading_look(Headings::Images, false, &theme, &caps, None).is_some(),
             "{caps:?}"
         );
     }
     let ansi = Capabilities::ansi(80);
-    assert_eq!(heading_look(Headings::Images, false, &theme, &ansi), None);
+    assert_eq!(
+        heading_look(Headings::Images, false, &theme, &ansi, None),
+        None
+    );
 }

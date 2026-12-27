@@ -4,7 +4,7 @@
 use crate::typeset::grid;
 use crate::typeset::model::{Alignment, Inline, Table};
 use crate::typeset::reading::page::{
-    Cell, FITS, Flow, Grid, Ink, Leaf, Shape, TableStyle, Wide, runs,
+    Cell, FITS, Flow, Grid, Ink, Leaf, Shape, TableStyle, Wide, marked_runs,
 };
 use crate::typeset::reading::text::{self, Paragraph};
 use crate::typeset::source_lines::draws_nothing;
@@ -184,7 +184,8 @@ impl Flow<'_> {
             },
             ..text::Look::PLAIN
         };
-        text::lay_out(self.fonts, &runs(content, self.look, ink), &style, width)
+        let runs = marked_runs(content, self.look, ink, style.color);
+        text::lay_out(self.fonts, &runs, &style, width)
     }
 
     /// Lays `grid` out at `x` and the current top, its columns `widths`
@@ -290,6 +291,7 @@ impl Flow<'_> {
                         height: bottom - frame_top,
                         radius: look.spacing.code_radius * look.size,
                         color: look.table_border,
+                        open: (false, false),
                     },
                 );
                 if grid.header_row && rows.len() > 2 {

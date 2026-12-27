@@ -475,10 +475,97 @@ fn a_point_is_at_a_byte_of_the_text_or_on_a_picture() {
 
 #[test]
 fn ascii_with_a_picture_takes_the_fast_path_of_the_emoji_lookup() {
-    let text = format!("before {OBJECT} after");
+    let text = format!("before {PICTURE} after");
     assert!(has_no_emoji(&text), "{text:?}");
     assert!(emoji_of(&text).is_empty());
     // Other non-ASCII text still goes through the lookup.
     assert!(!has_no_emoji("caf\u{e9}"));
-    assert!(!has_no_emoji(&format!("{OBJECT} \u{1f389}")));
+    assert!(!has_no_emoji(&format!("{PICTURE} \u{1f389}")));
+}
+
+/// The boxes of `range` as parley's own selection gives them.
+fn selected(laid: &Paragraph, range: Range<usize>) -> Vec<RangeBox> {
+    use parley::{Affinity, Cursor, Selection};
+    let layout = &laid.pieces[0].layout;
+    let selection = Selection::new(
+        Cursor::from_byte_index(layout, range.start, Affinity::Downstream),
+        Cursor::from_byte_index(layout, range.end, Affinity::Upstream),
+    );
+    (selection.geometry(layout).into_iter())
+        .map(|(rect, line)| RangeBox {
+            line,
+            left: rect.x0 as f32,
+            right: rect.x1 as f32,
+        })
+        .collect()
+}
+
+#[test]
+fn the_boxes_of_text_from_left_to_right_are_those_of_a_selection() {
+    let text = "Some words that wrap,\nan\u{301} \u{1F600} 漢字\n\nand the last one\n";
+    for width in [60.0, 120.0, 1000.0] {
+        let laid = paragraph(&[Run::new(text)], width);
+        let ends: Vec<usize> = (0..=text.len())
+            .filter(|at| text.is_char_boundary(*at))
+            .collect();
+        for &start in &ends {
+            for &end in ends.iter().filter(|end| **end >= start) {
+                assert_eq!(
+                    laid.boxes(start..end),
+                    selected(&laid, start..end),
+                    "{start}..{end} at {width}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn right_to_left_text_that_ends_a_wrapped_text_has_a_box_on_its_last_row() {
+    let text = "word שלום";
+    let laid = paragraph(&[Run::new(text)], 45.0);
+    let rows = |range: Range<usize>| -> Vec<usize> {
+        laid.boxes(range).iter().map(|part| part.line).collect()
+    };
+    assert_eq!(rows(0..text.len()), [0, 1]);
+    assert_eq!(rows(5..text.len()), [1]);
+}
+
+proptest::proptest! {
+    #![proptest_config(crate::testing::props_config())]
+
+    #[test]
+    fn the_boxes_of_text_of_any_direction_are_as_wide_as_its_letters_on_each_line(
+        words in proptest::collection::vec(
+            proptest::sample::select(vec![
+                "word", "שלום", "12", "\u{202E}", "\u{202C}", "\u{2066}", "\u{2067}", "\u{2069}",
+            ]),
+            1..24,
+        ),
+        width in 40.0f32..300.0,
+        ends in (0usize..200, 0usize..200),
+    ) {
+        let text = words.join(" ");
+        let laid = paragraph(&[Run::new(&text)], width);
+        let at = |end: usize| {
+            let end = end.min(text.len());
+            (0..=end).rev().find(|at| text.is_char_boundary(*at)).unwrap()
+        };
+        let range = at(ends.0.min(ends.1))..at(ends.0.max(ends.1));
+        let mut wide = vec![0.0f32; laid.lines().len()];
+        for part in laid.boxes(range.clone()) {
+            wide[part.line] += part.right - part.left;
+        }
+        for (number, line) in laid.pieces[0].layout.lines().enumerate() {
+            let letters: f32 = (line.runs().flat_map(|run| run.visual_clusters()))
+                .filter(|cluster| range.contains(&cluster.text_range().start))
+                .map(|cluster| cluster.advance())
+                .sum();
+            proptest::prop_assert!(
+                (wide[number] - letters).abs() < 0.5,
+                "line {number} of {text:?}, {range:?}: {} for {letters}",
+                wide[number]
+            );
+        }
+    }
 }

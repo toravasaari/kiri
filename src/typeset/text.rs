@@ -39,6 +39,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::typeset::grid::{self, Cell, Grid, Leaves};
+use crate::typeset::hidden::{Base, starts_with_selector};
 use crate::typeset::model::{Block, Document, Image, Inline, Own};
 pub use crate::typeset::model::{FrontMatterTexts, front_matter_texts};
 #[cfg(test)]
@@ -289,6 +290,63 @@ pub(crate) fn plain(inlines: &[Inline]) -> String {
     text_by(inlines, &PLAIN)
 }
 
+/// Whether `inline`, which comes after `last`, stands in the place of
+/// something else in the document: a picture, a formula, or the number of a
+/// footnote where the document has its label, a link after its anchor. A
+/// variation selector after it follows no character.
+pub(crate) fn is_stand_in(last: Option<&Inline>, inline: &Inline) -> bool {
+    match (last, inline) {
+        (_, Inline::Image(_) | Inline::Formula { .. }) => true,
+        (Some(Inline::Anchor(id)), Inline::Link { url, .. }) => {
+            id.starts_with("fnref-") && url.starts_with("#fn-")
+        }
+        _ => false,
+    }
+}
+
+/// The text that [`plain`] gives for some inlines, with what its marks depend
+/// on.
+pub(crate) struct Plain {
+    pub text: String,
+    /// The bytes of its inline code and keys, but for those of an alt text,
+    /// which is drawn without them.
+    pub code: Vec<Range<usize>>,
+    /// Where a selector follows nothing in the document, though something is
+    /// before it here.
+    pub parted: Vec<usize>,
+}
+
+/// [`plain`] of `inlines`, with what its marks depend on.
+pub(crate) fn plain_parts(inlines: &[Inline]) -> Plain {
+    let (mut text, mut code, mut parted) = (String::new(), Vec::new(), Vec::new());
+    walk(inlines, &PLAIN, &mut text, &mut |inline, bytes| {
+        match inline {
+            Inline::Code(_) | Inline::Kbd(_) | Inline::Image(_) => {
+                // What is inside is visited first.
+                code.retain(|inner: &Range<usize>| inner.start < bytes.start);
+                if !matches!(inline, Inline::Image(_)) {
+                    code.push(bytes.clone());
+                }
+            }
+            Inline::Superscript(raised) => {
+                if let [anchor, number] = &raised[..]
+                    && is_stand_in(Some(anchor), number)
+                {
+                    parted.push(bytes.end);
+                }
+            }
+            _ => {}
+        }
+        if is_stand_in(None, inline) {
+            parted.extend([bytes.start, bytes.end]);
+        }
+    });
+    parted.sort_unstable();
+    parted.dedup();
+    parted.retain(|&at| starts_with_selector(&text[at..]));
+    Plain { text, code, parted }
+}
+
 /// Where a layout is in one text of a block as it lays out the inlines of
 /// the text: which text, and how many of its bytes the inlines so far gave.
 /// What it shows of the text, it takes; what it does not, it skips.
@@ -296,6 +354,7 @@ pub(crate) fn plain(inlines: &[Inline]) -> String {
 pub struct Cursor {
     text: Option<u32>,
     at: u32,
+    before: Base,
 }
 
 impl Cursor {
@@ -304,12 +363,17 @@ impl Cursor {
         Self {
             text: Some(u32::try_from(text).unwrap_or(u32::MAX)),
             at: 0,
+            before: Base::NOTHING,
         }
     }
 
     /// At no text: what is laid out has none, such as a note of kiri's.
     pub fn off() -> Self {
-        Self { text: None, at: 0 }
+        Self {
+            text: None,
+            at: 0,
+            before: Base::NOTHING,
+        }
     }
 
     /// The number of the text, if there is one.
@@ -322,6 +386,21 @@ impl Cursor {
         let start = self.at;
         self.at = start.saturating_add(u32::try_from(len).unwrap_or(u32::MAX));
         start..self.at
+    }
+
+    /// Reads `text`, which the document has next, and gives what the document
+    /// has before it when that decides whether a selector is marked.
+    pub fn read(&mut self, text: &str) -> Option<Base> {
+        let before = self.before;
+        self.before = before.after(text);
+        starts_with_selector(text).then_some(before)
+    }
+
+    /// Comes to the start or the end of an inline that
+    /// [`is_stand_in`], or to the start of a text: a selector there follows
+    /// nothing.
+    pub fn read_nothing(&mut self) {
+        self.before = Base::NOTHING;
     }
 
     /// Skips `inline`, which is not shown as text, and gives its range.

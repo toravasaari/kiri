@@ -276,6 +276,24 @@ pub fn listed() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
     })
 }
 
+/// The names of the rows that take a picture or a PDF, hidden or not: for
+/// the test that `--list-formats` lists every one of them.
+#[cfg(test)]
+pub fn picture_names() -> impl Iterator<Item = &'static str> {
+    rows()
+        .filter(|row| matches!(row.input, Input::Image(_) | Input::Pdf))
+        .map(|row| row.name)
+}
+
+/// The names of the image rows that the help leaves out, such as `svg`:
+/// `--format` takes them and kiri draws them. The internal diagram rows are
+/// not images and stay out.
+pub fn hidden_image_names() -> impl Iterator<Item = &'static str> {
+    rows()
+        .filter(|row| matches!(row.help, Help::Hidden) && matches!(row.input, Input::Image(_)))
+        .map(|row| row.name)
+}
+
 impl Row {
     /// Whether `name` is one of the `--format` names of this row, in any
     /// case.

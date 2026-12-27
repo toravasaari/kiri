@@ -3,7 +3,7 @@
 
 use crate::typeset::block::Header;
 use crate::typeset::layout::Layout;
-use crate::typeset::style::{Line, Spaces, Span, Style, push};
+use crate::typeset::style::{self, Line, Spaces, Span, Style, push};
 use crate::typeset::wrap::{self, wrap};
 
 impl Layout<'_> {
@@ -85,16 +85,34 @@ impl Layout<'_> {
         (base, bar)
     }
 
-    /// The directory of `name`, muted, and the file's own name, in bold.
+    /// The directory of `name`, muted, and the file's own name, in bold,
+    /// with the characters that turn or hide text marked as in running text.
     fn name_spans(&self, name: &str) -> (Vec<Span>, Vec<Span>) {
         let (base, _) = self.name_styles();
+        // The spaces are kept only once the marks are made: a span that keeps
+        // them is taken for inline code, where blanks of no width are marked
+        // too, and a name is running text.
+        let running = Style {
+            spaces: Spaces::Collapse,
+            ..base
+        };
         let (directory, file) = name.split_at(name.rfind('/').map_or(0, |at| at + 1));
-        let mut directories = Vec::new();
-        push(&mut directories, directory, &self.muted(base.clone()));
-        let bold = Style { bold: true, ..base };
-        let mut files = Vec::new();
-        push(&mut files, file, &bold);
-        (directories, files)
+        let mut spans = Vec::new();
+        push(&mut spans, directory, &self.muted(running.clone()));
+        let bold = Style {
+            bold: true,
+            ..running
+        };
+        push(&mut spans, file, &bold);
+        let mut spans = self.marked_text(spans);
+        for span in &mut spans {
+            span.style.spaces = Spaces::Keep;
+        }
+        // The marks cross from the directory to the name as they turn, so
+        // they are made of the whole and then cut apart at the last `/`,
+        // which no mark takes the place of.
+        let at = style::text(&spans).rfind('/').map_or(0, |at| at + 1);
+        split_at(spans, at)
     }
 
     /// The name `name` in at most `room` cells: whole, or with `…` for
@@ -108,30 +126,16 @@ impl Layout<'_> {
         }
         let (base, _) = self.name_styles();
         if width(&file) < room {
-            let text = &directory
-                .iter()
-                .map(|span| span.text.as_str())
-                .collect::<String>();
-            let left = room - width(&file);
-            let kept = wrap::tail(text, left);
-            let kept = if kept.is_empty() {
-                "…".to_owned()
-            } else {
-                kept
-            };
-            let mut spans = Vec::new();
-            push(&mut spans, &kept, &self.muted(base));
+            let muted = self.muted(base);
+            let mut spans = tail_spans(directory, room - width(&file), &muted);
+            if spans.is_empty() {
+                push(&mut spans, "…", &muted);
+            }
             spans.extend(file);
             return spans;
         }
-        let text = file
-            .iter()
-            .map(|span| span.text.as_str())
-            .collect::<String>();
         let bold = Style { bold: true, ..base };
-        let mut spans = Vec::new();
-        push(&mut spans, &wrap::tail(&text, room.max(1)), &bold);
-        spans
+        tail_spans(file, room.max(1), &bold)
     }
 
     /// One row of the header: the bar, the indent, `content` and the band
@@ -153,4 +157,40 @@ impl Layout<'_> {
         }
         Line::new(spans)
     }
+}
+
+/// `spans` cut apart before the byte `at` of their text.
+fn split_at(spans: Vec<Span>, at: usize) -> (Vec<Span>, Vec<Span>) {
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    for span in spans {
+        let end = start + span.text.len();
+        if end <= at {
+            before.push(span);
+        } else if start >= at {
+            after.push(span);
+        } else {
+            before.push(span.part(0..at - start));
+            after.push(span.part(at - start..span.text.len()));
+        }
+        start = end;
+    }
+    (before, after)
+}
+
+/// The end of `spans` in at most `cells` cells, after `…` in the style `dots`
+/// when their start is left out, as [`wrap::tail`] has it for a text.
+fn tail_spans(spans: Vec<Span>, cells: usize, dots: &Style) -> Vec<Span> {
+    let text = style::text(&spans);
+    let kept = wrap::tail(&text, cells);
+    if kept == text {
+        return spans;
+    }
+    let mut tail = Vec::new();
+    let Some(end) = kept.strip_prefix('…') else {
+        return tail;
+    };
+    push(&mut tail, "…", dots);
+    tail.extend(split_at(spans, text.len() - end.len()).1);
+    tail
 }

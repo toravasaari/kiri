@@ -3,7 +3,7 @@
 //! rows they start on.
 
 use crate::typeset::model::{Block, Inline};
-use crate::typeset::reading::page::{Flow, runs};
+use crate::typeset::reading::page::{Flow, marked_runs};
 use crate::typeset::reading::text;
 
 impl Flow<'_> {
@@ -20,8 +20,8 @@ impl Flow<'_> {
             align: self.align(),
             ..text::Look::PLAIN
         };
-        let ink = self.ink(width);
-        let paragraph = text::lay_out(self.fonts, &runs(content, &look, ink), &style, width);
+        let runs = marked_runs(content, &look, self.ink(width), style.color);
+        let paragraph = text::lay_out(self.fonts, &runs, &style, width);
         self.y += self.text(paragraph, x);
         if *level <= look.spacing.heading_rules {
             self.y += (look.spacing.rule_below * style.size).round();

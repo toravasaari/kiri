@@ -21,7 +21,9 @@ use crate::session::settings::{
 };
 use crate::typeset::caps::Depth;
 use crate::typeset::images::page_links::LinkMarks;
-use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
+use crate::typeset::inputs::{
+    Bidi, FrontMatterStyle, Headings, HiddenCharacters, RenderErrors, TableRows,
+};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::ZOOM_RANGE;
 use crate::typeset::reading::page::Wide;
@@ -256,6 +258,17 @@ impl Named for RenderErrors {
     const NAMES: &'static [&'static str] = &["inline", "stderr", "both"];
 }
 
+impl Named for HiddenCharacters {
+    const ALL: &'static [Self] = &[Self::Mark, Self::Keep];
+    const NAMES: &'static [&'static str] = &["mark", "keep"];
+}
+
+impl Named for Bidi {
+    const ALL: &'static [Self] = &[Self::On, Self::Off];
+    const NAMES: &'static [&'static str] = &["on", "off"];
+    const ALIASES: &'static [(&'static str, Self)] = &[("1", Self::On), ("0", Self::Off)];
+}
+
 impl Named for Wide {
     const ALL: &'static [Self] = &[Self::Wrap, Self::Scroll];
     const NAMES: &'static [&'static str] = &["wrap", "scroll"];
@@ -444,6 +457,8 @@ named_values!(
     Headings,
     TableRows,
     RenderErrors,
+    HiddenCharacters,
+    Bidi,
     Wide,
     HtmlLevel,
     HtmlTags,

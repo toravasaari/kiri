@@ -17,7 +17,9 @@ expression: "render_for(\"emoji.md\", Capabilities::plain(WIDTH))"
   Code is left alone: `:rocket:` in a span,
   and in a block:
 
-    echo ":rocket:"
+  ╭──────────────────────────────────────────╮
+  │ echo ":rocket:"                          │
+  ╰──────────────────────────────────────────╯
 
   ╭──────┬───────┬────────────╮
   │ Mood │ Emoji │ Note       │

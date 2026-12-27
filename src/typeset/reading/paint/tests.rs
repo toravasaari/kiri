@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::typeset::color::Underline;
 use crate::typeset::reading::Fonts;
-use crate::typeset::reading::text::{Look, Run, Script, lay_out};
+use crate::typeset::reading::text::{Look, Run, Script, boxes_run, lay_out};
 
 const INK: Brush = [0x20, 0xc0, 0x40];
 const CHIP: Brush = [0x40, 0x40, 0xa0];
@@ -336,6 +337,59 @@ fn the_strike_of_a_subscript_beside_a_superscript_is_at_the_subscripts_height() 
         rows(&alone, 0),
         "the subscript and its strike beside a superscript"
     );
+}
+
+/// The rows that have ink in each column of `image` from `from` to before
+/// `to`, below the row `below`: the first and the last of them.
+fn line_in(image: &RgbaImage, columns: std::ops::Range<u32>, below: u32) -> Vec<(u32, u32)> {
+    let inked = |x: u32| (below..image.height()).filter(move |&y| image.get_pixel(x, y).0[3] > 127);
+    (columns)
+        .filter_map(|x| Some((inked(x).next()?, inked(x).next_back()?)))
+        .collect()
+}
+
+#[test]
+fn a_curly_underline_is_a_wave_beside_a_straight_one_in_the_same_colour() {
+    // Spaces that do not collapse have no ink but the line's.
+    let blank = |underline| Run {
+        underline,
+        ..Run::new(&"\u{A0}".repeat(20))
+    };
+    let runs = [blank(Underline::Single), blank(Underline::Curly)];
+    let image = drawn(&runs, None);
+    let paragraph = lay_out(&Fonts::fixture(), &runs[..1], &LOOK, 400.0);
+    let half = paragraph.content_widths().1 as u32;
+    let straight = line_in(&image, 12..10 + half - 2, 0);
+    let curly = line_in(&image, 10 + half + 2..10 + 2 * half - 2, 0);
+    assert_eq!(straight.len() as u32, half - 4);
+    assert_eq!(curly.len() as u32, half - 4, "the wave has no holes");
+    assert!(straight.windows(2).all(|pair| pair[0] == pair[1]));
+    let tops: Vec<u32> = curly.iter().map(|(top, _)| *top).collect();
+    let (highest, lowest) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
+    assert!(lowest - highest >= 2, "a straight line: {curly:?}");
+    // It goes up and down again and again, and stays inside the line of text.
+    let turns = tops.windows(2).filter(|pair| pair[0] < pair[1]).count();
+    assert!(turns >= 4, "{tops:?}");
+    let bottom = curly.iter().map(|(_, bottom)| *bottom).max().unwrap();
+    assert!(bottom < 3 + 24, "{bottom}");
+}
+
+#[test]
+fn a_curly_underline_goes_on_unbroken_where_the_weight_of_the_text_changes() {
+    let run = |bold, text: &str| Run {
+        bold,
+        underline: Underline::Curly,
+        ..Run::new(text)
+    };
+    let blank = |count| "\u{A0}".repeat(count);
+    let whole = drawn(&[run(false, &blank(20))], None);
+    let parts = drawn(&[run(false, &blank(7)), run(true, &blank(13))], None);
+    // Where the first run is, and some way into the second.
+    let of = |image: &RgbaImage| line_in(image, 12..60, 0);
+    assert_eq!(of(&parts).len(), of(&whole).len());
+    for (part, whole) in of(&parts).iter().zip(of(&whole)) {
+        assert!(part.0.abs_diff(whole.0) <= 1, "{part:?} {whole:?}");
+    }
 }
 
 #[test]
@@ -853,4 +907,126 @@ fn rectangles_fill_their_pixels() {
     assert_eq!(image.get_pixel(2, 3).0, [INK[0], INK[1], INK[2], 255]);
     assert_eq!(image.get_pixel(2, 4).0, [0; 4]);
     assert_eq!(count(&image, INK), 4);
+}
+
+/// A long paragraph of `groups` groups: a background, inline code, plain
+/// text, a subscript on a background, and right-to-left text on a
+/// background; each mark covers the first background of a group. Before the
+/// groups, three backgrounds of their own: a left-to-right one and a
+/// right-to-left one, each over several lines and more than a band high, and
+/// one with a hard line break in it. A mark covers the whole of the first
+/// of them, which overlaps the marks of its own start, and one covers the
+/// break.
+fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
+    let mut runs = vec![
+        Run {
+            background: Some([250, 210, 150]),
+            ..Run::new(&"lang ".repeat(60))
+        },
+        Run {
+            background: Some([150, 210, 250]),
+            ..Run::new(&"שלום ".repeat(40))
+        },
+        Run {
+            background: Some([210, 250, 150]),
+            ..Run::new("split\nline ")
+        },
+    ];
+    for _ in 0..groups {
+        runs.push(Run {
+            background: Some([240, 230, 120]),
+            ..Run::new("sana ")
+        });
+        runs.push(Run {
+            code: true,
+            ..Run::new("make ")
+        });
+        runs.push(Run::new("check "));
+        runs.push(Run {
+            background: Some([120, 230, 240]),
+            script: Some(Script {
+                size: 0.7,
+                drop: 0.3,
+            }),
+            ..Run::new("2 ")
+        });
+        runs.push(Run {
+            background: Some([240, 180, 200]),
+            ..Run::new("שלום ")
+        });
+    }
+    let paragraph = lay_out(&Fonts::fixture(), &runs, &LOOK, 400.0);
+    let mut marks: Vec<TextMark> = (0..paragraph.backgrounds().len())
+        .map(|at| {
+            let start = paragraph.backgrounds()[at].0.start;
+            TextMark {
+                range: start..start + 4,
+                foreground: Some([0, 200, 0]),
+                background: Some([200, 0, 200]),
+            }
+        })
+        .collect();
+    let (long, broken) = (
+        paragraph.backgrounds()[0].0.clone(),
+        paragraph.backgrounds()[2].0.clone(),
+    );
+    marks.push(TextMark {
+        range: long.start + 5..long.end - 5,
+        foreground: None,
+        background: Some([200, 0, 200]),
+    });
+    marks.push(TextMark {
+        range: broken.start + 2..broken.start + 8,
+        foreground: Some([0, 200, 0]),
+        background: None,
+    });
+    (paragraph, marks)
+}
+
+#[test]
+fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range() {
+    bands_match_drawing_every_range(120, 7);
+}
+
+/// Each band of the paragraph, at every `step` rows, drawn as the painter
+/// draws it and drawn with every range looked up, differs in no pixel.
+fn bands_match_drawing_every_range(groups: usize, step: usize) {
+    let (paragraph, marks) = long_marked(groups);
+    let height = paragraph.height().ceil() as u32 + 40;
+    let band = |top: u32, every: bool| {
+        let mut glyphs = GlyphCache::default();
+        let mut canvas = Canvas::new(420, 30, &mut glyphs);
+        let y = 4.0 - top as f32;
+        if every {
+            let all = std::slice::from_ref(&(0..usize::MAX));
+            canvas.draw_marked(&paragraph, 4.0, y, Some(CHIP), &marks, all);
+        } else {
+            canvas.text_marked(&paragraph, 4.0, y, Some(CHIP), &marks);
+        }
+        canvas.into_image()
+    };
+    for top in (0..height.saturating_sub(30)).step_by(step) {
+        let (skipped, every) = (band(top, false), band(top, true));
+        let differ = (skipped.pixels().zip(every.pixels()))
+            .filter(|(a, b)| a.0 != b.0)
+            .count();
+        assert_eq!(differ, 0, "{differ} pixels of the band at row {top} differ");
+    }
+}
+
+#[test]
+fn drawing_one_band_looks_up_the_boxes_of_the_ranges_on_it_only() {
+    let (paragraph, marks) = long_marked(120);
+    let ranges = paragraph.backgrounds().len() + paragraph.code().len() + marks.len();
+    let middle = paragraph.height() / 2.0;
+    let mut glyphs = GlyphCache::default();
+    let mut canvas = Canvas::new(420, 30, &mut glyphs);
+    let before = boxes_run();
+    canvas.text_marked(&paragraph, 4.0, 4.0 - middle, Some(CHIP), &marks);
+    let found = boxes_run() - before;
+    // A band of 30 rows reaches about three lines of 120 ranges of each kind.
+    assert!(
+        found < ranges / 10,
+        "{found} boxes looked up for a band of {ranges} ranges"
+    );
 }

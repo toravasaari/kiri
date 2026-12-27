@@ -40,6 +40,19 @@ fn rust(count: usize) -> String {
     code
 }
 
+/// `code` with characters that turn or hide text in many of its lines: marks
+/// that take cells, also before a tab and where the line wraps, and turned
+/// text.
+fn with_marks(code: &str) -> String {
+    (code.lines().enumerate())
+        .map(|(number, line)| match number % 5 {
+            1 => format!("{line}\u{202E} \"{}\"\n", "a\u{200B}".repeat(number % 80)),
+            3 => format!("\u{200B}\t\u{FE0F}b\u{E0041}\u{E0042}{line}\u{2066}\u{2069}\u{200B}\r\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect()
+}
+
 fn code_block(language: Option<&str>, code: &str, whole_file: bool) -> Document {
     Document::new(vec![Block::CodeBlock {
         language: language.map(str::to_owned),
@@ -60,7 +73,10 @@ fn between(block: Document) -> Document {
 /// file shown as code and one shown as text.
 fn documents() -> Vec<(&'static str, Document)> {
     let code = rust(2700);
+    let marked = with_marks(&code);
     vec![
+        ("marked", between(code_block(Some("rust"), &marked, false))),
+        ("a marked file of text", code_block(None, &marked, true)),
         ("fenced", between(code_block(Some("rust"), &code, false))),
         ("a file of code", code_block(Some("rust"), &code, true)),
         ("a file of text", code_block(None, &code, true)),
@@ -627,3 +643,70 @@ fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
 mod grown;
 #[cfg(test)]
 mod tables;
+
+#[test]
+fn a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_one() {
+    let plain = Inputs::new(Capabilities::plain(60));
+    let mut unpadded = inputs();
+    unpadded.theme = unpadded.theme.without_margins();
+    for (what, inputs) in [("plain", plain), ("without margins", unpadded)] {
+        let fenced = ["fenced", "a file of text"];
+        for (name, document) in documents()
+            .into_iter()
+            .filter(|(name, _)| fenced.contains(name))
+        {
+            let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+            let all = driver::laid(Content::Document(&document), &inputs);
+            assert_eq!(part.len(), all.len(), "{what}: {name}");
+            assert!(part.is_whole(), "{what}: {name}");
+            assert_eq!(
+                part.height(&inputs.caps),
+                all.height(&inputs.caps),
+                "{what}: {name}"
+            );
+            assert!(!part.measured().is_empty(), "{what}: {name}");
+        }
+    }
+}
+
+#[test]
+fn a_measured_plain_code_block_wraps_to_as_many_rows_as_the_whole_one() {
+    // Unbroken lines of every length from 40 to 70 cells, so that some of
+    // them wrap at the plain indent and not without it, at each of the
+    // widths.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    for width in [60, 58, 56] {
+        let inputs = Inputs::new(Capabilities::plain(width));
+        let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+        let all = driver::laid(Content::Document(&document), &inputs);
+        assert!(part.measured().len() >= 3, "{width}");
+        assert_eq!(part.len(), all.len(), "{width}");
+        assert_eq!(
+            part.height(&inputs.caps),
+            all.height(&inputs.caps),
+            "{width}"
+        );
+    }
+}
+
+#[test]
+fn a_long_framed_code_block_has_one_top_and_one_bottom_and_as_many_rows_measured_as_laid() {
+    // Long enough to be laid out in stretches, without colours: a frame.
+    let code: String = (0..1500)
+        .map(|line| format!("{}\n", "x".repeat(40 + line % 31)))
+        .collect();
+    let document = between(code_block(Some("rust"), &code, false));
+    let inputs = Inputs::new(Capabilities::plain(60));
+    let part = driver::laid_measured(Content::Document(&document), 0, &inputs);
+    let all = driver::laid(Content::Document(&document), &inputs);
+    let shown = texts(all.lines());
+    let tops = shown.iter().filter(|line| line.starts_with('╭')).count();
+    let bottoms = shown.iter().filter(|line| line.starts_with('╰')).count();
+    assert_eq!((tops, bottoms), (1, 1), "{:?}", &shown[..4]);
+    assert!(part.measured().len() >= 3);
+    assert_eq!(part.len(), all.len());
+    assert_eq!(part.height(&inputs.caps), all.height(&inputs.caps));
+}

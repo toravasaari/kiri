@@ -359,6 +359,8 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         headings: settings.headings.with_images(settings.images.shown()),
         table_rows: settings.table_rows,
         render_errors: settings.render_errors,
+        hidden_characters: settings.hidden_characters,
+        bidi: settings.bidi,
         diagram_panel: settings.diagram_background_panel,
         link_marks: settings.pdf_links,
         reading: plan::reading(context.reading, &caps).then(|| context.reading_mode()),

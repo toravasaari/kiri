@@ -38,9 +38,11 @@ expression: "render_for(\"elements.md\", Capabilities::plain(WIDTH))"
 
 #### Code
 
-    fn main() {
-        println!("tab-indented");
-    }
+  ╭─────────────────────────────────── rust ─╮
+  │ fn main() {                              │
+  │     println!("tab-indented");            │
+  │ }                                        │
+  ╰──────────────────────────────────────────╯
 
 #### Tables
 

@@ -115,6 +115,21 @@ SLOW_TESTS = \
 	pager::tests::restored_props::a_restored_place_lands_where_it_does_in_the_whole_layout \
 	load::worker::handle::tests::pool::props::every_request_of_ten_documents_is_told_with_four_workers_alive_at_most \
 	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \
+	typeset::reading::paint::tests::bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range \
+	load::worker::handle::tests::a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worker \
+	typeset::layout::marking::tests::a_long_document_with_marks_has_the_rows_it_was_counted_to_have \
+	typeset::measured::the_map_finds_the_line_of_a_place_in_a_stretch_that_is_only_measured \
+	typeset::reading::marking::tests::every_token_stays_readable_where_text_is_turned \
+	typeset::measured::tables::a_measured_table_has_the_lines_and_the_heights_of_the_whole_one \
+	load::worker::handle::tests::a_document_mostly_drawn_is_drawn_to_the_end \
+	typeset::measured::a_measured_layout_has_as_many_lines_as_the_whole_one_and_most_hold_nothing \
+	typeset::measured::a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout \
+	typeset::measured::tables::a_long_table_laid_out_in_steps_is_the_table_laid_out_in_one \
+	typeset::measured::tables::a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings \
+	typeset::measured::tables::a_stretch_measured_laid_let_go_and_laid_again_is_the_whole_one \
+	typeset::measured::the_map_goes_on_with_the_lines_laid_out_in_the_place_of_measured_ones \
+	typeset::reading::marking::tests::a_long_block_with_marks_has_the_rows_it_was_counted_to_have_and_one_notice_a_kind \
+	rust_source::the_module_map_lists_the_files_the_guards_read \
 	pager::tests::image_budget::a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy \
 	load::worker::handle::tests::versions_props::a_page_whose_file_is_gone_or_damaged_says_it_changed_and_starts_no_more_workers \
 	load::worker::handle::tests::a_reload_after_the_limit_starts_workers_again_from_none_ended \
@@ -237,7 +252,8 @@ SLOW_TESTS = \
 	typeset::reading::engine::tests::a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
 	pager::tests::stretches::a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_them \
 	guard_direction::non_test_code_uses_only_the_parts_above_it \
-	typeset::locate::tests::line_of_is_the_smallest_line_of_the_stretches_after_the_place
+	typeset::locate::tests::line_of_is_the_smallest_line_of_the_stretches_after_the_place \
+	typeset::layout::marking::tests::a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept
 
 # The slow tests as a cargo-nextest filter, and as cargo test arguments that
 # skip them.

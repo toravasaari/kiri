@@ -38,9 +38,11 @@ expression: "render_fixture(\"elements.md\", &inputs(&Capabilities::plain(WIDTH)
 
 #### Code
 
-    fn main() {
-        println!("tab-indented");
-    }
+  ╭─────────────────────────────────── rust ─╮
+  │ fn main() {                              │
+  │     println!("tab-indented");            │
+  │ }                                        │
+  ╰──────────────────────────────────────────╯
 
 #### Tables
 

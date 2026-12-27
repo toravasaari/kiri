@@ -30,6 +30,7 @@ mod image_block;
 mod image_file;
 mod inlines;
 mod list;
+mod marking;
 mod pdf_page;
 mod quote;
 pub(crate) mod rows;
@@ -57,6 +58,7 @@ use crate::typeset::images::{Looks, diagram_look_for};
 use crate::typeset::inputs::{
     FrontMatterStyle, Headings, Inputs, NearPages, RenderErrors, TableRows,
 };
+use crate::typeset::marking::Marking;
 use crate::typeset::model::{Block, Inline, Table};
 use crate::typeset::rendition::{self, PictureState, RenditionKind};
 use crate::typeset::stretch::Tables;
@@ -114,7 +116,13 @@ impl Derived {
         let adjusted;
         let looks = Looks {
             diagram_base: diagram_look_for(theme, caps, *diagram_panel),
-            headings: crate::typeset::inputs::heading_look(*headings, false, theme, caps),
+            headings: crate::typeset::inputs::heading_look(
+                *headings,
+                false,
+                theme,
+                caps,
+                inputs.marking(),
+            ),
             page: inputs.page_room(),
             fonts: inputs.fonts.clone(),
         };
@@ -193,6 +201,8 @@ impl Derived {
             near_pages: near_pages.as_ref(),
             zoom: *zoom,
             link_marks: *link_marks,
+            marking: inputs.marking(),
+            behind: None,
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -234,6 +244,8 @@ pub(crate) struct Cells<'a> {
 pub(crate) struct PageInputs<'a> {
     pub look: &'a Look,
     pub code: CodeColors,
+    /// How the characters that turn or hide text are marked, if they are.
+    pub marking: Option<Marking>,
     pub stripes: bool,
     /// Whether front matter is shown as code, and not as a table.
     pub front_matter_as_code: bool,
@@ -364,6 +376,7 @@ impl Cells<'_> {
         PageInputs {
             look: layout.look,
             code: layout.code_colors(),
+            marking: layout.marking,
             stripes: layout.table_rows != TableRows::Off,
             front_matter_as_code: layout.front_matter == FrontMatterStyle::Code,
             images: layout.images,
@@ -575,6 +588,11 @@ pub(crate) struct Layout<'a> {
     zoom: u16,
     /// The frames drawn on the links of a PDF's pages.
     link_marks: LinkMarks,
+    /// How the characters that turn or hide text are marked, if they are.
+    marking: Option<Marking>,
+    /// The background of the alert that the blocks laid out are in, if it has
+    /// one: what their text is on instead of the page.
+    behind: Option<Color>,
 }
 
 /// Where the block being laid out is, and the table that records the
@@ -681,7 +699,7 @@ impl Layout<'_> {
                     return lines;
                 }
                 let mut lines = self.code_block(language, code, *whole_file, width);
-                self.code_end((language, code), width, 0, &mut lines);
+                self.code_end((language, code, *whole_file), width, 0, &mut lines);
                 lines
             }
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),
@@ -717,7 +735,8 @@ impl Layout<'_> {
                         None => span,
                     };
                     start += raw.len();
-                    lines.extend(split(&[span], width).into_iter().map(Line::new));
+                    let spans = self.marked_source(vec![span]);
+                    lines.extend(split(&spans, width).into_iter().map(Line::new));
                 }
                 lines
             }
@@ -739,10 +758,10 @@ impl Layout<'_> {
     /// colour, wrapped to `width`: a file that cannot be shown, and an
     /// image file that failed to load.
     pub(super) fn error_lines(&self, message: &str, width: usize) -> Vec<Line> {
-        let spans = [Span::new(
+        let spans = self.marked_text(vec![Span::new(
             &format!("✗ {message}"),
             self.style(Style::fg(self.look.error)),
-        )];
+        )]);
         wrap(&spans, width).into_iter().map(Line::new).collect()
     }
 
@@ -765,7 +784,7 @@ impl Layout<'_> {
         });
         self.text_is(number);
         let mut content = Vec::new();
-        self.inlines(summary, &style, &mut content);
+        self.whole_text(summary, &style, &mut content);
         // The summary is one line, so a line break in it is a space. As in
         // the HTML it comes from, a run of spaces shows as one, also after
         // the triangle, which ends in one.
@@ -789,6 +808,8 @@ impl Layout<'_> {
                 push_span(&mut spans, span);
             }
         }
+        // The summary as it is drawn, on one line, is what a control turns.
+        let spans = self.marked_text(spans);
         wrap(&spans, width).into_iter().map(Line::new).collect()
     }
 
@@ -817,8 +838,8 @@ impl Layout<'_> {
             embed_width: Some(width),
             ..*self
         };
-        drawing.inlines(content, style, &mut spans);
-        embed::lines(self, &spans, width)
+        drawing.whole_text(content, style, &mut spans);
+        embed::lines(self, &self.marked_text(spans), width)
     }
 
     /// A code block drawn as a diagram, when it was.
@@ -841,7 +862,11 @@ impl Layout<'_> {
     /// diagram, in the error colour, to go below it; nothing when it was
     /// drawn, is no diagram, or the setting keeps the reason out of the
     /// document.
-    fn render_error(&self, language: Option<&str>, code: &str, width: usize) -> Vec<Line> {
+    fn render_error(
+        &self,
+        (language, code, whole_file): (Option<&str>, &str, bool),
+        width: usize,
+    ) -> Vec<Line> {
         let language = match language {
             Some(language) if self.render_errors.inline() && !self.images.is_empty() => language,
             _ => return Vec::new(),
@@ -854,14 +879,27 @@ impl Layout<'_> {
         let noun = crate::typeset::diagrams::names::noun(language);
         let text = format!("✗ {noun} could not be drawn: {reason}");
         let style = self.style(Style::fg(self.look.error));
-        let (indent, max) = self.below_code(width);
-        // Each line of the reason wrapped on its own and keeping its indent,
-        // such as a pointer to the column of a mistake in the line above.
+        self.below_code_message(&text, style, whole_file, width)
+    }
+
+    /// `text` in `style` as lines below the code block of `width` cells, or
+    /// below the code of a whole file, `whole_file`, which has no box:
+    /// each line of it wrapped on its own and keeping its indent, such as a
+    /// pointer to the column of a mistake in the line above. Hidden
+    /// characters are marked as in code, which the text may quote.
+    fn below_code_message(
+        &self,
+        text: &str,
+        style: Style,
+        whole_file: bool,
+        width: usize,
+    ) -> Vec<Line> {
+        let (indent, max) = self.below_code(whole_file, width);
         let mut lines = Vec::new();
         for line in text.lines() {
             let text = line.trim_start();
             let own = (line.len() - text.len()).min(max.saturating_sub(1));
-            let spans = [Span::new(text, style.clone())];
+            let spans = self.marked_source(vec![Span::new(text, style.clone())]);
             for mut spans in wrap(&spans, max - own) {
                 if indent + own > 0 {
                     spans.insert(0, Span::new(&" ".repeat(indent + own), Style::default()));
@@ -964,12 +1002,13 @@ impl Layout<'_> {
         let body_style = Style::default();
         table_part(table, rows, first, |number, content, header, _| {
             self.text_is(Some(number));
-            let mut spans = Vec::new();
             let style = if header { &header_style } else { &body_style };
-            self.inlines(&content, style, &mut spans);
+            let mut spans = self.cell_spans(&content, style);
             // An empty cell of a CSV keeps its place, for a row of them to
-            // have a line that is gone to by its number.
-            if spans.is_empty() && table.source().is_some() {
+            // have a line that is gone to by its number, and so does a cell
+            // whose text is all left out.
+            let left_out = || !text::plain(&content).is_empty();
+            if spans.is_empty() && (table.source().is_some() || left_out()) {
                 spans.push(table::place_of_nothing(number));
             }
             table::Content::Text(spans)

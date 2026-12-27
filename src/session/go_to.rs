@@ -305,6 +305,8 @@ mod tests {
             1 => Just("\u{85}"),
             2 => Just("\u{200b}"),
             1 => Just("\u{ad}"),
+            2 => Just("\u{202e}"),
+            2 => Just("\u{e0041}"),
             3 => Just(","),
             2 => Just("\""),
         ];
@@ -394,6 +396,9 @@ mod tests {
             "h,i\n\u{200b},\nc,d\n",
             "a\n,\u{200b}",
             "\u{200b}\n",
+            // Characters of no width that are drawn as a mark.
+            "h,i\na,b\n,\u{e0041}\nc,d\n",
+            "h,i\na,b\n\u{e0041},\u{202e}\nc,d\n",
         ];
         for source in sources {
             if let Err(error) = every_line_is_gone_to(source) {

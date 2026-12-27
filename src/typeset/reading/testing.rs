@@ -15,10 +15,14 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::reading::copies::PictureCache;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::text::Brush;
 use crate::typeset::style::Line;
 
+/// The colour of a warning on a dark page.
+pub(in crate::typeset) const WARNING: Brush = [0xd2, 0x99, 0x22];
+
 /// A kitty terminal of `width` cells, whose cells are 10 by 20 pixels.
-pub(super) fn kitty(width: u16) -> Capabilities {
+pub(in crate::typeset) fn kitty(width: u16) -> Capabilities {
     Capabilities {
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(width)
@@ -27,7 +31,7 @@ pub(super) fn kitty(width: u16) -> Capabilities {
 
 /// Inputs for a terminal of `caps` in reading mode, with the fixture fonts
 /// and no images.
-pub(super) fn inputs(caps: Capabilities) -> Inputs {
+pub(in crate::typeset) fn inputs(caps: Capabilities) -> Inputs {
     Inputs {
         reading: Some(Reading::fixture()),
         ..Inputs::new(caps)
@@ -44,7 +48,7 @@ pub(super) fn reading(wide: Wide) -> Reading {
 }
 
 /// A raster image of `width` × `height` pixels, all of `colour`.
-pub(super) fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
+pub(in crate::typeset) fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
     Source::Raster(
         (RgbaImage::from_pixel(
             width,

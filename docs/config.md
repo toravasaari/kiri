@@ -136,6 +136,12 @@ table_rows = "zebra"
 # or "both"; see Render errors below.
 render_errors = "both"
 
+# How hidden characters show: "mark" or "keep"; see Hidden characters below.
+hidden_characters = "mark"
+
+# Whether direction controls reorder the text: "on" or "off"; see Bidi below.
+bidi = "on"
+
 # How the HTML in Markdown is read; see HTML in Markdown below.
 [markdown]
 # Which HTML to read: "github" (what GitHub shows) or "all" (`<u>`,
@@ -187,7 +193,7 @@ with stay. A file that you remove counts as a change to the defaults, and when
 and writing it anew is waited for: kiri reads what a second look finds the
 same. Only a file that kiri read from the disk is watched, not one that
 `KIRI_CONFIG` names as standard input or a pipe, and the pager of `--doctor`
-and `--list-emojis` does not watch it.
+and the `--list-` options do not watch it.
 
 The theme's file is watched the same way, and a change in it is reported as
 the key `theme`, though the configuration file stays as it is: edit
@@ -786,8 +792,8 @@ message is shown about it, since you did not ask for reading mode. With
 `--reading`, `KIRI_READING=1` or `reading = true` in the configuration file
 you did ask, and kiri then warns that it is showing the text. The text cannot
 be selected or copied, as it is drawn as images. For that reason `kiri
---doctor` and `kiri --list-emojis` show as text unless you asked for reading
-mode by name; `M` in the pager turns it on for them. The same goes for a CSV
+--doctor` and the `--list-` options, such as `kiri --list-emojis`, show as text
+unless you asked for reading mode by name; `M` in the pager turns it on for them. The same goes for a CSV
 or TSV file, or any file shown with `--format text`, when it is the only kind
 of file you give: `kiri data.csv` shows the table as text. Next to a Markdown
 file they share its reading mode, as it is one choice for the whole run.
@@ -1136,6 +1142,62 @@ the [initial load](#initial-load) in the background, is reported on standard
 error once the pager has closed: the images and diagrams that still fail in
 the document as it is then, each once.
 
+## Hidden characters
+
+Some characters take no room on the screen, or change the direction the text
+after them runs in, such as a zero-width space or a tag character. The first of
+these that is given decides what kiri does with them:
+
+1. `--hidden-characters mark|keep`
+2. `KIRI_HIDDEN_CHARACTERS` with the same values, as for `KIRI_FRONT_MATTER`
+3. `hidden_characters` in the configuration file
+4. `mark`
+
+`mark` marks direction controls, tag characters and stray variation selectors.
+With `bidi = "on"`, the default, a direction control is written as it is, so
+the text is reordered, and the reordered stretch is highlighted: on a background with a
+little of the warning colour, or, where that cannot be drawn, as with
+`NO_COLOR` or without a warning colour, in reverse video with a curly
+underline. In text mode a terminal without curly underlines gets a straight one,
+which looks like the line of a link or of `<ins>`. Tag characters and stray
+selectors, and with `bidi = "off"` direction controls too, show as a
+highlighted `▯` in their place, one for a run of them. A variation selector
+(U+FE00 to U+FE0F) is stray when it follows another selector, at the start of a
+line, or after a character below U+1000, such as a letter of the Latin, Greek
+or Cyrillic script, a space or a punctuation mark, but not after `0` to `9`,
+`#`, `*`, `©` and `®`. An ideographic selector (U+E0100 to U+E01EF) is stray
+when it does not follow a CJK ideograph. What a selector follows is looked for
+past these characters: the direction controls, the tag characters, U+00AD,
+U+061C, U+115F, U+1160, U+200B to U+200F, U+2060 to U+2064, U+3164, U+FEFF and
+U+FFA0. A selector right after a picture, a formula or the number of a footnote
+is stray. The tags of a flag emoji are not marked. A blank of no width, such as
+a zero-width space, is marked only in code, inline code too. The joiners and
+marks that emoji and writing need are never marked. A code block that holds a
+mark gets a line below it, such as `⚠ line 5: 14 hidden characters`. `keep`
+writes them as they are, with no highlight and no line (see [Bidi](#bidi) for
+`bidi = "off"`). Output without styling (a pipe, `--mode plain`) is written as
+it is, whatever this is set to. On a terminal `-P` is styled, so its marks
+show.
+
+The name in a file's header is marked like running text. The status line, the
+contents bar and messages on standard error are kiri's own, so they show a
+direction control or a tag character as `�` whatever this is set to, such as a
+file named `a<U+202E>b.md`.
+
+## Bidi
+
+Direction controls, such as U+202E, reorder the text after them, up to the end of
+the paragraph or line or the control that ends them. `on`, the default, lets them
+reorder it and highlights the reordered part; with `hidden_characters = "keep"` the
+text is reordered with no highlight. `off` does not reorder the text: the control
+is then shown as `hidden_characters` says, a `▯` with `mark` and nothing with
+`keep`. Hebrew and Arabic run from right to left either way, as their letters do.
+
+```toml
+hidden_characters = "keep"
+bidi = "off"
+```
+
 ## HTML in Markdown
 
 Markdown may hold HTML, and kiri reads the tags it knows: `<div>` and `<p>` that
@@ -1248,6 +1310,8 @@ links = "all"
 | `KIRI_TABLE_ROWS` | Table row style; see [Table rows](#table-rows) |
 | `KIRI_DIAGRAMS` | Diagrams drawn or shown as code; see [Diagrams](diagrams.md) |
 | `KIRI_RENDER_ERRORS` | Where kiri shows why a diagram was not drawn; see [Render errors](#render-errors) |
+| `KIRI_HIDDEN_CHARACTERS` | How hidden characters show, `mark` or `keep`; see [Hidden characters](#hidden-characters) |
+| `KIRI_BIDI` | Whether direction controls reorder the text, `on` or `off`, `1` or `0`; see [Bidi](#bidi) |
 | `NO_COLOR` | No colours, when set and not empty; see [no-color.org](https://no-color.org) |
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |

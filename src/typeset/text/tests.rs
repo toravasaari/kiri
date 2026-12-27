@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::marking::MARK;
 use crate::typeset::model::{Alignment, DefinitionList, Image, Inline, ListItem, Table};
 use crate::typeset::parse::{code, parse};
 
@@ -598,11 +599,17 @@ fn every_word_a_layout_shows_is_in_the_text_of_the_document() {
                 .block
                 .map(|id| block_text(blocks.get(id).path()))
                 .unwrap_or_default();
-            for word in style::text(&line.spans).split_whitespace() {
+            let shown = style::text(&line.spans);
+            // The line about a code block's hidden characters is kiri's own.
+            if shown.trim_start().starts_with("⚠ line") {
+                continue;
+            }
+            for word in shown.split_whitespace() {
                 checked += 1;
-                if text.find(word, false).is_empty()
-                    && !is_added_by_the_layout(&block, word, &languages)
-                {
+                // A mark stands for characters that the text has.
+                let found = (word.split(MARK).filter(|part| !part.is_empty()))
+                    .all(|part| !text.find(part, false).is_empty());
+                if !found && !is_added_by_the_layout(&block, word, &languages) {
                     missing.push(word.to_owned());
                 }
             }

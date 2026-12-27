@@ -292,16 +292,18 @@ fn without_a_code_box_the_error_lines_up_with_the_code() {
         color: false,
         ..Capabilities::kitty(WIDTH)
     };
-    // The margin, and the indent of code without a box.
-    for (caps, theme, indent) in [
-        (Capabilities::plain(WIDTH), fixed_theme(), "    "),
-        (colourless, fixed_theme(), "    "),
-        (Capabilities::plain(WIDTH), no_padding.clone(), "  "),
-        (Capabilities::kitty(WIDTH), no_padding, "  "),
+    // The margin, and the edge of a frame or of code without a box: the
+    // error starts there, and the code row starts after the frame's side.
+    for (caps, theme, code_start, indent) in [
+        (Capabilities::plain(WIDTH), fixed_theme(), "  │ ", "  "),
+        (colourless, fixed_theme(), "  │ ", "  "),
+        (Capabilities::plain(WIDTH), no_padding.clone(), "  ", "  "),
+        (Capabilities::kitty(WIDTH), no_padding, "  ", "  "),
     ] {
         let (code, error) = one_broken(caps, theme);
         assert!(
-            code[0].starts_with(&format!("{indent}flowchart")),
+            code.iter()
+                .any(|line| line.starts_with(&format!("{code_start}flowchart"))),
             "{code:?}"
         );
         assert!(error[0].starts_with(&format!("{indent}✗")), "{error:?}");

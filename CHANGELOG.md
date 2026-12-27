@@ -14,20 +14,38 @@ kiri stays at 0.x until its command line settles.
   are marked.
 - The bookmarks of a PDF in the contents bar.
 - A PDF can be opened together with other files.
+- Options that list what a value can be: `--list-code-themes` for the code
+  block themes, `--list-formats` for `--format` and `--list-languages` for the
+  languages of code blocks.
+- Twenty-one more code block themes, such as Dracula, Nord and GitHub.
 
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
 - With several files, the number of a file is shown in brackets, as in `[2/3]`.
+- The default code block themes are One Half Dark and One Half Light, instead of
+  Base16 Ocean and InspiredGitHub.
+- A code block without a background colour, such as under `NO_COLOR` or in
+  piped output, has a frame that shows its language.
 
 ### Fixed
 
 - Pressing `:n` early in reading mode with a long file no longer crashes kiri.
+- Links and inline code inside marked text are readable without colours.
+- Reading mode no longer colours code under `NO_COLOR`.
+- Long paragraphs with marked text, inline code or highlights are drawn faster
+  in reading mode.
+- Code blocks marked `caddy` or `gradle-kotlin-dsl` are highlighted.
 - A search no longer crashes kiri on a line with a control character, such as
   a form feed.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+
+### Security
+
+- Characters that hide or reorder text, such as those of the Trojan Source
+  attack, are marked on the screen.
 
 ## [0.5.0] - 2026-12-25
 

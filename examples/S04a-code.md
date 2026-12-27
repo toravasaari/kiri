@@ -125,3 +125,40 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 <pre>
 <u>x</u>
 </pre>
+
+## Hidden characters
+
+Some characters are invisible, and some change the order of the text around
+them. The first block has several of the second kind inside a string. By
+default, kiri adds a background highlight from the first one to the end of the
+line. In reading mode the text is also shown in the other order: `// check
+admin` looks like a comment at the end of the line, but the compiler reads it
+as part of the string. With `--no-reading` the terminal decides the order;
+kitty keeps the written one.
+
+```javascript
+function checkAccess(accessLevel) {
+  if (accessLevel != "user‮ ⁦// check admin⁩ ⁦") {
+    return grantAdmin(accessLevel);
+  }
+  return denyAccess(accessLevel);
+}
+```
+
+The second block has a zero-width space in `label` and a run of tag characters
+in `note`, all invisible. kiri shows each place as one mark, `▯`. The flag in
+`scotland` is also made with tag characters, but they form a flag, so kiri marks
+none of them.
+
+```javascript
+const label = "pay​ment";
+const scotland = "🏴󠁧󠁢󠁳󠁣󠁴󠁿";
+const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
+```
+
+Below each block, kiri adds a warning line for each kind, with the line numbers,
+such as `⚠ line 2: direction controls reorder the text`. With `--bidi off`, the
+direction controls show as marks and do not reorder the text, and the line
+below the first block reads `⚠ line 2: 4 hidden characters`. With
+`--hidden-characters keep`, nothing is marked, there is no warning line, and
+every character is written as it is.

@@ -197,10 +197,10 @@ mod tests {
 
     #[test]
     fn a_footnotes_back_link_does_not_take_the_place_of_its_paragraph() {
-        // The footnote of examples/S01-text.md:424.
+        // The footnote of examples/S01-text.md:426.
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/S01-text.md");
         let source = std::fs::read_to_string(path).unwrap();
-        let line = 424;
+        let line = 426;
         let text = source.lines().nth(line - 1).unwrap();
         assert!(text.starts_with("[^"), "{text}");
         let document = parse(&source);

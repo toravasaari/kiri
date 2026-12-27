@@ -274,7 +274,9 @@ x<sup>2</sup><sub>i</sub>, keeps each at its own height, and struck, as in
 
 Some text is <mark>marked as found</mark>, as a highlighter would, even
 **<mark>in bold</mark>**: black on yellow by default, greys on the paper
-themes, reverse video without colours.
+themes, reverse video without colours. A link or inline code inside a mark
+is readable too: <mark>a [link](https://example.com/mark) and `code`</mark> is
+one box, and every word in it shows, with colours and without them.
 
 ```sh
 kiri --light examples/S01-text.md
@@ -430,3 +432,29 @@ In a quote or a list item it is as wide as the text there:
     ```
 
 [^first]: A short note.
+
+## Hidden characters
+
+In reading mode, the default, part of this sentence is shown backwards: ‮the
+words between the two controls‬. kiri puts a warning background behind it. A run
+of invisible tag characters 󠁨󠁩󠁤󠁤󠁥󠁮 shows as one mark. Without colours, as with
+`NO_COLOR=1`, the backwards part is in reverse video with a wavy underline.
+
+Without colours, the wavy line sets the backwards text apart from marked text,
+which is in reverse video too: <mark>marked, [‮a reordered
+link‬](https://example.com/turned), marked</mark>, and <mark>marked
+</mark>‮reordered‬<mark> marked</mark>.
+
+The word s️e️c️r️e️t️ has an invisible character after each letter. kiri shows
+each one as a mark, because the character does
+nothing after a Latin letter. The emoji ❤️ and the
+keycap 1️⃣ need theirs, so they have no mark.
+
+In the inline code `pri​nt`, an invisible zero-width space shows as a mark. In
+the table below, the `Space` row has one outside code: kiri does not mark it
+there. The `Tags` row has an invisible tag character, which shows as a mark.
+
+| Cell | Content |
+|---|---|
+| Space | no​thing |
+| Tags | a run󠁸 |

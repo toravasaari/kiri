@@ -44,6 +44,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
+use crate::typeset::hidden::disarmed;
 use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{PageRoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
@@ -283,10 +284,11 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    /// `message`, which stays until the next key.
+    /// `message`, which stays until the next key. It may quote a document
+    /// or a path, so it is shown with no direction control or tag character.
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self {
-            message: message.into(),
+            message: disarmed(&message.into()).into_owned(),
             fades: None,
         }
     }
@@ -2084,6 +2086,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_shows_no_direction_control_or_tag_character() {
+        let told = Told::new("no #a\u{202e}b in c\u{e0041}");
+        assert_eq!(told.message, "no #a\u{fffd}b in c\u{fffd}");
+    }
 
     #[test]
     fn a_reread_whose_answer_came_and_is_not_taken_in_says_reloading() {

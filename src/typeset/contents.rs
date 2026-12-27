@@ -24,6 +24,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::typeset::anchors::anchor_text;
+use crate::typeset::controls::{Special, shown};
+use crate::typeset::hidden::disarmed;
 use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
@@ -132,7 +134,7 @@ pub fn contents<'a>(
                 path: Vec::new(),
                 start: Some(Pos::block(file, &[])),
                 level: 0,
-                text: one_line(name),
+                text: title(name),
                 key: None,
                 target: Target::Top,
                 folded: false,
@@ -156,13 +158,13 @@ pub fn contents<'a>(
             // in `inner`, read by `targets()`: the block at its place holds
             // more than the heading.
             let (level, text) = match (&named.inner, &blocks) {
-                (Some(inner), _) => (inner.level, one_line(&inner.text)),
+                (Some(inner), _) => (inner.level, title(&inner.text)),
                 (None, Some(blocks)) => {
                     let at = blocks.binary_search_by(|(other, _)| other.cmp(path)).ok()?;
                     let Block::Heading { level, content, .. } = blocks[at].1 else {
                         return None;
                     };
-                    (*level, one_line(&anchor_text(content)))
+                    (*level, title(&anchor_text(content)))
                 }
                 (None, None) => return None,
             };
@@ -204,16 +206,19 @@ fn key_of(parts: &impl Hash) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// `text` as the contents bar shows it: on one line, as [`one_line`] has it,
+/// with no direction control or tag character.
+fn title(text: &str) -> String {
+    disarmed(&one_line(text)).into_owned()
+}
+
 /// `text` on one line: the runs of white space are one space, and any
 /// other control character is U+FFFD, as `Span::new` has it, so that a
 /// drawer that writes the text as it is sends no escape to the terminal.
 fn one_line(text: &str) -> String {
     let words: Vec<String> = text
         .split_whitespace()
-        .map(|word| {
-            let safe = |c: char| if c.is_control() { '\u{fffd}' } else { c };
-            word.chars().map(safe).collect()
-        })
+        .map(|word| shown(word, Special::Replacement, Special::Replacement))
         .collect();
     words.join(" ")
 }
@@ -234,7 +239,9 @@ impl Contents {
             while above.last().is_some_and(|(other, _)| *other >= level) {
                 above.pop();
             }
-            let text = one_line(&given.text);
+            // The key is made of the title as it is kept, so that
+            // [`Contents::grown`], which has only that, makes it again.
+            let text = title(&given.text);
             let mut key = key_of(&(above.last().map(|(_, parent)| parent), &text));
             let count = same.entry(key.clone()).or_default();
             *count += 1;

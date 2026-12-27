@@ -42,9 +42,11 @@ expression: "visible(&render_for(\"elements.md\", caps))"
 ␛[0;1m␛]66;s=2:n=3:d=4:v=1:w=3;Code␛\␛[0m
 
 
-    fn main() {
-        println!("tab-indented");
-    }
+  ╭─────────────────────────────────── rust ─╮
+  │ fn main() {                              │
+  │     println!("tab-indented");            │
+  │ }                                        │
+  ╰──────────────────────────────────────────╯
 
 ␛[0;1m␛]66;s=2:n=3:d=4:v=1:h=1:w=3;Tabl␛\␛]66;s=2:n=3:d=4:v=1:w=2;es␛\␛[0m
 

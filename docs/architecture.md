@@ -1232,7 +1232,7 @@ writes as it is into a pipe.
 | Hyperlinks | OSC 8 | `src/present/cells.rs` | Clickable links, also over the cells of an image |
 | Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |
 | Text attributes and colours | SGR | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Bold, italic, colours; the id of the image a placeholder shows, as its foreground colour |
-| Styled underlines | SGR 4:x, SGR 58 | `src/present/output.rs` | Heading underline styles; the dashed underline between table rows in the border colour |
+| Styled underlines | SGR 4:x, SGR 58 | `src/present/output.rs` | Heading underline styles; the curly underline of reordered text in reverse video; the dashed underline between table rows in the border colour |
 | Cursor movement, erase | CSI C, CSI K, CSI H, CSI 2J, CSI X | `src/present/output.rs` | Backgrounds beside scaled headings and across the width; the pager's rows; erasing what a panel or the warning line covers below the top row of a large heading; a pager frame drawn whole |
 | Line erase | CR, CSI 2K; CSI B, ESC 7, ESC 8 | `src/term/progress.rs`, `src/present/kitty/query.rs`, `src/present/output.rs` | Wiping the progress line; erasing the rows the text sizing tests drew; the rows a pager frame rewrites |
 | Alternate screen, cursor | CSI ?1049h/l, CSI ?25l/h | `src/term/screen.rs` | The pager's screen of its own |
@@ -1403,7 +1403,7 @@ command line in `src/cli.rs`. It implements `Platform` for the process
 while the pager is open, open files and standard input, have one route in which a
 single file is the special case of several, print documents, start the
 pager, and load the images and diagrams and reload files for the pager; and
-it calls `src/reports.rs` for `--doctor` and `--list-emojis`. It also makes
+it calls `src/reports.rs` for `--doctor` and the `--list-` options. It also makes
 the run's one `Fonts` with `load::fonts::system`, and the frontends reach it
 through `Platform::fonts`. The decisions made at start need no I/O, and
 they are in `src/session/plan.rs`. It is meant to stay as little as this.
@@ -1429,7 +1429,7 @@ builds take the same options and settings.
 
 - **Rust:** one fast binary with no runtime, and mature crates for each part:
   comrak (Markdown), syntect and two-face (syntax highlighting: syntect's
-  engine and themes, two-face's grammars), image and resvg (raster and SVG
+  engine, two-face's grammars and themes), image and resvg (raster and SVG
   images), csv (CSV and TSV files), rustix (terminal modes and pager
   input), merman (Mermaid diagrams), RaTeX (formulas).
 - **RaTeX for formulas:** a Rust port of KaTeX that merman already

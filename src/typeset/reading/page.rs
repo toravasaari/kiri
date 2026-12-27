@@ -51,6 +51,7 @@ use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Block, Image, Inline};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::glyph_cache::GlyphCache;
+use crate::typeset::reading::marking::MarkedLook;
 use crate::typeset::reading::paint::{Canvas, LINK_RADIUS, TextMark};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::places::ItemAt;
@@ -59,7 +60,7 @@ use crate::typeset::text::{Cursor, own_number};
 use crate::typeset::theme::PixelTable;
 
 use self::list::task;
-use super::inlines::{Ink, push, push_with, runs, runs_into};
+use super::inlines::{Ink, marked_runs, push, push_with, runs_into};
 
 /// The room below a band's content for its scroll bar, in font sizes;
 /// how far its fades reach in from each edge; the scroll bar's thickness
@@ -95,6 +96,9 @@ pub struct Look {
     /// code that is not highlighted.
     pub code_block: Option<Brush>,
     pub code_text: Brush,
+    /// Whether a code block without a background has an outline, in the
+    /// colour of a table's borders; a whole file has none.
+    pub code_frame: bool,
     /// The colour of a code block's language label; `None` for no label.
     pub label: Option<Brush>,
     /// The colour of a table's borders, and of every second body row;
@@ -113,6 +117,8 @@ pub struct Look {
     pub error: Brush,
     /// The colours of marked text, `<mark>`.
     pub marked: Marked,
+    /// How hidden characters show.
+    pub hidden: MarkedLook,
     /// The spacing, GitHub's, by which blocks are laid out.
     pub spacing: PixelTable,
     /// How alerts look, by kind: note, tip, important, warning, caution.
@@ -125,6 +131,9 @@ pub struct Look {
 pub struct Marked {
     pub foreground: Option<Brush>,
     pub background: Option<Brush>,
+    /// Whether the marks are reversed, as without colours: then what is inside
+    /// a mark, a link or a code span too, is drawn in the mark's foreground.
+    pub reversed: bool,
 }
 
 /// How a table is drawn.
@@ -654,6 +663,7 @@ pub(super) enum Shape {
         color: Brush,
     },
     /// The outline of a rectangle with rounded corners, one pixel thick.
+    /// `open` leaves out its top and its bottom side, with their corners.
     Frame {
         x: f32,
         y: f32,
@@ -661,6 +671,7 @@ pub(super) enum Shape {
         height: f32,
         radius: f32,
         color: Brush,
+        open: (bool, bool),
     },
     /// A rectangle with its corners rounded to `radii`: top left, top
     /// right, bottom right, bottom left; the fill of the first or the last
@@ -984,7 +995,10 @@ fn draw_items(
                 height,
                 radius,
                 color,
-            } => canvas.round_frame(x + dx, y + dy, *width, *height, *radius, *color),
+                open,
+            } => {
+                canvas.round_frame((x + dx, y + dy, *width, *height), *radius, *color, *open);
+            }
             Shape::Stripe {
                 x,
                 y,
@@ -1206,9 +1220,7 @@ impl<'a> Flow<'a> {
             Block::List(list) => self.list(list, x, width, depth),
             Block::DefinitionList(list) => self.definition_list(list, x, width, depth),
             Block::Term(content) => self.term(content, x, width),
-            Block::CodeBlock { language, code, .. } => {
-                self.code_or_diagram(language.as_deref(), code, x, width);
-            }
+            Block::CodeBlock { .. } => self.code_or_diagram(block, x, width),
             Block::Table(table) => self.table(table, x),
             Block::Html(html) => {
                 self.html(html, x, width);
@@ -1245,8 +1257,8 @@ impl<'a> Flow<'a> {
             align: self.align(),
             ..text::Look::PLAIN
         };
-        let ink = self.ink(width);
-        text::lay_out(self.fonts, &runs(content, self.look, ink), &style, width)
+        let runs = marked_runs(content, self.look, self.ink(width), color);
+        text::lay_out(self.fonts, &runs, &style, width)
     }
 }
 

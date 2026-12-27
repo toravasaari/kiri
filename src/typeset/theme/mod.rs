@@ -4,7 +4,7 @@
 //! the user's kitty theme instead of imposing one.
 
 use crate::typeset::caps::Capabilities;
-use crate::typeset::color::{Color, Underline};
+use crate::typeset::color::{Color, Underline, VISIBLE};
 use crate::typeset::model::AlertKind;
 use crate::typeset::size::{TextSize, VerticalAlign};
 
@@ -16,15 +16,39 @@ pub use file::parse;
 pub use look::{GITHUB, InlineCode, Look, PixelTable};
 pub use paper::Paper;
 
-/// The code block colour themes bundled with the highlighter.
-pub const CODE_THEMES: [&str; 7] = [
+/// The code block colour themes the highlighter offers: the themes of
+/// two-face, less `ansi`, `base16` and `base16-256` (their colours are codes
+/// of the terminal's palette, not RGB) and `DarkNeon` (its licence does not
+/// suit kiri's). The notices name the origin and licence of each.
+pub const CODE_THEMES: [&str; 28] = [
+    "1337",
+    "Catppuccin Frappe",
+    "Catppuccin Latte",
+    "Catppuccin Macchiato",
+    "Catppuccin Mocha",
+    "Coldark-Cold",
+    "Coldark-Dark",
+    "Dracula",
+    "GitHub",
     "InspiredGitHub",
+    "Monokai Extended",
+    "Monokai Extended Bright",
+    "Monokai Extended Light",
+    "Monokai Extended Origin",
+    "Nord",
+    "OneHalfDark",
+    "OneHalfLight",
     "Solarized (dark)",
     "Solarized (light)",
+    "Sublime Snazzy",
+    "TwoDark",
     "base16-eighties.dark",
     "base16-mocha.dark",
     "base16-ocean.dark",
     "base16-ocean.light",
+    "gruvbox-dark",
+    "gruvbox-light",
+    "zenburn",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,14 +86,16 @@ pub struct Theme {
     /// Whether this is kiri's built-in theme rather than one the user
     /// chose, so that kiri may adjust its colours to the terminal's.
     pub built_in: bool,
-    /// A box of background colour around code blocks, with one cell and one
-    /// line of padding. Without it, code starts at the margin.
+    /// A box around code blocks: the code theme's background with one cell
+    /// and one line of padding, or where there is no background a frame, or
+    /// a plain indent in a block too narrow for one. Without it, code starts
+    /// at the margin.
     pub code_padding: bool,
     /// Code block colour themes by background, from `CODE_THEMES`.
     pub code_theme_dark: String,
     pub code_theme_light: String,
-    /// The language of a code block named in its top right corner, on the
-    /// padding line above the code. It needs `code_padding` and colours.
+    /// The language of a code block named in its top line or top right
+    /// corner. It needs `code_padding`.
     pub show_language_label: bool,
     pub language_label: LabelColor,
     pub alerts: AlertTheme,
@@ -387,10 +413,6 @@ const BLUE: Option<Color> = Some(Color::Palette(4));
 const MAGENTA: Option<Color> = Some(Color::Palette(5));
 const GREY: Option<Color> = Some(Color::Palette(8));
 
-/// The least contrast with the background that WCAG asks for lines and
-/// other parts of a page that are not text.
-pub const VISIBLE: f64 = 3.0;
-
 impl Default for Theme {
     fn default() -> Self {
         Self {
@@ -425,8 +447,8 @@ impl Default for Theme {
             error: RED,
             built_in: true,
             code_padding: true,
-            code_theme_dark: "base16-ocean.dark".into(),
-            code_theme_light: "InspiredGitHub".into(),
+            code_theme_dark: "OneHalfDark".into(),
+            code_theme_light: "OneHalfLight".into(),
             show_language_label: true,
             language_label: LabelColor::CodeBlock,
             alerts: AlertTheme::default(),
@@ -632,6 +654,13 @@ mod tests {
         assert_eq!(unknown, Theme::default());
         let theme = Theme::default().with_visible_greys(&palette, None);
         assert_eq!(theme, Theme::default());
+    }
+
+    #[test]
+    fn the_built_in_theme_takes_one_half_for_code() {
+        let theme = Theme::default();
+        assert_eq!(theme.code_theme_dark, "OneHalfDark");
+        assert_eq!(theme.code_theme_light, "OneHalfLight");
     }
 
     #[test]

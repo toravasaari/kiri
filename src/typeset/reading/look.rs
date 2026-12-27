@@ -4,7 +4,9 @@
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::layout::CodeColors;
+use crate::typeset::marking::Marking;
 use crate::typeset::model::AlertKind;
+use crate::typeset::reading::marking::MarkedLook;
 use crate::typeset::reading::page::{
     AlertLook, Look as PageLook, MarkColors, Marked, TableStyle as PageTableStyle,
 };
@@ -40,11 +42,13 @@ pub fn font_size(one: &Look, cell_height: u16, zoom: u16) -> f32 {
 
 /// How reading mode draws text in the look `one` on a terminal with `caps`: its
 /// size `size` in pixels (see [`font_size`]), and its colours from the
-/// theme, or from the terminal where the theme leaves them. Tables shade
+/// theme, or from the terminal where the theme leaves them. Hidden characters
+/// are marked as `marking` says. Tables shade
 /// every second body row when `stripes` is set.
 pub fn page_look(
     one: &Look,
     code: &CodeColors,
+    marking: Option<Marking>,
     stripes: bool,
     caps: &Capabilities,
     size: f32,
@@ -108,16 +112,23 @@ pub fn page_look(
         Marked {
             foreground: rgb(one.mark.foreground),
             background: rgb(one.mark.background),
+            reversed: false,
         }
     } else {
         Marked {
             foreground: Some(page),
             background: Some(text),
+            reversed: true,
         }
     };
     PageLook {
         spacing: one.pixels,
         marked,
+        hidden: MarkedLook {
+            marking,
+            warning: rgb(one.alerts.color(AlertKind::Warning, dark)).filter(|_| caps.color),
+            behind: None,
+        },
         size,
         text,
         headings,
@@ -129,7 +140,8 @@ pub fn page_look(
         marker: rgb(one.list_marker).unwrap_or(text),
         code_block: rgb(code.background),
         code_text: rgb(code.text).unwrap_or(text),
-        label: rgb(code.label),
+        code_frame: code.frame,
+        label: label_brush(code, rgb(code.label), muted),
         error: rgb(one.error).unwrap_or([0xf8, 0x51, 0x49]),
         table_border: rgb(one.table_border).unwrap_or(border),
         table_style: match one.table_style {
@@ -149,6 +161,16 @@ pub fn page_look(
             AlertKind::Caution,
         ]
         .map(alert),
+    }
+}
+
+/// The name's colour, or `None` for no name. A block that is not framed has
+/// `colour`, and no name without it. A framed block has a name when `code`
+/// says so, and takes `muted` when it has no colour for it.
+fn label_brush(code: &CodeColors, colour: Option<Brush>, muted: Brush) -> Option<Brush> {
+    match code.frame {
+        true => code.named.then(|| colour.unwrap_or(muted)),
+        false => colour,
     }
 }
 

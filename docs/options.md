@@ -37,9 +37,14 @@ These are the options kiri takes on the command line.
 | `--diagram-panel on\|off` | Whether a diagram in the other page's colours lies on a panel; `on` unless set |
 | `--pdf-links off\|document\|all` | How the links of a PDF are marked: no frame, the frames the PDF asks for, or a thin frame on every link; `document` unless set; see [PDF links](config.md#pdf-links) |
 | `--render-errors inline\|stderr\|both` | Why a diagram was not drawn: below its code, in a warning, or both; `both` unless set |
+| `--hidden-characters mark\|keep` | Tag characters and stray variation selectors shown as a highlighted mark, blanks of no width such as zero-width spaces only in code, and the text that direction controls reorder highlighted (with `--bidi off` the controls show as marks instead), or all written as they are; `mark` unless set; see [Hidden characters](config.md#hidden-characters) |
+| `--bidi on\|off` | Whether direction controls, such as U+202E, reorder the text; `on` unless set; see [Bidi](config.md#bidi) |
 | `--doctor` | Show what kiri finds out about the terminal and which settings it uses; see [The doctor report](doctor.md) |
 | `--raw` | With `--doctor`: the report as Markdown text, for a bug report |
 | `--list-emojis` | List the emoji shortcodes, such as `:smile:`: a table in a terminal, one line per emoji with tabs between the fields in a pipe or a file |
+| `--list-code-themes` | List the code block themes that `code_theme_dark` and `code_theme_light` may name: a table in a terminal, one line per theme in a pipe or a file, with `dark` or `light` after a tab |
+| `--list-formats` | List the values of `--format` with their phrases: a table in a terminal, one line per format in a pipe or a file, with its phrase after a tab |
+| `--list-languages` | List the languages of code blocks with the names a fence can give each and their file extensions: a table in a terminal, one line per language in a pipe or a file, with tabs between the grammar's name, its names and its extensions, which are separated by spaces; a fence may also name a language by an extension |
 | `--completions SHELL` | Write the completion script for `bash`, `zsh`, `fish`, `elvish`, `powershell` or `nushell` to standard output; see [Completion](#completion) |
 
 ## Completion

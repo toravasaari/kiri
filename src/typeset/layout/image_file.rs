@@ -55,8 +55,8 @@ impl Layout<'_> {
             height: None,
         });
         let mut spans = Vec::new();
-        self.inline(&alt, &Style::default(), &mut spans);
-        super::wrap(&spans, width)
+        self.whole_text(&[alt], &Style::default(), &mut spans);
+        super::wrap(&self.marked_text(spans), width)
             .into_iter()
             .map(Line::new)
             .collect()
