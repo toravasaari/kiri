@@ -112,6 +112,14 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::measured::a_measured_layout_has_as_many_lines_as_the_whole_one_and_most_hold_nothing \
+	typeset::measured::a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout \
+	typeset::measured::tables::a_long_table_laid_out_in_steps_is_the_table_laid_out_in_one \
+	typeset::measured::tables::a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings \
+	typeset::measured::tables::a_stretch_measured_laid_let_go_and_laid_again_is_the_whole_one \
+	typeset::measured::the_map_goes_on_with_the_lines_laid_out_in_the_place_of_measured_ones \
+	typeset::reading::marking::tests::a_long_block_with_marks_has_the_rows_it_was_counted_to_have_and_one_notice_a_kind \
+	rust_source::the_module_map_lists_the_files_the_guards_read \
 	pager::tests::image_budget::a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy \
 	load::worker::handle::tests::versions_props::a_page_whose_file_is_gone_or_damaged_says_it_changed_and_starts_no_more_workers \
 	load::worker::handle::tests::a_reload_after_the_limit_starts_workers_again_from_none_ended \
