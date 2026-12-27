@@ -225,7 +225,8 @@ struct Reader {
     pages: Vec<bool>,
     /// The place on a page that the reader came to, while the view's top
     /// does not move: a row of a page is kept also where the end of the
-    /// stream holds the view back, as after a typed number.
+    /// stream holds the view back, as after a typed number or files that
+    /// were replaced.
     stands: Option<Place>,
 }
 
@@ -444,6 +445,7 @@ impl Reader {
             };
         }
         let (row, need) = (self.row(), self.harness.view().need().cloned());
+        let waited = need.is_some();
         let current = self.current().filter(|range| !gone(range));
         // A search that found nothing is at the first match that comes.
         let search = self.harness.state().document().search.as_ref();
@@ -479,8 +481,15 @@ impl Reader {
         for (file, kind) in files {
             self.pages[file] = matches!(kind, Kind::Pages(_));
         }
-        // The pager keeps the row at the top, not the typed page.
+        // The row at the top is the reader's place now, also at the end.
         self.stands = None;
+        if !waited {
+            let top = self.harness.view().top();
+            let place = self.place_at(top);
+            if self.on_page(&place) {
+                self.stands = Some(self.kept_at(top));
+            }
+        }
         self.note_end();
         Ok(())
     }
