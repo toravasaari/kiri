@@ -112,6 +112,56 @@ fn other_near_pages_lay_the_pdfs_out_again() {
     as_anew(laid, &files, &inputs);
 }
 
+/// Of a stream's PDFs only those of which other pages are near are laid out
+/// again, and one whose picture changed.
+#[test]
+fn only_a_pdf_whose_near_pages_differ_is_laid_out_again() {
+    let pages = || {
+        let page = |number| Block::PdfPage(PdfPage::new(number, 300.0, 400.0));
+        Document::new((1..=6).map(page).collect())
+    };
+    let files = [
+        file("a.pdf", pages()),
+        file("b.md", parse("One\n")),
+        file("c.pdf", pages()),
+    ];
+    let near = |from, to| {
+        Some(NearPages {
+            pages: from..=to,
+            rows: ROWS as u8,
+        })
+    };
+    let inputs = inputs(false);
+    let mut again = Again::of(&inputs);
+    let changed = |again: &Again, old, new| changed_files(&files, again, 3, (&old, &new));
+    // The range goes on in the last PDF: the first one's pages are the same.
+    assert_eq!(
+        changed(&again, near((0, 4), (2, 2)), near((0, 4), (2, 3))),
+        [2]
+    );
+    // The first two pages of each PDF, then its last two.
+    assert_eq!(
+        changed(&again, near((0, 1), (0, 2)), near((0, 5), (0, 6))),
+        [0]
+    );
+    // The same range with other pages near in neither.
+    assert_eq!(
+        changed(&again, near((0, 1), (0, 2)), near((0, 1), (0, 2))),
+        [0; 0]
+    );
+    // A window of another height has stand-ins of another height.
+    let taller = Some(NearPages {
+        pages: (0, 1)..=(0, 2),
+        rows: ROWS as u8 + 1,
+    });
+    assert_eq!(changed(&again, near((0, 1), (0, 2)), taller), [0, 2]);
+    again.documents.insert(3);
+    assert_eq!(
+        changed(&again, near((0, 4), (2, 2)), near((0, 4), (2, 3))),
+        [0, 2]
+    );
+}
+
 /// Another width is another layout.
 #[test]
 fn other_caps_lay_everything_out() {

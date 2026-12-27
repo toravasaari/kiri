@@ -84,8 +84,27 @@ fn kind() -> impl Strategy<Value = Kind> {
         1 => (1..500usize, any::<bool>()).prop_map(|(lines, colours)| Kind::Code(lines, colours)),
         1 => (1..300usize).prop_map(Kind::Table),
         1 => (0..IMAGES.len()).prop_map(Kind::Image),
-        1 => (1..6usize).prop_map(Kind::Pdf),
+        3 => (1..6usize).prop_map(Kind::Pdf),
     ]
+}
+
+/// The pages from a page of a file to a page of a file that are near, for a
+/// window of so many rows.
+type Range = (prop::sample::Index, usize, prop::sample::Index, usize, u8);
+
+fn range() -> impl Strategy<Value = Option<Range>> {
+    let at = any::<prop::sample::Index>;
+    proptest::option::weighted(0.9, (at(), 1..7usize, at(), 1..7usize, 10u8..30))
+}
+
+/// The near pages of `range` among `count` files.
+fn near_pages(range: Range, count: usize) -> NearPages {
+    let (one, from, two, to, rows) = range;
+    let (one, two) = ((one.index(count), from), (two.index(count), to));
+    NearPages {
+        pages: one.min(two)..=one.max(two),
+        rows,
+    }
 }
 
 /// What changes between two rounds. A file is a share of the files there are.
@@ -95,8 +114,9 @@ enum Change {
     Comes(prop::sample::Index, usize, u32),
     /// A file becomes another document.
     Becomes(prop::sample::Index, Kind),
-    /// Other pages of the PDFs are near.
-    Near(usize, usize),
+    /// Other pages are near, from a page of a file to a page of a file, for
+    /// a window of so many rows; or none is chosen, and all pages are near.
+    Near(Option<Range>),
     /// Two files change in one round.
     Both(prop::sample::Index, Kind, prop::sample::Index, Kind),
 }
@@ -106,7 +126,7 @@ fn change() -> impl Strategy<Value = Change> {
     prop_oneof![
         3 => (at(), 0..IMAGES.len(), 1..300u32).prop_map(|(at, image, tall)| Change::Comes(at, image, tall)),
         3 => (at(), kind()).prop_map(|(at, kind)| Change::Becomes(at, kind)),
-        1 => (1..6usize, 0..3usize).prop_map(|(from, count)| Change::Near(from, from + count)),
+        3 => range().prop_map(Change::Near),
         1 => (at(), kind(), at(), kind()).prop_map(|(a, one, b, two)| Change::Both(a, one, b, two)),
     ]
 }
@@ -213,14 +233,14 @@ impl World {
                 self.files[at] = named(at, kind);
                 vec![at]
             }
-            Change::Near(from, to) => {
-                self.near = Some(NearPages {
-                    pages: (0, *from)..=(count - 1, *to),
-                    rows: 20,
-                });
+            Change::Near(range) => {
+                let near = range.map(|range| near_pages(range, count));
+                let old = std::mem::replace(&mut self.near, near);
                 inputs.near_pages = self.near.clone();
-                let pdf = |file: &File| matches!(file.document.blocks[..], [Block::PdfPage(_), ..]);
-                (0..count).filter(|&at| pdf(&self.files[at])).collect()
+                let (old, new) = (old.as_ref(), self.near.as_ref());
+                (0..count)
+                    .filter(|&at| near_differs(old, new, at, &self.files[at].document))
+                    .collect()
             }
             Change::Both(one, first, two, second) => {
                 let (one, two) = (one.index(count), two.index(count));
@@ -268,12 +288,12 @@ fn assert_the_same(laid: &Laid, anew: &Laid, content: Content, what: &str) {
 
 /// Makes `changes` one after another on a layout of `kinds` made in `way`,
 /// and holds it after each against a layout made anew.
-fn holds(kinds: &[Kind], changes: &[Change], way: Way) {
+fn holds(kinds: &[Kind], near: Option<Range>, changes: &[Change], way: Way) {
     let files = kinds.iter().enumerate();
     let mut world = World {
         files: files.map(|(at, kind)| named(at, kind)).collect(),
         came: Vec::new(),
-        near: None,
+        near: near.map(|near| near_pages(near, kinds.len())),
     };
     let mut inputs = world.inputs(way.reading);
     let near = way.top..way.top + 24;
@@ -329,18 +349,20 @@ proptest! {
     #[test]
     fn files_laid_out_again_in_place_are_as_laid_out_anew_in_cells(
         kinds in proptest::collection::vec(kind(), 1..5),
+        near in range(),
         changes in proptest::collection::vec(change(), 1..4),
         way in way(false),
     ) {
-        holds(&kinds, &changes, way);
+        holds(&kinds, near, &changes, way);
     }
 
     #[test]
     fn files_laid_out_again_in_place_are_as_laid_out_anew_in_reading_mode(
         kinds in proptest::collection::vec(kind(), 1..5),
+        near in range(),
         changes in proptest::collection::vec(change(), 1..4),
         way in way(true),
     ) {
-        holds(&kinds, &changes, way);
+        holds(&kinds, near, &changes, way);
     }
 }
