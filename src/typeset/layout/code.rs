@@ -233,7 +233,7 @@ impl Layout<'_> {
                 CodeBox::Frame => lines.push(self.frame_top(language, width)),
                 CodeBox::Coloured => {
                     let label = language
-                        .filter(|_| self.look.code.show_language_label)
+                        .filter(|language| self.shows_name(language))
                         .and_then(|language| self.language_label(language, background, width));
                     lines.push(label.unwrap_or_else(|| padded_line(Vec::new(), width, background)));
                 }
@@ -296,7 +296,7 @@ impl Layout<'_> {
     fn frame_top(&self, language: Option<&str>, width: usize) -> Line {
         let border = self.frame_border();
         let name = language
-            .filter(|language| !language.is_empty() && self.look.code.show_language_label)
+            .filter(|language| self.shows_name(language))
             .map(|language| self.label_name(language, None));
         match name {
             Some(name) if wrap::width(&name) + 6 <= width => {
@@ -354,6 +354,12 @@ impl Layout<'_> {
         }
         // Below the band, which is drawn over the last line it is given.
         lines.extend(self.code_notices(code, whole_file, width));
+    }
+
+    /// Whether a block in `language` shows its name: the look shows names,
+    /// and the block has one.
+    fn shows_name(&self, language: &str) -> bool {
+        self.look.code.show_language_label && !language.is_empty()
     }
 
     /// The top padding line of a code block `width` cells wide, with
@@ -439,8 +445,11 @@ impl Layout<'_> {
         // at any width.
         let kind = self.code_box(false, usize::MAX);
         let boxed = kind != CodeBox::Bare;
+        // Whether a block has a place for a name; which block has a name is
+        // the page's to see.
+        let named = boxed && self.look.code.show_language_label;
         let label = match self.look.code.language_label {
-            _ if !self.look.code.show_language_label || !boxed => None,
+            _ if !named => None,
             LabelColor::CodeBlock => halfway(text, background),
             LabelColor::Color(color) => color,
         };
@@ -450,7 +459,7 @@ impl Layout<'_> {
             text,
             label,
             frame: kind == CodeBox::Frame,
-            named: boxed && self.look.code.show_language_label,
+            named,
         }
     }
 
