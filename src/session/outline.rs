@@ -14,8 +14,9 @@
 
 use crate::session::contents_bar::NO_HEADINGS;
 use crate::session::edition::Edition;
-use crate::session::sidebar::Visibility;
+use crate::session::sidebar::{self, Visibility};
 use crate::session::state::{State, Told, Waiting};
+use crate::typeset::contents::Contents;
 use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 
 /// Told when the contents bar is asked for before any of the outline is read.
@@ -70,7 +71,8 @@ impl State {
 
     /// Takes in a slice of the outline of file `file`, that `read` has from
     /// the end of what was read of it before, or that it could not be read:
-    /// its outline then stays as far as it came. The folds stay.
+    /// its outline then stays as far as it came. The selection, the entry
+    /// gone to and the folds stay.
     pub(crate) fn outline_came(&mut self, file: usize, read: Option<Bookmarks>) {
         let Some(edition) = &mut self.base.edition else {
             return;
@@ -85,16 +87,21 @@ impl State {
                 let room = MOST_ENTRIES.saturating_sub(contents.entries().len());
                 let full = entries.len() >= room;
                 entries.truncate(room);
-                edition.contents = contents.grown(file, entries, more);
+                let mut grown = contents.grown(file, entries, more);
                 if full {
-                    edition.contents.close();
+                    grown.close();
                 }
+                let before = std::mem::replace(&mut edition.contents, grown);
+                self.follow_insert(&before, file);
             }
             None => {
                 edition.lost.insert(file);
+                (self.sidebar.folds).follow(&edition.names, &edition.contents);
             }
         }
-        (self.sidebar.folds).follow(&edition.names, &edition.contents);
+        let Some(edition) = &self.base.edition else {
+            return;
+        };
         // The reader still waits for the bar that was asked for.
         if self
             .told
@@ -109,6 +116,46 @@ impl State {
             }
         }
         self.outline_grew = true;
+    }
+
+    /// Follows the folds, and what is kept by the number of an entry or a row
+    /// of the bar's list, after entries came under file `file` of contents
+    /// that were `before`: those after them have other numbers, and the
+    /// list stays on the rows it showed.
+    fn follow_insert(&mut self, before: &Contents, file: usize) {
+        let Some(edition) = &self.base.edition else {
+            return;
+        };
+        let names = &edition.names[..];
+        let listed = sidebar::listed(before, (&self.sidebar.folds, names));
+        self.sidebar.folds.follow(names, &edition.contents);
+        let now = sidebar::listed(&edition.contents, (&self.sidebar.folds, names));
+        // The entries of `file` and of the files before it keep their numbers.
+        let at = before.entries().partition_point(|entry| entry.file <= file);
+        let added = edition.contents.entries().len() - before.entries().len();
+        let renumbered = |entry| if entry < at { entry } else { entry + added };
+        // The row that shows the entry that row `row` did, or the first under
+        // it that shows one.
+        let row = |row: usize| {
+            let under = listed.get(row..).unwrap_or_default();
+            let found = (under.iter().enumerate()).find_map(|(below, &at)| Some((below, at?)));
+            let row_now = found.and_then(|(below, entry)| {
+                let entry = Some(renumbered(entry));
+                let at = now.iter().position(|&other| other == entry)?;
+                Some(at.saturating_sub(below))
+            });
+            row_now.unwrap_or(row)
+        };
+        let bar = &mut self.base.bar;
+        bar.first = row(bar.first);
+        if let Some(scrolled) = &mut bar.scrolled {
+            scrolled.first = row(scrolled.first);
+        }
+        bar.renumber(renumbered);
+        // With a view on top, the selection is that of its bar.
+        if self.deck.document().is_none() {
+            self.sidebar.selected = self.sidebar.selected.map(renumbered);
+        }
     }
 }
 

@@ -346,6 +346,14 @@ impl BarPlace {
         self.reached = None;
     }
 
+    /// Entries came into the contents: `renumbered` gives the number each of the ones there was has now.
+    pub(crate) fn renumber(&mut self, renumbered: impl Fn(usize) -> usize) {
+        let before = self.before.as_mut().map(|before| &mut before.reached);
+        for reached in ([Some(&mut self.reached), before].into_iter().flatten()).flatten() {
+            reached.entry = renumbered(reached.entry);
+        }
+    }
+
     /// Notes a jump to the heading `entry`, which left the view's top on the
     /// line `top`.
     pub(crate) fn reach(&mut self, entry: usize, top: Option<usize>) {
