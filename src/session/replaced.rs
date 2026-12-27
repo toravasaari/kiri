@@ -6,8 +6,10 @@
 //! view stays there until the reader moves*, whichever files are replaced and
 //! in whatever order. So:
 //!
-//! - a place in another file stays, wherever its lines are now; the end of
-//!   the stream too is where the reader saw it, and not the new end;
+//! - a place in another file stays, wherever its lines are now;
+//! - a place at the end of the stream is where the end was in the last layout
+//!   of the old files that went that far, and not the new end, also when the
+//!   layout on the screen has not come to the end;
 //! - a place on the header of a replaced file stays, as the header does;
 //! - a place on what the file showed has nothing left to stay on. It becomes
 //!   the first line of the file's first block, which for a PDF is the top of
@@ -25,18 +27,20 @@
 //! lines left below it.
 //!
 //! Going back to a place puts a blank line at its top out of view, as it does
-//! without a file replaced, and an end that was kept while the stream was not
-//! laid out to its end is the end of the new files: no line says where the
-//! old one was.
+//! without a file replaced. An end that is kept before any layout of the old
+//! files went that far, as by a jump from a `G` that still waits, is the end
+//! of the new files: no line shows where the old one was.
 //!
 //! What the view waits for is no place the reader has. It is where they are
 //! going, and a jump that waited ends as the same jump on a whole layout of
 //! the new files: a `G` at the new end, a jump to a replaced file on its
-//! header. A jump that has landed waits for nothing.
+//! header. A jump that has landed waits for nothing. Going back to the end is
+//! no `G`: it ends where the end was.
 //!
 //! A file that is replaced is no reload: nothing is compared or tinted, and
 //! the status line shows no message.
 //!
+//! [`State::note_end`] keeps where the end is as each layout ends,
 //! [`State::replace_files`] keeps the places while the lines they were on
 //! still are there, and [`Moves::replacing`](super::edition::Moves::replacing)
 //! moves them once the new documents are shown.
@@ -47,7 +51,8 @@ use crate::session::edition::{Edition, Held};
 use crate::session::far_pages;
 use crate::session::frame::Layout;
 use crate::session::state::State;
-use crate::session::view::{Anchor, Motion};
+use crate::session::view::{Anchor, Motion, Need};
+use crate::typeset::driver::Content;
 use crate::typeset::model::Document;
 use crate::typeset::position::{Pos, Within};
 
@@ -90,40 +95,53 @@ impl Held<Anchor> {
 }
 
 impl State {
-    /// Keeps the places of the stream that `layout` shows, for the layout that
-    /// has the documents of `files`: that one is to be of the next versions of
-    /// the files. The view's own place is kept as for any layout.
+    /// Notes where the end of the stream is as `layout`, which ends, has it.
+    /// One that is not laid out to its end leaves what the last whole one had.
+    pub(crate) fn note_end(&mut self, layout: &Layout) {
+        let doc = doc!(self);
+        let Some(edition) = &doc.edition else {
+            return;
+        };
+        if matches!(layout.shown.content, Content::Files(_)) && layout.view.is_whole() {
+            let mut view = (*layout.view).clone();
+            view.scroll(Motion::End);
+            let end = far_pages::anchor_in(layout.lines, &view, layout.map, true);
+            doc.end = Some(Held::new(edition, end));
+        }
+    }
+
+    /// Has the places that `layout`, which has ended with them kept, was left
+    /// with be those of the layout that has the documents of `files`: that one
+    /// is to be of the next versions of the files.
     pub(crate) fn replace_files(&mut self, files: &[Replaced], layout: &Layout) {
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
             return;
         };
-        // The end is a place only while the lines it is the end of are here.
-        // In a stream that is not laid out to its end it stays the end.
-        if layout.view.is_whole() {
-            let mut view = (*layout.view).clone();
-            view.scroll(Motion::End);
-            let end = far_pages::anchor_in(layout.lines, &view, layout.map, true);
+        // The end is a place only as a layout of the old files had it.
+        let end = doc.end.as_ref().and_then(|end| end.get(edition)).cloned();
+        if let Some(end) = end {
             self.history.pin_end(edition, &end);
             if let Some(before) = &mut doc.bar.before {
                 before.place.pin_end(edition, &end);
+            }
+            let need = doc.next.need.as_ref().and_then(|need| need.get(edition));
+            if need == Some(&Need::KeptEnd) {
+                doc.next.need = None;
+                doc.next.anchor = Some(Held::new(edition, end));
             }
         }
         // A jump that the view has left since does not come back.
         doc.bar.keep_reached(layout.view.top());
         // The files that stay keep the hashes they have.
-        let hashes = doc
-            .next
-            .hashes
-            .get_or_insert_with(|| edition.all_hashes().to_vec());
+        let hashes = (doc.next.hashes).get_or_insert_with(|| edition.all_hashes().to_vec());
         for Replaced { file, document } in files {
             if let Some(hashes) = hashes.get_mut(*file) {
                 *hashes = document.hashes();
             }
         }
-        doc.next
-            .replaced
-            .extend(files.iter().map(|replaced| replaced.file));
+        let files = files.iter().map(|replaced| replaced.file);
+        doc.next.replaced.extend(files);
     }
 }
 

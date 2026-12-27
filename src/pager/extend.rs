@@ -284,10 +284,10 @@ pub(super) fn reach(
     let mut piece = clock.map_or_else(Piece::unlimited, Piece::new);
     match need {
         // Without a limit the end is one call, not a page at a time.
-        Need::End if clock.is_none() => {
+        Need::End | Need::KeptEnd if clock.is_none() => {
             laid.extend(content, inputs, usize::MAX);
         }
-        Need::End => {
+        Need::End | Need::KeptEnd => {
             piece.lay(laid, at, |_| false);
         }
         Need::Line(line) => {

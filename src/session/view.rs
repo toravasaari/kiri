@@ -64,6 +64,10 @@ impl Position {
 pub enum Need {
     /// The end of the document.
     End,
+    /// The end of the document as a place that was kept, which the view comes
+    /// back to: as [`Need::End`], but where files are replaced it is the end
+    /// they had (`src/session/replaced.rs`).
+    KeptEnd,
     /// The line a motion or a jump past the laid lines wanted for its top:
     /// the next page of a page down, or the line a jump named.
     Line(usize),
@@ -80,6 +84,7 @@ impl Aligned for Need {
     fn aligned(&self, moves: &Moves) -> Option<Self> {
         match self {
             Self::End => Some(Self::End),
+            Self::KeptEnd => Some(Self::KeptEnd),
             Self::Line(_) => None,
             Self::Place(pos) => Some(Self::Place(moves.pos(pos)?)),
             Self::Reveal(range, show) => Some(Self::Reveal(moves.range(range)?, *show)),
@@ -224,7 +229,7 @@ impl View {
         self.whole = whole;
         let laid = self.heights.len();
         self.need = match self.need.take() {
-            Some(Need::End) if whole => {
+            Some(Need::End | Need::KeptEnd) if whole => {
                 self.top = self.last_top();
                 None
             }
@@ -275,7 +280,7 @@ impl View {
         let pos = match &self.need {
             Some(Need::Place(pos)) => pos,
             Some(Need::Reveal(range, _)) => &range.start,
-            Some(Need::End) => return Anchor::End,
+            Some(Need::End | Need::KeptEnd) => return Anchor::End,
             Some(Need::Line(_)) | None => return self.anchor(map, false),
         };
         Anchor::At {
@@ -496,7 +501,7 @@ impl View {
                 0
             }
             Anchor::End => {
-                self.wish(Need::End);
+                self.wish(Need::KeptEnd);
                 usize::MAX
             }
             Anchor::At { pos, lines } => match map.line_of(pos) {

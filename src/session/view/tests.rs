@@ -1041,7 +1041,7 @@ fn a_place_no_laid_line_shows_is_kept_as_the_need_in_the_place_itself() {
     let mut view = View::new(vec![1; stream.lines.len()], 5);
     view.set_whole(false);
     view.restore(&Anchor::End, &map, false);
-    assert_eq!(view.need(), Some(&Need::End));
+    assert_eq!(view.need(), Some(&Need::KeptEnd));
 }
 
 #[test]

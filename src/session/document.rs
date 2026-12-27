@@ -97,6 +97,10 @@ pub(crate) struct DocumentState {
     /// The place that a view opened by going forward goes to in its first
     /// layout, taken then.
     pub(crate) arrive_at: Option<Anchor>,
+    /// The place at the top of the last page, as the last whole layout of a
+    /// stream had it: where the end is for a reader who saw it, once files are
+    /// replaced (`src/session/replaced.rs`).
+    pub(crate) end: Option<Held<Anchor>>,
 }
 
 /// What the next layout keeps from the one before it.
@@ -441,6 +445,7 @@ impl DocumentState {
             deferred: Vec::new(),
             arrive: None,
             arrive_at: None,
+            end: None,
         }
     }
 

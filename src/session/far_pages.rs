@@ -71,7 +71,7 @@ pub(crate) fn near_of(
     // window is at the end of the document, where it starts as far up as
     // its rows go.
     let (top, offset, at_end) = match (need, anchor) {
-        (Some(Need::End), _) | (None, Some(Anchor::End)) => (last, 0, true),
+        (Some(Need::End | Need::KeptEnd), _) | (None, Some(Anchor::End)) => (last, 0, true),
         (Some(Need::Place(pos)), _) => (block_of(pos, last), 0, false),
         (Some(Need::Reveal(range, _)), _) => (block_of(&range.start, last), 0, false),
         (_, Some(Anchor::At { pos, lines })) => (

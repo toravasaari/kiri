@@ -8,6 +8,7 @@
 use super::reading::reading;
 use super::*;
 use crate::session::replaced::Replaced;
+use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
 use crate::session::view::Need;
 use crate::typeset::model::{Block, PdfPage};
@@ -36,14 +37,19 @@ pub(super) fn text(word: &str, count: usize) -> Document {
     parse(&(1..=count).map(line).collect::<String>())
 }
 
-/// The harness on a stream of `documents`, in reading mode when `read`, the
-/// first frame drawn.
-pub(super) fn stream(documents: Vec<Document>, read: bool) -> Harness {
+/// `documents` as the files of a stream, named `file0` and on.
+fn named(documents: Vec<Document>) -> Vec<File> {
     let file = |(at, document): (usize, Document)| File {
         name: format!("file{at}"),
         document: document.into(),
     };
-    let files = documents.into_iter().enumerate().map(file).collect();
+    documents.into_iter().enumerate().map(file).collect()
+}
+
+/// The harness on a stream of `documents`, in reading mode when `read`, the
+/// first frame drawn.
+pub(super) fn stream(documents: Vec<Document>, read: bool) -> Harness {
+    let files = named(documents);
     let caps = Capabilities::kitty_with_cells(WINDOW.0);
     let mut harness = Harness::new("", WINDOW).caps(caps).stream(files);
     if read {
@@ -274,4 +280,79 @@ fn the_images_are_planned_again_for_the_new_documents() {
     drop(driver);
     // Once for each content, and not again when nothing is replaced.
     assert_eq!(*asked.borrow(), [[2, 1], [2, 3]]);
+}
+
+/// The place first shown at or below the top of the view: what stays when
+/// the lines are wrapped to another width.
+fn place_of(harness: &mut Harness) -> Pos {
+    let top = harness.view().top();
+    let laid = harness.laid();
+    let place = (top..laid.len()).find_map(|line| laid.map().first_on(line));
+    place.expect("a place in view").clone()
+}
+
+/// A harness in reading mode whose history has the end of its files, which
+/// the view was at, and whose layout is not whole any more: the place at the
+/// top of the end's page too.
+fn end_kept_and_layout_begun_anew() -> (Harness, Pos) {
+    let mut harness = stream(vec![text("a", 2000), note()], true);
+    harness.keys(b"G").waited_out();
+    let end = place_of(&mut harness);
+    assert_eq!(end.file, 0, "the end shows the text of the first file");
+    harness.keys(b":1\r").resize(50, WINDOW.1).keys(b"\x1b");
+    assert!(!harness.laid().is_whole(), "laid out anew from the start");
+    (harness, end)
+}
+
+#[test]
+fn an_end_kept_while_the_layout_was_whole_stays_when_it_no_longer_is() {
+    let (mut harness, end) = end_kept_and_layout_begun_anew();
+    harness.replace(vec![replaced(1, pages(9))]);
+    harness.keys(b"\x7f").waited_out();
+    assert_eq!(place_of(&mut harness), end);
+}
+
+#[test]
+fn going_back_to_the_end_still_ends_there_when_a_file_is_replaced_on_the_way() {
+    let (mut harness, end) = end_kept_and_layout_begun_anew();
+    harness.keys(b"\x7f");
+    assert!(harness.view().need().is_some(), "going back waits");
+    harness.replace(vec![replaced(1, pages(9))]).waited_out();
+    assert_eq!(place_of(&mut harness), end);
+}
+
+/// The harness on `documents` in a window with the contents bar, whose
+/// selection moves the view.
+fn with_bar(documents: Vec<Document>, read: bool) -> Harness {
+    let settings = PagerSettings {
+        sidebar: Visibility::Auto,
+        toc_preview: true,
+        ..PagerSettings::new(SearchCase::Smart)
+    };
+    let caps = Capabilities::kitty_with_cells(120);
+    let mut harness = Harness::new("", (120, 14))
+        .caps(caps)
+        .settings(settings)
+        .stream(named(documents));
+    if read {
+        harness = harness.reading(reading());
+    }
+    harness.seen();
+    harness
+}
+
+#[test]
+fn escape_from_the_bar_comes_back_to_the_old_end() {
+    on_both(|read| {
+        let mut harness = with_bar(vec![text("a", 60), note()], read);
+        harness.keys(b"G").waited_out();
+        let end = place_of(&mut harness);
+        assert_eq!(end.file, 0);
+        // The first entry of the bar is selected, and shown.
+        harness.keys(b"t").keys(b"g").waited_out();
+        assert_eq!(harness.view().top(), 0);
+        harness.replace(vec![replaced(1, pages(9))]);
+        harness.keys(b"\x1b").keys(b"").waited_out();
+        assert_eq!(place_of(&mut harness), end, "read {read}");
+    });
 }

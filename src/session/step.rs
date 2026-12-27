@@ -608,6 +608,9 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
             _ => effects.extend([Effect::AskPlace, Effect::Relayout { lines: Lines::Same }]),
         }
     }
+    if effects.iter().any(Effect::ends) {
+        pager.state.note_end(pager.layout);
+    }
     // The place in the document is kept as a place, not as lines, for any
     // layout that follows this one.
     if reload || (effects.iter()).any(|effect| matches!(effect, Effect::Relayout { .. })) {
@@ -794,8 +797,9 @@ fn loaded(pager: &mut Pager) -> Vec<Effect> {
 /// Files of the stream get other documents: the next layout has new lines for
 /// those files alone, and keeps its top line.
 fn replaced(pager: &mut Pager, files: &[Replaced]) -> Vec<Effect> {
+    let effects = loaded(pager);
     pager.state.replace_files(files, pager.layout);
-    loaded(pager)
+    effects
 }
 
 /// The last turn: if the window changed size the layout ends, and
