@@ -446,6 +446,9 @@ impl Reader {
         }
         let (row, need) = (self.row(), self.harness.view().need().cloned());
         let waited = need.is_some();
+        // The pager keeps a row of a page that was at the top and stays; a top
+        // that the shorter stream only holds back onto a page is none.
+        let on_page = self.on_page(&row.place) && !numbers.contains(&row.place.file);
         let current = self.current().filter(|range| !gone(range));
         // A search that found nothing is at the first match that comes.
         let search = self.harness.state().document().search.as_ref();
@@ -481,9 +484,9 @@ impl Reader {
         for (file, kind) in files {
             self.pages[file] = matches!(kind, Kind::Pages(_));
         }
-        // The row at the top is the reader's place now, also at the end.
+        // That row is the reader's place now, also at the end.
         self.stands = None;
-        if !waited {
+        if !waited && on_page {
             let top = self.harness.view().top();
             let place = self.place_at(top);
             if self.on_page(&place) {
