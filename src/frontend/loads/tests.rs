@@ -304,7 +304,6 @@ fn doc_pdf() -> crate::session::sources::Reread {
 fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Vec<bool>) {
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
-    use crate::load::worker::workers::PdfWorkers;
 
     Sim::new(40, 10)
         .file("doc.pdf", "%PDF-1.4")
@@ -317,7 +316,7 @@ fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Ve
                 asked: std::rc::Rc::clone(&asked),
             };
             let mut loads = Loads::with(Box::new(runner));
-            files.pdf = PdfWorkers::one(1, share);
+            files.pdfs.draws(1, share);
             let mut images = crate::images::Images::new();
             let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
             let asked = asked.borrow().clone();
@@ -354,7 +353,7 @@ fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
         let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
         let rules = Rules::of(Limits { cpu: 1, heap: 1 });
         let share = Share::fake(source, "true", rules).expect("a handle");
-        files.pdf = crate::load::worker::workers::PdfWorkers::one(1, share);
+        files.pdfs.draws(1, share);
         // Nothing runs, so the slice stays under way.
         let mut loads = Loads::with(Box::new(Expecting::default()));
         let mut images = crate::images::Images::new();
@@ -374,7 +373,6 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
     use crate::load::jobs::{Answer, Loaded};
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
-    use crate::load::worker::workers::PdfWorkers;
 
     let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
     sim.with_files(|files, caps| {
@@ -383,9 +381,8 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
             let rules = Rules::of(Limits { cpu: 1, heap: 1 });
             Share::fake(source, "true", rules).expect("a handle")
         };
-        files.pdf = [(0, worker()), (1, worker())]
-            .into_iter()
-            .collect::<PdfWorkers>();
+        files.pdfs.draws(0, worker());
+        files.pdfs.draws(1, worker());
         let runner = Expecting::default();
         let mut loads = Loads::with(Box::new(runner.clone()));
         let mut images = crate::images::Images::new();

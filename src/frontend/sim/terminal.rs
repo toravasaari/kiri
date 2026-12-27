@@ -227,7 +227,7 @@ pub(crate) fn close_over_screen(loads: &mut Loads) -> Closed {
     let platform = SimPlatform::new(&world, Capabilities::ansi(40), None);
     let screen = Box::new(SimTerminal::new(Rc::clone(&world), Vec::new()));
     let started = Instant::now();
-    close(&platform, screen, loads);
+    close(&platform, screen, loads, &Default::default());
     let returned = Instant::now();
     let left = world.left.get().expect("close left the screen");
     Closed {

@@ -3,9 +3,11 @@
 //!
 //! The open tells how many pages there are and how large, and the document is
 //! one block a page.
-//! The frontend asks each PDF's handle for the open and waits for them all
-//! before the pager opens, as an image file is measured first
-//! (`opens`). An encrypted or damaged PDF, a worker
+//! The frontend asks each PDF's handle for the open and waits for that of a
+//! PDF alone before the pager opens, as an image file is measured first
+//! (`opens`). Among several files the pager waits only [`FIRST_WAIT`], and a
+//! PDF that opens later comes to its place while the pager shows the others
+//! (`late`). An encrypted or damaged PDF, a worker
 //! that fails and a PDF of no pages give a message, not a page. The pages
 //! are blocks (`Block::PdfPage`) of a document that is laid out and loaded
 //! as any other: the pager's planner gives each page a job that the worker's
@@ -17,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+pub(super) mod late;
 pub(super) mod opens;
 
 use crate::images::{ImageError, ImageKey};
@@ -98,6 +101,11 @@ pub(super) fn missing_font(region: Region, file: Option<&str>) -> Diagnostic {
         None => warning,
     }
 }
+
+/// How long the pager waits for the opens of the PDFs among several files, all
+/// of them together, from when they were asked for: most PDFs open in less, and
+/// a reader does not notice it.
+const FIRST_WAIT: Duration = Duration::from_millis(100);
 
 /// How long a wait for a worker sleeps before it looks again at whether it
 /// is to go on.

@@ -1,0 +1,199 @@
+//! PDFs among several files that have not opened when the pager does: the view
+//! opens with a note at the place of each, whose pages, or why there are none,
+//! come while the pager shows it. The opens come when the script says
+//! (`Sim::opens_at`).
+
+use std::time::{Duration, Instant};
+
+use super::pdf::{SIZES, THREE_PAGES};
+use super::pdf_files::{fine, never_answers, none_lives, pictures, refuses};
+use super::{on_kitty, paged, paragraphs};
+use crate::frontend::Failure;
+use crate::frontend::sim::{Raise, Ran, Sim, drawing, plain};
+use crate::session::settings::{InitialLoad, Paging};
+use crate::testing::Scratch;
+
+const NOTE: &str = "opening the PDF…";
+
+/// What a frame shows of the first page of a PDF, drawn or not yet.
+const PAGE: &str = "⟦p1 r0";
+
+/// The pager on `a.md`, `late.pdf` and `c.md`, in a window that shows them
+/// all when no page has come.
+fn stream(late: &str) -> Sim {
+    paged(on_kitty(40), InitialLoad::Wait)
+        .file("a.md", "alpha\n")
+        .file_of("late.pdf", THREE_PAGES)
+        .file("c.md", "gamma\n")
+        .worker(late)
+        .pages_from_the_worker()
+}
+
+const FILES: [&str; 3] = ["a.md", "late.pdf", "c.md"];
+
+/// The text of each frame.
+fn screens(ran: &Ran) -> Vec<String> {
+    ran.shown().iter().map(|seen| seen.text()).collect()
+}
+
+/// The first frame that shows `text`, and whether every one before it shows
+/// `before`.
+#[track_caller]
+fn first_with(screens: &[String], text: &str, before: &str) -> usize {
+    let at = (screens.iter())
+        .position(|screen| screen.contains(text))
+        .unwrap_or_else(|| panic!("no frame shows {text}: {screens:#?}"));
+    let shows = |screen: &String| screen.contains(before);
+    assert!(at > 0 && screens[..at].iter().all(shows), "{screens:#?}");
+    at
+}
+
+#[test]
+fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
+    let dir = Scratch::new("pdf-late");
+    let started = Instant::now();
+    let ran = stream(&never_answers(&dir))
+        .opens_on_the_clock()
+        .keys(50, "/gamma\r")
+        .keys(100, "q")
+        .kiri(&FILES);
+    // The worker's own time is 10 s, and the first wait 100 ms.
+    assert!(started.elapsed() < Duration::from_secs(5));
+    fine(&ran);
+    let screens = screens(&ran);
+    assert!(screens[0].contains("alpha"), "{screens:#?}");
+    assert!(screens[0].contains(NOTE), "{screens:#?}");
+    assert_eq!(none_lives(&dir), 1);
+}
+
+#[test]
+fn keys_and_the_pages_of_another_pdf_work_while_one_does_not_open() {
+    let dir = Scratch::new("pdf-late");
+    let ran = paged(on_kitty(20), InitialLoad::Wait)
+        .file("a.md", &paragraphs(60))
+        .file_of("late.pdf", THREE_PAGES)
+        .file_of("ready.pdf", THREE_PAGES)
+        .worker_of("late.pdf", &never_answers(&dir))
+        .worker_of("ready.pdf", &drawing(&SIZES, ":"))
+        .pages_from_the_worker()
+        .opens_at(1, None)
+        .keys(100, "/Line 25\r")
+        .keys(200, ":n")
+        .keys(300, ":n")
+        .keys(1000, "q")
+        .kiri(&["a.md", "late.pdf", "ready.pdf"]);
+    fine(&ran);
+    let screens = screens(&ran);
+    let note = first_with(&screens, NOTE, "Line");
+    assert!(screens[..note].iter().any(|s| s.contains("Line 25")));
+    assert!(screens.last().unwrap().contains(PAGE), "{screens:#?}");
+    assert!(pictures(&ran.out) >= 1, "the page is drawn");
+    assert_eq!(none_lives(&dir), 1);
+}
+
+#[test]
+fn the_pages_come_to_the_place_of_the_note_and_no_reload_is_shown() {
+    let ran = stream(&drawing(&SIZES, ":"))
+        .opens_at(1, Some(300))
+        .keys(2000, "q")
+        .kiri(&FILES);
+    fine(&ran);
+    let screens = screens(&ran);
+    let at = first_with(&screens, PAGE, NOTE);
+    assert!(screens[at..].iter().all(|screen| !screen.contains(NOTE)));
+    assert!(screens.iter().all(|screen| screen.contains("alpha")));
+    assert!(!screens.concat().contains("reload"), "{screens:#?}");
+    assert!(pictures(&ran.out) >= 1, "the page is drawn");
+}
+
+#[test]
+fn pages_that_come_under_a_view_opened_by_a_link_wait_for_the_way_back() {
+    let ran = paged(on_kitty(40), InitialLoad::Wait)
+        .file("a.md", "alpha [other](other.md)\n")
+        .file("other.md", "beta\n")
+        .file_of("late.pdf", THREE_PAGES)
+        .worker(&drawing(&SIZES, ":"))
+        .opens_at(1, Some(500))
+        .keys(100, "\t\r")
+        .keys(2000, "\x7f")
+        .keys(3000, "q")
+        .kiri(&["a.md", "late.pdf"]);
+    fine(&ran);
+    let screens = screens(&ran);
+    let view = first_with(&screens, "beta", NOTE);
+    let back = view + first_with(&screens[view..], "alpha", "beta");
+    assert!(screens[back].contains(NOTE), "{screens:#?}");
+    first_with(&screens[back..], PAGE, NOTE);
+}
+
+#[test]
+fn a_pdf_that_fails_after_the_pager_opened_has_why_at_its_place() {
+    let ran = stream(&refuses("the PDF is damaged"))
+        .opens_at(1, Some(300))
+        .keys(2000, "q")
+        .kiri(&FILES);
+    let screens = screens(&ran);
+    first_with(&screens, "✗ the PDF is damaged", NOTE);
+}
+
+#[test]
+fn without_keys_to_read_the_opens_are_waited_for_and_no_note_is_printed() {
+    let printed = |sim: Sim| {
+        sim.file_of("bad.pdf", THREE_PAGES)
+            .worker_of("bad.pdf", &refuses("the PDF is damaged"))
+            .opens_at(1, None)
+            .opens_at(3, None)
+            .no_keys()
+            .kiri(&["a.md", "late.pdf", "c.md", "bad.pdf"])
+    };
+    let auto = |settings: &mut crate::config::Settings| settings.paging = Paging::Auto;
+    let worker = drawing(&SIZES, ":");
+    for ran in [
+        printed(stream(&worker)),
+        printed(stream(&worker).settings(auto)),
+    ] {
+        let text = plain(&ran.out);
+        assert!(!text.contains(NOTE), "{text}");
+        assert!(text.contains("alpha") && text.contains("gamma"), "{text}");
+        assert_eq!(pictures(&ran.out), 3, "every page is printed");
+        let told = "kiri: bad.pdf: the PDF is damaged\n";
+        assert!(ran.err.ends_with(told), "{}", ran.err);
+        let result = &ran.result;
+        assert!(matches!(result, Some(Err(Failure::Told))), "{result:?}");
+    }
+}
+
+#[test]
+fn with_paging_on_auto_a_pdf_that_has_not_opened_is_longer_than_the_window() {
+    let paging = |settings: &mut crate::config::Settings| settings.paging = Paging::Auto;
+    let one = drawing(&SIZES[1..2], ":");
+    let short = || stream(&one).settings(paging).keys(100, "q");
+    // Opened in the first wait, its one page fits in the window.
+    let ran = short().kiri(&FILES);
+    assert_eq!(ran.shown().len(), 0, "printed: {}", ran.out);
+    let ran = short().opens_at(1, None).kiri(&FILES);
+    fine(&ran);
+    assert!(screens(&ran)[0].contains(NOTE));
+}
+
+/// Run on its own by [`a_signal_while_a_pdf_opens_ends_its_worker`]: SIGTERM
+/// arrives after the first wait, before the pager's screen catches the signals.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigterm_before_the_screen() {
+    let dir = Scratch::new("pdf-late");
+    let ran = stream(&never_answers(&dir))
+        .opens_on_the_clock()
+        .raising(signal_hook::consts::SIGTERM, Raise::Screen)
+        .keys(50, "j")
+        .kiri(&FILES);
+    let result = &ran.result;
+    assert!(matches!(result, Some(Err(_))), "{result:?}");
+    assert!(ran.shown().len() <= 1, "the screen ends at the signal");
+    assert_eq!(none_lives(&dir), 1);
+}
+
+#[test]
+fn a_signal_while_a_pdf_opens_ends_its_worker() {
+    super::wait::passes_alone_in("pdf_late", "sigterm_before_the_screen");
+}

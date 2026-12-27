@@ -56,6 +56,7 @@ use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
 use super::open::{finish_text, parse_options};
+use super::pdf::late::Pdfs;
 use super::pdf::{self, Reopened};
 use super::route::Context;
 use super::{Failure, Platform};
@@ -69,11 +70,12 @@ pub(crate) const ROWS_UNLOADED: u16 = 3;
 /// paging `always`; with paging on `auto`, when it is longer than the
 /// window, laid out with `inputs` as far as the window and each image of
 /// `parts` counted at [`ROWS_UNLOADED`] rows, which then stand in for them
-/// in `inputs` until they start loading.
+/// in `inputs` until they start loading. A PDF that has not opened yet, when
+/// `pdf_waits`, counts as longer than any window.
 pub(crate) fn surely_paged(
     context: &Context,
     content: crate::typeset::driver::Content,
-    parts: &[Part],
+    (parts, pdf_waits): (&[Part], bool),
     settings: &Settings,
     adjusted: Adjusted,
     inputs: &mut Inputs,
@@ -90,6 +92,10 @@ pub(crate) fn surely_paged(
         // Without a window height `auto` pages nothing, whatever the rows.
         if height.is_none() {
             return plan::Measured { rows: 0, height };
+        }
+        if pdf_waits {
+            let rows = usize::MAX;
+            return plan::Measured { rows, height };
         }
         // Only whether the rows pass the window's height decides, which the
         // layout up to the window tells as the whole layout would.
@@ -592,8 +598,9 @@ pub(crate) struct PlatformFiles<'a> {
     pub(crate) adjusted: Adjusted,
     /// When the files behind the images were last changed.
     pub(crate) stamps: Stamps,
-    /// The workers of the PDFs that are shown, which a reread opens again.
-    pub(crate) pdf: PdfWorkers,
+    /// The PDFs that are shown: their workers, which a reread opens again, and
+    /// the opens that come while the pager shows the rest.
+    pub(crate) pdfs: &'a Pdfs,
     /// How the file of each PDF looked when its reread began, while the open
     /// of the reread waits, by the number of its document.
     pub(crate) opening: BTreeMap<usize, Option<Look>>,
@@ -641,8 +648,12 @@ impl SourceFiles for PlatformFiles<'_> {
         !self.opened.is_empty()
     }
 
+    fn files_came(&mut self) -> Vec<(usize, Document)> {
+        self.pdfs.came(self.context.platform)
+    }
+
     fn read_outline(&mut self, document: usize, from: usize, loads: &mut Loads) {
-        let Some(worker) = self.pdf.get(document) else {
+        let Some(worker) = self.pdfs.workers().get(document).cloned() else {
             return;
         };
         if !matches!(self.outline.get(&document), None | Some(OutlineAsked::No)) {
@@ -651,7 +662,7 @@ impl SourceFiles for PlatformFiles<'_> {
         // The work shows nothing, so what the terminal can do is all one.
         let caps = Capabilities::plain(80);
         let loading = loading(self.context, self.settings, self.adjusted, &caps);
-        let ask = pdf::reading_outline(worker.clone(), document, from);
+        let ask = pdf::reading_outline(worker, document, from);
         let key = pdf::outline_key(document);
         loads.ask(crate::images::asking(key, ask, &loading));
         self.outline.insert(document, OutlineAsked::Asked);
@@ -691,7 +702,7 @@ impl SourceFiles for PlatformFiles<'_> {
         };
         // Only now: an open that failed, was dropped or has no pages leaves
         // the pages shown, and the worker draws those or none.
-        if let Some(worker) = self.pdf.get(job.document) {
+        if let Some(worker) = self.pdfs.workers().get(job.document) {
             worker.adopt(pages);
         }
         // Whatever the old version's pages were, the new version draws its own.
@@ -757,7 +768,7 @@ impl PlatformFiles<'_> {
     ) -> (Option<Look>, Reloaded) {
         // Before the file is read, so that a change meanwhile counts.
         let read = self.look(&job.path).ok();
-        let Some(worker) = self.pdf.get(job.document).cloned() else {
+        let Some(worker) = self.pdfs.workers().get(job.document).cloned() else {
             return (
                 read,
                 Reloaded::Failed("no worker to open it again".to_owned()),

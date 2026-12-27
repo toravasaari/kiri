@@ -28,6 +28,7 @@ use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, image_reader, parse_options};
 use super::pdf;
+use super::pdf::late::{First, first_wait};
 use super::pdf::opens::{self, Opening};
 use super::route::{Context, Run};
 use super::{Failure, tell};
@@ -37,8 +38,8 @@ type Opens = Result<Opened, (PathBuf, String)>;
 
 /// The files `opened`, ready to show, in their order. The PDFs among them
 /// come first, so that their opens are asked side by side before any other
-/// file is parsed, and they are waited for after. Those that are opened at
-/// their turn ([`opens_at_turn`]) are left unopened. A signal that comes
+/// file is parsed, and they are waited for after ([`take_opens`]). Those that
+/// are opened at their turn ([`opens_at_turn`]) are left unopened. A signal that comes
 /// meanwhile is the failure.
 pub(super) fn given_all(run: &Run, opened: Vec<Opens>) -> Result<Vec<Given>, Failure> {
     let mut opened: Vec<(usize, Opens)> = opened.into_iter().enumerate().collect();
@@ -69,7 +70,9 @@ fn opens_at_turn(run: &Run) -> bool {
 }
 
 /// Waits for the opens of the PDFs of `given`, and makes each the document of
-/// its pages, or a file that failed.
+/// its pages, or a file that failed. A PDF alone is waited for until it opens;
+/// among several files, those that have not opened in a moment are left as
+/// opens that wait ([`first_wait`]).
 fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
     let (mut at, mut openings) = (Vec::new(), Vec::new());
     for (number, file) in given.iter_mut().enumerate() {
@@ -79,22 +82,29 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
                 unreachable!("it is a PDF");
             };
             at.push(number);
-            openings.push(opening);
+            openings.push((number, opening));
         }
     }
-    let platform = run.context.platform;
-    let opened = opens::wait_for(platform, openings, &mut run.guard.borrow_mut())?;
+    let (platform, mut guard) = (run.context.platform, run.guard.borrow_mut());
+    let opened: Vec<First> = if run.lone {
+        let openings = openings.into_iter().map(|(_, opening)| opening).collect();
+        let opened = opens::wait_for(platform, openings, &mut guard)?;
+        opened.into_iter().map(Ok).collect()
+    } else {
+        first_wait(platform, openings, &mut guard)?
+    };
     for (at, opened) in at.into_iter().zip(opened) {
         let file = &mut given[at];
         match opened {
-            Ok(pdf) => {
+            Err(opening) => file.shown = Shown::Pdf(opening),
+            Ok(Ok(pdf)) => {
                 file.shown = Shown::Document {
                     document: pdf.document,
                     images: true,
                 };
                 file.pdf = Some(pdf.worker);
             }
-            Err(why) => file.shown = Shown::Failed(format!("{}: {why}", file.name)),
+            Ok(Err(why)) => file.shown = Shown::Failed(format!("{}: {why}", file.name)),
         }
     }
     Ok(())
@@ -280,7 +290,8 @@ pub(super) enum Shown {
     AsIs(String),
     /// Nothing, as the file cannot be shown: why, told as an error.
     Failed(String),
-    /// A PDF whose open has not been taken.
+    /// A PDF whose open has not been taken: it is opened at its turn to print,
+    /// or had not come when the first wait was over.
     Pdf(Opening),
 }
 

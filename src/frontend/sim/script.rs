@@ -86,6 +86,10 @@ pub(crate) struct Sim {
     pub(super) workers_of: Vec<(PathBuf, String)>,
     /// The open's time on the clock, when it is not the handle's own.
     pub(super) open_within: Option<Duration>,
+    /// When the opens of these files come, by the files' numbers, or never.
+    pub(super) opens_at: Vec<(usize, Option<Duration>)>,
+    /// Whether the waits for the opens are as long as the process's.
+    pub(super) opens_on_the_clock: bool,
     /// Whether the pages of a PDF are asked of its worker.
     pub(super) pages_by_worker: bool,
     /// How long a later slice of the outline of a PDF takes.
@@ -144,6 +148,8 @@ impl Sim {
             worker: None,
             workers_of: Vec::new(),
             open_within: None,
+            opens_at: Vec::new(),
+            opens_on_the_clock: false,
             pages_by_worker: false,
             slices_take: Duration::ZERO,
             changes: Vec::new(),
@@ -383,6 +389,22 @@ impl Sim {
         self
     }
 
+    /// The open of the PDF that is the file numbered `file`, from 0, among
+    /// several comes `ms` milliseconds after the start on the virtual clock, or
+    /// never. Without this it comes in the first wait, as long as its fake
+    /// worker takes.
+    pub(crate) fn opens_at(mut self, file: usize, ms: Option<u64>) -> Self {
+        self.opens_at.push((file, ms.map(Duration::from_millis)));
+        self
+    }
+
+    /// The opens of the PDFs among several files are waited for on the real
+    /// clock, no longer than the process waits.
+    pub(crate) fn opens_on_the_clock(mut self) -> Self {
+        self.opens_on_the_clock = true;
+        self
+    }
+
     /// Standard error is a terminal, so that the progress line of a wait
     /// shows there, and Space can skip it.
     pub(crate) fn stderr_terminal(mut self) -> Self {
@@ -524,7 +546,7 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
-            pdf: Default::default(),
+            pdfs: &Default::default(),
             opening: Default::default(),
             opened: Default::default(),
             outline: Default::default(),
@@ -602,6 +624,8 @@ impl Sim {
             worker,
             workers_of,
             open_within,
+            opens_at,
+            opens_on_the_clock,
             pages_by_worker,
             slices_take,
             changes,
@@ -639,6 +663,8 @@ impl Sim {
             worker: worker.unwrap_or_else(three_pages),
             workers_of,
             open_within,
+            opens_at,
+            opens_on_the_clock,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         // What `.settings` makes of the defaults, which it makes again when
@@ -810,7 +836,7 @@ impl Sim {
         )
         .expect("the simulated terminal does not fail");
         let platform = SimPlatform::new(&world, caps, None);
-        close(&platform, screen, &mut loads);
+        close(&platform, screen, &mut loads, &Default::default());
         world.ran(asked.get(), None)
     }
 }

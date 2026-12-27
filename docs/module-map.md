@@ -449,6 +449,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 
 | File | What it does |
 |---|---|
+| [`late.rs`](../src/frontend/pdf/late.rs) | The PDFs of a run in the pager: the workers of those that have opened, and the opens that the pager does not wait for. |
 | [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
 
 ### [`src/images/`](../src/images/mod.rs)

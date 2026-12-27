@@ -86,7 +86,16 @@ pub(super) struct SimPlatform {
     /// How long the workers' open may take on the clock, when the script
     /// says; the handle's own rule otherwise.
     pub(super) open_within: Option<std::time::Duration>,
+    /// When the opens of these files come on the virtual clock, by the files'
+    /// numbers, or never; see [`Sim::opens_at`](super::Sim::opens_at).
+    pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
+    /// Whether the waits for the opens are as long as the process's.
+    pub(super) opens_on_the_clock: bool,
 }
+
+/// How long a look at the open of a PDF waits for its fake worker, which runs
+/// on the real clock: until the handle's own time is up.
+const UNTIL_ANSWERED: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl SimPlatform {
     /// Notes how many files have been opened as the signals are caught.
@@ -118,6 +127,8 @@ impl SimPlatform {
             worker: super::script::three_pages(),
             workers_of: Vec::new(),
             open_within: None,
+            opens_at: Vec::new(),
+            opens_on_the_clock: false,
         }
     }
 
@@ -274,6 +285,17 @@ impl Platform for SimPlatform {
         };
         let script = own.map_or(&self.worker, |(_, script)| script);
         Share::fake_in(source, script, rules, seat)
+    }
+
+    /// An open that the script gives a time has not come before it, and any
+    /// other has: the real clock of its worker is waited for.
+    fn open_wait(&self, file: usize, most: std::time::Duration) -> Option<std::time::Duration> {
+        let at = self.opens_at.iter().find(|(of, _)| *of == file);
+        match at {
+            Some((_, at)) if at.is_none_or(|at| self.world.elapsed.get() < at) => None,
+            _ if self.opens_on_the_clock => Some(most),
+            _ => Some(UNTIL_ANSWERED),
+        }
     }
 
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
