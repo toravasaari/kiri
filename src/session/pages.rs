@@ -380,7 +380,6 @@ impl DocumentState {
             let place = PagePlace::top_of(at, layout.view.top());
             self.next.page = Some(Held::new(edition, place));
             self.bar.leave_reached();
-            self.bar.note_move();
         }
     }
 
