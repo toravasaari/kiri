@@ -112,6 +112,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::reading::paint::tests::bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range \
+	load::worker::handle::tests::a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worker \
+	typeset::layout::marking::tests::a_long_document_with_marks_has_the_rows_it_was_counted_to_have \
 	typeset::measured::the_map_finds_the_line_of_a_place_in_a_stretch_that_is_only_measured \
 	typeset::reading::marking::tests::every_token_stays_readable_where_text_is_turned \
 	typeset::measured::tables::a_measured_table_has_the_lines_and_the_heights_of_the_whole_one \
