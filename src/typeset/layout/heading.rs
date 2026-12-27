@@ -192,10 +192,10 @@ impl Layout<'_> {
             return None;
         }
         let cell = size::cell_size(self.caps);
-        let words = heading_words(content);
-        if has_marks((content, &words), self.marking) {
+        if has_marks(content, self.marking) {
             return None;
         }
+        let words = heading_words(content);
         let key = ImageKey::heading_of(level, words.clone(), cell)
             .with_look(self.looks.heading(level))
             .in_document(self.keys);

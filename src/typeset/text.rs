@@ -290,18 +290,61 @@ pub(crate) fn plain(inlines: &[Inline]) -> String {
     text_by(inlines, &PLAIN)
 }
 
-/// Whether `inline` stands in the place of something else in the document: a
-/// picture, a formula, or the number of a footnote where the document has its
-/// label. A variation selector after it follows no character.
-pub(crate) fn is_stand_in(inline: &Inline) -> bool {
-    match inline {
-        Inline::Image(_) | Inline::Formula { .. } => true,
-        Inline::Superscript(content) => {
-            matches!(&content[..], [Inline::Anchor(id), Inline::Link { url, .. }]
-                if id.starts_with("fnref-") && url.starts_with("#fn-"))
+/// Whether `inline`, which comes after `last`, stands in the place of
+/// something else in the document: a picture, a formula, or the number of a
+/// footnote where the document has its label, a link after its anchor. A
+/// variation selector after it follows no character.
+pub(crate) fn is_stand_in(last: Option<&Inline>, inline: &Inline) -> bool {
+    match (last, inline) {
+        (_, Inline::Image(_) | Inline::Formula { .. }) => true,
+        (Some(Inline::Anchor(id)), Inline::Link { url, .. }) => {
+            id.starts_with("fnref-") && url.starts_with("#fn-")
         }
         _ => false,
     }
+}
+
+/// The text that [`plain`] gives for some inlines, with what its marks depend
+/// on.
+pub(crate) struct Plain {
+    pub text: String,
+    /// The bytes of its inline code and keys, but for those of an alt text,
+    /// which is drawn without them.
+    pub code: Vec<Range<usize>>,
+    /// Where a selector follows nothing in the document, though something is
+    /// before it here.
+    pub parted: Vec<usize>,
+}
+
+/// [`plain`] of `inlines`, with what its marks depend on.
+pub(crate) fn plain_parts(inlines: &[Inline]) -> Plain {
+    let (mut text, mut code, mut parted) = (String::new(), Vec::new(), Vec::new());
+    walk(inlines, &PLAIN, &mut text, &mut |inline, bytes| {
+        match inline {
+            Inline::Code(_) | Inline::Kbd(_) | Inline::Image(_) => {
+                // What is inside is visited first.
+                code.retain(|inner: &Range<usize>| inner.start < bytes.start);
+                if !matches!(inline, Inline::Image(_)) {
+                    code.push(bytes.clone());
+                }
+            }
+            Inline::Superscript(raised) => {
+                if let [anchor, number] = &raised[..]
+                    && is_stand_in(Some(anchor), number)
+                {
+                    parted.push(bytes.end);
+                }
+            }
+            _ => {}
+        }
+        if is_stand_in(None, inline) {
+            parted.extend([bytes.start, bytes.end]);
+        }
+    });
+    parted.sort_unstable();
+    parted.dedup();
+    parted.retain(|&at| starts_with_selector(&text[at..]));
+    Plain { text, code, parted }
 }
 
 /// Where a layout is in one text of a block as it lays out the inlines of

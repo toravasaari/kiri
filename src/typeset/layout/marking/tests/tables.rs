@@ -207,6 +207,21 @@ fn a_row_whose_text_is_left_out_keeps_its_place() {
 }
 
 #[test]
+fn a_row_of_two_marks_keeps_the_place_of_its_line() {
+    use crate::typeset::style::Aside;
+    for cell in ["\u{202E}\u{E0041}", "\u{202E}\u{FE0F}"] {
+        let inputs = Inputs {
+            bidi: Bidi::Off,
+            ..on_a_page()
+        };
+        let lines = layout(&parse(&format!("| a |\n|---|\n| {cell} |\n")), &inputs);
+        let line = lines.iter().find(|line| text(&line.spans).contains("▯▯"));
+        let aside = line.expect("two marks").aside.as_deref();
+        assert!(matches!(aside, Some(Aside::LineBreak(_))), "{cell:?}");
+    }
+}
+
+#[test]
 fn a_table_without_styling_is_written_as_it_is() {
     use {Bidi::*, HiddenCharacters::*};
     for (what, document) in documents() {

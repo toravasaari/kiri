@@ -442,6 +442,198 @@ fn a_selector_on_a_page_is_marked_by_what_the_document_has_before_it() {
     }
 }
 
+/// The two rules of the marks over nested inlines. Every layout marks the same
+/// selectors, those that the character before them in the document calls for.
+/// And a heading is drawn as text, not as an image, exactly when the text
+/// layout shows its characters otherwise than they are written.
+mod nested {
+    use std::collections::BTreeSet;
+
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::testing::props_config;
+    use crate::typeset::images::has_marks;
+    use crate::typeset::marking::paths::with_pictures;
+    use crate::typeset::model::Block;
+    use crate::typeset::style::Style;
+
+    /// What a selector is in the source until it is numbered, one in the alt
+    /// text of an image, and an ideographic one of each.
+    const SELECTOR: char = '\u{E000}';
+    const IN_ALT: char = '\u{E001}';
+    const IDEOGRAPHIC: char = '\u{E002}';
+    const IDEOGRAPHIC_IN_ALT: char = '\u{E003}';
+
+    fn inline() -> impl Strategy<Value = String> {
+        let leaf = prop_oneof![
+            6 => Just(SELECTOR.to_string()),
+            1 => Just(IDEOGRAPHIC.to_string()),
+            4 => prop::sample::select(vec!["a", "1", "❤", "漢", " ", "\u{200D}", "&hearts;", ":rocket:"])
+                .prop_map(str::to_owned),
+            4 => prop::sample::select(vec![
+                "[^1]", "![](a.png)", "$x$", "$\\to$", "`a`", "`❤`", "`\u{200B}`", "`\u{E000}a`",
+                "<foo>", "\u{202E}", "\u{E0041}",
+            ])
+            .prop_map(str::to_owned),
+        ];
+        leaf.prop_recursive(4, 24, 5, |inner| {
+            let inner = prop::collection::vec(inner, 1..5).prop_map(|parts| parts.concat());
+            let around = prop::sample::select(vec![
+                ("<sup>", "</sup>"),
+                ("<sub>", "</sub>"),
+                ("<mark>", "</mark>"),
+                ("<kbd>", "</kbd>"),
+                ("<b>", "</b>"),
+                ("[", "](http://b.example)"),
+                ("![", "](a.png)"),
+                ("", ""),
+            ]);
+            (around, inner).prop_map(|((start, end), inner)| match start {
+                "![" => {
+                    let inner = inner.replace(SELECTOR, &IN_ALT.to_string());
+                    let inner = inner.replace(IDEOGRAPHIC, &IDEOGRAPHIC_IN_ALT.to_string());
+                    format!("![{inner}{end}")
+                }
+                _ => format!("{start}{inner}{end}"),
+            })
+        })
+    }
+
+    /// `text` with a selector of its own for each place of one, and those of
+    /// them that are in an alt text; `None` when it has too many.
+    fn numbered(text: &str) -> Option<(String, BTreeSet<char>)> {
+        let mut in_alt = BTreeSet::new();
+        let mut count = 0;
+        let source = (text.chars())
+            .map(|c| {
+                let first = match c {
+                    SELECTOR | IN_ALT => 0xFE00,
+                    IDEOGRAPHIC | IDEOGRAPHIC_IN_ALT => 0xE0100,
+                    _ => return Some(c),
+                };
+                let selector = char::from_u32(first + count).filter(|_| count < 15);
+                count += 1;
+                in_alt.extend(selector.filter(|_| matches!(c, IN_ALT | IDEOGRAPHIC_IN_ALT)));
+                selector
+            })
+            .collect::<Option<String>>()?;
+        Some((source, in_alt))
+    }
+
+    /// The selectors that `text`, as it is drawn, still has.
+    fn kept(text: &str) -> BTreeSet<char> {
+        let selector = |c: &char| matches!(c, '\u{FE00}'..='\u{FE0E}' | '\u{E0100}'..='\u{E010E}');
+        text.chars().filter(selector).collect()
+    }
+
+    /// Each character of `source` in the cell layout, with its style.
+    fn cells(source: &str, inputs: &Inputs) -> Vec<(char, Style)> {
+        let lines = driver::layout(&parse(source), inputs);
+        (lines.iter().flat_map(|line| &line.spans))
+            .filter(|span| span.embed.is_none())
+            .flat_map(|span| span.text.chars().map(|c| (c, span.style.clone())))
+            .collect()
+    }
+
+    fn agree(text: &str) -> Result<(), TestCaseError> {
+        let Some((text, in_alt)) = numbered(text) else {
+            return Ok(());
+        };
+        for (before, after) in [("b ", ""), ("# b ", ""), ("| b ", " |\n|---|\n| c |")] {
+            let source = format!("{before}{text}{after}\n\n[^1]: c\n");
+            let page = |inputs: &Inputs| kept(&all_texts(&source, inputs).concat());
+            let want = page(&inputs(kitty(200)));
+            // With its pictures, it has no alt text but where none is drawn.
+            let drawn = page(&with_pictures(inputs(kitty(200))));
+            prop_assert!(drawn.is_subset(&want), "{source:?}");
+            prop_assert!(want.is_subset(&(&drawn | &in_alt)), "{source:?}");
+            for case in 0..8 {
+                let mut inputs = Inputs::new(kitty(200));
+                inputs.caps.text_sizing = case & 1 != 0;
+                inputs.caps.hyperlinks = case & 2 != 0;
+                inputs.theme.inline_code_padding = case & 4 != 0;
+                let text = |inputs: &Inputs| -> BTreeSet<char> {
+                    kept(
+                        &cells(&source, inputs)
+                            .iter()
+                            .map(|(c, _)| *c)
+                            .collect::<String>(),
+                    )
+                };
+                prop_assert_eq!(&text(&inputs), &want, "{:?} {:03b}", source, case);
+                let drawn = text(&with_pictures(inputs));
+                prop_assert!(drawn.is_subset(&want), "{source:?} {case:03b}");
+                prop_assert!(want.is_subset(&(&drawn | &in_alt)), "{source:?} {case:03b}");
+            }
+        }
+        Ok(())
+    }
+
+    fn a_heading_is_text_when_it_has_marks(text: &str) -> Result<(), TestCaseError> {
+        use {Bidi::*, HiddenCharacters::*};
+        let Some((text, _)) = numbered(text) else {
+            return Ok(());
+        };
+        let source = format!("# b {text}\n\n[^1]: c\n");
+        let document = parse(&source);
+        let Some(Block::Heading { content, .. }) = document.blocks.first() else {
+            return Err(TestCaseError::fail(format!("no heading: {source:?}")));
+        };
+        let of = |hidden_characters, bidi| Inputs {
+            hidden_characters,
+            bidi,
+            ..Inputs::new(kitty(200))
+        };
+        let written = cells(&source, &of(Keep, On));
+        for settings in [(Mark, On), (Mark, Off), (Keep, On), (Keep, Off)] {
+            let inputs = of(settings.0, settings.1);
+            let marked = cells(&source, &inputs) != written;
+            let has = has_marks(content, inputs.marking());
+            prop_assert_eq!(has, marked, "{:?} {:?}", source, settings);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_cases_that_reviews_found_hold() {
+        let mut failed = Vec::new();
+        for text in [
+            "x<sup>[^1]</sup>S",
+            "x<sub>[^1]</sub>S",
+            "![x[^1]A](a.png)",
+            "❤S Notes[^1]",
+            "⚠S $x$",
+            "![build](a.png) ⚠S",
+            "![❤](a.png)S",
+            "<sup>[^1]<sup>S</sup></sup>",
+            "<sup>![A](a.png)</sup>",
+            "![`\u{200B}`](a.png)",
+        ] {
+            let text = text.replace('S', &SELECTOR.to_string());
+            let text = text.replace('A', &IN_ALT.to_string());
+            for check in [agree, a_heading_is_text_when_it_has_marks] {
+                failed.extend(check(&text).err().map(|error| error.to_string()));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        #[test]
+        fn every_layout_marks_the_selectors_that_the_document_calls_for(text in inline()) {
+            agree(&text)?;
+        }
+
+        #[test]
+        fn a_heading_is_text_only_where_the_text_layout_shows_a_mark(text in inline()) {
+            a_heading_is_text_when_it_has_marks(&text)?;
+        }
+    }
+}
+
 /// The turned and the marked text of the text of `source` that has `with`.
 fn lit(source: &str, inputs: &Inputs, with: char) -> (String, Vec<String>) {
     let mut found = Vec::new();

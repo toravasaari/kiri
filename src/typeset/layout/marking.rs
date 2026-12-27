@@ -93,16 +93,15 @@ impl Layout<'_> {
             return spans;
         }
         // What is before a span matters no more: it is one with the text it
-        // follows again, as a character and its selector have to be.
-        let mut out = Vec::with_capacity(spans.len());
-        for span in spans {
-            push_span(
-                &mut out,
-                Span {
-                    before: None,
-                    ..span
-                },
-            );
+        // follows again, as a character and its selector have to be. A mark
+        // stays a span of its own.
+        let mut out: Vec<Span> = Vec::with_capacity(spans.len());
+        for mut span in spans {
+            let apart = span.before.take().is_some();
+            match apart && !is_mark(&span) && !out.last().is_some_and(is_mark) {
+                true => push_span(&mut out, span),
+                false => out.push(span),
+            }
         }
         out
     }

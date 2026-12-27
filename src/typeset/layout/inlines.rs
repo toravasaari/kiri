@@ -15,7 +15,7 @@ use crate::typeset::layout::{Layout, embed};
 use crate::typeset::model::{Image, Inline};
 use crate::typeset::size::VerticalAlign;
 use crate::typeset::style::{Origin, Spaces, Span, Style, link_to, push, push_span};
-use crate::typeset::text::{Cursor, inline_len, is_stand_in, plain};
+use crate::typeset::text::{Cursor, Plain, inline_len, is_stand_in, plain, plain_parts};
 
 /// The number of a text of a block, and a range of bytes in it.
 type Doc = Option<(u32, Range<u32>)>;
@@ -83,11 +83,13 @@ impl Layout<'_> {
     }
 
     fn inlines(&self, inlines: &[Inline], style: &Style, out: &mut Vec<Span>) {
+        let mut last = None;
         for inline in inlines {
             self.inline(inline, style, out);
-            if is_stand_in(inline) {
+            if is_stand_in(last, inline) {
                 self.read_nothing();
             }
+            last = Some(inline);
         }
     }
 
@@ -173,20 +175,25 @@ impl Layout<'_> {
                 });
                 // The alt text is the document's; the frame is the layout's.
                 push(out, "[image: ", &image_style);
-                let alt = plain(alt);
-                match doc.filter(|_| !alt.is_empty()) {
-                    Some((text, bytes)) => {
-                        let span = Span::new(&alt, image_style.clone());
-                        push_span(out, span.showing(Origin::whole(text, bytes)));
-                    }
-                    None => push(out, &alt, &image_style),
-                }
+                self.whole(out, &doc, |out| self.push_alt(out, alt, &image_style));
                 push(out, "]", &image_style);
             }
             Inline::SoftBreak => self.push_text(out, " ", style),
             Inline::LineBreak => self.push_text(out, "\n", style),
             Inline::Html(html) => self.push_text(out, html, &self.muted(style.clone())),
             Inline::Anchor(_) => {}
+        }
+    }
+
+    /// Appends the alt text `alt`, in parts where a selector in it follows
+    /// nothing in the document.
+    fn push_alt(&self, out: &mut Vec<Span>, alt: &[Inline], style: &Style) {
+        let Plain { text, parted, .. } = plain_parts(alt);
+        let mut start = 0;
+        for end in parted.into_iter().chain([text.len()]) {
+            let before = (start > 0 && self.marking.is_some()).then_some(Base::NOTHING);
+            push_doc(out, &text[start..end], style, (None, before));
+            start = end;
         }
     }
 

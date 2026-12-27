@@ -306,7 +306,7 @@ fn is_cjk_ideograph(c: char) -> bool {
 }
 
 /// Whether `c` is a variation selector or an ideographic one.
-pub fn is_selector(c: char) -> bool {
+fn is_selector(c: char) -> bool {
     is_variation_selector(c) || is_ideographic_selector(c)
 }
 

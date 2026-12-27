@@ -92,9 +92,11 @@ pub(super) fn runs_into(runs: &mut Vec<Run>, content: &[Inline], look: &Look, in
 
 #[expect(clippy::too_many_lines)]
 fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mut Vec<Run>) {
+    let mut last = None;
     for inline in content {
         // An image's alt text is a text of its own, before it and after it.
-        let apart = is_stand_in(inline);
+        let apart = is_stand_in(last, inline);
+        last = Some(inline);
         if apart {
             ink.read_nothing();
         }
