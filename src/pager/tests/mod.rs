@@ -81,6 +81,7 @@ mod reading;
 mod reading_parts;
 mod reload;
 mod replaced;
+mod replaced_props;
 mod reread;
 mod reread_props;
 mod screen;

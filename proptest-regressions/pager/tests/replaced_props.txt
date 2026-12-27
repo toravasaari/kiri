@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 91c631e962950f82b1a52ab33c087cda72f1dd9a9b6e9bffaf37032833ee1311 # shrinks to kinds = [Pages(1)], events = [Moves(2, 1), Replaced([(Index(0), Note)])], read = false
+cc a64260eceacbd64013b167a84fc6e5d4c2c4704ded2d168ed62cb4220bab70d3 # shrinks to kinds = [Code(1), Pages(1)], events = [Moves(6, 1), Moves(1, 2), Replaced([(Index(0), Text(1))])], read = true
+cc fc07c6f7bfc45779684f34b4d7a706e5dcfc9872aca03923d9623874d0de3224 # shrinks to kinds = [Code(6)], events = [Moves(0, 1), Replaced([(Index(0), Pages(1))])], read = true
+cc 1beec7521bc7605f1bdc45b7e379dc914c5b0ba737415a834847ccbb63c92271 # shrinks to kinds = [Code(10)], events = [Moves(2, 1), Replaced([(Index(0), Pages(1))])], read = false
+cc 20a1d4a1801f7e6644372cc41252cdadda28e8d03126be48ce44642df04cb0c5 # shrinks to kinds = [Note], events = [Replaced([(Index(0), Pages(2))]), Moves(2, 2), Replaced([(Index(0), Pages(1))])], read = false
