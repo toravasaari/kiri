@@ -1,7 +1,8 @@
 //! A property of the reader's place in a stream of files with PDFs among
 //! them: with no move in between, a zoom, a window of another size, a rest
 //! and a picture that comes leave what is at the top of the view there, on a
-//! page or in text, and across the border between two files.
+//! page or in text, and across the border between two files, in cell mode and
+//! in reading mode, also when some pages fail to draw.
 //!
 //! The model takes the lines of the stream from the layout, with every page
 //! as its rows, and keeps the place as the rule has it:
@@ -15,7 +16,7 @@ use proptest::prelude::*;
 
 use super::pdf_ahead::drive_content;
 use super::pdf_place::{LANDSCAPE, PORTRAIT, SHORT, TINY};
-use super::pdf_place_props::{Event, START, event, run_on};
+use super::pdf_place_props::{Event, SETTLE, START, event, reads as place_reads, run_on_failing};
 use super::pdf_stream::{pdf, words};
 use super::pdf_zoom::text;
 use super::*;
@@ -24,6 +25,7 @@ use crate::session::sidebar::Visibility;
 use crate::testing::props_config;
 use crate::typeset::driver::{Stream, content};
 use crate::typeset::images::size::{PageRoom, page_rows, page_zoom_step};
+use crate::typeset::images::{PlacedKey, ReadingKey};
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
@@ -32,11 +34,13 @@ use crate::typeset::reading::zoom_step;
 /// What a line of the stream is.
 #[derive(Debug)]
 enum Kind {
-    /// Row `row` of page `page` of file `file`.
+    /// Row `row` of page `page` of file `file`, with the words of the reason
+    /// when the page failed.
     Page {
         file: usize,
         page: usize,
         row: usize,
+        reason: Option<String>,
     },
     /// Anything else, with its words.
     Other(String),
@@ -71,6 +75,9 @@ enum Anchor {
 
 struct Model<'a> {
     files: &'a [File],
+    reading: bool,
+    /// The pages that fail to draw, as their file and number from 0.
+    failed: &'a [(usize, usize)],
     size: (u16, u16),
     zoom: u16,
     top: usize,
@@ -83,6 +90,16 @@ impl Model<'_> {
         let mut inputs = text(self.size.0);
         inputs.caps.height = Some(self.size.1);
         inputs.zoom = self.zoom;
+        inputs.reading = self.reading.then(super::reading::reading);
+        // A failed page is asked for again at each width, and fails at once.
+        let room = inputs.page_room();
+        for &(file, page) in self.failed {
+            if let Some(Block::PdfPage(page)) = self.files[file].document.blocks.get(page) {
+                let key = ImageKey::page(page, room).in_document(file);
+                let why = ImageError::Page("broken".into());
+                inputs.images.insert(key, Err(why));
+            }
+        }
         inputs
     }
 
@@ -103,6 +120,17 @@ impl Model<'_> {
         let map = Map::new(&lines, &blocks);
         let kinds = (lines.iter().enumerate())
             .map(|(at, line)| {
+                // In reading mode the text is rows of the reading page's
+                // pictures, named as a frame names them.
+                let words = match &line.image {
+                    Some(image) => match &image.placement.key {
+                        PlacedKey::Reading(ReadingKey::Page { slice, .. }) => {
+                            format!("page{slice} r{}", image.row)
+                        }
+                        _ => crate::typeset::style::text(&line.spans).trim().to_owned(),
+                    },
+                    None => crate::typeset::style::text(&line.spans).trim().to_owned(),
+                };
                 assert_eq!(
                     line.rows_on(&inputs.caps),
                     1,
@@ -115,13 +143,15 @@ impl Model<'_> {
                 {
                     let start = map.line_of(&Pos::block(pos.file, &[page]));
                     let row = at - start.expect("the page's first line");
+                    let failed = self.failed.contains(&(pos.file, page));
                     return Kind::Page {
                         file: pos.file,
                         page,
                         row,
+                        reason: failed.then_some(words),
                     };
                 }
-                Kind::Other(crate::typeset::style::text(&line.spans).trim().to_owned())
+                Kind::Other(words)
             })
             .collect();
         Lines { kinds, map }
@@ -153,7 +183,10 @@ impl Model<'_> {
         if let Some(place) = &self.place {
             return Some(place.clone());
         }
-        let Some(&Kind::Page { file, page, row }) = lines.kinds.get(self.top) else {
+        let Some(&Kind::Page {
+            file, page, row, ..
+        }) = lines.kinds.get(self.top)
+        else {
             return None;
         };
         if self.top == self.last_top(lines) && self.top > 0 && row > 0 {
@@ -206,7 +239,12 @@ impl Model<'_> {
                 of,
             }) => {
                 let rows = page_rows(self.page(*file, *page).expect("a page"), self.room());
-                line(&Pos::block(*file, &[*page])) + ((into * rows + of / 2) / of).min(rows - 1)
+                let into = match self.failed.contains(&(*file, *page)) {
+                    // The reason is one line.
+                    true => 0,
+                    false => ((into * rows + of / 2) / of).min(rows - 1),
+                };
+                line(&Pos::block(*file, &[*page])) + into
             }
             Some(Place::End) => usize::MAX,
             None => match &anchor {
@@ -265,11 +303,40 @@ impl Model<'_> {
         }
     }
 
+    /// Puts the top where the screen shows `seen`, the best match nearest to
+    /// the model's own, after a move from the top `before` with its place;
+    /// the model's own stays where no line shows it.
+    fn follow(&mut self, seen: &[Option<String>; 2], (before, place): (usize, Option<Place>)) {
+        let lines = self.lines();
+        let own = self.top;
+        // A rule's row may be a part of what the frame draws, as the bar of
+        // a header is of its name: the rows that are the frame's to the word
+        // come first.
+        let found = (0..=self.last_top(&lines))
+            .filter_map(|top| {
+                self.top = top;
+                let rule = self.screen();
+                let exact = (seen.iter().zip(&rule))
+                    .filter(|(seen, rule)| seen.as_deref() == Some(rule.as_str()))
+                    .count();
+                shows(seen, &rule).then_some((2 - exact, top.abs_diff(own), top))
+            })
+            .min();
+        self.top = found.map_or(own, |(_, _, top)| top);
+        self.place = place.filter(|_| self.top == before);
+    }
+
     /// The top two rows of the screen, as [`Model::seen`] reads them.
     fn screen(&self) -> [String; 2] {
         let lines = self.lines();
         [0, 1].map(|row| match lines.kinds.get(self.top + row) {
-            Some(&Kind::Page { file, page, row }) => match file {
+            Some(Kind::Page {
+                reason: Some(words),
+                ..
+            }) => words.clone(),
+            Some(&Kind::Page {
+                file, page, row, ..
+            }) => match file {
                 0 => format!("p{} r{row}", page + 1),
                 _ => format!("p{}@{file} r{row}", page + 1),
             },
@@ -294,38 +361,104 @@ impl Model<'_> {
     }
 }
 
-fn run(files: &[File], events: &[Event]) -> Vec<Seen> {
-    run_on(events, |typed, setup| {
+fn run(files: &[File], reading: bool, failed: &[(usize, usize)], events: &[Event]) -> Vec<Seen> {
+    // A page fails again at each width it is drawn at, which is asked for
+    // once the hold on new widths is over. Reading mode takes more reads to
+    // take a window's size or a zoom before the next key.
+    let failed = failed.to_vec();
+    let fails_any = !failed.is_empty();
+    let reads = move |event| match event {
+        _ if fails_any => SETTLE,
+        Event::Resize(..) | Event::Home | Event::Larger | Event::Smaller | Event::Natural
+            if reading =>
+        {
+            SETTLE
+        }
+        event => place_reads(event),
+    };
+    let fails = move |key: &ImageKey| match key {
+        ImageKey::Page {
+            document, number, ..
+        } => failed.contains(&(*document, number - 1)),
+        _ => false,
+    };
+    run_on_failing(events, fails, reads, |typed, setup| {
         let session = Session::new(files.iter().map(|file| file.name.as_str()));
         let content = (Content::Files(files), Some(session), Visibility::Closed);
-        let window = (text(START.0), START);
+        let mut inputs = text(START.0);
+        inputs.reading = reading.then(super::reading::reading);
+        let window = (inputs, START);
         let (terminal, _) = drive_content(content, None, window, typed, None, setup, || {});
         terminal.seen().to_vec()
     })
 }
 
+/// Whether `seen` shows the rows of `rule`. A row of a header or of text is
+/// matched by the words the model has of it; the frame draws more, such as the
+/// bar of a header.
+fn shows(seen: &[Option<String>; 2], rule: &[String; 2]) -> bool {
+    (seen.iter().zip(rule)).all(|(seen, rule)| {
+        seen.as_ref().is_none_or(|seen| match rule.is_empty() {
+            true => seen.is_empty(),
+            false => seen.contains(rule.as_str()),
+        })
+    })
+}
+
+/// Whether `event` moves the view.
+fn moves(event: Event) -> bool {
+    matches!(
+        event,
+        Event::Down
+            | Event::Up
+            | Event::TurnDown
+            | Event::TurnUp
+            | Event::PageDown
+            | Event::PageUp
+            | Event::HalfDown
+            | Event::HalfUp
+            | Event::First
+            | Event::Last
+            | Event::EndKey
+    )
+}
+
 /// The first event after which the screens of the run of `events` differ from
 /// the model's, with both.
-fn differs(files: &[File], events: &[Event]) -> Option<(usize, String, [String; 2])> {
+///
+/// Where pages fail, a move is not checked against a top the model works out:
+/// kiri learns that a page failed once it has asked for it, so a move can pass
+/// through pages it still takes to be drawn. The model then goes on from the
+/// top that the frame shows, which must be a top there is, and checks that
+/// what follows without a move leaves it there.
+fn differs(
+    files: &[File],
+    reading: bool,
+    failed: &[(usize, usize)],
+    events: &[Event],
+) -> Option<(usize, String, [String; 2])> {
     let mut model = Model {
         files,
+        reading,
+        failed,
         size: START,
         zoom: 100,
         top: 0,
         place: None,
     };
-    (run(files, events).iter().zip(events).enumerate()).find_map(|(at, (frame, &event))| {
+    (run(files, reading, failed, events)
+        .iter()
+        .zip(events)
+        .enumerate())
+    .find_map(|(at, (frame, &event))| {
+        let (top, place) = (model.top, model.place.clone());
         model.event(event);
-        let (seen, rule) = (Model::seen(frame), model.screen());
-        // A row of a header or of text is matched by the words the model has
-        // of it; the frame draws more, such as the bar of a header.
-        let same = (seen.iter().zip(&rule)).all(|(seen, rule)| {
-            seen.as_ref().is_none_or(|seen| match rule.is_empty() {
-                true => seen.is_empty(),
-                false => seen.contains(rule.as_str()),
-            })
-        });
-        (!same).then(|| (at, format!("{seen:?}"), rule))
+        let seen = Model::seen(frame);
+        if !failed.is_empty() && moves(event) {
+            model.follow(&seen, (top, place));
+        }
+        let rule = model.screen();
+        (!shows(&seen, &rule)).then(|| (at, format!("{seen:?}"), rule))
     })
 }
 
@@ -363,6 +496,26 @@ fn files() -> impl Strategy<Value = Vec<File>> {
     })
 }
 
+/// Some pages to fail, as numbers that [`in_the_files`] brings to pages
+/// that there are: none most of the time.
+fn failed() -> impl Strategy<Value = Vec<(usize, usize)>> {
+    let some = prop::collection::vec((0usize..4, 0usize..12), 1..=4);
+    prop_oneof![2 => Just(Vec::new()), 1 => some]
+}
+
+fn in_the_files(files: &[File], failed: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let pdfs: Vec<usize> = (files.iter().enumerate())
+        .filter(|(_, file)| file.name.ends_with(".pdf"))
+        .map(|(at, _)| at)
+        .collect();
+    (failed.iter())
+        .map(|&(file, page)| {
+            let file = pdfs[file % pdfs.len()];
+            (file, page % files[file].document.blocks.len())
+        })
+        .collect()
+}
+
 #[test]
 fn the_end_that_g_reached_past_far_pages_stays_through_a_narrower_window() {
     // A case the property once failed on: `G` comes to the end through pages
@@ -370,7 +523,16 @@ fn the_end_that_g_reached_past_far_pages_stays_through_a_narrower_window() {
     let pages = [PORTRAIT, LANDSCAPE, SHORT].repeat(4);
     let files = [words("a", 2), pdf("b", &pages)];
     let events = [Event::Last, Event::Resize(72, 14)];
-    assert_eq!(differs(&files, &events), None);
+    assert_eq!(differs(&files, false, &[], &events), None);
+}
+
+#[test]
+fn a_failed_page_of_a_second_file_stays_a_reason_through_a_narrower_window() {
+    // A case the property once failed on: the page is asked for again at
+    // the new width once the hold is over, and fails then.
+    let files = [words("a", 1), pdf("b", &[PORTRAIT, LANDSCAPE])];
+    let events = [Event::Arrive, Event::TurnDown, Event::Resize(30, 16)];
+    assert_eq!(differs(&files, false, &[(1, 0)], &events), None);
 }
 
 #[test]
@@ -379,7 +541,7 @@ fn g_comes_to_the_very_end_of_a_stream_through_pages_that_stand_in() {
     // the room above the two empty rows, and `G` stopped two rows short.
     let files = [pdf("a", &[PORTRAIT; 2]), pdf("b", &[PORTRAIT; 3])];
     let events = [Event::Smaller, Event::Smaller, Event::Last];
-    assert_eq!(differs(&files, &events), None);
+    assert_eq!(differs(&files, false, &[], &events), None);
 }
 
 proptest! {
@@ -388,9 +550,21 @@ proptest! {
     #[test]
     fn what_is_at_the_top_of_a_stream_stays_there_until_the_reader_moves(
         files in files(),
+        reading in any::<bool>(),
+        failed in failed(),
         events in prop::collection::vec(event(), 1..=14),
     ) {
-        let found = differs(&files, &events);
+        let failed = in_the_files(&files, &failed);
+        // With failed pages, a text of more lines than any window here ends
+        // the stream: while the pages of a new width are not yet known to
+        // fail, they are laid out as drawn, and a view at the end of that
+        // layout stays at the end also once everything would fit, which the
+        // model cannot tell.
+        let mut files = files;
+        if !failed.is_empty() {
+            files.push(words("z", 30));
+        }
+        let found = differs(&files, reading, &failed, &events);
         prop_assert!(found.is_none(), "(after event, screen, rule): {:?}", found);
     }
 }

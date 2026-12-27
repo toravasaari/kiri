@@ -384,8 +384,43 @@ pub(super) fn run_on(
     events: &[Event],
     drive: impl FnOnce(&[&[u8]], Setup) -> Vec<Seen>,
 ) -> Vec<Seen> {
+    run_on_failing(events, |_| false, reads, drive)
+}
+
+/// The reads that an event is followed by, the one that types its key
+/// included.
+pub(super) fn reads(event: Event) -> usize {
+    match event {
+        Event::Rest => REST_READS,
+        _ => 3,
+    }
+}
+
+/// The reads of a rest and those in which what is asked for once it ends
+/// comes.
+pub(super) const SETTLE: usize = 2 * REST_READS;
+
+/// [`run_on`] where the pages that `fails` names fail, as soon as they are
+/// asked for and not only when the pictures come, and each event is followed
+/// by the reads that `reads` gives for it. An event is typed once those of
+/// the one before it are done; the first after [`reads`] of a rest.
+pub(super) fn run_on_failing(
+    events: &[Event],
+    fails: impl Fn(&ImageKey) -> bool + 'static,
+    reads: impl Fn(Event) -> usize,
+    drive: impl FnOnce(&[&[u8]], Setup) -> Vec<Seen>,
+) -> Vec<Seen> {
     let mut size = START;
-    let (mut typed, mut sizes) = (vec![b"".to_vec()], vec![window(size.0, size.1)]);
+    // What is asked for at the start comes before the first key, where that
+    // takes more than a read.
+    let start = match reads(Event::Arrive) {
+        SETTLE => SETTLE,
+        _ => 1,
+    };
+    let (mut typed, mut sizes) = (
+        vec![b"".to_vec(); start],
+        vec![window(size.0, size.1); start],
+    );
     // The read after the last one of each event, and the reads at which the
     // pictures come.
     let (mut ends, mut arrivals) = (Vec::new(), Vec::new());
@@ -396,10 +431,7 @@ pub(super) fn run_on(
             Event::Arrive => arrivals.push(typed.len()),
             _ => {}
         }
-        let reads = match event {
-            Event::Rest => REST_READS,
-            _ => 3,
-        };
+        let reads = reads(event);
         typed.push(event.keys().unwrap_or_default().to_vec());
         typed.resize(typed.len() + reads - 1, Vec::new());
         sizes.resize(typed.len(), window(size.0, size.1));
@@ -414,7 +446,15 @@ pub(super) fn run_on(
         let asked = runner.clone();
         let mut waiting: Vec<Arrival> = Vec::new();
         terminal.hook = Some(Box::new(move |read| {
-            waiting.extend(asked.0.borrow_mut().drain(..).map(|(_, arrival)| arrival));
+            for (key, arrival) in asked.0.borrow_mut().drain(..) {
+                match fails(&key) {
+                    true if !arrival.stopped() => {
+                        arrival.come(Err(ImageError::Page("broken".into())));
+                    }
+                    true => {}
+                    false => waiting.push(arrival),
+                }
+            }
             if arrivals.contains(&read) {
                 for arrival in waiting.drain(..).filter(|arrival| !arrival.stopped()) {
                     let picture = image::RgbaImage::new(8, 8);
