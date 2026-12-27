@@ -594,9 +594,9 @@ Left from 4.7.1:
 
 - A `--list-` family that shows what a value can be, as `--list-emojis`
   does: `--list-formats` for `--format`, `--list-languages` for code
-  block languages, `--list-themes` for named themes (4.11),
-  `--list-code-themes` for the `code_theme_dark` and `code_theme_light`
-  keys, which `docs/theme.md` lists by hand.
+  block languages, `--list-code-themes` for the `code_theme_dark` and
+  `code_theme_light` keys. (done)
+- `--list-themes` for named themes (4.11).
 
 #### 4.8.4 Where warnings and debug output go
 
@@ -823,6 +823,7 @@ scale, built once for all of these:
   configuration file replaces today's `--theme FILE`. The file changes
   only the keys it gives on top of the named theme, so `theme = "nord"`
   and a small file of your own work together.
+- A setting of its own for the code block theme.
 - A way to force the light or dark side of kiri's own theme, as
   `--light` and `--dark` did before they became names of themes, such
   as `--dark --theme -`, where `-` names the built-in theme.

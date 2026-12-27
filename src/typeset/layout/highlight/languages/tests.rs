@@ -159,7 +159,7 @@ fn every_row_points_to_a_visible_grammar_and_both_arrays_are_sorted() {
 
 #[test]
 fn leaves_out_a_language_that_shares_only_a_file_extension_with_a_grammar() {
-    for key in ["prolog", "cobol", "smalltalk", "vba", "mojo"] {
+    for key in ["prolog", "smalltalk", "vba", "mojo"] {
         assert!(name(key).is_none() && extension(key).is_none(), "{key}");
     }
 }
@@ -291,6 +291,15 @@ fn header(linguist_ref: &str) -> String {
          /// lowercase.\n\
          pub(super) fn extension(token: &str) -> Option<&'static str> {\n\
          \x20   find(&EXTENSIONS, token)\n\
+         }\n\n\
+         /// Every name of the table with its grammar, in the table's order.\n\
+         pub(super) fn names() -> impl Iterator<Item = (&'static str, &'static str)> {\n\
+         \x20   NAMES.iter().copied()\n\
+         }\n\n\
+         /// Every file extension of the table with its grammar, in the table's\n\
+         /// order.\n\
+         pub(super) fn extensions() -> impl Iterator<Item = (&'static str, &'static str)> {\n\
+         \x20   EXTENSIONS.iter().copied()\n\
          }\n\n\
          fn find(array: &[(&str, &'static str)], token: &str) -> Option<&'static str> {\n\
          \x20   array\n\
@@ -487,4 +496,19 @@ fn generate_the_language_table() {
         out,
     )
     .unwrap();
+}
+
+/// The checked-in file starts with the head the generator writes, so that
+/// a regeneration gives the same file.
+#[test]
+fn the_checked_in_file_starts_with_the_generator_head() {
+    let file = include_str!("../languages.rs");
+    // The head names the Linguist reference it was fetched at, between
+    // "fetched on " and the closing parenthesis.
+    let named = file
+        .split_once("fetched on ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(linguist_ref, _)| linguist_ref)
+        .expect("the head names its Linguist reference");
+    assert!(file.starts_with(&header(named)), "the head differs");
 }

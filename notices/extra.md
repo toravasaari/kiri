@@ -21,16 +21,38 @@ of the Nerd Fonts project lists its Octicons as MIT.
 
 ### Themes for code
 
-The colours of highlighted code come from the default themes of
-[syntect](https://crates.io/crates/syntect). `base16-ocean.dark`,
-`base16-ocean.light`, `base16-eighties.dark` and `base16-mocha.dark` are
-the Base16 colour schemes of Chris Kempson, as in
-[spacegray](https://github.com/kkga/spacegray) by Sublime Text Packages.
-`InspiredGitHub` is
-[Seth Lopez's theme](https://github.com/sethlopezme/InspiredGitHub.tmtheme),
-and `Solarized (dark)` and `Solarized (light)` are
-[braver/Solarized](https://github.com/braver/Solarized), after the colours of
-Ethan Schoonover.
+The colours of highlighted code come from the themes that
+[two-face](https://codeberg.org/CosmicHarper/two-face) packages, which takes
+them from [bat](https://github.com/sharkdp/bat) and from the default themes of
+[syntect](https://crates.io/crates/syntect).
+kiri offers 28 of them. Each is listed here with the project it comes from
+and its licence, and the licence texts follow the list.
+
+- Base16 (`base16-ocean.dark`, `base16-ocean.light`, `base16-eighties.dark`,
+  `base16-mocha.dark`): the Base16 colour schemes of Chris Kempson, as in
+  [spacegray](https://github.com/kkga/spacegray) by Sublime Text Packages.
+- InspiredGitHub (`InspiredGitHub`): [Seth Lopez's
+  theme](https://github.com/sethlopezme/InspiredGitHub.tmtheme).
+- Solarized (`Solarized (dark)`, `Solarized (light)`): by Koen Lageveen, after
+  the colours of Ethan Schoonover, as in
+  [braver/Solarized](https://github.com/braver/Solarized).
+- 1337 Scheme (`1337`): by Mark Herpich, MIT License.
+- Catppuccin (`Catppuccin Frappe`, `Catppuccin Latte`, `Catppuccin Macchiato`,
+  `Catppuccin Mocha`): by Catppuccin, MIT License.
+- Coldark (`Coldark-Cold`, `Coldark-Dark`): by Armand Philippot, MIT License.
+- Dracula (`Dracula`): by the Dracula Theme project, MIT License.
+- GitHub (`GitHub`): by Alexander Ekdahl, in
+  [github-sublime-theme](https://github.com/AlexanderEkdahl/github-sublime-theme),
+  under the WTFPL.
+- gruvbox (`gruvbox-dark`, `gruvbox-light`): by Subhaditya Nath, MIT License.
+- Monokai Extended (`Monokai Extended`, `Monokai Extended Bright`,
+  `Monokai Extended Light`, `Monokai Extended Origin`): by Jon Schlinkert,
+  MIT License.
+- Nord (`Nord`): by Sven Greb, MIT License.
+- OneHalf (`OneHalfDark`, `OneHalfLight`): by Son A. Pham, MIT License.
+- Sublime Snazzy (`Sublime Snazzy`): by greggb, MIT License.
+- TwoDark (`TwoDark`): by Gadzhi Kharkharov, MIT License.
+- Zenburn (`zenburn`): by Colin T.A. Gray, BSD 2-Clause License.
 
 The licence of spacegray:
 
@@ -47,6 +69,54 @@ The licence of InspiredGitHub:
 The licence of braver/Solarized:
 
 @include licenses/solarized.txt
+
+The licence of 1337 Scheme:
+
+@include licenses/themes-1337-scheme.txt
+
+The licence of Catppuccin:
+
+@include licenses/themes-catppuccin.txt
+
+The licence of Coldark:
+
+@include licenses/themes-coldark.txt
+
+The licence of Dracula:
+
+@include licenses/themes-dracula.txt
+
+The licence of github-sublime-theme:
+
+@include licenses/themes-github.txt
+
+The licence of gruvbox:
+
+@include licenses/themes-gruvbox.txt
+
+The licence of Monokai Extended:
+
+@include licenses/themes-monokai-extended.txt
+
+The licence of Nord:
+
+@include licenses/themes-nord.txt
+
+The licence of OneHalf:
+
+@include licenses/themes-onehalf.txt
+
+The licence of Sublime Snazzy:
+
+@include licenses/themes-sublime-snazzy.txt
+
+The licence of TwoDark:
+
+@include licenses/themes-twodark.txt
+
+The licence of Zenburn:
+
+@include licenses/themes-zenburn.txt
 
 ### musl libc
 

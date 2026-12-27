@@ -16,15 +16,39 @@ pub use file::parse;
 pub use look::{GITHUB, InlineCode, Look, PixelTable};
 pub use paper::Paper;
 
-/// The code block colour themes bundled with the highlighter.
-pub const CODE_THEMES: [&str; 7] = [
+/// The code block colour themes the highlighter offers: the themes of
+/// two-face, less `ansi`, `base16` and `base16-256` (their colours are codes
+/// of the terminal's palette, not RGB) and `DarkNeon` (its licence does not
+/// suit kiri's). The notices name the origin and licence of each.
+pub const CODE_THEMES: [&str; 28] = [
+    "1337",
+    "Catppuccin Frappe",
+    "Catppuccin Latte",
+    "Catppuccin Macchiato",
+    "Catppuccin Mocha",
+    "Coldark-Cold",
+    "Coldark-Dark",
+    "Dracula",
+    "GitHub",
     "InspiredGitHub",
+    "Monokai Extended",
+    "Monokai Extended Bright",
+    "Monokai Extended Light",
+    "Monokai Extended Origin",
+    "Nord",
+    "OneHalfDark",
+    "OneHalfLight",
     "Solarized (dark)",
     "Solarized (light)",
+    "Sublime Snazzy",
+    "TwoDark",
     "base16-eighties.dark",
     "base16-mocha.dark",
     "base16-ocean.dark",
     "base16-ocean.light",
+    "gruvbox-dark",
+    "gruvbox-light",
+    "zenburn",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,8 +445,8 @@ impl Default for Theme {
             error: RED,
             built_in: true,
             code_padding: true,
-            code_theme_dark: "base16-ocean.dark".into(),
-            code_theme_light: "InspiredGitHub".into(),
+            code_theme_dark: "OneHalfDark".into(),
+            code_theme_light: "OneHalfLight".into(),
             show_language_label: true,
             language_label: LabelColor::CodeBlock,
             alerts: AlertTheme::default(),
@@ -628,6 +652,13 @@ mod tests {
         assert_eq!(unknown, Theme::default());
         let theme = Theme::default().with_visible_greys(&palette, None);
         assert_eq!(theme, Theme::default());
+    }
+
+    #[test]
+    fn the_built_in_theme_takes_one_half_for_code() {
+        let theme = Theme::default();
+        assert_eq!(theme.code_theme_dark, "OneHalfDark");
+        assert_eq!(theme.code_theme_light, "OneHalfLight");
     }
 
     #[test]

@@ -296,15 +296,7 @@ fn parses_colour_names_and_numbers() {
 
 #[test]
 fn accepts_every_bundled_code_theme_and_lists_them_on_a_mistake() {
-    let names = [
-        "InspiredGitHub",
-        "Solarized (dark)",
-        "Solarized (light)",
-        "base16-eighties.dark",
-        "base16-mocha.dark",
-        "base16-ocean.dark",
-        "base16-ocean.light",
-    ];
+    let names = CODE_THEMES;
     for name in names {
         let theme = parse(&format!("code_theme_light = \"{name}\"\n")).unwrap();
         assert_eq!(theme.code_theme_light, name);
@@ -316,6 +308,17 @@ fn accepts_every_bundled_code_theme_and_lists_them_on_a_mistake() {
             names.join(", ")
         )
     );
+}
+
+#[test]
+fn refuses_the_code_themes_that_are_left_out() {
+    for name in ["ansi", "base16", "base16-256", "DarkNeon"] {
+        let error = parse(&format!("code_theme_dark = \"{name}\"\n")).unwrap_err();
+        assert!(
+            error.starts_with(&format!("unknown code theme \"{name}\"")),
+            "{error}"
+        );
+    }
 }
 
 #[test]

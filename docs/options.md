@@ -42,6 +42,9 @@ These are the options kiri takes on the command line.
 | `--doctor` | Show what kiri finds out about the terminal and which settings it uses; see [The doctor report](doctor.md) |
 | `--raw` | With `--doctor`: the report as Markdown text, for a bug report |
 | `--list-emojis` | List the emoji shortcodes, such as `:smile:`: a table in a terminal, one line per emoji with tabs between the fields in a pipe or a file |
+| `--list-code-themes` | List the code block themes that `code_theme_dark` and `code_theme_light` may name: a table in a terminal, one line per theme in a pipe or a file, with `dark` or `light` after a tab |
+| `--list-formats` | List the values of `--format` with their phrases: a table in a terminal, one line per format in a pipe or a file, with its phrase after a tab |
+| `--list-languages` | List the languages of code blocks with the names a fence can give each and their file extensions: a table in a terminal, one line per language in a pipe or a file, with tabs between the grammar's name, its names and its extensions, which are separated by spaces; a fence may also name a language by an extension |
 | `--completions SHELL` | Write the completion script for `bash`, `zsh`, `fish`, `elvish`, `powershell` or `nushell` to standard output; see [Completion](#completion) |
 
 ## Completion

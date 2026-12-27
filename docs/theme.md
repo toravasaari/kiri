@@ -113,10 +113,9 @@ code_padding = true
 # Code block colours, chosen by the terminal's background, or by a paper
 # theme. A token whose colour is hard to read on the code background
 # is made darker or lighter, in its own hue, to WCAG's 4.5:1 contrast.
-# Available: base16-eighties.dark, base16-mocha.dark, base16-ocean.dark,
-# base16-ocean.light, InspiredGitHub, Solarized (dark), Solarized (light).
-code_theme_dark = "base16-ocean.dark"
-code_theme_light = "InspiredGitHub"
+# The names are those of `kiri --list-code-themes`.
+code_theme_dark = "OneHalfDark"
+code_theme_light = "OneHalfLight"
 
 # The language of a code block, named in its top right corner on the
 # padding line above the code. It needs code_padding and colours.

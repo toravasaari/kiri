@@ -193,7 +193,7 @@ with stay. A file that you remove counts as a change to the defaults, and when
 and writing it anew is waited for: kiri reads what a second look finds the
 same. Only a file that kiri read from the disk is watched, not one that
 `KIRI_CONFIG` names as standard input or a pipe, and the pager of `--doctor`
-and `--list-emojis` does not watch it.
+and the `--list-` options do not watch it.
 
 The theme's file is watched the same way, and a change in it is reported as
 the key `theme`, though the configuration file stays as it is: edit
@@ -791,8 +791,8 @@ message is shown about it, since you did not ask for reading mode. With
 `--reading`, `KIRI_READING=1` or `reading = true` in the configuration file
 you did ask, and kiri then warns that it is showing the text. The text cannot
 be selected or copied, as it is drawn as images. For that reason `kiri
---doctor` and `kiri --list-emojis` show as text unless you asked for reading
-mode by name; `M` in the pager turns it on for them. The same goes for a CSV
+--doctor` and the `--list-` options, such as `kiri --list-emojis`, show as text
+unless you asked for reading mode by name; `M` in the pager turns it on for them. The same goes for a CSV
 or TSV file, or any file shown with `--format text`, when it is the only kind
 of file you give: `kiri data.csv` shows the table as text. Next to a Markdown
 file they share its reading mode, as it is one choice for the whole run.
