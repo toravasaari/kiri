@@ -15,12 +15,16 @@
 //! a text, a page and whether it starts folded, such as the bookmarks of a
 //! PDF; their levels may go past 6 and their pages need not be in order.
 //! `Contents::current` finds the entry that a line of either layout is in, and
-//! `Contents::at_page` the one a page is in, by binary search. The state engine's `Edition` holds the list.
+//! `Contents::at_page` the one a page of a file is in, by binary search. The
+//! state engine's `Edition` holds the list.
+//! `Contents::grown` puts more of a given list of a file under its header,
+//! such as the bookmarks of a PDF among several files.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::typeset::anchors::anchor_text;
+use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
@@ -79,6 +83,21 @@ pub struct Entry {
     pub folded: bool,
 }
 
+impl Entry {
+    /// What the entry was given as.
+    fn as_given(&self) -> Given {
+        Given {
+            level: self.level,
+            text: self.text.clone(),
+            page: match self.target {
+                Target::Page(page) => Some(page),
+                Target::Top | Target::Heading(_) | Target::Nowhere => None,
+            },
+            folded: self.folded,
+        }
+    }
+}
+
 /// The entries of the shown documents, in the order of the documents.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Contents {
@@ -86,8 +105,9 @@ pub struct Contents {
     /// The indexes of the entries that have a place, in the order of the
     /// places.
     order: Vec<usize>,
-    /// Whether the list goes on past these entries, which were not read.
-    partial: bool,
+    /// The files whose entries go on past the ones here, which were not
+    /// read.
+    partial: BTreeSet<usize>,
 }
 
 /// The contents of `files`, each a document and the name its header shows
@@ -100,7 +120,12 @@ pub fn contents<'a>(
     // `named` is in the order of the documents, so a file's headings are
     // one run of it.
     let mut named = targets.named.iter().peekable();
+    // The PDFs among several files, with the bookmarks that came with them.
+    let mut pdfs = Vec::new();
     for (file, (name, document)) in files.into_iter().enumerate() {
+        if name.is_some() && document.is_pages() {
+            pdfs.push((file, document.outline.as_ref()));
+        }
         if let Some(name) = name {
             entries.push(Entry {
                 file,
@@ -155,11 +180,20 @@ pub fn contents<'a>(
     }
     // The headings are listed in the order of the documents.
     let order = (0..entries.len()).collect();
-    Contents {
+    let mut contents = Contents {
         entries,
         order,
-        partial: false,
+        partial: BTreeSet::new(),
+    };
+    for (file, outline) in pdfs {
+        contents = match outline {
+            Some(Bookmarks { entries, more }) => {
+                contents.grown(file, entries.iter().cloned(), *more)
+            }
+            None => contents.grown(file, [], true),
+        };
     }
+    contents
 }
 
 /// The key of a given entry made of `parts`: their hash, since the titles
@@ -227,31 +261,100 @@ impl Contents {
         Self {
             entries,
             order,
+            partial: partial.then_some(0).into_iter().collect(),
+        }
+    }
+
+    /// This list with the entries `given` after the given ones of file
+    /// `file`, when a list that is given comes in parts: as
+    /// [`Contents::listed`] makes it of all of them, so the entries here keep
+    /// their keys, and those before them their indexes. `more` is whether the
+    /// list of the file goes on past them still.
+    ///
+    /// The whole list holds at most [`MOST_ENTRIES`]: what is past that is
+    /// left out, and a full list goes on for no file.
+    pub fn grown(&self, file: usize, given: impl IntoIterator<Item = Given>, more: bool) -> Self {
+        let own = self.given_of(file).map(Entry::as_given);
+        let listed = Self::listed(own.chain(given).take(self.room(file)), more);
+        self.with_given(file, &listed, more)
+    }
+
+    /// This list with what `old` had of the given entries of file `file`,
+    /// when this one has read none of them yet, as far as there is room.
+    pub fn carried(&self, old: &Self, file: usize) -> Self {
+        let more = old.partial.contains(&file);
+        let given = old.given_of(file).map(Entry::as_given);
+        let listed = Self::listed(given.take(self.room(file)), more);
+        self.with_given(file, &listed, more)
+    }
+
+    /// How many given entries file `file` may have, so that the whole list
+    /// holds no more than [`MOST_ENTRIES`].
+    fn room(&self, file: usize) -> usize {
+        let others = self.entries.len() - self.given_of(file).count();
+        MOST_ENTRIES.saturating_sub(others)
+    }
+
+    /// This list with the entries of `listed`, a list that is given, as those
+    /// of file `file`, in place of the ones it had. `more` is whether they go
+    /// on.
+    fn with_given(&self, file: usize, listed: &Self, more: bool) -> Self {
+        // The entries of a file follow each other, its header first.
+        let end = self.entries.partition_point(|entry| entry.file <= file);
+        let start = end - self.given_of(file).count();
+        let count = listed.entries.len();
+        let mut entries = self.entries[..start].to_vec();
+        entries.extend(listed.entries.iter().cloned().map(|mut entry| {
+            entry.file = file;
+            if let Some(at) = &mut entry.start {
+                at.file = file;
+            }
+            entry
+        }));
+        entries.extend_from_slice(&self.entries[end..]);
+        // The places are in the order of the files, and so are the three
+        // runs of them: the file's header, then its given entries, then the
+        // files after it.
+        let before = (self.order.iter().copied()).filter(|&at| at < start);
+        let after = (self.order.iter().copied())
+            .filter(|&at| at >= end)
+            .map(|at| at - end + start + count);
+        let order = before
+            .chain(listed.order.iter().map(|at| at + start))
+            .chain(after)
+            .collect();
+        let mut partial = self.partial.clone();
+        match more {
+            true => partial.insert(file),
+            false => partial.remove(&file),
+        };
+        if entries.len() >= MOST_ENTRIES {
+            partial.clear();
+        }
+        Self {
+            entries,
+            order,
             partial,
         }
     }
 
-    /// This list with the entries `given` after its own, when a list that is
-    /// given comes in parts: as [`Contents::listed`] makes it of all of them,
-    /// so the entries here keep their keys and their indexes. `partial` is
-    /// whether it goes on past them still.
-    pub fn grown(&self, given: impl IntoIterator<Item = Given>, partial: bool) -> Self {
-        let own = self.entries.iter().map(|entry| Given {
-            level: entry.level,
-            text: entry.text.clone(),
-            page: match entry.target {
-                Target::Page(page) => Some(page),
-                Target::Top | Target::Heading(_) | Target::Nowhere => None,
-            },
-            folded: entry.folded,
-        });
-        Self::listed(own.chain(given), partial)
+    /// The given entries of file `file`: all of its entries but its header.
+    /// Only a file of a list that is given has them beside the header.
+    pub fn given_of(&self, file: usize) -> impl Iterator<Item = &Entry> {
+        let start = self.entries.partition_point(|entry| entry.file < file);
+        let end = self.entries.partition_point(|entry| entry.file <= file);
+        (self.entries[start..end].iter()).filter(|entry| entry.level > 0)
     }
 
     /// Whether the list goes on past the entries: an entry that is not among
-    /// them may still be in the document.
+    /// them may still be in a document.
     pub fn is_partial(&self) -> bool {
-        self.partial
+        !self.partial.is_empty()
+    }
+
+    /// The files whose entries go on, in their order.
+    pub fn partial_files(&self) -> impl Iterator<Item = usize> + '_ {
+        self.partial.iter().copied()
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -282,14 +385,22 @@ impl Contents {
         shown.checked_sub(1).map(|last| self.order[last])
     }
 
-    /// The entry of a reader on page `page`, counted from 0: of the entries
-    /// whose page is at or before it, those with the greatest page, and of
-    /// them the last one listed, as an index of [`Contents::entries`].
-    pub fn at_page(&self, page: usize) -> Option<usize> {
-        let before = self.order.partition_point(
-            |&at| matches!(self.entries[at].target, Target::Page(other) if other <= page),
-        );
-        before.checked_sub(1).map(|last| self.order[last])
+    /// The entry of a reader on page `page` of file `file`, counted from 0:
+    /// of the file's entries whose page is at or before it, those with the
+    /// greatest page, and of them the last one listed, as an index of
+    /// [`Contents::entries`]; else the file's header, when it has one.
+    pub fn at_page(&self, file: usize, page: usize) -> Option<usize> {
+        let before = self.order.partition_point(|&at| {
+            let entry = &self.entries[at];
+            let reached = match entry.target {
+                Target::Page(other) => other <= page,
+                Target::Top => true,
+                Target::Heading(_) | Target::Nowhere => false,
+            };
+            entry.file < file || (entry.file == file && reached)
+        });
+        let at = self.order[before.checked_sub(1)?];
+        (self.entries[at].file == file).then_some(at)
     }
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::pdf::{drawn_in, drawn_width, drawn_width_in};
 use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
-use crate::frontend::sim::{NO_OUTLINE, Sim, drawing, pages_answer, requests};
+use crate::frontend::sim::{NO_OUTLINE, Sim, drawing, pages_answer, plain, requests};
 use crate::images::{ImageError, Source};
 use crate::present::seen::Seen;
 use crate::session::settings::InitialLoad;
@@ -319,6 +319,54 @@ fn a_new_version_with_no_link_on_a_page_shows_none_of_the_old_ones() {
         .position(|seen| seen.text().contains("reloaded"))
         .expect("a reload");
     assert!(!frames[reloaded..].iter().any(has_link));
+}
+
+/// What kiri shows of the files `names`, the last of them the PDF, whose
+/// pages the workers draw: the second page ends the first worker, and the next
+/// one finds two pages. In the pager, or printed when `printed`.
+fn changed_since(name: &str, names: &[&str], printed: bool) -> String {
+    let dir = Scratch::new(name);
+    let counter = format!("{}/runs", dir.display());
+    let first = drawing(&SMALL, "if [ $number = 2 ]; then kill -SEGV $$; fi");
+    let later = drawing(&SMALL[..2], "");
+    let worker = format!(
+        "n=$(cat '{counter}' 2>/dev/null || echo 0); echo $((n + 1)) > '{counter}'\n\
+         if [ $n = 0 ]; then {first}\nelse {later}\nfi"
+    );
+    let sim = paged(Sim::new(100, 40), InitialLoad::Wait)
+        .caps(crate::typeset::caps::Capabilities::kitty(100))
+        .file("a.md", "alpha\n")
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&worker)
+        .pages_from_the_worker();
+    let sim = match printed {
+        true => sim.settings(|settings| settings.paging = crate::session::settings::Paging::Never),
+        false => sim.keys(1000, "q"),
+    };
+    let ran = sim.kiri(names);
+    match printed {
+        true => plain(&ran.out),
+        false => ran.shown().last().expect("a frame").text(),
+    }
+}
+
+#[test]
+fn a_changed_page_among_files_offers_no_reload_and_one_alone_does() {
+    let among = ["a.md", "three-pages.pdf"];
+    let alone = ["three-pages.pdf"];
+    for printed in [false, true] {
+        let text = changed_since("pdf-changed-among", &among, printed);
+        assert!(
+            text.contains("page 3: the file changed"),
+            "{printed}: {text}"
+        );
+        assert!(!text.contains("reload"), "{printed}: {text}");
+        let text = changed_since("pdf-changed-alone", &alone, printed);
+        assert!(
+            text.contains(&format!("page 3: {CHANGED}")),
+            "{printed}: {text}"
+        );
+    }
 }
 
 #[test]

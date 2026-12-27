@@ -10,7 +10,6 @@ use super::super::extend::NEAR;
 use super::{Keeps, Kept, Layouts};
 use crate::images::ImageKey;
 use crate::session::deck::Sheet;
-use crate::session::pages::is_pages;
 use crate::session::view::Anchor;
 use crate::typeset::driver::Content;
 use crate::typeset::in_place::near_differs;
@@ -97,7 +96,7 @@ pub(super) fn laid_again(
         Some(Anchor::End) => usize::MAX,
     };
     let until =
-        |at: usize| match inputs.reading.is_none() || at < view || is_pages(&files[at].document) {
+        |at: usize| match inputs.reading.is_none() || at < view || files[at].document.is_pages() {
             true => usize::MAX,
             false => rows + NEAR,
         };

@@ -264,3 +264,25 @@ to try. Two files that cannot be shown:
 kiri tests/fixtures/pdf/encrypted.pdf    # the PDF is encrypted
 kiri tests/fixtures/pdf/truncated.pdf    # the PDF is damaged
 ```
+
+## PDFs among other files
+
+A PDF can be given with other files. In `examples/`, on a terminal that draws
+pictures, in a window of 110 columns or more:
+
+```sh
+kiri S01-text.md S11a-pdf.pdf S06b-pattern.png
+```
+
+- `:n` goes to the PDF. Its pages are under its header, and the status line
+  shows `S11a-pdf.pdf [2/3]` and the page, `1/12`. In the text file and at the
+  picture, a percent is in the page's place.
+- `:3` and Enter goes to page 3, and Backspace comes back.
+- `z` and `Z` zoom, and `V` goes back to 100 %. Space and `b` scroll a window
+  without stopping at the tops of the pages, and `v` does nothing: the PDF's
+  first page tells how these keys work when it is given alone.
+- On page 1, Tab selects the link to page 2, Enter follows it and Backspace
+  comes back.
+- The contents bar lists the PDF's bookmarks under its name. `t` moves to the
+  bar, and Enter on a bookmark goes to its page.
+- `:n` again goes to the picture, under a header of its own.

@@ -256,7 +256,7 @@ pub(super) fn print_pdf_pages(
             context,
             &parts,
             choices,
-            Some((room, workers.clone())),
+            Some((room, workers.clone().among_files(!show.lone))),
             guard,
             |_| true,
         )?;

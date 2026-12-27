@@ -13,6 +13,7 @@ kiri stays at 0.x until its command line settles.
 - Links in a PDF: click them or choose them with Tab, and `A` changes how they
   are marked.
 - The bookmarks of a PDF in the contents bar.
+- A PDF can be opened together with other files.
 
 ### Changed
 
@@ -20,6 +21,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Fixed
 
+- Pressing `:n` early in reading mode with a long file no longer crashes kiri.
 - A search no longer crashes kiri on a line with a control character, such as
   a form feed.
 - A search finds a word on a highlighted line that ends in a stray carriage

@@ -104,7 +104,8 @@ pub(super) fn starts_file(pos: &Pos) -> bool {
 }
 
 impl State {
-    /// Notes where the end of the stream is as `layout`, which ends, has it.
+    /// Notes where the end of the stream is as `layout`, which ends, has it:
+    /// on a page as a place on that page, elsewhere as a place in the lines.
     /// One that is not laid out to its end leaves what the last whole one had,
     /// and so does one whose last window has lines that stand in for a far page,
     /// which are too coarse to say where the end is.

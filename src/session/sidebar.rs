@@ -25,12 +25,14 @@
 //! (`listed` gives the list's rows, an entry or `None` for a gap, the blank row
 //! before each file but the first when several files are listed). A gap is
 //! never selected, the keys skip it, a click on it does nothing, and it counts
-//! in the scroll bar and the scrolling. The same holds for the last row, `…`,
-//! of contents that are only partly read. A row has the fold glyph and the text
-//! cut with `…`; a file's name and the empty cells after it are underlined
-//! (`rule` in `rows`) in the colour of the headings. The entry the reader is in
-//! is marked, or, with an entry selected (the bar has the focus), the selection
-//! is in reverse video and the reader's entry in a quiet look.
+//! in the scroll bar and the scrolling. The same holds for a row `…`: each file
+//! whose contents are only partly read has one right after its last listed
+//! entry, before the gap to the next file, and no other file has one. A row has
+//! the fold glyph and the text cut with `…`; a file's name and the empty cells
+//! after it are underlined (`rule` in `rows`) in the colour of the headings.
+//! The entry the reader is in is marked, or, with an entry selected (the bar
+//! has the focus), the selection is in reverse video and the reader's entry in
+//! a quiet look.
 //!
 //! The list's first row is kept in `DocumentState::bar` (`BarPlace::first`) and
 //! settled before each frame (`State::settle_bar`, `sidebar::settle`). It moves
@@ -535,13 +537,10 @@ pub(crate) fn press(
     };
     // The last row that is an entry: there may be a `…` after it.
     let last = rows_list.iter().rposition(Option::is_some).unwrap_or(here);
-    // The entry of a list row, the next one when it is a gap, or the one
-    // before it.
-    let below = |row: usize| {
-        let row = row.min(last);
-        rows_list[row].or(rows_list.get(row + 1).copied().flatten())
-    };
-    let above = |row: usize| rows_list[row].or(rows_list[row.saturating_sub(1)]);
+    // The entry of a list row, or for a gap or a `…` the next one, or the
+    // one before it. Two of those may follow each other.
+    let below = |row: usize| rows_list[row.min(last)..].iter().find_map(|&slot| slot);
+    let above = |row: usize| rows_list[..=row].iter().rev().find_map(|&slot| slot);
     let at = rows_list[here].unwrap_or(selected);
     let entry = &entries[at];
     let name = names.get(entry.file).map_or("", String::as_str);
@@ -630,11 +629,12 @@ pub(crate) fn settle(
     }
 }
 
-/// The rows of a bar `columns` wide and `rows` tall: one line for each row
-/// of the list (an entry that is listed, or a gap), from the listed row `first` (kept within the list;
-/// [`settle`] says which it is), and blank lines after the last. Every line
-/// is as wide as the bar. With an entry `selected` the bar has the focus: the selection has the mark's look
-/// and the entry the reader is in the quiet one.
+/// The rows of a bar `columns` wide and `rows` tall: one line for each row of
+/// the list (an entry that is listed, or a gap), from the listed row `first`
+/// (kept within the list; [`settle`] says which it is), and blank lines after
+/// the last. Every line is as wide as the bar. With an entry `selected` the bar
+/// has the focus: the selection has the mark's look and the entry the reader is
+/// in the quiet one.
 pub(crate) fn rows(
     contents: &Contents,
     (folds, names): (&Folds, &[String]),
@@ -685,12 +685,13 @@ pub(crate) fn rows(
                 )
             });
             // A gap between two files is blank, as the rows after the last
-            // entry are, but has the scroll bar's cell. The one after the
-            // last entry stands for those that are not read.
+            // entry are, but has the scroll bar's cell. A row that is no
+            // entry and has none under it is a `…`, for those that are not
+            // read: a gap has its file's entry under it.
             let Some(at) = slot else {
                 let edge = Span::new(" ", looks.page.clone());
                 let blank = (&looks.normal, &looks.page, border, &looks.page);
-                let unread = contents.is_partial() && position + 1 == listed.len();
+                let unread = listed.get(position + 1).is_none_or(Option::is_none);
                 let text = if unread { "…" } else { "" };
                 return row(("", ' ', text), columns, blank, (edge, bar, None));
             };
@@ -845,14 +846,16 @@ pub(crate) fn hit(
 /// The rows of the list: the entries that are listed, as indexes of the
 /// contents' entries (those that no folded entry above them hides), and
 /// `None` for a gap, the blank row before each file but the first when
-/// several files are listed. Contents that go on past what is read end in a
-/// row that is no entry either, which [`rows`] shows as `…`.
+/// several files are listed. A file whose contents go on past what is read
+/// has one more row that is no entry after its last listed one, which [`rows`]
+/// shows as `…`.
 pub(crate) fn listed(
     contents: &Contents,
     (folds, names): (&Folds, &[String]),
 ) -> Vec<Option<usize>> {
     let entries = contents.entries();
     let several = shift(entries) > 0;
+    let goes_on = |file| contents.partial_files().any(|other| other == file);
     let mut listed = Vec::new();
     let mut hidden_by: Option<(usize, u8)> = None;
     for (at, entry) in entries.iter().enumerate() {
@@ -862,7 +865,10 @@ pub(crate) fn listed(
             }
             hidden_by = None;
         }
-        if several && entry.level == 0 && !listed.is_empty() {
+        if several && entry.level == 0 && at > 0 {
+            if goes_on(entries[at - 1].file) {
+                listed.push(None);
+            }
             listed.push(None);
         }
         listed.push(Some(at));
@@ -871,7 +877,8 @@ pub(crate) fn listed(
             hidden_by = Some((entry.file, entry.level));
         }
     }
-    if contents.is_partial() {
+    // A lone file may go on with no entry read yet.
+    if goes_on(entries.last().map_or(0, |entry| entry.file)) {
         listed.push(None);
     }
     listed

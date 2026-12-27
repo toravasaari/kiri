@@ -20,7 +20,7 @@ use proptest::prelude::*;
 
 use super::animations::FOCUS_IN;
 use super::reading::reading;
-use super::replaced::{WINDOW, named, note, pages, replaced, text};
+use super::replaced::{WINDOW, named, note, pages, replaced, stream, text};
 use super::*;
 use crate::session::arrivals::GAP;
 use crate::session::step::harness::Harness;
@@ -95,6 +95,8 @@ enum Event {
     Keys(usize, usize),
     /// A search for the word of paragraph so many of a text.
     Search(usize),
+    /// A jump to the page or line of this number.
+    Page(usize),
     /// The window is of another size.
     Resize(u16, u16),
     /// The link of the file is followed, and the view it opens is scrolled and
@@ -132,7 +134,32 @@ const KEYS: [&[u8]; 14] = [
 ];
 
 fn event() -> impl Strategy<Value = Event> {
-    let files = || proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
+    event_of(|| kind().boxed())
+}
+
+/// What a file of a stream of long PDFs shows: most are so long that the pages
+/// far from the view stand in as a few lines.
+fn far_kind() -> impl Strategy<Value = Kind> {
+    prop_oneof![
+        5 => (20..60usize).prop_map(Kind::Pages),
+        2 => Just(Kind::Note),
+        1 => Just(Kind::Error),
+        1 => (1..12usize).prop_map(Kind::Text),
+        1 => (300..500usize).prop_map(Kind::Text),
+    ]
+}
+
+/// [`event`] for long PDFs, with jumps to their pages.
+fn far_event() -> impl Strategy<Value = Event> {
+    prop_oneof![
+        6 => event_of(|| far_kind().boxed()),
+        2 => (1..60usize).prop_map(Event::Page),
+    ]
+}
+
+/// What happens, with the documents that come being of `kind`.
+fn event_of(kind: fn() -> BoxedStrategy<Kind>) -> impl Strategy<Value = Event> {
+    let files = move || proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
     let size = || (30..90u16, 6..20u16);
     let idle = prop_oneof![3 => Just(0), 1 => 1..3usize];
     prop_oneof![
@@ -250,6 +277,12 @@ impl Reader {
     fn note_end(&mut self) {
         if self.in_stream() && self.harness.laid().is_whole() {
             let top = self.last_top();
+            // Lines that stand in for a far page are too coarse to say where
+            // the end is, so what was noted before stays.
+            let lines = &self.harness.laid().lines()[top.saturating_sub(1)..=top];
+            if lines.iter().any(|line| line.stand_in > 0) && self.end.is_some() {
+                return;
+            }
             self.end = Some(self.kept_at(top));
         }
     }
@@ -456,6 +489,21 @@ impl Reader {
         Ok(())
     }
 
+    /// Holds that no line on the screen stands in for a far page, once the view
+    /// waits for nothing.
+    fn shows_no_stand_in(&mut self) -> Result<(), TestCaseError> {
+        if self.harness.view().need().is_some() {
+            return Ok(());
+        }
+        let shown = self.harness.view().visible();
+        let laid = self.harness.laid();
+        let stands_in = laid.lines()[shown.clone()]
+            .iter()
+            .any(|line| line.stand_in > 0);
+        prop_assert!(!stands_in, "a stand-in on lines {shown:?}");
+        Ok(())
+    }
+
     fn does(&mut self, event: &Event) -> Result<(), TestCaseError> {
         match event {
             Event::Keys(key, times) => {
@@ -464,6 +512,7 @@ impl Reader {
                 }
             }
             Event::Search(word) => self.press(format!("/m{word}z\r").as_bytes()),
+            Event::Page(number) => self.press(format!(":{number}\r").as_bytes()),
             Event::Resize(columns, rows) => {
                 self.harness.resize(*columns, *rows);
                 // An empty read may do idle work before it takes the size.
@@ -598,6 +647,61 @@ proptest! {
         for (at, event) in events.iter().enumerate() {
             let held = reader.does(event).and_then(|()| reader.names_what_is_shown());
             prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
+        }
+    }
+}
+
+#[test]
+fn the_end_from_before_a_page_jump_stays_while_a_file_above_is_replaced() {
+    // The jump leaves the end of the stream in pages that stand in, where no
+    // line shows where the end is.
+    let mut reader = Reader::new(&[Kind::Pages(20); 2], false);
+    reader.replace(&[(1, Kind::Note)]).unwrap();
+    reader.press(b"G");
+    reader.press(b":1\r");
+    reader.replace(&[(0, Kind::Pages(20))]).unwrap();
+    while !reader.kept.is_empty() {
+        reader.does(&Event::Back).unwrap();
+    }
+}
+
+#[test]
+fn a_waited_g_that_lands_on_a_far_page_draws_no_blank_screen() {
+    // A case the property once failed on: the layout that reading mode had
+    // ended with the view on a page that stood in, and that was drawn.
+    let mut harness = stream(vec![text("m", 300), pages(20)], true);
+    harness.keys(b"G").waited_out();
+    for (at, frame) in harness.seen().iter().enumerate() {
+        let shown = frame.text();
+        let mut above = shown.lines().rev().skip(1);
+        let drawn = above.any(|line| !line.trim().is_empty());
+        assert!(drawn, "frame {at}: {shown:?}");
+    }
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// The rule among far pages: a PDF that is so long that most of it stands
+    /// in as a few lines, with files that come above it, below it and in its
+    /// place.
+    #[test]
+    fn the_readers_places_stay_while_pdfs_come_among_far_pages(
+        kinds in proptest::collection::vec(far_kind(), 2..5),
+        events in proptest::collection::vec(far_event(), 1..14),
+        read in prop::bool::weighted(0.75),
+    ) {
+        let mut reader = Reader::new(&kinds, read);
+        for (at, event) in events.iter().enumerate() {
+            let held = reader
+                .does(event)
+                .and_then(|()| reader.names_what_is_shown())
+                .and_then(|()| reader.shows_no_stand_in());
+            prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
+        }
+        // Every place that is left to go back to.
+        while !reader.kept.is_empty() {
+            reader.does(&Event::Back)?;
         }
     }
 }

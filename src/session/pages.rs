@@ -448,19 +448,14 @@ pub(crate) fn last_stop(
 /// what was read, its first block a page; `Source::is_pdf` is of the file a
 /// source is read from.
 pub(crate) fn is_pdf(content: Content) -> bool {
-    matches!(content, Content::Document(document) if is_pages(document))
-}
-
-/// Whether `document` is that of a PDF: its blocks are its pages.
-pub(crate) fn is_pages(document: &Document) -> bool {
-    matches!(document.blocks.first(), Some(Block::PdfPage(_)))
+    matches!(content, Content::Document(document) if document.is_pages())
 }
 
 /// Whether there are pages of a PDF, alone or among the files of a stream.
 pub(crate) fn has_pages(content: Content) -> bool {
     match content {
-        Content::Document(document) => is_pages(document),
-        Content::Files(files) => files.iter().any(|file| is_pages(&file.document)),
+        Content::Document(document) => document.is_pages(),
+        Content::Files(files) => files.iter().any(|file| file.document.is_pages()),
     }
 }
 

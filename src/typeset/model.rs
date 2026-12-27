@@ -36,6 +36,8 @@ pub struct Document {
     /// read with its pages. `None` for any other document, whose contents
     /// are its headings.
     pub outline: Option<Bookmarks>,
+    /// Whether this stands for a PDF that has not opened yet.
+    pub opening: bool,
 }
 
 impl Document {
@@ -45,7 +47,21 @@ impl Document {
             blocks,
             places: SourceMap::default(),
             outline: None,
+            opening: false,
         }
+    }
+
+    /// What stands for a PDF that has not opened yet: `note`.
+    pub fn opening(note: &str) -> Self {
+        Self {
+            opening: true,
+            ..Self::new(vec![Block::Note(note.to_owned())])
+        }
+    }
+
+    /// Whether it is that of a PDF: its blocks are its pages.
+    pub fn is_pages(&self) -> bool {
+        matches!(self.blocks.first(), Some(Block::PdfPage(_)))
     }
 
     /// Every block with its path, each before the blocks inside it.

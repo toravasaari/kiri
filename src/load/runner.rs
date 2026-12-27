@@ -25,6 +25,7 @@ use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
 use crate::load::worker::failure::Failure;
 use crate::load::worker::handle::Handle;
+use crate::load::worker::protocol::FILE_CHANGED;
 use crate::session::look::Look;
 
 /// A load that has come.
@@ -314,6 +315,7 @@ impl Threads {
             self.handles.push(weak);
         }
         worker.follow(self.queue.order.get());
+        let among_files = job.context.workers.are_among_files();
         let (sender, key, flag) = (done.clone(), job.key.clone(), Arc::clone(&stop));
         worker.page(job.key, page, stop, move |page| {
             // What was stopped is dropped, as the queue drops it.
@@ -328,6 +330,10 @@ impl Threads {
                 Err(Failure::Stopped) => return,
                 Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
                     Err(ImageError::PageLimit(why.to_string()))
+                }
+                // Among files nothing is read again, so no reload is offered.
+                Err(Failure::Changed) if among_files => {
+                    Err(ImageError::Page(FILE_CHANGED.to_owned()))
                 }
                 Err(why) => Err(ImageError::Page(why.to_string())),
             };
