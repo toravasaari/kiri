@@ -610,6 +610,11 @@ impl Layout<'_> {
         self.marks.borrow_mut().add(self.document)
     }
 
+    /// Whether the block at the current path is the first of those around it.
+    fn is_first(&self) -> bool {
+        self.marks.borrow().path.last() == Some(&0)
+    }
+
     /// Runs `lay_out` one step further along the path: inside the block or
     /// item numbered `step`.
     fn step<T>(&self, step: usize, lay_out: impl FnOnce() -> T) -> T {
@@ -716,9 +721,10 @@ impl Layout<'_> {
                 }
                 lines
             }
-            // The note of the rows a capped table leaves out: the pager's
-            // cell layout shows them all.
-            Block::Note(_) if self.tables.is_some() => Vec::new(),
+            // The note of the rows a capped table leaves out, which stands
+            // below the table: the pager's cell layout shows them all. A note
+            // that is first is all there is of its document.
+            Block::Note(_) if self.tables.is_some() && !self.is_first() => Vec::new(),
             Block::Note(note) => {
                 let content = [Inline::Text(note.clone())];
                 self.paragraph(&content, &self.muted(Style::default()), width)

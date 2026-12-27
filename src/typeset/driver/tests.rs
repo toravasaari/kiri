@@ -751,6 +751,27 @@ fn a_long_table_in_a_centred_wrapper_is_laid_out_in_stretches_as_whole() {
 }
 
 #[test]
+fn the_pager_lays_out_a_note_that_is_all_of_a_document_and_not_that_of_a_capped_table() {
+    let mut inputs = inputs();
+    inputs.tables = Some(crate::typeset::stretch::Tables::default());
+    let texts = |document: &Document| -> Vec<String> {
+        let stream = content(Content::Document(document), &inputs);
+        marked(&stream).into_iter().map(|(text, _)| text).collect()
+    };
+    let note = || Block::Note("a note of kiri's own".to_owned());
+    let alone = texts(&Document::new(vec![note()]));
+    assert!(
+        alone.iter().any(|row| row.contains("a note of kiri's own")),
+        "{alone:?}"
+    );
+    // The table of the pager shows every row, so none is left out to note.
+    let mut table = parse("| a |\n|---|\n| 1 |\n");
+    table.blocks.push(note());
+    let below = texts(&table);
+    assert!(!below.iter().any(|row| row.contains("note")), "{below:?}");
+}
+
+#[test]
 fn the_columns_of_a_long_table_in_a_centred_wrapper_are_measured_over_all_its_rows() {
     use crate::typeset::parse::csv::{self, Separator};
     let rows: String = (0..400).map(|row| format!("{row},row {row}\n")).collect();
