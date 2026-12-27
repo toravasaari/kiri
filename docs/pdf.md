@@ -256,12 +256,13 @@ the PDF. The pager keeps the other three.
 
 | What | Limit | What happens at the limit |
 |---|---|---|
-| CPU time | 10 seconds for each page, for opening, and for each slice of the outline | The system ends the worker |
+| CPU time | 10 seconds for each page, for opening, and for each slice of the outline or of the text | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline | The pager ends the worker |
+| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline or of the text | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
+| New workers for the text | Five failures, and one more for every 100 pages read | No more text is read, and the pages are drawn as before |
 
 There are two time limits because a worker that waits, for a slow disk for
 example, uses no CPU time.
@@ -386,6 +387,12 @@ comes the place of each character on its page. The pager refuses a text of more
 than 200,000 characters for a page, one with a control character in it, and one
 whose places do not fit its characters. A page that hayro cannot read is marked
 as such, and the pages after it are read.
+
+The text waits behind the drawing: it is not asked for while a page or an open
+waits, and when one comes while text is read, the worker is ended after 100 ms
+to make way for it. When reading a slice ends the worker by itself, the pages
+are asked for again one at a time, until the one at fault is found, which is
+left out.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's

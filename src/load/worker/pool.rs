@@ -18,7 +18,8 @@
 //!    page was stopped, and has run over a while, is ended when a wanted page
 //!    or an open waits here, and no more of them than pages and opens wait
 //!    ([`Seat::gives_way`]). An open counts because its document is not shown
-//!    before it; a slice of an outline does not.
+//!    before it; a slice of an outline and the texts of pages do not. A worker
+//!    that reads texts gives way in the same way, stopped or not, and sooner.
 //!
 //! A handle does one request at a time, so the pages behind the one it is at
 //! wait in its own queue. The first of them that has a place in the order of
@@ -71,6 +72,8 @@ pub(super) enum Rank {
     Open(usize),
     /// A slice of an outline.
     Outline,
+    /// The texts of pages.
+    Text,
 }
 
 /// The pool of a run. A clone is the same pool.
@@ -417,8 +420,8 @@ impl Seat {
         drop(ended);
     }
 
-    /// Whether this seat's worker, at work on a page that was stopped, is to be
-    /// ended for a page that is wanted, or an open, that waits: no other place
+    /// Whether this seat's worker, at work on a page that was stopped or on
+    /// texts, is to be ended for a page that is wanted, or an open, that waits: no other place
     /// is free or about to be. The caller then ends it, which is counted from
     /// now on, so that no more workers end than pages and opens wait.
     pub(super) fn gives_way(&self) -> bool {

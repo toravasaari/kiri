@@ -10,7 +10,8 @@
 //! prefer ([`Order`], which the runner's `prefer` tells), and by when it came
 //! among the pictures of the same place in it. A task that is no picture's may
 //! go before them all (`Task::ahead`), as the open of a PDF does in the queue
-//! of its worker's handle.
+//! of its worker's handle, or after them all (`Task::behind`), as the reading
+//! of its text does there.
 //!
 //! The pool has at most two threads. The work is done a piece of frames at
 //! a time (`typeset::images::build::Build`), each piece's frames prepared
@@ -81,12 +82,24 @@ pub(crate) enum Handed {
     Failed,
 }
 
+/// When the work of a task has its turn: the least goes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Turn {
+    /// Before every picture, whatever the order says.
+    Ahead,
+    /// By the order of the pictures.
+    Ordered,
+    /// After every picture, also one that has no place in the order.
+    Behind,
+}
+
 /// Work for the lane, done a piece at a time, for the picture `picture`.
 pub(crate) struct Task {
     picture: ImageKey,
     stop: Arc<AtomicBool>,
-    /// Whether it goes before every picture, whatever the order says.
-    ahead: bool,
+    turn: Turn,
+    /// Whether its owner said that it is pressing ([`Task::pressing`]).
+    presses: bool,
     piece: Box<dyn FnMut() -> Step + Send>,
 }
 
@@ -107,7 +120,8 @@ impl Task {
         Task {
             picture,
             stop,
-            ahead: false,
+            turn: Turn::Ordered,
+            presses: false,
             piece: Box::new(piece),
         }
     }
@@ -115,7 +129,24 @@ impl Task {
     /// This task, to go before every one that is not ahead too.
     pub(crate) fn ahead(self) -> Self {
         Task {
-            ahead: true,
+            turn: Turn::Ahead,
+            ..self
+        }
+    }
+
+    /// This task, to go after every one that is not behind too.
+    pub(crate) fn behind(self) -> Self {
+        Task {
+            turn: Turn::Behind,
+            ..self
+        }
+    }
+
+    /// This task, seen by [`Waits::pressing`](consumer::Waits::pressing)
+    /// while it waits. It changes nothing in the order.
+    pub(crate) fn pressing(self) -> Self {
+        Task {
+            presses: true,
             ..self
         }
     }
@@ -335,7 +366,7 @@ fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
 fn take(tasks: &mut Vec<(u64, Task)>, first: &HashMap<ImageKey, usize>) -> Option<(u64, Task)> {
     let stopped = |(_, task): &(u64, Task)| task.stopped();
     let place =
-        |_, (number, task): &(u64, Task)| Some((!task.ahead, rank(first, &task.picture), *number));
+        |_, (number, task): &(u64, Task)| Some((task.turn, rank(first, &task.picture), *number));
     take_first(tasks, stopped, place)
 }
 

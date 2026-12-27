@@ -20,6 +20,8 @@ fn rules() -> Rules {
         open: Duration::from_secs(2),
         page: Duration::from_secs(2),
         outline: Duration::from_secs(2),
+        text: Duration::from_secs(2),
+        slow_text: Duration::from_millis(100),
         unwanted: Duration::from_millis(200),
         mark: usize::MAX,
     }
@@ -825,14 +827,15 @@ fn the_limit_holds_for_the_counts_it_is_made_of() {
 #[test]
 fn the_ends_are_counted_by_the_kind_of_the_request() {
     let key = ImageKey::from("p1".to_owned());
-    let kinds = [For::Open, For::Page(&key), For::Outline];
+    let kinds = [For::Open, For::Page(&key), For::Outline, For::Text];
     let mut state = State::default();
     for (times, what) in (1..).zip(kinds) {
         for _ in 0..times {
             state.note_failure(what, &Failed::from(Failure::Slow));
         }
     }
-    assert_eq!(kinds.map(|what| *state.ends.count(what)), [1, 2, 3]);
+    assert_eq!(kinds.map(|what| *state.ends.count(what)), [1, 2, 3, 4]);
+    // The texts are apart.
     assert_eq!(state.ends.drawing(), 6);
     assert!(state.at_limit());
 }
@@ -1191,6 +1194,7 @@ fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first
 
 mod outline;
 mod pool;
+mod text;
 mod versions_props;
 
 #[test]

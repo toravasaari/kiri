@@ -45,6 +45,8 @@ enum Event {
     Prefer(usize, usize),
     /// It ends.
     Drop(usize),
+    /// It asks for the texts of pages.
+    Text(usize),
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -65,6 +67,7 @@ fn event() -> impl Strategy<Value = Event> {
         2 => handle().prop_map(Event::Reload),
         2 => (handle(), 0usize..6).prop_map(|(of, page)| Event::Prefer(of, page)),
         1 => handle().prop_map(Event::Drop),
+        2 => handle().prop_map(Event::Text),
     ]
 }
 
@@ -220,6 +223,7 @@ proptest! {
                 Event::Page(of, page) => asks(&mut at[of], Rank::Page(page)),
                 Event::Open(of) => asks(&mut at[of], seats[of].0.open()),
                 Event::Outline(of) => asks(&mut at[of], Rank::Outline),
+                Event::Text(of) => asks(&mut at[of], Rank::Text),
                 Event::Stop(of) => {
                     if matches!(at[of], At::Waits(..)) {
                         seats[of].0.give_up();
@@ -265,7 +269,7 @@ proptest! {
                 Event::GiveWay(stopped) => {
                     let wanted = (at.iter().zip(&seats))
                         .filter_map(|(at, (_, queue))| waits(at, queue))
-                        .filter(|(rank, _)| !matches!(rank, Rank::Outline))
+                        .filter(|(rank, _)| !matches!(rank, Rank::Outline | Rank::Text))
                         .count();
                     let works: Vec<usize> = (0..HANDLES)
                         .filter(|&of| matches!(at[of], At::Works(_)))

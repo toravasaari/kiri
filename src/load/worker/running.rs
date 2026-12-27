@@ -44,7 +44,7 @@ pub(super) struct Running {
     group: Group,
     /// What its open answered; no pages until it has.
     pub(super) pages: Pages,
-    /// Whether it has drawn a page.
+    /// Whether it has drawn a page or read the text of one.
     pub(super) drew: bool,
     /// The bytes of pixels it has drawn.
     pub(super) drawn: usize,
