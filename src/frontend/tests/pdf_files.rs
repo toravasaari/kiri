@@ -290,3 +290,21 @@ fn without_keys_to_read_the_files_are_printed_with_the_pdfs_pages() {
     assert_eq!(pictures(&ran.out), 4, "{:?}", ran.out);
     assert!(plain(&ran.out).contains("one.pdf"), "{:?}", ran.out);
 }
+
+#[test]
+fn a_broken_pdf_alone_that_is_printed_tells_only_why() {
+    let ran = Sim::new(40, 10)
+        .caps(crate::typeset::caps::Capabilities::blocks(40))
+        .settings(|settings| settings.paging = Paging::Never)
+        .asks_reading()
+        .file_of("x.pdf", THREE_PAGES)
+        .worker(&refuses("the PDF is damaged"))
+        .kiri(&["x.pdf"]);
+    assert_eq!(ran.err, "kiri: x.pdf: the PDF is damaged\n");
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(ran.out, "");
+}
