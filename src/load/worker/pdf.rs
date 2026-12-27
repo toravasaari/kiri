@@ -1,6 +1,8 @@
-//! The worker's work on a PDF: the document opened from its file, mapped
-//! into memory, or from the bytes of an open, and its pages drawn, with
+//! The worker's work on a PDF: the document opened, its pages drawn, with
 //! their links, and their texts read.
+//!
+//! The document is opened from its file, mapped into memory, or from the bytes
+//! of an open.
 //!
 //! The drawing is `typeset::images::pdf`'s, by hayro; this file opens and
 //! maps the file. It is built with the feature `pdf`; a kiri built without

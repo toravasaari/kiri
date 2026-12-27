@@ -214,7 +214,8 @@ There is one worker for a document, not one for each page
 for every page, going through a file took about twice as long. A worker is still
 replaced now and then, once the pixels it has drawn add up to half its memory
 limit, in case hayro leaves something behind in memory. With the default limit
-that is about 130 pages of 1200 × 1600 pixels.
+that is about 130 pages of 1200 × 1600 pixels. The text it has read counts too:
+some 20,000 ordinary pages come to the same.
 
 ## How a page gets to the screen
 
