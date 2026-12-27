@@ -11,9 +11,14 @@ use crate::typeset::model::{Block, Document, File, PdfPage};
 
 /// `count` entries at the top of an outline, on the first page.
 fn entries(count: usize) -> Vec<Given> {
+    named("Entry", count)
+}
+
+/// `count` entries as [`entries`] has them, each called `name` and its number.
+fn named(name: &str, count: usize) -> Vec<Given> {
     let entry = |at| Given {
         level: 1,
-        text: format!("Entry {at}"),
+        text: format!("{name} {at}"),
         page: Some(0),
         folded: false,
     };
@@ -73,7 +78,7 @@ fn streaming() -> State {
         }
     };
     let whole = Bookmarks {
-        entries: entries(3),
+        entries: named("Q", 3),
         more: false,
     };
     let files = [pdf("p.pdf", None), pdf("q.pdf", Some(whole))];
@@ -101,7 +106,7 @@ fn more_of_p(state: &mut State) {
     state.outline_came(
         0,
         Some(Bookmarks {
-            entries: entries(2),
+            entries: named("P", 2),
             more: false,
         }),
     );
@@ -113,7 +118,7 @@ fn entries_that_come_above_move_the_selection_the_jump_and_the_list_along() {
     // `p.pdf`, `q.pdf` and `q`'s three entries: its second is number 3, on
     // the list's sixth row, after `p`'s `…` and the blank one between the
     // files.
-    assert_eq!(text_of(&state, 3), "Entry 1");
+    assert_eq!(text_of(&state, 3), "Q 1");
     state.sidebar.selected = Some(3);
     let bar = &mut doc!(state).bar;
     bar.reach(3, Some(0));
@@ -125,7 +130,7 @@ fn entries_that_come_above_move_the_selection_the_jump_and_the_list_along() {
     assert_eq!(bar.reached.map(|reached| reached.entry), Some(5));
     let scrolled = bar.scrolled.unwrap().first;
     assert_eq!(row_text(&state, bar.first), "q.pdf");
-    assert_eq!(row_text(&state, scrolled), "Entry 1");
+    assert_eq!(row_text(&state, scrolled), "Q 1");
 }
 
 #[test]
