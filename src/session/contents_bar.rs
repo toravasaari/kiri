@@ -95,7 +95,7 @@ impl State {
         };
         if moved {
             let bar = &mut doc!(self).bar;
-            bar.note_preview();
+            bar.note_move();
             bar.reach(at, layout.view.top_once_landed());
         }
         effects

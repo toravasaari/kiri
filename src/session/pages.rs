@@ -105,6 +105,7 @@ impl State {
         doc.go_to_page(at, layout);
         // A jump ends the reader's own scroll of the bar.
         doc.bar.clear_free_scroll();
+        doc.bar.note_move();
         if let Some(left) = left {
             self.history.push(left);
         }

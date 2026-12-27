@@ -1167,6 +1167,7 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
+                    doc.bar.note_move();
                     vec![Effect::Relayout {
                         lines: Lines::Pictures,
                     }]

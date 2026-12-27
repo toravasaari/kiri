@@ -456,6 +456,39 @@ fn a_bar_hidden_with_nothing_previewed_leaves_the_next_key_to_the_document() {
 }
 
 #[test]
+fn a_bar_hidden_after_backspace_to_a_page_gives_the_place_of_the_focus_back() {
+    let (files, mut typed) = deep_in_a_page();
+    let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
+    // To the last file from the bar, the focus back to the bar there, and the
+    // window narrowed, which hides it, after `wide` reads; then `x`.
+    typed.extend(rested(&[b"t", b"G", b"\r", b"t"]));
+    let narrowed = |keys: &[&'static [u8]]| {
+        let mut typed = typed.clone();
+        typed.extend(rested(keys));
+        let wide = typed.len() + 1;
+        typed.extend(rested(&[b"", b"x"]));
+        let sizes = std::iter::repeat_n(super::window(120, ROWS), wide)
+            .chain(std::iter::repeat_n(super::window(50, ROWS), typed.len()));
+        let sizes: Vec<_> = sizes.collect();
+        let seen = drive_stream_tuned(
+            &files,
+            120,
+            &typed,
+            |terminal, asked| {
+                arriving(terminal, asked);
+                terminal.sizes = sizes.into();
+            },
+            preview,
+        );
+        top(seen.last().unwrap()).expect("a page at the top")
+    };
+    let stayed = narrowed(&[]);
+    assert!(!stayed.starts_with("p2@1"), "{stayed}");
+    // Backspace goes to the page the jump left, which moves the view.
+    assert_eq!(narrowed(&[BACKSPACE]), stayed);
+}
+
+#[test]
 fn blocks_that_lay_out_no_line_do_not_make_the_near_range_short() {
     // Sixty empty quotes, none of which has a line, and more than a window of
     // short pages after them.

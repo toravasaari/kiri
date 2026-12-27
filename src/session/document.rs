@@ -384,9 +384,10 @@ impl BarPlace {
         });
     }
 
-    /// Notes that the bar's selection moved the view, or moves it in the next
-    /// layout.
-    pub(crate) fn note_preview(&mut self) {
+    /// Notes that the view moved, or moves in the next layout, while the bar
+    /// has the focus: by the bar's selection, or by a jump that goes through a
+    /// new layout, which ends before the move is seen.
+    pub(crate) fn note_move(&mut self) {
         if let Some(before) = &mut self.before {
             before.unmoved = None;
         }
