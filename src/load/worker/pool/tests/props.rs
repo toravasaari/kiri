@@ -35,6 +35,10 @@ enum Event {
     DoneLast(usize),
     /// Its worker ends at work.
     Fails(usize),
+    /// The first so many of the workers at work are at pages that were stopped
+    /// and have run over a while, and each is asked whether it gives way before
+    /// any has ended. Those that do then end.
+    GiveWay(usize),
     /// Its idle worker is ended, as a reload does.
     Reload(usize),
     /// The page that its request waits for has another place in the order.
@@ -57,6 +61,7 @@ fn event() -> impl Strategy<Value = Event> {
         8 => handle().prop_map(Event::Done),
         1 => handle().prop_map(Event::DoneLast),
         3 => handle().prop_map(Event::Fails),
+        4 => (1..=MOST_ALIVE).prop_map(Event::GiveWay),
         2 => handle().prop_map(Event::Reload),
         2 => (handle(), 0usize..6).prop_map(|(of, page)| Event::Prefer(of, page)),
         1 => handle().prop_map(Event::Drop),
@@ -198,8 +203,9 @@ proptest! {
             })
             .collect();
         let mut at: Vec<At> = seats.iter().map(|_| At::Nothing).collect();
-        // Two turns for an event, since two handles may begin to wait in one.
-        for (turn, event) in (0..).step_by(2).zip(events) {
+        // Several turns for an event, since several handles may begin to wait
+        // in one.
+        for (turn, event) in (0..).step_by(MOST_ALIVE).zip(events) {
             let asks = |at: &mut At, rank| {
                 if matches!(at, At::Nothing) {
                     *at = At::Waits(rank, turn);
@@ -256,6 +262,26 @@ proptest! {
                         lock(&seats[of].1).clear();
                     }
                 }
+                Event::GiveWay(stopped) => {
+                    let wanted = (at.iter().zip(&seats))
+                        .filter_map(|(at, (_, queue))| waits(at, queue))
+                        .filter(|(rank, _)| !matches!(rank, Rank::Outline))
+                        .count();
+                    let works: Vec<usize> = (0..HANDLES)
+                        .filter(|&of| matches!(at[of], At::Works(_)))
+                        .take(stopped)
+                        .collect();
+                    let ends: Vec<usize> =
+                        works.iter().copied().filter(|&of| seats[of].0.gives_way()).collect();
+                    prop_assert_eq!(ends.len(), wanted.min(works.len()), "{} wait", wanted);
+                    for (nth, of) in ends.into_iter().enumerate() {
+                        if let At::Works(running) =
+                            std::mem::replace(&mut at[of], At::Between(turn + nth))
+                        {
+                            running.kill();
+                        }
+                    }
+                }
                 Event::Reload(of) => seats[of].0.end_idle(|_| false),
                 Event::Prefer(of, page) => {
                     if let At::Waits(rank @ Rank::Page(_), _) = &mut at[of] {
@@ -271,7 +297,7 @@ proptest! {
                     seats[of].0.end();
                 }
             }
-            turns.rotate_left(turn / 2 % HANDLES);
+            turns.rotate_left(turn / MOST_ALIVE % HANDLES);
             settle(&pool, &seats, &mut at, &turns);
             check(&pool, &at);
         }

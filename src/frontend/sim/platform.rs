@@ -86,7 +86,18 @@ pub(super) struct SimPlatform {
     /// How long the workers' open may take on the clock, when the script
     /// says; the handle's own rule otherwise.
     pub(super) open_within: Option<std::time::Duration>,
+    /// When the opens of these files come on the virtual clock, by the files'
+    /// numbers, or never; see [`Sim::opens_at`](super::Sim::opens_at).
+    pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
+    /// Whether the waits for the opens are as long as the process's.
+    pub(super) opens_on_the_clock: bool,
+    /// Whether the screen catches the signals and then does not open.
+    pub(super) screen_fails: bool,
 }
+
+/// How long a look at the open of a PDF waits for its fake worker, which runs
+/// on the real clock: until the handle's own time is up.
+const UNTIL_ANSWERED: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl SimPlatform {
     /// Notes how many files have been opened as the signals are caught.
@@ -118,6 +129,9 @@ impl SimPlatform {
             worker: super::script::three_pages(),
             workers_of: Vec::new(),
             open_within: None,
+            opens_at: Vec::new(),
+            opens_on_the_clock: false,
+            screen_fails: false,
         }
     }
 
@@ -145,6 +159,9 @@ pub(crate) enum Raise {
     /// As the wait for loads alone numbered so begins, counted from 1, such
     /// as the wait for the second page of a PDF that is printed.
     Wait(usize),
+    /// As a wait for loads alone is over and all that it started has come, such
+    /// as the diagrams that a program draws before the pager opens.
+    Waited,
     /// As the picture numbered so, counted from 1, is written, before it
     /// reaches the terminal: a signal during a write.
     Picture(usize),
@@ -276,6 +293,17 @@ impl Platform for SimPlatform {
         Share::fake_in(source, script, rules, seat)
     }
 
+    /// An open that the script gives a time has not come before it, and any
+    /// other has: the real clock of its worker is waited for.
+    fn open_wait(&self, file: usize, most: std::time::Duration) -> Option<std::time::Duration> {
+        let at = self.opens_at.iter().find(|(of, _)| *of == file);
+        match at {
+            Some((_, at)) if at.is_none_or(|at| self.world.elapsed.get() < at) => None,
+            _ if self.opens_on_the_clock => Some(most),
+            _ => Some(UNTIL_ANSWERED),
+        }
+    }
+
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
         // Without a terminal there are no keys to read, as for the real one.
         if keys && self.terminal.borrow().is_none() {
@@ -319,6 +347,9 @@ impl Platform for SimPlatform {
         // The screen catches the signals for real where a script raises one.
         terminal.signals = self.raising.and_then(|_| crate::term::Interrupt::catch());
         caught();
+        if self.screen_fails {
+            return None;
+        }
         Some(Box::new(terminal))
     }
 }

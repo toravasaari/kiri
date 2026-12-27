@@ -361,7 +361,8 @@ pub enum Block {
     /// Raw HTML, shown as source until there is an HTML backend.
     Html(String),
     /// A note of kiri's own about the document rather than part of it,
-    /// such as how many rows of a table were left out.
+    /// such as how many rows of a table were left out, or that it is still
+    /// being opened.
     Note(String),
     /// A message of kiri's own that something went wrong, such as why a
     /// file among several cannot be shown. It stands out where a note is

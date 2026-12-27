@@ -98,6 +98,10 @@ pub(crate) struct DocumentState {
     /// The place that a view opened by going forward goes to in its first
     /// layout, taken then.
     pub(crate) arrive_at: Option<Anchor>,
+    /// The place at the top of the last page, as the last whole layout of a
+    /// stream had it: where the end is for a reader who saw it, once files are
+    /// replaced (`src/session/replaced.rs`).
+    pub(crate) end: Option<Spot>,
 }
 
 /// What the next layout keeps from the one before it.
@@ -112,6 +116,9 @@ pub(crate) struct Next {
     /// The hashes of the reloaded document, made when it was compared with
     /// the one before it, until the edition of the new version takes them.
     pub(crate) hashes: Option<Vec<Hashes>>,
+    /// The files of a stream that show other documents in the next layout,
+    /// until the edition of the new versions is made.
+    pub(crate) replaced: Vec<usize>,
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
@@ -186,6 +193,10 @@ pub(crate) struct Reached {
     /// The top of the view after the jump; `None` while the view waits for
     /// the heading to be laid out.
     pub(crate) top: Option<usize>,
+    /// Whether files of the stream were replaced since: the next layout that
+    /// has the view in its place lets go of a heading they put off the screen
+    /// ([`DocumentState::leave_unseen`]).
+    pub(crate) replaced: bool,
 }
 
 /// Whether a jump whose top is `top` still stands in `view`: one that waits
@@ -338,7 +349,11 @@ impl BarPlace {
     /// Notes a jump to the heading `entry`, which left the view's top on the
     /// line `top`.
     pub(crate) fn reach(&mut self, entry: usize, top: Option<usize>) {
-        self.reached = Some(Reached { entry, top });
+        self.reached = Some(Reached {
+            entry,
+            top,
+            replaced: false,
+        });
     }
 
     /// The last jump, while the view's top is still on the line `top` it
@@ -416,21 +431,32 @@ impl BarPlace {
     }
 
     /// Moves what is kept with its version to `edition` by `moves`: the last
-    /// jump is forgotten, since an index of the old contents names another
-    /// entry in the new; the kept view is moved, knowing no jump and no move
-    /// to a file, and is gone when its place cannot be. Where the list starts
-    /// and the reader's scroll of it stay as they are.
+    /// jump is forgotten in a document read again, since an index of the old
+    /// contents names another entry in the new; the kept view is moved,
+    /// knowing no jump and no move to a file then, and is gone when its place
+    /// cannot be. When files of a stream were replaced, the jumps and the move
+    /// stay, and take their top from the view of the new layout. Where the
+    /// list starts and the reader's scroll of it stay as they are.
     pub(crate) fn realigned(&mut self, moves: &Moves, edition: &Edition) {
-        self.reached = None;
+        let reached = |reached: Reached| {
+            let entry = moves.entry(reached.entry)?;
+            Some(Reached {
+                entry,
+                top: None,
+                replaced: true,
+            })
+        };
+        self.reached = self.reached.and_then(reached);
         self.before = self.before.take().and_then(|before| {
             let place = before.place.align(moves, edition)?;
+            let went = before.went.filter(|_| moves.replaces());
             Some(Preview {
                 place,
                 anchored: before
                     .anchored
                     .and_then(|place| place.align(moves, edition)),
-                reached: None,
-                went: None,
+                reached: before.reached.and_then(reached),
+                went: went.map(|went| Went { top: None, ..went }),
                 link: before.link.and_then(|link| link.align(moves, edition)),
                 unmoved: before.unmoved,
             })
@@ -471,6 +497,7 @@ impl DocumentState {
             deferred: Vec::new(),
             arrive: None,
             arrive_at: None,
+            end: None,
         }
     }
 
@@ -707,6 +734,39 @@ impl DocumentState {
         }
         if let Some(reached) = &mut self.bar.reached {
             reached.top.get_or_insert(top);
+        }
+    }
+
+    /// Forgets the last move to a file once `layout` has put the file off the
+    /// screen. A move may stop short of the top, on the last page, and names
+    /// its file as the current one only while some of it is on the screen: the
+    /// view is on the same place, but other lines may be below it now.
+    ///
+    /// The last jump to an entry of the contents is forgotten so only when
+    /// files that were replaced put its heading off the screen: through a
+    /// window of another size and a zoom the entry stays, until the reader
+    /// moves.
+    pub(crate) fn leave_unseen(&mut self, layout: &Layout) {
+        if layout.view.waits_for_place() {
+            return;
+        }
+        let shown = layout.view.visible();
+        if let Some(went) = self.went {
+            let on = |line| layout.map.first_on(line);
+            let seen = (shown.clone().filter_map(on)).any(|pos| pos.file == went.file);
+            self.went = seen.then_some(went);
+        }
+        if let Some(reached) = self.bar.reached.filter(|reached| reached.replaced)
+            && let Some(edition) = &self.edition
+        {
+            let entry = edition.contents.entries().get(reached.entry);
+            let start = entry.and_then(|entry| entry.start.as_ref());
+            let line = start.and_then(|start| layout.map.line_of(start));
+            let seen = line.is_some_and(|line| shown.contains(&line));
+            self.bar.reached = seen.then_some(Reached {
+                replaced: false,
+                ..reached
+            });
         }
     }
 

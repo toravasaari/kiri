@@ -1,8 +1,8 @@
 //! A stream's layout kept to have files of it laid out again in place.
 //!
 //! Those are the files whose pictures came or went since the layout was made,
-//! and the PDFs of which other pages are near the view. The laying out is
-//! [`Laid::lay_again`].
+//! those that show another document, and the PDFs of which other pages are near
+//! the view. The laying out is [`Laid::lay_again`].
 
 use std::collections::BTreeSet;
 
@@ -21,8 +21,8 @@ use crate::typeset::stretch::Tables;
 
 /// What a layout kept for this is laid out again by.
 pub(super) struct Again {
-    /// The numbers the keys of the pictures that changed carry, one for each
-    /// document.
+    /// The documents that are others or whose pictures changed, by the number
+    /// the keys of their pictures carry.
     documents: BTreeSet<usize>,
     /// What the long tables were measured to ask for when it was made.
     tables: Option<Tables>,
@@ -36,6 +36,11 @@ impl Again {
             tables: inputs.tables.clone(),
         }
     }
+
+    /// Has the files of the documents numbered `documents` laid out again.
+    pub(super) fn extend(&mut self, documents: &BTreeSet<usize>) {
+        self.documents.extend(documents);
+    }
 }
 
 impl Layouts {
@@ -45,7 +50,7 @@ impl Layouts {
         let documents: BTreeSet<usize> = keys.into_iter().map(ImageKey::document).collect();
         for kept in self.kept.values_mut() {
             if let Keeps::Files(again) = &mut kept.keeps {
-                again.documents.extend(&documents);
+                again.extend(&documents);
             }
         }
     }

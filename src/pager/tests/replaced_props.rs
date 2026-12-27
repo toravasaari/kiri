@@ -1,0 +1,603 @@
+//! The rule of files that get other documents, as a property: whatever the
+//! reader did and whichever files are replaced, in any order and however far
+//! the layout had come, what is at the top of the view stays there, but for a
+//! place in what a replaced file showed, which becomes the file's first block.
+//! The places to go back to, the match of the search and a jump that waits
+//! keep the same rule. The file that the status line names, from which `:n` and
+//! `:p` go on, is one that the screen shows. Between the replaced files the reader scrolls, jumps,
+//! searches, zooms, changes the mode and the window's size, and opens a view
+//! and comes back.
+//!
+//! The documents come as those of PDFs that open late do: they wait while keys
+//! are pressed and while a view is open over the stream, and are taken in
+//! together at the first read that gives no key.
+//!
+//! A replaced file changes no line of the others, so the top is held to its
+//! row. What is kept over other widths is held to the line that shows the
+//! place. [`Reader`] keeps the places as the rule has them.
+
+use proptest::prelude::*;
+
+use super::animations::FOCUS_IN;
+use super::reading::reading;
+use super::replaced::{WINDOW, named, note, pages, replaced, text};
+use super::*;
+use crate::session::arrivals::GAP;
+use crate::session::step::harness::Harness;
+use crate::session::view::{Motion, Need};
+use crate::testing::props_config;
+use crate::typeset::model::Block;
+use crate::typeset::parse::{csv, file as text_file, parse};
+use crate::typeset::position::Pos;
+use crate::typeset::source_rows::Separator;
+
+/// What a file shows.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Kind {
+    Note,
+    Pages(usize),
+    /// Why a file cannot be shown.
+    Error,
+    Text(usize),
+    Code(usize),
+    Table(usize),
+    /// Blocks inside blocks, the first block among them.
+    Nested,
+    /// A link to a file that opens in a view of its own.
+    Linked,
+}
+
+impl Kind {
+    pub(super) fn document(self) -> Document {
+        match self {
+            Kind::Note => note(),
+            Kind::Pages(count) => pages(count),
+            Kind::Error => Document::new(vec![Block::Error("it cannot be opened".into())]),
+            Kind::Text(count) => text("m", count),
+            Kind::Code(lines) => {
+                let code: String = (0..lines).map(|n| format!("let x{n} = {n};\n")).collect();
+                text_file(&code, Some("rust"))
+            }
+            Kind::Table(rows) => {
+                let rows: String = (0..rows).map(|n| format!("{n},name {n}\n")).collect();
+                csv::parse(&format!("id,name\n{rows}"), Separator::Comma).expect("a CSV")
+            }
+            Kind::Linked => parse(&format!(
+                "[other](other.md)\n\n{}",
+                "Below the link.\n\n".repeat(20)
+            )),
+            Kind::Nested => {
+                parse("> A quote\n>\n> - one\n> - two\n>\n> ends\n\n## A heading\n\nText.\n")
+            }
+        }
+    }
+}
+
+pub(super) fn kind() -> impl Strategy<Value = Kind> {
+    prop_oneof![
+        3 => Just(Kind::Note),
+        3 => (1..6usize).prop_map(Kind::Pages),
+        1 => Just(Kind::Error),
+        2 => (1..12usize).prop_map(Kind::Text),
+        // Longer than what reading mode lays out at first.
+        2 => (300..500usize).prop_map(Kind::Text),
+        1 => Just(Kind::Linked),
+        1 => (1..150usize).prop_map(Kind::Code),
+        1 => (1..40usize).prop_map(Kind::Table),
+        1 => Just(Kind::Nested),
+    ]
+}
+
+/// What happens between two looks at the view.
+#[derive(Clone, Debug)]
+enum Event {
+    /// So many times one of the keys of [`KEYS`].
+    Keys(usize, usize),
+    /// A search for the word of paragraph so many of a text.
+    Search(usize),
+    /// The window is of another size.
+    Resize(u16, u16),
+    /// The link of the file is followed, and the view it opens is scrolled and
+    /// left again. Meanwhile documents come for files, each a share of the
+    /// files there are.
+    Visit(Vec<(prop::sample::Index, Kind)>),
+    /// The reader waits until the view is where it goes.
+    Wait,
+    /// Backspace.
+    Back,
+    /// Documents come for files, each a share of the files there are, and wait
+    /// for the reader to press nothing.
+    Came(Vec<(prop::sample::Index, Kind)>),
+    /// The same, and the reader presses nothing.
+    Replaced(Vec<(prop::sample::Index, Kind)>),
+    /// The last file becomes a note and the one above it a text of so many
+    /// paragraphs, which the layout stops at the end of. The reader leaves the
+    /// end for the start, and the window becomes of another size. So many idle
+    /// turns later the last file gets another document, and others above, with
+    /// the reader on the way back to the end or going there right after.
+    FromEnd {
+        above: usize,
+        size: (u16, u16),
+        idle: usize,
+        back: bool,
+        last: Kind,
+        files: Vec<(prop::sample::Index, Kind)>,
+    },
+}
+
+/// Keys that move the view, jump, go on in the search, zoom and turn reading
+/// mode on and off.
+const KEYS: [&[u8]; 14] = [
+    b"j", b"k", b" ", b"b", b"G", b"g", b":n", b":p", b":1\r", b"n", b"N", b"z", b"Z", b"M",
+];
+
+fn event() -> impl Strategy<Value = Event> {
+    let files = || proptest::collection::vec((any::<prop::sample::Index>(), kind()), 1..3);
+    let size = || (30..90u16, 6..20u16);
+    let idle = prop_oneof![3 => Just(0), 1 => 1..3usize];
+    prop_oneof![
+        6 => (0..KEYS.len(), 1..4usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (1..500usize).prop_map(Event::Search),
+        1 => size().prop_map(|(columns, rows)| Event::Resize(columns, rows)),
+        1 => proptest::collection::vec((any::<prop::sample::Index>(), kind()), 0..3)
+            .prop_map(Event::Visit),
+        1 => Just(Event::Wait),
+        2 => Just(Event::Back),
+        3 => files().prop_map(Event::Came),
+        5 => files().prop_map(Event::Replaced),
+        3 => (150..400usize, size(), idle, any::<bool>(), kind(), files()).prop_map(
+            |(above, size, idle, back, last, files)| Event::FromEnd {
+                above,
+                size,
+                idle,
+                back,
+                last,
+                files,
+            }
+        ),
+    ]
+}
+
+/// Whether `pos` is on what one of `files` shows, and not on its header.
+fn is_gone(pos: &Pos, files: &[usize]) -> bool {
+    files.contains(&pos.file) && !pos.path.is_empty()
+}
+
+/// Where the reader was or goes to.
+#[derive(Clone, Debug)]
+enum Place {
+    /// The place at the top, and how many lines below its first the top is,
+    /// as within a tall row of a table. Those lines are of the layout it was
+    /// kept in, and another mode or width may count them on to the next row.
+    At(Pos, usize),
+    /// The end of the stream, wherever it is.
+    End,
+}
+
+/// A row of the lines: the place first shown on it or below it, the rows from
+/// the line of that down to it, and whether the place is on the first line of
+/// what its file shows.
+#[derive(Debug)]
+struct Row {
+    place: Pos,
+    rows: isize,
+    first: bool,
+}
+
+/// A reader of a stream, and the places that the pager is to keep for them.
+struct Reader {
+    harness: Harness,
+    /// The places to go back to, the last one last.
+    kept: Vec<Place>,
+    /// What the top of the last page shows in the last whole layout of the
+    /// files as they are.
+    end: Option<Place>,
+    /// The files that came and are not taken in yet.
+    came: Vec<(usize, Kind)>,
+}
+
+impl Reader {
+    fn new(kinds: &[Kind], read: bool) -> Self {
+        let documents = kinds.iter().map(|kind| kind.document()).collect();
+        let harness = Harness::new("", WINDOW)
+            .caps(Capabilities::kitty_with_cells(WINDOW.0))
+            .stream(named(documents))
+            .with_file("other.md", &"Another file.\n\n".repeat(30));
+        let mut harness = match read {
+            true => harness.reading(reading()),
+            false => harness.reading_on_m(reading()),
+        };
+        harness.seen();
+        let mut reader = Self {
+            harness,
+            kept: Vec::new(),
+            end: None,
+            came: Vec::new(),
+        };
+        reader.note_end();
+        reader
+    }
+
+    fn in_stream(&mut self) -> bool {
+        self.harness.state().deck.document().is_none()
+    }
+
+    /// The first place that line `line` or one below it shows, or else the
+    /// last one above.
+    fn place_at(&mut self, line: usize) -> Pos {
+        let laid = self.harness.laid();
+        let mut below = line..laid.len();
+        let place = below
+            .find_map(|line| laid.map().first_on(line))
+            .or_else(|| (0..line).rev().find_map(|line| laid.map().first_on(line)));
+        place.expect("a line that shows something").clone()
+    }
+
+    /// The place of a view whose top is line `top`.
+    fn kept_at(&mut self, top: usize) -> Place {
+        let pos = self.place_at(top);
+        let line = self.harness.laid().map().line_of(&pos).expect("a line");
+        Place::At(pos, top.saturating_sub(line))
+    }
+
+    /// The top of the last page.
+    fn last_top(&mut self) -> usize {
+        let mut view = self.harness.view().clone();
+        view.scroll(Motion::End);
+        view.top()
+    }
+
+    fn note_end(&mut self) {
+        if self.in_stream() && self.harness.laid().is_whole() {
+            let top = self.last_top();
+            self.end = Some(self.kept_at(top));
+        }
+    }
+
+    /// Where the reader is, or where the view goes while it waits.
+    fn aim(&mut self) -> Place {
+        let top = self.harness.view().top();
+        match self.harness.view().need().cloned() {
+            Some(Need::End | Need::KeptEnd) => Place::End,
+            Some(Need::Place { pos, lines }) => Place::At(pos, lines.max(0) as usize),
+            Some(Need::Reveal(range, _)) => Place::At(range.start, 0),
+            Some(Need::Line(_)) | None => {
+                let whole = self.harness.laid().is_whole();
+                match top > 0 && whole && top == self.last_top() {
+                    true => Place::End,
+                    false => self.kept_at(top),
+                }
+            }
+        }
+    }
+
+    /// Presses `keys`, and keeps the place they leave when they jump.
+    fn press(&mut self, keys: &[u8]) {
+        let (aim, before) = (self.aim(), self.harness.state().history.len());
+        self.harness.keys(keys);
+        if self.harness.state().history.len() > before {
+            self.kept.push(aim);
+        }
+        self.note_end();
+    }
+
+    /// Holds the view, once it waits for nothing, against `place`: the line
+    /// that shows it is at the top, or the view is on the last page above it.
+    fn is_at(&mut self, place: &Place) -> Result<(), TestCaseError> {
+        self.harness.waited_out();
+        let (top, last) = (self.harness.view().top(), self.last_top());
+        let whole = self.harness.laid().is_whole();
+        let Place::At(pos, below) = place else {
+            prop_assert!(whole && top == last, "at {top}, not at the end, {last}");
+            return Ok(());
+        };
+        let shown = self.place_at(top);
+        let map = self.harness.laid().map();
+        let (line, at) = (map.line_of(pos), map.line_of(&shown));
+        let short = whole && top == last && line.is_none_or(|line| line >= top);
+        prop_assert!(
+            line == at || short || line.is_some_and(|line| (line..=line + below).contains(&top)),
+            "at {shown:?} on line {top}, not {pos:?}, line {line:?}"
+        );
+        Ok(())
+    }
+
+    /// The range of the current match.
+    fn current(&mut self) -> Option<Range<Pos>> {
+        let search = self.harness.state().document().search.as_ref()?;
+        Some(search.current()?.range)
+    }
+
+    /// `files` with each file a share of the files there are.
+    fn shares(&mut self, files: &[(prop::sample::Index, Kind)]) -> Vec<(usize, Kind)> {
+        let count = self.files();
+        let files = files.iter().map(|(file, kind)| (file.index(count), *kind));
+        files.collect()
+    }
+
+    /// How many files the stream has.
+    fn files(&mut self) -> usize {
+        let edition = self.harness.state().document().edition.as_ref();
+        edition.expect("an edition").versions().len()
+    }
+
+    /// Documents come for `files`.
+    fn came(&mut self, files: &[(usize, Kind)]) {
+        let documents = (files.iter()).map(|(file, kind)| replaced(*file, kind.document()));
+        self.harness.came(documents.collect());
+        self.came.extend(files);
+    }
+
+    /// Files get other documents: `files`, and those that came before.
+    fn replace(&mut self, files: &[(usize, Kind)]) -> Result<(), TestCaseError> {
+        self.came(files);
+        self.take_in()
+    }
+
+    /// The reader presses nothing, long after the files before were taken in,
+    /// and those that came since are: what stays is held against the rule.
+    fn take_in(&mut self) -> Result<(), TestCaseError> {
+        let files = std::mem::take(&mut self.came);
+        if files.is_empty() {
+            return Ok(());
+        }
+        let numbers: Vec<_> = files.iter().map(|(file, _)| *file).collect();
+        let after = |place: &Place| match place {
+            Place::At(pos, _) if is_gone(pos, &numbers) => Place::At(Pos::block(pos.file, &[0]), 0),
+            place => place.clone(),
+        };
+        let gone =
+            |range: &Range<Pos>| is_gone(&range.start, &numbers) || is_gone(&range.end, &numbers);
+        let old_end = self.end.take().map_or(Place::End, |end| after(&end));
+        for place in &mut self.kept {
+            *place = match place {
+                Place::End => old_end.clone(),
+                Place::At(..) => after(place),
+            };
+        }
+        let (row, need) = (self.row(), self.harness.view().need().cloned());
+        let current = self.current().filter(|range| !gone(range));
+        // A search that found nothing is at the first match that comes.
+        let search = self.harness.state().document().search.as_ref();
+        let found = search.is_some_and(|search| !search.matches().is_empty());
+        self.harness.pass(GAP).idle();
+        prop_assert_eq!(self.harness.arrivals_left(), None, "all are taken in");
+        if found {
+            prop_assert_eq!(self.current(), current);
+        }
+        match need {
+            Some(Need::End) => self.is_at(&Place::End)?,
+            Some(Need::KeptEnd) => self.is_at(&old_end)?,
+            Some(Need::Place { pos, lines }) => {
+                self.is_at(&after(&Place::At(pos, lines.max(0) as usize)))?;
+            }
+            Some(Need::Reveal(range, _)) if !gone(&range) => {
+                self.harness.waited_out();
+                let line = self.harness.laid().map().line_of(&range.start);
+                let shown = self.harness.view().visible();
+                prop_assert!(
+                    line.is_some_and(|line| shown.contains(&line)),
+                    "the match on line {line:?} is not in {shown:?}"
+                );
+            }
+            _ if is_gone(&row.place, &numbers) => self.stays(&Row {
+                place: Pos::block(row.place.file, &[0]),
+                // The blank row above the first block is still there.
+                rows: if row.first { row.rows.min(0) } else { 0 },
+                ..row
+            })?,
+            _ => self.stays(&row)?,
+        }
+        self.note_end();
+        Ok(())
+    }
+
+    /// The row at the top of the view.
+    fn row(&mut self) -> Row {
+        let top = self.harness.view().top();
+        let place = self.place_at(top);
+        let map = self.harness.laid().map();
+        let line = map.line_of(&place).expect("a line");
+        let first = map.line_of(&Pos::block(place.file, &[0])) == Some(line);
+        let view = self.harness.view();
+        let rows = view.rows_in(0..top) as isize - view.rows_in(0..line) as isize;
+        Row { place, rows, first }
+    }
+
+    /// Holds the top against `wanted`, which it is short of only when the
+    /// lines below that row are too few.
+    fn stays(&mut self, wanted: &Row) -> Result<(), TestCaseError> {
+        let line = self.harness.laid().map().line_of(&wanted.place);
+        let last = self.last_top();
+        let whole = self.harness.laid().is_whole();
+        let view = self.harness.view();
+        let above = line.map(|line| view.rows_in(0..line) as isize + wanted.rows);
+        let top = view.rows_in(0..view.top()) as isize;
+        let short = whole && last == view.top() && above.is_none_or(|above| top < above);
+        prop_assert!(
+            above == Some(top) || short,
+            "at {:?}, not {wanted:?}",
+            self.row()
+        );
+        Ok(())
+    }
+
+    /// Holds the view that a Backspace brought back against the last place
+    /// kept. The files that came meanwhile are taken in after that, or while
+    /// the view still waits for the place, which then goes with its file.
+    fn is_back(&mut self) -> Result<(), TestCaseError> {
+        if self.harness.view().need().is_some() {
+            self.take_in()?;
+        }
+        let place = self.kept.pop().expect("a place to go back to");
+        self.is_at(&place)?;
+        self.take_in()?;
+        self.note_end();
+        Ok(())
+    }
+
+    /// Holds the file that the status line names, once the view waits for
+    /// nothing: it has a line on the screen, or the line at the top is in it.
+    fn names_what_is_shown(&mut self) -> Result<(), TestCaseError> {
+        let went = self.harness.state().document().went;
+        let Some(went) = went.filter(|_| self.harness.view().need().is_none()) else {
+            return Ok(());
+        };
+        let view = self.harness.view();
+        let (top, shown) = (view.top(), view.visible());
+        let map = self.harness.laid().map();
+        let above = (0..=top).rev().find_map(|line| map.first_on(line));
+        let mut files = shown.filter_map(|line| map.first_on(line)).chain(above);
+        prop_assert!(
+            files.any(|pos| pos.file == went.file),
+            "the status line names file {}, which is not shown, at {top}",
+            went.file
+        );
+        Ok(())
+    }
+
+    fn does(&mut self, event: &Event) -> Result<(), TestCaseError> {
+        match event {
+            Event::Keys(key, times) => {
+                for _ in 0..*times {
+                    self.press(KEYS[*key]);
+                }
+            }
+            Event::Search(word) => self.press(format!("/m{word}z\r").as_bytes()),
+            Event::Resize(columns, rows) => {
+                self.harness.resize(*columns, *rows);
+                // An empty read may do idle work before it takes the size.
+                self.press(FOCUS_IN);
+                prop_assert_eq!(self.harness.view().rows(), usize::from(*rows) - 1);
+            }
+            Event::Visit(files) => {
+                self.press(b"\t");
+                self.press(b"\r");
+                if !self.in_stream() {
+                    let files = self.shares(files);
+                    self.came(&files);
+                    self.harness.keys(b"jj").pass(GAP).idle().idle();
+                    prop_assert_eq!(self.harness.arrivals_left(), None, "they wait");
+                    self.harness.keys(b"\x7f");
+                    prop_assert!(self.in_stream(), "Backspace leaves the view");
+                    let waits = self.harness.arrivals_left().is_some();
+                    prop_assert_eq!(waits, !self.came.is_empty(), "none is lost");
+                    self.is_back()?;
+                }
+            }
+            Event::Wait => {
+                self.take_in()?;
+                self.harness.waited_out();
+                self.note_end();
+            }
+            Event::Back => {
+                if !self.kept.is_empty() {
+                    self.harness.keys(b"\x7f");
+                    self.is_back()?;
+                }
+            }
+            Event::Came(files) => {
+                let files = self.shares(files);
+                self.came(&files);
+            }
+            Event::Replaced(files) => {
+                let files = self.shares(files);
+                self.replace(&files)?;
+            }
+            Event::FromEnd {
+                above,
+                size: (columns, rows),
+                idle,
+                back,
+                last,
+                files,
+            } => {
+                let count = self.files();
+                let mut short = vec![(count - 1, Kind::Note)];
+                short.extend((count > 1).then(|| (count - 2, Kind::Text(*above))));
+                self.replace(&short)?;
+                self.press(b"G");
+                self.does(&Event::Wait)?;
+                self.press(b":1\r");
+                self.does(&Event::Resize(*columns, *rows))?;
+                for _ in 0..*idle {
+                    self.press(b"");
+                }
+                if *back && self.kept.pop().is_some() {
+                    self.harness.keys(b"\x7f");
+                    self.note_end();
+                }
+                let mut files = self.shares(files);
+                files.retain(|(file, _)| file + 2 < count);
+                files.push((count - 1, *last));
+                self.replace(&files)?;
+                if !*back {
+                    self.does(&Event::Back)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    #[test]
+    fn the_readers_places_stay_whichever_files_are_replaced(
+        kinds in proptest::collection::vec(kind(), 1..5),
+        events in proptest::collection::vec(event(), 1..14),
+        read in prop::bool::weighted(0.75),
+    ) {
+        let mut reader = Reader::new(&kinds, read);
+        for (at, event) in events.iter().enumerate() {
+            let held = reader.does(event).and_then(|()| reader.names_what_is_shown());
+            prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
+        }
+        // Every place that is left to go back to.
+        while !reader.kept.is_empty() {
+            reader.does(&Event::Back)?;
+        }
+    }
+}
+
+/// What a file of a short stream shows: a few lines, or pages.
+fn short_kind() -> impl Strategy<Value = Kind> {
+    prop_oneof![
+        3 => Just(Kind::Note),
+        2 => (1..4usize).prop_map(Kind::Pages),
+        1 => Just(Kind::Error),
+        1 => (1..4usize).prop_map(Kind::Text),
+    ]
+}
+
+/// Moves between the files of a short stream, with documents that come.
+fn short_event() -> impl Strategy<Value = Event> {
+    let files = || proptest::collection::vec((any::<prop::sample::Index>(), short_kind()), 1..3);
+    let moves = KEYS.iter().position(|key| *key == b":n").expect("a key");
+    prop_oneof![
+        5 => (moves..moves + 2, 1..3usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (0..KEYS.len(), 1..2usize).prop_map(|(key, times)| Event::Keys(key, times)),
+        1 => (30..90u16, 6..20u16).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
+        1 => Just(Event::Back),
+        2 => files().prop_map(Event::Came),
+        4 => files().prop_map(Event::Replaced),
+    ]
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    #[test]
+    fn a_short_stream_names_a_file_that_is_shown(
+        kinds in proptest::collection::vec(short_kind(), 2..5),
+        events in proptest::collection::vec(short_event(), 2..12),
+        read in any::<bool>(),
+    ) {
+        let mut reader = Reader::new(&kinds, read);
+        for (at, event) in events.iter().enumerate() {
+            let held = reader.does(event).and_then(|()| reader.names_what_is_shown());
+            prop_assert!(held.is_ok(), "event {at}: {}", held.unwrap_err());
+        }
+    }
+}

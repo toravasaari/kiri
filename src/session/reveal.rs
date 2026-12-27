@@ -86,14 +86,18 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
 /// there by this function. A line that a motion waited for is of the layout
 /// it was asked in, and nothing is done for it.
 pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
-    if *need == Need::End {
+    if matches!(need, Need::End | Need::KeptEnd) {
         view.go_to(usize::MAX);
         view.settled();
         return;
     }
-    let Some(line) = need.place().and_then(|place| at.map.line_of(place)) else {
+    let Some((pos, lines)) = need.place() else {
         return;
     };
+    let Some(line) = at.map.line_of(pos) else {
+        return;
+    };
+    let line = line.saturating_add_signed(lines);
     let shown = match need {
         Need::Reveal(range, show) => at.shown(range).ok().map(|(_, lines)| (*show, lines)),
         _ => None,

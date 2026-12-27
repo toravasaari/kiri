@@ -45,33 +45,28 @@
 
 use std::io::{self, Write};
 use std::ops::Range;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use self::copies::Copied;
 use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
 use self::ready::Ready;
-use crate::config::ImageMemory;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{SourceFiles, Watcher};
-use crate::present::adapter::{Facts, Sending};
+use crate::present::adapter::Facts;
 use crate::present::encoder::Encoder;
-use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
 use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
-use crate::session::settings::{PagerSettings, SearchCase};
+use crate::session::replaced::Replaced;
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::caps::PaneView;
-use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, cell_size};
 use crate::typeset::inputs::Inputs;
@@ -116,92 +111,6 @@ impl<W: Write> Terminal for Screen<W> {
 
     fn moved(&mut self) -> bool {
         Screen::moved(self)
-    }
-}
-
-/// What the pager is told besides the document.
-pub struct Options<'a> {
-    /// The columns the document is laid out in, when the window's are not
-    /// to decide.
-    pub width: Option<u16>,
-    /// What the reader's settings ask of the pager's state.
-    pub pager: PagerSettings,
-    /// The files behind the session's sources, which the pager reads again
-    /// and looks at; `None` when no source has one.
-    pub files: Option<&'a mut dyn SourceFiles>,
-    /// The warnings about the document as first read, which the pager
-    /// tells as it does those of a reload.
-    pub warnings: Vec<crate::typeset::diagnostic::Diagnostic>,
-    /// The reading mode that `M` turns on, when the document is shown
-    /// without it; `M` turns reading mode off when it is on.
-    pub reading: Option<Reading>,
-    /// What the images of the content shown are, which the pager loads in
-    /// the background: nothing is wanted without it.
-    pub planner: Option<Planner<'a>>,
-    /// The most bytes of images the terminal may hold, as the encoder's
-    /// budget counts them, from the reader's `image_memory` setting.
-    pub image_memory: usize,
-    /// The most bytes of decoded pictures kiri keeps: past it the pager lets
-    /// go of those far from the view and reads them again when they come
-    /// near.
-    pub image_budget: usize,
-    /// What the pager's encoder sends by: the sending half of the profile
-    /// that goes with the capabilities in the inputs.
-    pub sending: Sending,
-    /// Resolves the settings again; `None` when the settings are not
-    /// watched.
-    pub settings: Option<SettingsCheck<'a>>,
-    /// Asks tmux for the place of the pane again (`Effect::AskPlace`); `None`
-    /// when there is nothing to ask. The answer is `None` when tmux does not
-    /// tell, and the place known stays.
-    pub place: Option<PaneAsk<'a>>,
-    /// The warnings of the fonts that the pages of the PDFs shown lack,
-    /// which leaves their text out; `None` when no PDF is.
-    pub missing_fonts: Option<MissingFonts<'a>>,
-}
-
-/// What asks for the place of kiri's pane again: `term::tmux::place`, which
-/// the frontend gives the environment.
-pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
-
-/// What asks the PDFs' workers for the warnings of fonts their pages lack,
-/// without waiting for the page at work.
-pub type MissingFonts<'a> = Box<dyn Fn() -> Vec<Diagnostic> + 'a>;
-
-/// What a planner plans for: the content of a view, the number the keys
-/// of its first document's images carry, and the file each document was
-/// read from.
-pub struct Planned<'a> {
-    pub content: Content<'a>,
-    pub first: usize,
-    pub paths: Vec<Option<&'a Path>>,
-}
-
-/// The jobs of the images `planned` wants, shown on a terminal with the
-/// caps given, with reading mode on or not, in the order of the documents.
-/// The pager asks for them again when the document is read again, when
-/// reading mode turns on or off and when the cells change, and loads
-/// those it does not hold, the ones nearest the view first.
-pub type Planner<'a> = Box<dyn FnMut(Planned<'_>, &Capabilities, bool, PageRoom) -> Vec<Job> + 'a>;
-
-impl Options<'_> {
-    /// A window's width to decide the layout, searches that treat case as
-    /// `case` says, and no files to read again.
-    pub fn new(case: SearchCase) -> Self {
-        Options {
-            width: None,
-            pager: PagerSettings::new(case),
-            files: None,
-            warnings: Vec::new(),
-            reading: None,
-            planner: None,
-            image_memory: ImageMemory::<false>(DEFAULT_IMAGE_MEMORY_MB).bytes(),
-            image_budget: ImageMemory::<true>(DEFAULT_IMAGE_BUDGET_MB).bytes(),
-            sending: Sending::default(),
-            settings: None,
-            place: None,
-            missing_fonts: None,
-        }
     }
 }
 
@@ -535,6 +444,9 @@ struct Origin<'r, 'l> {
     /// The loads that came, which go into the images as the next layout
     /// starts, as the images are in use until then.
     arrived: Vec<Arrived>,
+    /// The files of the stream that show other documents as the next layout
+    /// starts, which the step was given with `Msg::Replaced`.
+    replaced: Vec<Replaced>,
     /// The size the window was found to be of, when it changed.
     window: Option<Option<WindowSize>>,
     /// When each watch of the session was last looked at.
@@ -806,11 +718,13 @@ fn show(
                 }
                 return Ok(Ended::Measured);
             }
-            // Before a wait for keys, the layout does what it has left to
-            // do, a piece at a time, as long as no key waits.
+            // Before a wait for keys, the files that came are taken in, and
+            // the layout does what it has left to do, a piece at a time, as
+            // long as no key waits.
             let top = pager.layout.view.top();
-            match idle::before_wait(&effect, laid, (top, rows), terminal)? {
+            match idle::before_wait(&effect, laid, (top, rows), pager.state, terminal)? {
                 Before::Carry => {}
+                Before::Files(files) => return Ok(idle::taken_in(files, pager, source)),
                 Before::Idle => return Ok(Ended::Idle),
                 Before::Keys(msg) => {
                     next = Some(msg);
@@ -917,9 +831,11 @@ mod copies;
 pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
+mod options;
 pub(crate) mod ready;
 mod reread;
 #[cfg(test)]
 mod tests;
 mod watching;
+pub use options::{MissingFonts, Options, PaneAsk, Planned, Planner};
 pub use watching::SettingsCheck;

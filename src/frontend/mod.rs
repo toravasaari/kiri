@@ -130,6 +130,14 @@ pub trait Platform {
     fn worker(&self, source: Source, limits: Limits, seat: Seat) -> io::Result<Share> {
         Share::start(source, limits, seat)
     }
+    /// How long a look at the open of the PDF that is the file numbered `file`
+    /// may wait for it, of the time `most` that is left; `None` when it has not
+    /// come. The simulated frontend, whose clock is not its workers', says when
+    /// each comes.
+    fn open_wait(&self, file: usize, most: std::time::Duration) -> Option<std::time::Duration> {
+        let _ = file;
+        Some(most)
+    }
     /// What a wait for loads waits with: with `keys`, for Space and Enter
     /// too, `None` without a terminal to read them from.
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {

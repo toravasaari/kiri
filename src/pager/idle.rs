@@ -11,12 +11,18 @@
 //! no key waits (`Before`). The loop then does a piece of the work with
 //! `extend::went_on`, and `turn_after` says
 //! how the layout is shown again (`Again`).
+//!
+//! The documents that came late for files of the stream are taken in at the
+//! same place, before a piece of the layout's work, when they are due and no
+//! key waits (`src/session/arrivals.rs`): they end the layout.
 
 use std::io;
 use std::time::{Duration, Instant};
 
-use super::{Terminal, extend};
-use crate::session::step::{Effect, Msg};
+use super::{Ended, Origin, Terminal, extend};
+use crate::session::replaced::Replaced;
+use crate::session::state::State;
+use crate::session::step::{Effect, Msg, Pager, step};
 use crate::typeset::laid::Laid;
 
 /// How a layout is shown again after its lines were laid out or a piece of
@@ -41,6 +47,9 @@ pub(super) enum Before {
     /// No key waits and the layout has work left: the layout ends, and the
     /// loop does a piece of the work once it is shown again.
     Idle,
+    /// No key waits and documents came for these files of the stream: the
+    /// layout ends, for the next one to show them ([`taken_in`]).
+    Files(Vec<Replaced>),
     /// A key waits: it is the next message, and the effect is not carried
     /// out.
     Keys(Msg),
@@ -54,23 +63,41 @@ pub(crate) fn pending(laid: &Laid, (top, rows): (usize, usize)) -> bool {
     !laid.is_whole() || laid.pending(extend::near(top, rows), extend::COLOUR_BUDGET)
 }
 
-/// Before the wait for keys that `effect` asks for, the layout does what it
-/// has left to do, a piece at a time, as long as no key waits. `laid` is the
-/// layout of the view whose top line is `top`, in a window of `rows` rows.
+/// Before the wait for keys that `effect` asks for, the files that came for
+/// the stream of `state` are taken in, and the layout does what it has left to
+/// do, a piece at a time, as long as no key waits. `laid` is the layout of the
+/// view whose top line is `top`, in a window of `rows` rows.
 pub(super) fn before_wait(
     effect: &Effect,
     laid: &Laid,
     (top, rows): (usize, usize),
+    state: &mut State,
     terminal: &mut impl Terminal,
 ) -> io::Result<Before> {
-    if !(matches!(effect, Effect::Read) && pending(laid, (top, rows))) {
+    if !matches!(effect, Effect::Read) {
+        return Ok(Before::Carry);
+    }
+    let now = terminal.now();
+    state.arrivals.shown(now);
+    let came = state.arrivals_left(now) == Some(Duration::ZERO);
+    if !came && !pending(laid, (top, rows)) {
         return Ok(Before::Carry);
     }
     let bytes = terminal.read(Duration::ZERO)?;
-    if bytes.is_empty() {
-        return Ok(Before::Idle);
+    if !bytes.is_empty() {
+        return Ok(Before::Keys(Msg::Input(bytes, terminal.now())));
     }
-    Ok(Before::Keys(Msg::Input(bytes, terminal.now())))
+    Ok(match came {
+        true => Before::Files(state.take_arrivals(now)),
+        false => Before::Idle,
+    })
+}
+
+/// The layout of `pager` ends for `files`, which `source` has the next one
+/// show.
+pub(super) fn taken_in(files: Vec<Replaced>, pager: &mut Pager, source: &mut Origin) -> Ended {
+    source.replaced.clone_from(&files);
+    Ended::Effects(step(pager, Msg::Replaced(files)))
 }
 
 /// How a layout is shown again at `now`, after its lines `changed` or did

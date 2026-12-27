@@ -226,7 +226,13 @@ fn holds(case: &Case) {
             let file = file.index(files.len());
             let blocks = files[file].document.blocks.len();
             let block = if blocks == 0 { 0 } else { block.index(blocks) };
-            (None, Some(Need::Place(Pos::block(file, &[block]))))
+            (
+                None,
+                Some(Need::Place {
+                    pos: Pos::block(file, &[block]),
+                    lines: 0,
+                }),
+            )
         }
     };
     let at = (anchor.as_ref(), need.as_ref());
@@ -234,8 +240,8 @@ fn holds(case: &Case) {
     let (near, mut view) = laid(&files, &inputs, case.rows);
     match (anchor, need) {
         (Some(anchor), _) => view.restore(&anchor, near.map(), false),
-        (None, Some(Need::Place(pos))) => {
-            view.restore(&Anchor::At { pos, lines: 0 }, near.map(), false);
+        (None, Some(Need::Place { pos, lines })) => {
+            view.restore(&Anchor::At { pos, lines }, near.map(), false);
         }
         _ => unreachable!("an anchor or a place"),
     }

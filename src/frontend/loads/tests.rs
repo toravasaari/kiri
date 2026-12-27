@@ -304,7 +304,6 @@ fn doc_pdf() -> crate::session::sources::Reread {
 fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Vec<bool>) {
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
-    use crate::load::worker::workers::PdfWorkers;
 
     Sim::new(40, 10)
         .file("doc.pdf", "%PDF-1.4")
@@ -317,7 +316,7 @@ fn reread_noting(source: crate::load::worker::protocol::Source) -> (Reloaded, Ve
                 asked: std::rc::Rc::clone(&asked),
             };
             let mut loads = Loads::with(Box::new(runner));
-            files.pdf = PdfWorkers::one(1, share);
+            files.pdfs.draws(1, share);
             let mut images = crate::images::Images::new();
             let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
             let asked = asked.borrow().clone();
@@ -354,7 +353,7 @@ fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
         let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
         let rules = Rules::of(Limits { cpu: 1, heap: 1 });
         let share = Share::fake(source, "true", rules).expect("a handle");
-        files.pdf = crate::load::worker::workers::PdfWorkers::one(1, share);
+        files.pdfs.draws(1, share);
         // Nothing runs, so the slice stays under way.
         let mut loads = Loads::with(Box::new(Expecting::default()));
         let mut images = crate::images::Images::new();
@@ -374,7 +373,6 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
     use crate::load::jobs::{Answer, Loaded};
     use crate::load::worker::handle::Rules;
     use crate::load::worker::limits::Limits;
-    use crate::load::worker::workers::PdfWorkers;
 
     let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
     sim.with_files(|files, caps| {
@@ -383,9 +381,8 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
             let rules = Rules::of(Limits { cpu: 1, heap: 1 });
             Share::fake(source, "true", rules).expect("a handle")
         };
-        files.pdf = [(0, worker()), (1, worker())]
-            .into_iter()
-            .collect::<PdfWorkers>();
+        files.pdfs.draws(0, worker());
+        files.pdfs.draws(1, worker());
         let runner = Expecting::default();
         let mut loads = Loads::with(Box::new(runner.clone()));
         let mut images = crate::images::Images::new();
@@ -408,4 +405,28 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
         let (_, reloaded) = files.answered(&job(1), None, &mut images, &mut loads, caps);
         assert!(matches!(&reloaded, Reloaded::Failed(why) if why == "the newer"));
     });
+}
+
+/// Run on its own by [`a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released`].
+#[test]
+#[ignore = "run in a process of its own"]
+fn sighup_between_two_catches() {
+    let mut guard = Guard::default();
+    guard.catch(crate::term::Interrupt::catch());
+    guard.hold(true);
+    // Nothing came: held, the signals stay caught.
+    assert_eq!(guard.release(), None);
+    signal_hook::low_level::raise(signal_hook::consts::SIGHUP).unwrap();
+    // A wait for loads catches them for itself.
+    guard.catch(crate::term::Interrupt::catch());
+    assert_eq!(guard.signal(), Some(1));
+    assert_eq!(guard.release(), Some(1));
+}
+
+#[test]
+fn a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released() {
+    crate::testing::passes_alone(
+        &std::env::current_exe().unwrap(),
+        "frontend::loads::tests::sighup_between_two_catches",
+    );
 }

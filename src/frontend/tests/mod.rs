@@ -23,6 +23,7 @@ mod paging_markdown;
 mod pdf;
 mod pdf_files;
 mod pdf_fonts;
+mod pdf_late;
 mod pdf_open;
 mod pdf_outline;
 mod pdf_print;

@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ab760dabcb30e47199a6606fd99bd22cc8f80289b90808db7e8e26aa61e22c7c # shrinks to files = [5, 5, 5, 5, 13, 89, 5, 5], up = 1, meanwhile = Meanwhile { way: Bar, size: (95, 6), idle: 0, again: true }
+cc cb0213b2c5aefeb8d1921983f361872ec560b5a8e51c4f458d744de34497fd70 # shrinks to files = [5, 5, 5, 9, 12, 88, 5, 5], up = 1, meanwhile = Meanwhile { way: Bar, size: (95, 17), idle: 1, again: true }
+cc 02f71d210fb117fda9647960e8fac6933b1088dfcdef6feb65900a63e19cb383 # shrinks to files = [63, 66, 40], up = 1, meanwhile = Meanwhile { way: History, size: (95, 14), idle: 0, again: false }

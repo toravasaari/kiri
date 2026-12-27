@@ -16,6 +16,11 @@ impl PdfWorkers {
         [(document, worker)].into_iter().collect()
     }
 
+    /// The document numbered `document` is a PDF whose pages `worker` draws.
+    pub(crate) fn insert(&mut self, document: usize, worker: Share) {
+        self.0.insert(document, worker);
+    }
+
     /// The worker of the document numbered `document`, if it is a PDF.
     pub(crate) fn get(&self, document: usize) -> Option<&Share> {
         self.0.get(&document)

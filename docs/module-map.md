@@ -334,6 +334,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 |---|---|
 | [`animation.rs`](../src/session/animation.rs) | When which frame of an animated image shows: the state of each animation of the document, as the pager decides it, on the clock it is given. Tests: `tests.rs`. |
 | [`areas.rs`](../src/session/areas.rs) | The map of the window's areas: the one place that drawing and the mouse both ask which part of the window is what, and the order a key goes in. Tests: `tests.rs`. |
+| [`arrivals.rs`](../src/session/arrivals.rs) | Documents that come for files of the stream while the pager shows it, as the pages of a PDF that had not opened when the pager did: when they are taken in. Tests: `tests.rs`. |
 | [`bands.rs`](../src/session/bands.rs) | Reading mode's bands in the pager: the code blocks and tables that scroll sideways. Tests: `tests.rs`. |
 | [`changes.rs`](../src/session/changes.rs) | Where a reload changed the document, as ranges of the new version, and which of the changes auto-follow moves the view to. |
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |
@@ -358,6 +359,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt and the number after a colon: the term as the reader types it on the status line. |
+| [`replaced.rs`](../src/session/replaced.rs) | Files of a stream that get other documents while the reader looks at it, as a PDF that opened late gets its pages in the place of the note that stood for it. Tests: `tests.rs`. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
@@ -447,6 +449,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 
 | File | What it does |
 |---|---|
+| [`late.rs`](../src/frontend/pdf/late.rs) | The PDFs of a run in the pager: the workers of those that have opened, and the opens that the pager does not wait for. |
 | [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
 
 ### [`src/images/`](../src/images/mod.rs)
@@ -514,6 +517,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
+| [`options.rs`](../src/pager/options.rs) | What the pager is told besides the document: its options, and the types of what it asks the frontend for, such as the jobs of the images. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
@@ -523,6 +527,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | File | What it does |
 |---|---|
 | [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place. Tests: `tests.rs`. |
+| [`replace.rs`](../src/pager/layouts/replace.rs) | Files of the stream that get other documents between two rounds: what the loop shows, their versions and the layout kept are brought to them. Tests: `tests.rs`. |
 
 ### [`src/term/`](../src/term/mod.rs)
 

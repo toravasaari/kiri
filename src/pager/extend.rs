@@ -150,22 +150,22 @@ pub(super) fn went_on(
     ready::to_window(laid, before..laid.len(), &inputs.caps, rows);
     let caps = &inputs.caps;
     let heights = (laid.lines()[before..].iter()).map(|line| usize::from(output::rows(line, caps)));
-    let waited_for = view.need().filter(|need| need.place().is_some()).cloned();
+    let need = view.need().cloned();
     view.stop_at(pages::last_stop(content, inputs, laid.map(), rows));
     view.grown(heights, laid.is_whole());
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.
-    if let Some(need) = &waited_for {
+    if let Some((need, place)) = need.as_ref().and_then(|need| Some((need, need.place()?))) {
         // A page laid out far from the view is let go at once: the place in
         // it is its real line only once the pages near it are laid out.
-        if let Some(line) = need.place().and_then(|place| laid.map().line_of(place)) {
+        if let Some(line) = line_at(laid, place) {
             let shown = laid.show(content, inputs, self::near(line, rows));
             for lines in &shown {
                 ready::to_window(laid, lines.clone(), &inputs.caps, rows);
             }
             changed.extend(shown);
         }
-        arrived(laid, view, need, rows);
+        arrived(laid, view, (need, line_at(laid, place)), rows);
     }
     if waited && view.need().is_none() {
         changed.push(view.visible());
@@ -195,11 +195,11 @@ pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
     }
 }
 
-/// Brings the view to the place or range that `need` waited for, as
-/// [`reveal::land`] does, when the lines show it with a window of lines past
-/// it, or the layout is whole.
-fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
-    let Some(line) = need.place().and_then(|place| laid.map().line_of(place)) else {
+/// Brings the view to the place or range that `need` waited for, whose line
+/// is `line`, as [`reveal::land`] does, when the lines show it with a window
+/// of lines past it, or the layout is whole.
+fn arrived(laid: &Laid, view: &mut View, (need, line): (&Need, Option<usize>), rows: usize) {
+    let Some(line) = line else {
         return;
     };
     if !laid.is_whole() && laid.len() < line.saturating_add(rows + NEAR) {
@@ -210,6 +210,13 @@ fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
         lines: laid.lines(),
     };
     reveal::land(view, need, seen);
+}
+
+/// The line `lines` below that of `pos`, or above it when negative, when a
+/// line shows the place.
+fn line_at(laid: &Laid, (pos, lines): (&Pos, isize)) -> Option<usize> {
+    let line = laid.map().line_of(pos)?;
+    Some(line.saturating_add_signed(lines))
 }
 
 /// Lays `laid`, which was just made or kept, out as far as the first frame
@@ -237,14 +244,9 @@ pub(super) fn first_frame(
             laid.len().saturating_sub(rows)
         }
         Some(Anchor::At { pos, lines }) => {
-            reach(
-                laid,
-                (content, inputs),
-                &Need::Place(pos.clone()),
-                rows,
-                None,
-            );
-            (laid.map().line_of(pos)).map_or(top, |line| line.saturating_add_signed(*lines))
+            let place = (pos, *lines);
+            reach_place(laid, (content, inputs), place, rows, Piece::unlimited());
+            line_at(laid, place).unwrap_or(top)
         }
     };
     laid.keeps_near(near(top, rows));
@@ -268,25 +270,33 @@ pub(super) fn reach(
     let mut piece = clock.map_or_else(Piece::unlimited, Piece::new);
     match need {
         // Without a limit the end is one call, not a page at a time.
-        Need::End if clock.is_none() => {
+        Need::End | Need::KeptEnd if clock.is_none() => {
             laid.extend(content, inputs, usize::MAX);
         }
-        Need::End => {
+        Need::End | Need::KeptEnd => {
             piece.lay(laid, at, |_| false);
         }
         Need::Line(line) => {
             let until = line.saturating_add(rows + NEAR);
             piece.lay(laid, at, |laid| laid.len() >= until);
         }
-        Need::Place(pos) => reach_place(laid, at, pos, rows, piece),
+        Need::Place { pos, lines } => reach_place(laid, at, (pos, *lines), rows, piece),
         // A range is reached when its start is.
-        Need::Reveal(range, _) => reach_place(laid, at, &range.start, rows, piece),
+        Need::Reveal(range, _) => reach_place(laid, at, (&range.start, 0), rows, piece),
     }
 }
 
-/// Lays `laid` out until a line shows `pos`, and a window of lines past it
-/// with the pages that hold the lines near it kept, as far as `piece` allows.
-fn reach_place(laid: &mut Laid, at: (Content, &Inputs), pos: &Pos, rows: usize, mut piece: Piece) {
+/// Lays `laid` out until a line shows the place of `place`, and a window of
+/// lines past the top it wants with the pages that hold the lines near that
+/// kept, as far as `piece` allows.
+fn reach_place(
+    laid: &mut Laid,
+    at: (Content, &Inputs),
+    place: (&Pos, isize),
+    rows: usize,
+    mut piece: Piece,
+) {
+    let pos = place.0;
     // No line shows `pos` or a place after it while the layout's first place
     // not laid out is before `pos`: `line_of` is not asked, which builds the
     // map's tables again after each page.
@@ -296,7 +306,7 @@ fn reach_place(laid: &mut Laid, at: (Content, &Inputs), pos: &Pos, rows: usize, 
     }) {
         return;
     }
-    let Some(line) = laid.map().line_of(pos) else {
+    let Some(line) = line_at(laid, place) else {
         return;
     };
     laid.keeps_near(near(line, rows));

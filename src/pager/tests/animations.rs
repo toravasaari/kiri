@@ -2307,7 +2307,7 @@ fn a_selected_animation_with_a_long_alt_text_is_told_whole_in_a_wide_window() {
 
 /// The focus leaving the pane under tmux, and coming back.
 const FOCUS_OUT: &[u8] = b"\x1b[O";
-const FOCUS_IN: &[u8] = b"\x1b[I";
+pub(super) const FOCUS_IN: &[u8] = b"\x1b[I";
 
 /// `animated`, with the terminal behind tmux: kitty plays the frames,
 /// which go through the passthrough.

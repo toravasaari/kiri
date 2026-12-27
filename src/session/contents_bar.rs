@@ -149,6 +149,11 @@ impl State {
         doc.went = restored.went;
         // A jump kept while the view waited has its place by now.
         doc.land(layout.view);
+        // A place on a page is put back by the next layout, which looks at
+        // what is on the screen itself.
+        if effects.is_empty() {
+            doc.leave_unseen(layout);
+        }
         doc.links.selected = restored.link;
         effects
     }

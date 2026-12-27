@@ -1,0 +1,21 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 91c631e962950f82b1a52ab33c087cda72f1dd9a9b6e9bffaf37032833ee1311 # shrinks to kinds = [Pages(1)], events = [Moves(2, 1), Replaced([(Index(0), Note)])], read = false
+cc a64260eceacbd64013b167a84fc6e5d4c2c4704ded2d168ed62cb4220bab70d3 # shrinks to kinds = [Code(1), Pages(1)], events = [Moves(6, 1), Moves(1, 2), Replaced([(Index(0), Text(1))])], read = true
+cc fc07c6f7bfc45779684f34b4d7a706e5dcfc9872aca03923d9623874d0de3224 # shrinks to kinds = [Code(6)], events = [Moves(0, 1), Replaced([(Index(0), Pages(1))])], read = true
+cc 1beec7521bc7605f1bdc45b7e379dc914c5b0ba737415a834847ccbb63c92271 # shrinks to kinds = [Code(10)], events = [Moves(2, 1), Replaced([(Index(0), Pages(1))])], read = false
+cc 20a1d4a1801f7e6644372cc41252cdadda28e8d03126be48ce44642df04cb0c5 # shrinks to kinds = [Note], events = [Replaced([(Index(0), Pages(2))]), Moves(2, 2), Replaced([(Index(0), Pages(1))])], read = false
+cc 27ff6cded7f462b809af9e7fc3fc99c5d1b136fe237393fbc7eebf2869c25530 # shrinks to kinds = [Note], events = [Search(1), Replaced([(Index(0), Text(1))])], read = false
+cc 375aed400c91dff50767ed5f41ef259a138284b18fa85758a3817ee06f449f79 # shrinks to kinds = [Text(4)], events = [Keys(11, 2), Keys(2, 1), Replaced([(Index(0), Code(6))])], read = true
+cc f4ab25014077c906974d96af2b7716efe2a7431fcb4e1b1b47487ade0b070a78 # shrinks to kinds = [Note], events = [Replaced([(Index(0), Text(4))]), Keys(2, 1), Keys(8, 1), Replaced([(Index(0), Text(6))])], read = true
+cc c84822411111b8e998649576ad08e0009eb6d1adf71bdc184947a283274fe2e9 # shrinks to kinds = [Note], events = [Keys(0, 1), Keys(11, 3), Replaced([(Index(0), Code(28))]), Keys(2, 1), Keys(8, 1), Keys(12, 1)], read = true
+cc 632f53db3de07e90847058b39df05d5ce2887697938d141e00ec0c358928ff0f # shrinks to kinds = [Note, Note, Note], events = [FromEnd { above: 131, size: (35, 13), idle: 0, back: false, last: Pages(1), files: [(Index(12297829382473034411), Note)] }, Keys(8, 1), Resize(30, 6)], read = true
+cc 7b122cdc5ef0f86d289a945b1928fc56002dd7f46f6dbd6f8f84eb528283a469 # shrinks to kinds = [Note, Note], events = [FromEnd { above: 150, size: (30, 6), idle: 0, back: false, last: Note, files: [(Index(0), Note)] }], read = true
+cc cf874da851945ae7d262cea5751d77a5faa9206dfd0757f2a318d0f0eb66fcbb # shrinks to kinds = [Note, Note, Note], events = [FromEnd { above: 150, size: (30, 10), idle: 0, back: false, last: Note, files: [(Index(0), Text(1))] }, Keys(8, 1), Keys(13, 3), Resize(30, 6), Replaced([(Index(0), Note)]), Wait], read = false
+cc d0bd83a6536f257d64661685bdf70689b3d171b042aa917220ee7c70768a44cf # shrinks to kinds = [Note, Note], events = [FromEnd { above: 150, size: (48, 14), idle: 0, back: false, last: Error, files: [(Index(0), Note)] }, Keys(8, 1), Replaced([(Index(0), Note)]), Came([(Index(0), Text(2))])], read = true
+cc 077c30455d864d67fced7e8d4dc9c207c98483da04827f9613434548fc2dd6e2 # shrinks to kinds = [Note, Error], events = [Keys(8, 1), Resize(30, 6)], read = false
+cc a19cf456945fa9b37925a90f33dc6ebfdaedf745536f88896d06815219e95cb1 # shrinks to kinds = [Pages(1), Note], events = [Keys(6, 1), Replaced([(Index(0), Error)]), Replaced([(Index(0), Text(2))])], read = false

@@ -163,6 +163,19 @@ impl PagePlace {
     /// view's ordinary anchor keeps it, as on a page that only stands in, where
     /// a jump such as `G` came before the pages there were laid out.
     fn of(layout: &Layout) -> Option<Self> {
+        let row = Self::on_row(layout)?;
+        // At a page's top the place is that page, also where the view is at
+        // the end: only `G` and `End` mean the end there.
+        let at_a_top = matches!(row.anchor, Anchor::At { lines: 0, .. });
+        Some(match layout.view.at_end() && !at_a_top {
+            true => Self::end(row.top),
+            false => row,
+        })
+    }
+
+    /// [`PagePlace::of`] as the row of the page at the top of the view, also
+    /// where that is the end of the document.
+    pub(super) fn on_row(layout: &Layout) -> Option<Self> {
         let room = layout.shown.pages?;
         if layout.shown.lone_pdf().is_none() {
             let top = layout.view.top();
@@ -172,14 +185,7 @@ impl PagePlace {
             page_on(layout.shown.content, layout.map, top)?;
         }
         // Exact: the blank line that sets a failed page apart stays.
-        let exact = far_pages::anchor_of(layout, true);
-        // At a page's top the place is that page, also where the view is at
-        // the end: only `G` and `End` mean the end there.
-        let at_a_top = matches!(exact, Anchor::At { lines: 0, .. });
-        let anchor = match layout.view.at_end() && !at_a_top {
-            true => Anchor::End,
-            false => exact,
-        };
+        let anchor = far_pages::anchor_of(layout, true);
         let within = match &anchor {
             Anchor::At { pos, lines } => (usize::try_from(*lines).ok())
                 .zip(page_of(layout.shown.content, pos))
@@ -336,6 +342,15 @@ impl Aligned for PagePlace {
             anchor: self.anchor.aligned(moves)?,
             ..self.clone()
         })
+    }
+}
+
+impl PagePlace {
+    /// Whether the page is one that a replaced file showed, so that the place
+    /// becomes the first line of the file's first block and is none in the
+    /// pages any more.
+    pub(crate) fn is_gone(&self, moves: &Moves) -> bool {
+        matches!(&self.anchor, Anchor::At { pos, .. } if moves.is_gone(pos))
     }
 }
 

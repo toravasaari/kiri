@@ -14,6 +14,7 @@ use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
+use crate::session::arrivals::Arrivals;
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
@@ -127,6 +128,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// The files of the stream that came late and are not taken in yet.
+    pub(crate) arrivals: Arrivals,
     /// Whether more of the outline of a PDF came since the step last looked.
     pub(crate) outline_grew: bool,
     /// Following the documents as they change.
@@ -361,6 +364,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             rereading: Waiting::No,
+            arrivals: Arrivals::default(),
             outline_grew: false,
             follow: Follow::default(),
             polls: Polls::default(),
@@ -972,7 +976,7 @@ impl State {
         let edition = doc.edition.as_ref()?;
         // A `G` that waits in a PDF alone has kept the end as its place.
         let aims = match layout.view.need() {
-            Some(Need::End) => layout.shown.lone_pdf().is_none(),
+            Some(Need::End | Need::KeptEnd) => layout.shown.lone_pdf().is_none(),
             _ => layout.view.waits_for_place(),
         };
         let place = match doc.page_held(layout).filter(|_| !aims) {
@@ -1867,8 +1871,10 @@ impl State {
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
         doc.bar.note_view_top(top);
+        // This layout may have the place the view waited for, or have put
+        // what a move went to off the screen.
+        doc.leave_unseen(layout);
         doc.bar.note_place_top(stands);
-        // This layout may have the place the view waited for.
         doc.land(layout.view);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
@@ -1929,8 +1935,11 @@ impl State {
             return;
         }
         let new = Edition::new(content, session, view, doc.next.hashes.take());
-        let moves =
-            (doc.edition.as_ref()).map(|old| Moves::new(old, &new, doc.next.changes.as_ref()));
+        let replaced = std::mem::take(&mut doc.next.replaced);
+        let moves = (doc.edition.as_ref()).map(|old| match replaced.is_empty() {
+            true => Moves::new(old, &new, doc.next.changes.as_ref()),
+            false => Moves::replacing(old, &new, &replaced),
+        });
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
@@ -1958,17 +1967,30 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
+            replaced: _,
             page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
-        *page = page.take().and_then(|held| held.align(moves, edition));
+        let page_held = page.take().filter(|held| !held.value().is_gone(moves));
+        *page = page_held.and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
         doc.bands.align(moves, edition);
         doc.bar.realigned(moves, edition);
+        if moves.replaces() {
+            let gone = |search: &Search| {
+                let current = search.current();
+                current.is_some_and(|found| moves.range(&found.range).is_none())
+            };
+            if let Some(search) = doc.search.as_mut().filter(|search| gone(search)) {
+                search.drop_current();
+            }
+            let selected = &mut self.sidebar.selected;
+            *selected = selected.and_then(|entry| moves.selection(entry));
+        }
     }
 
     /// Moves the last search to another match by `step` at `now`, and

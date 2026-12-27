@@ -22,7 +22,7 @@ fn png() -> Vec<u8> {
 }
 
 /// A script of a fake worker that answers any open with the error `line`.
-fn refuses(line: &str) -> String {
+pub(super) fn refuses(line: &str) -> String {
     format!("printf 'ERROR {}\\n{line}'; cat > /dev/null", line.len())
 }
 
@@ -42,7 +42,7 @@ fn mixed(sim: Sim) -> Sim {
 }
 
 /// The pictures that `out` sent.
-fn pictures(out: &str) -> usize {
+pub(super) fn pictures(out: &str) -> usize {
     out.matches("\x1b_Ga=T,").count()
 }
 
@@ -53,7 +53,7 @@ fn printed_sim() -> Sim {
 }
 
 #[track_caller]
-fn fine(ran: &Ran) {
+pub(super) fn fine(ran: &Ran) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert_eq!(ran.err, "");
 }
@@ -200,6 +200,32 @@ fn a_page_that_fails_among_files_is_told_with_its_file() {
     assert_eq!(ran.err, "kiri: x.pdf: page 1: could not be drawn: no box\n");
 }
 
+/// A script of a fake worker that notes its process in `dir`, as the name of
+/// an empty file, and answers nothing. It may be killed at any moment, and a
+/// file is made with its name or not at all.
+pub(super) fn never_answers(dir: &Path) -> String {
+    format!(": > '{}'/$$; sleep 100", dir.display())
+}
+
+/// Waits until a worker has noted its process in `dir`.
+#[track_caller]
+pub(super) fn wait_for_a_worker(dir: &Path) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::fs::read_dir(dir).unwrap().next().is_none() {
+        assert!(std::time::Instant::now() < end, "no worker started");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Asserts that every worker that noted its process in `dir` has ended.
+#[track_caller]
+pub(super) fn none_lives(dir: &Path) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let pid = entry.unwrap().file_name().into_string().unwrap();
+        assert!(!Path::new("/proc").join(&pid).exists(), "{pid} lives");
+    }
+}
+
 /// Run on its own by [`ctrl_c_during_the_opens_ends_kiri`].
 #[test]
 #[ignore = "run in a process of its own"]
@@ -207,8 +233,7 @@ fn sigint_while_the_opens_wait() {
     use crate::frontend::sim::Raise;
     let dir = Scratch::new("pdf-files");
     let started = std::time::Instant::now();
-    let pids = dir.display().to_string();
-    let worker = format!("echo $$ > '{pids}'/pid.$$; sleep 20");
+    let worker = never_answers(&dir);
     let ran = paged(on_kitty(40), InitialLoad::Wait)
         .file_of("x.pdf", THREE_PAGES)
         .file_of("y.pdf", THREE_PAGES)
@@ -223,13 +248,7 @@ fn sigint_while_the_opens_wait() {
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     assert!(!ran.out.contains("\x1b[?2026h"), "{:?}", ran.out);
-    for entry in std::fs::read_dir(&*dir).unwrap() {
-        let pid = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        assert!(
-            !Path::new(&format!("/proc/{}", pid.trim())).exists(),
-            "{pid} lives"
-        );
-    }
+    none_lives(&dir);
 }
 
 #[test]

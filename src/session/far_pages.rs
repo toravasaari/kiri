@@ -71,10 +71,9 @@ pub(crate) fn near_of(
     // its rows go.
     let at = |pos: &Pos| blocks.index(pos).min(last);
     let (top, offset, at_end) = match (need, anchor) {
-        (Some(Need::End), _) | (None, Some(Anchor::End)) => (last, 0, true),
-        (Some(Need::Place(pos)), _) => (at(pos), 0, false),
+        (Some(Need::End | Need::KeptEnd), _) | (None, Some(Anchor::End)) => (last, 0, true),
         (Some(Need::Reveal(range, _)), _) => (at(&range.start), 0, false),
-        (_, Some(Anchor::At { pos, lines })) => {
+        (Some(Need::Place { pos, lines }), _) | (_, Some(Anchor::At { pos, lines })) => {
             (at(pos), usize::try_from(*lines).unwrap_or(0), false)
         }
         _ => (0, 0, false),
@@ -321,7 +320,7 @@ pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
 }
 
 /// [`anchor_of`] for the lines, view and map of a layout.
-fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
+pub(crate) fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
     match view.anchor(map, exact) {
         Anchor::At { pos, lines: count } => Anchor::At {
             lines: rows_between(lines, view, map, &pos).unwrap_or(count),
@@ -436,7 +435,10 @@ mod tests {
     fn a_need_for_a_place_has_the_pages_around_it_near_whatever_the_anchor_says() {
         // The place is in page 50, as in the anchor of the test above, and
         // the anchor, which is the old top, names page 3: the need rules.
-        let need = Need::Place(Pos::block(0, &[49]));
+        let need = Need::Place {
+            pos: Pos::block(0, &[49]),
+            lines: 0,
+        };
         let old = Anchor::At {
             pos: Pos::block(0, &[2]),
             lines: 0,
