@@ -112,6 +112,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::measured::the_map_finds_the_line_of_a_place_in_a_stretch_that_is_only_measured \
 	typeset::reading::marking::tests::every_token_stays_readable_where_text_is_turned \
 	typeset::measured::tables::a_measured_table_has_the_lines_and_the_heights_of_the_whole_one \
 	load::worker::handle::tests::a_document_mostly_drawn_is_drawn_to_the_end \
