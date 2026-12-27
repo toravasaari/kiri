@@ -435,7 +435,8 @@ impl Layout<'_> {
             .flatten();
         // Reading mode has no cells for a block: the box it has is the same
         // at any width.
-        let boxed = self.code_box(false, usize::MAX) != CodeBox::Bare;
+        let kind = self.code_box(false, usize::MAX);
+        let boxed = kind != CodeBox::Bare;
         let label = match self.look.code.language_label {
             _ if !self.look.code.show_language_label || !boxed => None,
             LabelColor::CodeBlock => halfway(text, background),
@@ -446,6 +447,8 @@ impl Layout<'_> {
             background,
             text,
             label,
+            frame: kind == CodeBox::Frame,
+            named: boxed && self.look.code.show_language_label,
         }
     }
 
@@ -653,15 +656,19 @@ impl Cells<'_> {
     }
 }
 
-/// How code blocks are coloured: the highlighting theme, when code is
-/// highlighted, the block's background and text colour, and the colour of
-/// its language label, when it has one.
+/// How code blocks look in reading mode: the highlighting theme, when code
+/// is highlighted, the block's background and text colour, the colour of its
+/// language label, when colours give it one, and which box and name it has.
 #[derive(Debug, Clone, Default)]
 pub struct CodeColors {
     pub theme: Option<String>,
     pub background: Option<Color>,
     pub text: Option<Color>,
     pub label: Option<Color>,
+    /// Whether a block without a background has an outline.
+    pub frame: bool,
+    /// Whether a block shows the name of its language.
+    pub named: bool,
 }
 
 /// The colour halfway between two RGB colours, rounded up; `a` when

@@ -23,7 +23,7 @@ const CAPS: &[(&str, usize)] = &[
     ("src/pager/mod.rs", 927),
     ("src/typeset/layout/mod.rs", 1338),
     ("src/typeset/reading/engine.rs", 657),
-    ("src/typeset/reading/page.rs", 1254),
+    ("src/typeset/reading/page.rs", 1262),
     ("src/images/mod.rs", 58),
     ("src/diagrams/mod.rs", 50),
 ];

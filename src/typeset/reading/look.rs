@@ -140,7 +140,8 @@ pub fn page_look(
         marker: rgb(one.list_marker).unwrap_or(text),
         code_block: rgb(code.background),
         code_text: rgb(code.text).unwrap_or(text),
-        label: rgb(code.label),
+        code_frame: code.frame,
+        label: label_brush(code, rgb(code.label), muted),
         error: rgb(one.error).unwrap_or([0xf8, 0x51, 0x49]),
         table_border: rgb(one.table_border).unwrap_or(border),
         table_style: match one.table_style {
@@ -160,6 +161,16 @@ pub fn page_look(
             AlertKind::Caution,
         ]
         .map(alert),
+    }
+}
+
+/// The colour of a code block's name, or `None` for no name: that of
+/// `colour`, or for a framed block, which has no code theme to take one from
+/// without colours, `muted`.
+fn label_brush(code: &CodeColors, colour: Option<Brush>, muted: Brush) -> Option<Brush> {
+    match code.frame {
+        true => code.named.then(|| colour.unwrap_or(muted)),
+        false => colour,
     }
 }
 

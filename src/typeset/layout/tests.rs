@@ -1797,7 +1797,7 @@ fn the_line_below_a_code_block_starts_at_its_box_or_its_plain_indent() {
 fn reading_mode_takes_a_language_label_only_from_a_padded_block_with_colours() {
     let label = |inputs: &Inputs| with_layout(inputs, 0, |layout, _, _| layout.code_colors().label);
     assert!(label(&inputs()).is_some());
-    // Without colours there is no label.
+    // Without colours there is no label colour.
     assert_eq!(label(&Inputs::new(Capabilities::plain(60))), None);
     let mut unpadded = inputs();
     unpadded.theme = unpadded.theme.without_margins();
@@ -1822,6 +1822,37 @@ fn reading_mode_code_without_colours_is_in_the_colour_of_the_text() {
     // With colours the code has the code theme's.
     let (code, text) = colours(true);
     assert_ne!(code, text);
+}
+
+#[test]
+fn reading_mode_is_told_of_the_frame_and_the_name_of_a_code_block() {
+    use crate::typeset::reading::page_look;
+    use crate::typeset::reading::testing::kitty;
+    let looks = |color, change: fn(&mut Inputs)| {
+        let mut caps = kitty(80);
+        caps.color = color;
+        let mut inputs = Inputs::new(caps);
+        change(&mut inputs);
+        with_layout(&inputs, 0, |layout, _, _| {
+            let code = layout.code_colors();
+            let look = page_look(layout.look, &code, None, true, layout.caps, 20.0);
+            (look.code_frame, look.label, look.quote)
+        })
+    };
+    // Without colours: a frame, and the name in the muted colour.
+    let (frame, name, muted) = looks(false, |_| {});
+    assert_eq!((frame, name), (true, Some(muted)));
+    let (frame, name, _) = looks(false, |inputs| {
+        inputs.theme.show_language_label = false;
+    });
+    assert_eq!((frame, name), (true, None));
+    let (frame, name, _) = looks(false, |inputs| {
+        inputs.theme = inputs.theme.clone().without_margins();
+    });
+    assert_eq!((frame, name), (false, None));
+    // With colours the coloured box, and the name in its colour.
+    let (frame, name, muted) = looks(true, |_| {});
+    assert!(!frame && name.is_some_and(|name| name != muted), "{name:?}");
 }
 
 /// Python code of two lines in a fence, which gets a frame without colours.

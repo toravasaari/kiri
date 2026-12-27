@@ -92,8 +92,8 @@ pub struct Theme {
     /// Code block colour themes by background, from `CODE_THEMES`.
     pub code_theme_dark: String,
     pub code_theme_light: String,
-    /// The language of a code block named in its top right corner, on the
-    /// padding line above the code. It needs `code_padding` and colours.
+    /// The language of a code block named in its top line or top right
+    /// corner. It needs `code_padding`.
     pub show_language_label: bool,
     pub language_label: LabelColor,
     pub alerts: AlertTheme,
