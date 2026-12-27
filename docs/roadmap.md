@@ -2478,9 +2478,7 @@ Its lines run past the width.
 
 #### B34 A table column with `<br>` in a cell is as wide as all its lines together (fixed)
 
-#### B35 Bidirectional controls, zero-width and tag characters pass through (security)
-
-Whether kiri shows them or replaces them is open.
+#### B35 Bidirectional controls, zero-width and tag characters pass through (security, fixed)
 
 #### B36 Signals do nothing while kiri closes background programs after the pager (fixed)
 
@@ -2598,6 +2596,10 @@ test of `Content::share_at`, not on the screen.
 
 The time grows with the square of the line: 6 s for 100 000 characters and
 23 s for 200 000, in an SVG file and in a Mermaid label alike.
+
+#### B56 Data hides in single variation selectors behind symbols, CJK and emoji (security)
+
+One selector after each such character is not marked.
 
 ### Upstream bugs
 
