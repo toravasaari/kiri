@@ -10,6 +10,7 @@ use crate::typeset::reading::page::Overlay;
 use crate::typeset::block::BlockId;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
+use crate::typeset::hidden::Base;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::images::size::{Fit, LinkPlace, Placement};
@@ -84,6 +85,9 @@ pub struct Span {
     /// What of the document's text the span's bytes show; none for text
     /// that the layout makes up.
     pub origins: Origins,
+    /// What the document has before the span, until its hidden characters are
+    /// marked and where it starts with a variation selector.
+    pub before: Option<Base>,
 }
 
 /// What of the document's text some bytes of a span show: the bytes `shown`
@@ -331,6 +335,7 @@ impl Span {
             style,
             embed: None,
             origins: Origins::default(),
+            before: None,
         }
     }
 
@@ -372,6 +377,7 @@ impl Span {
     pub fn part(&self, bytes: Range<usize>) -> Span {
         Span {
             origins: self.origins.part(bytes.clone()),
+            before: self.before.filter(|_| bytes.start == 0),
             text: self.text[bytes].to_owned(),
             style: self.style.clone(),
             embed: self.embed.clone(),
@@ -874,6 +880,7 @@ pub fn push(spans: &mut Vec<Span>, text: &str, style: &Style) {
 
 /// Appends `text`, which shows what `origin` says of the document, merging
 /// it into the last span when the style matches.
+#[cfg(test)]
 pub fn push_at(spans: &mut Vec<Span>, text: &str, style: &Style, origin: Origin) {
     if text.is_empty() {
         return;
@@ -891,9 +898,12 @@ pub fn push_span(spans: &mut Vec<Span>, span: Span) {
 }
 
 /// Whether `span` merges into `last`, which it follows: both are text in the
-/// same style.
+/// same style, and `span` does not have to tell what is before it.
 pub fn merges(last: &Span, span: &Span) -> bool {
-    last.embed.is_none() && span.embed.is_none() && last.style == span.style
+    last.embed.is_none()
+        && span.embed.is_none()
+        && span.before.is_none()
+        && last.style == span.style
 }
 
 #[cfg(test)]

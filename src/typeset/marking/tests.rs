@@ -102,21 +102,16 @@ fn a_picture_is_not_cut_and_parts_the_characters_on_its_sides() {
     pieces.extend(spans(&["\u{E0042}b"]));
     let mut turned = picture.clone();
     turned.style.reverse = true;
-    let out = marking.apply(
-        pieces,
-        Place::Text { code: &[] },
-        false,
-        |span, shown| match shown {
-            Highlighted::Turned => Span {
-                style: Style {
-                    reverse: true,
-                    ..span.style
-                },
-                ..span
+    let out = marking.apply(pieces, Place::TEXT, false, |span, shown| match shown {
+        Highlighted::Turned => Span {
+            style: Style {
+                reverse: true,
+                ..span.style
             },
-            Highlighted::Mark => span,
+            ..span
         },
-    );
+        Highlighted::Mark => span,
+    });
     let texts: Vec<&str> = out.iter().map(|span| span.text.as_str()).collect();
     assert_eq!(texts, ["a", "\u{202E}", "▯", "alt\u{E0041}text", "▯", "b"]);
     assert_eq!(out[3], turned);
@@ -129,7 +124,8 @@ fn a_blank_of_no_width_is_marked_in_inline_code_and_not_beside_it() {
         shown(
             &parts,
             Place::Text {
-                code: std::slice::from_ref(&(4..8))
+                code: std::slice::from_ref(&(4..8)),
+                before: &[],
             },
             (Mark, On)
         ),

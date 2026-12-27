@@ -419,7 +419,7 @@ impl Layout<'_> {
     /// `style`, with its hidden characters marked.
     pub(super) fn cell_spans(&self, inlines: &[Inline], style: &Style) -> Vec<Span> {
         let mut spans = Vec::new();
-        self.inlines(inlines, style, &mut spans);
+        self.whole_text(inlines, style, &mut spans);
         self.marked_text(spans)
     }
 }

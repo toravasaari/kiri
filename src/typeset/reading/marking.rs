@@ -7,8 +7,9 @@
 use std::ops::Range;
 
 use crate::typeset::color::{Color, READABLE, Underline};
-use crate::typeset::hidden::Place;
+use crate::typeset::hidden::{Base, Place};
 use crate::typeset::marking::{Highlighted, MARK, Marking, PICTURE, Piece, Turned, Under};
+use crate::typeset::reading::inlines::push_run;
 use crate::typeset::reading::page::Look;
 use crate::typeset::reading::text::{Brush, Run};
 
@@ -47,9 +48,14 @@ impl Piece for Run {
         self.code
     }
 
+    fn before(&self) -> Option<Base> {
+        self.before
+    }
+
     fn part(&self, bytes: Range<usize>) -> Self {
         Run {
             text: self.text[bytes.clone()].to_owned(),
+            before: self.before.filter(|_| bytes.start == 0),
             from: self.from.part(bytes),
             ..self.clone()
         }
@@ -86,7 +92,8 @@ impl Look {
         let Some(marking) = hidden.marking else {
             return runs;
         };
-        marking.apply_to_text(runs, |mut run, shown| {
+        let apart = runs.iter().any(|run| run.before.is_some());
+        let runs = marking.apply_to_text(runs, |mut run, shown| {
             // A picture is drawn as it is.
             if run.picture.is_some() {
                 return run;
@@ -95,7 +102,23 @@ impl Look {
             let chip = self.chip.filter(|_| run.code);
             run.background = run.background.or(chip);
             hidden.colored(run, shown, ground)
-        })
+        });
+        if !apart {
+            return runs;
+        }
+        // What is before a run matters no more: it is one with the text it
+        // follows again, as a character and its selector have to be.
+        let mut out = Vec::with_capacity(runs.len());
+        for run in runs {
+            push_run(
+                &mut out,
+                Run {
+                    before: None,
+                    ..run
+                },
+            );
+        }
+        out
     }
 
     /// `run`, which is source in the colour `text` that is shown outside a

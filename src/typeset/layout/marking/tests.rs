@@ -310,6 +310,37 @@ fn a_selector_belongs_to_the_character_before_it_in_another_span() {
     }
 }
 
+#[test]
+fn a_selector_is_marked_by_what_the_document_has_before_it_not_what_is_written_there() {
+    use crate::typeset::marking::paths::{REWRITTEN, with_pictures};
+    let mut drawn = 0;
+    for (source, marks) in REWRITTEN {
+        // Letters of a script made smaller or replaced, the address of a link
+        // left out or written, code with and without padding, and pictures
+        // drawn or not.
+        for case in 0..32 {
+            let is = |bit: u8| case & (1 << bit) != 0;
+            let mut inputs = on_a_page();
+            inputs.caps.text_sizing = is(0);
+            inputs.caps.hyperlinks = is(1);
+            inputs.caps.color = is(2);
+            inputs.theme.inline_code_padding = is(3);
+            if is(4) {
+                inputs = with_pictures(inputs);
+            }
+            let spans = spans(source, &inputs);
+            drawn += spans.iter().filter(|span| span.embed.is_some()).count();
+            let whole = text(&spans);
+            assert_eq!(
+                whole.matches('▯').count(),
+                marks,
+                "{source:?} {case:05b} {whole:?}"
+            );
+        }
+    }
+    assert!(drawn > 0);
+}
+
 /// The text of `source` that is highlighted as turned.
 fn turned(source: &str, inputs: &Inputs) -> String {
     let lit = |style: &crate::typeset::style::Style| {
@@ -490,8 +521,9 @@ fn front_matter_shown_as_code_has_the_message_of_a_code_block() {
 
 #[test]
 fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
-    use crate::typeset::images::{ImageKey, Looks, Source};
+    use crate::typeset::images::{ImageKey, Looks, Source, heading_words};
     use crate::typeset::inputs::heading_look;
+    use crate::typeset::model::Block;
     use {Bidi::*, HiddenCharacters::*};
     let mut caps = crate::typeset::reading::testing::kitty(60);
     caps.text_sizing = false;
@@ -516,9 +548,15 @@ fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
             breaks: Vec::new(),
             ends: vec![4],
         };
-        let key = ImageKey::heading(1, title, (10, 20)).with_look(looks.heading(1));
-        inputs.images.insert(key, Ok(image));
-        let lines = layout(&parse(&format!("# {title}\n")), &inputs);
+        let document = parse(&format!("# {title}\n"));
+        let Some(Block::Heading { content, .. }) = document.blocks.first() else {
+            panic!("a heading: {title:?}");
+        };
+        let key = ImageKey::heading_of(1, heading_words(content), (10, 20));
+        inputs
+            .images
+            .insert(key.with_look(looks.heading(1)), Ok(image));
+        let lines = layout(&document, &inputs);
         lines.iter().any(|line| line.image.is_some())
     };
     let turned = "a\u{202E}b";
@@ -527,11 +565,18 @@ fn a_heading_with_marks_is_text_where_its_image_is_loaded() {
     assert!(!drawn(turned, Mark, On));
     assert!(!drawn(turned, Mark, Off));
     assert!(!drawn(turned, Keep, Off));
+    // The words of a heading do not tell that a picture is before a selector.
+    let after_a_picture = "![❤](a.png)\u{FE0F}";
+    assert!(drawn("❤\u{FE0F}", Mark, On));
+    assert!(!drawn(after_a_picture, Mark, On));
+    assert!(drawn(after_a_picture, Keep, On));
 }
 
 /// Many paragraphs, lists, quotes and headings with marks.
 fn long() -> String {
-    let words = "wo\u{E0041}r\u{FE0F}d `c\u{200B}` **1**\u{FE0F}\u{200D}\u{FE0F} ".repeat(12);
+    let words =
+        "wo\u{E0041}r\u{FE0F}d `c\u{200B}` **1**\u{FE0F}\u{200D}\u{FE0F} <sup>a</sup>\u{FE0F}"
+            .repeat(12);
     let part = |n: usize| {
         format!(
             "## H{n} \u{202E}turned\n\n{words}\u{2067}open\n{words}\n\n- {words}\n- b\n\n\

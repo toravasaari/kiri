@@ -778,7 +778,7 @@ impl Layout<'_> {
         });
         self.text_is(number);
         let mut content = Vec::new();
-        self.inlines(summary, &style, &mut content);
+        self.whole_text(summary, &style, &mut content);
         // The summary is one line, so a line break in it is a space. As in
         // the HTML it comes from, a run of spaces shows as one, also after
         // the triangle, which ends in one.
@@ -832,7 +832,7 @@ impl Layout<'_> {
             embed_width: Some(width),
             ..*self
         };
-        drawing.inlines(content, style, &mut spans);
+        drawing.whole_text(content, style, &mut spans);
         embed::lines(self, &self.marked_text(spans), width)
     }
 

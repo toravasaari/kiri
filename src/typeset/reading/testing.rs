@@ -48,7 +48,7 @@ pub(super) fn reading(wide: Wide) -> Reading {
 }
 
 /// A raster image of `width` × `height` pixels, all of `colour`.
-pub(super) fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
+pub(in crate::typeset) fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
     Source::Raster(
         (RgbaImage::from_pixel(
             width,

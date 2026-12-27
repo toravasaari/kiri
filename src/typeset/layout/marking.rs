@@ -7,12 +7,12 @@
 use std::ops::Range;
 
 use crate::typeset::color::{Color, Underline};
-use crate::typeset::hidden::Place;
+use crate::typeset::hidden::{Base, Place};
 use crate::typeset::inputs::TableRows;
 use crate::typeset::layout::{Layout, highlight};
 use crate::typeset::marking::{Highlighted, MARK, PICTURE, Piece, Turned, Under};
 use crate::typeset::model::AlertKind;
-use crate::typeset::style::{Line, Spaces, Span, Style};
+use crate::typeset::style::{Line, Spaces, Span, Style, push_span};
 use crate::typeset::wrap;
 
 impl Piece for Span {
@@ -26,6 +26,10 @@ impl Piece for Span {
     /// Of running text, only inline code and a key keep their spaces.
     fn is_inline_code(&self) -> bool {
         self.style.spaces != Spaces::Collapse
+    }
+
+    fn before(&self) -> Option<Base> {
+        self.before
     }
 
     fn before_cuts(self) -> Vec<Self> {
@@ -80,12 +84,27 @@ impl Layout<'_> {
     /// `spans`, which are all of the running text of a paragraph, a heading
     /// or the like, with its hidden characters marked.
     pub(super) fn marked_text(&self, spans: Vec<Span>) -> Vec<Span> {
-        match self.marking {
-            Some(marking) => {
-                marking.apply_to_text(spans, |span, shown| self.highlighted(span, shown))
-            }
-            None => spans,
+        let Some(marking) = self.marking else {
+            return spans;
+        };
+        let apart = spans.iter().any(|span| span.before.is_some());
+        let spans = marking.apply_to_text(spans, |span, shown| self.highlighted(span, shown));
+        if !apart {
+            return spans;
         }
+        // What is before a span matters no more: it is one with the text it
+        // follows again, as a character and its selector have to be.
+        let mut out = Vec::with_capacity(spans.len());
+        for span in spans {
+            push_span(
+                &mut out,
+                Span {
+                    before: None,
+                    ..span
+                },
+            );
+        }
+        out
     }
 
     /// Whether `text`, all of the text of a cell of a table, is drawn with a

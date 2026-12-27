@@ -243,7 +243,7 @@ fn collect_blocks<'a>(
             }),
             Block::Heading { level, content, .. } if let Some(look) = headings => {
                 let words = heading_words(content);
-                if !has_marks(&words, look.marking) {
+                if !has_marks((content, &words), look.marking) {
                     wanted.push(Wanted::Heading {
                         level: *level,
                         words,

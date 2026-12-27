@@ -26,8 +26,10 @@
 //! is given as byte ranges. A selector is hidden unless it can belong to the
 //! character it follows, and what draws nothing between the two does not part
 //! them, so the text has to be all of the line or the paragraph: at its start a
-//! selector follows nothing. A U+FEFF that starts the file is never hidden:
-//! `starts_file` says that the text is the start of the file.
+//! selector follows nothing. Where a layout writes something else than the
+//! document has, `Base` is what the document has there. A U+FEFF that starts
+//! the file is never hidden: `starts_file` says that the text is the start of
+//! the file.
 //!
 //! Cheap for text without these characters: `marks` returns an empty
 //! `Marks` without allocating.
@@ -40,10 +42,51 @@ use std::ops::Range;
 pub enum Place<'a> {
     /// Running text, with the byte ranges of its inline code, in order and
     /// without overlaps. Blanks of no width are hidden only inside these
-    /// ranges.
-    Text { code: &'a [Range<usize>] },
+    /// ranges. `before` has, in order, the bytes where the text does not show
+    /// what the document has before them, and what that is.
+    Text {
+        code: &'a [Range<usize>],
+        before: &'a [(usize, Base)],
+    },
     /// A code block, or one line of it.
     Code,
+}
+
+impl Place<'_> {
+    /// Running text without inline code, which shows the document as it is.
+    pub const TEXT: Place<'static> = Place::Text {
+        code: &[],
+        before: &[],
+    };
+}
+
+/// What a selector at some place of a text would follow: the last character
+/// before the place that draws something or is a selector, or none at the
+/// start of the text and after a picture.
+///
+/// A layout may write something else there than the document has, such as a
+/// raised letter or the padding of inline code. It then reads the document
+/// with this, and gives it as `before` of [`Place::Text`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Base(Option<char>);
+
+impl Base {
+    /// What is before the start of a text, or comes after a picture.
+    pub const NOTHING: Base = Base(None);
+
+    /// What is before the text that follows `text`, which itself follows this.
+    #[must_use]
+    pub fn after(self, text: &str) -> Self {
+        let last = text.chars().rev().find(|&c| !draws_nothing(c));
+        last.map_or(self, |last| Self(Some(last)))
+    }
+}
+
+/// Whether what `text` starts with is a selector, or characters that draw
+/// nothing and then one, so that what is before the text decides whether the
+/// selector is marked.
+pub fn starts_with_selector(text: &str) -> bool {
+    (text.chars().find(|&c| !draws_nothing(c))).is_some_and(is_selector)
 }
 
 /// What a replaced range is: a direction control, or a character that is
@@ -116,7 +159,7 @@ pub fn disarmed(text: &str) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     // `marks` leaves the characters of a flag out.
-    let marks = marks(text, Place::Text { code: &[] }, false);
+    let marks = marks(text, Place::TEXT, false);
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for Replaced { range, .. } in marks.replaced {
@@ -262,7 +305,8 @@ fn is_cjk_ideograph(c: char) -> bool {
     )
 }
 
-fn is_selector(c: char) -> bool {
+/// Whether `c` is a variation selector or an ideographic one.
+pub fn is_selector(c: char) -> bool {
     is_variation_selector(c) || is_ideographic_selector(c)
 }
 
@@ -279,12 +323,11 @@ fn is_break_or_control(c: char) -> bool {
     matches!(c, '\u{2028}' | '\u{2029}' | char::REPLACEMENT_CHARACTER)
 }
 
-/// Whether the selector `selector` may follow `base`, the character before it
-/// that draws something or is a selector, or `None` at the start of the text.
+/// Whether the selector `selector` may follow what is `before` it.
 /// Unicode has no variation sequence that starts with a character below
 /// U+1000, but for the digits, `#`, `*`, `©` and `®`.
-fn selector_fits(selector: char, base: Option<char>) -> bool {
-    let Some(base) = base else { return false };
+fn selector_fits(selector: char, before: Base) -> bool {
+    let Some(base) = before.0 else { return false };
     if is_ideographic_selector(selector) {
         return is_cjk_ideograph(base);
     }
@@ -317,17 +360,23 @@ fn in_ranges(ranges: &[Range<usize>], at: usize) -> bool {
 /// flag's characters are all `None`.
 fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec<Option<Kind>> {
     let mut kinds = vec![None; chars.len()];
-    // What a selector here would follow: the last character that draws
-    // something or is a selector.
-    let mut base = None;
+    let mut before = Base::NOTHING;
+    let mut given = match place {
+        Place::Code => [].iter(),
+        Place::Text { before, .. } => before.iter(),
+    }
+    .peekable();
     let mut index = 0;
     while index < chars.len() {
         let (at, c) = chars[index];
+        while let Some((_, of_document)) = given.next_if(|(from, _)| *from <= at) {
+            before = *of_document;
+        }
         let kind = if is_direction(c) {
             Some(Kind::Direction)
         } else if c == FLAG {
             if let Some(end) = flag_end(chars, index) {
-                base = Some(c);
+                before = Base(Some(c));
                 index = end + 1;
                 continue;
             }
@@ -335,11 +384,11 @@ fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec
         } else if is_tag(c) {
             Some(Kind::Hidden)
         } else if is_selector(c) {
-            (!selector_fits(c, base)).then_some(Kind::Hidden)
+            (!selector_fits(c, before)).then_some(Kind::Hidden)
         } else if is_blank(c) {
             let in_code = match place {
                 Place::Code => true,
-                Place::Text { code } => in_ranges(code, at),
+                Place::Text { code, .. } => in_ranges(code, at),
             };
             let file_start = starts_file && index == 0 && c == '\u{FEFF}';
             (in_code && !file_start).then_some(Kind::Hidden)
@@ -348,7 +397,7 @@ fn classify(chars: &[(usize, char)], place: Place<'_>, starts_file: bool) -> Vec
         };
         kinds[index] = kind;
         if !draws_nothing(c) {
-            base = Some(c);
+            before = Base(Some(c));
         }
         index += 1;
     }
@@ -482,7 +531,7 @@ mod tests {
     use crate::testing::props_config;
     use proptest::prelude::*;
 
-    const TEXT: Place<'static> = Place::Text { code: &[] };
+    const TEXT: Place<'static> = Place::TEXT;
     const CODE: Place<'static> = Place::Code;
     const CANCEL: char = '\u{E007F}';
 
@@ -848,7 +897,11 @@ mod tests {
             .filter(|i| i % 2 == 0)
             .map(|i| 4 * i + 1..4 * i + 4)
             .collect();
-        let m = marks(&text, Place::Text { code: &code }, false);
+        let place = Place::Text {
+            code: &code,
+            before: &[],
+        };
+        let m = marks(&text, place, false);
         let expected: Vec<Replaced> = code
             .iter()
             .map(|range| Replaced {
@@ -866,6 +919,7 @@ mod tests {
         let text = "a \u{200B}b\u{200B}c";
         let inline = Place::Text {
             code: std::slice::from_ref(&(2..5)),
+            before: &[],
         };
         assert_eq!(replaced(text, inline), [("\u{200B}", Kind::Hidden)]);
         assert_eq!(marks(text, inline, false).replaced[0].range, 2..5);

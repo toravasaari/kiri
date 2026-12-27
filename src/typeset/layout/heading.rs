@@ -84,7 +84,7 @@ impl Layout<'_> {
             embed_width: (size.scale() > 1).then_some(available),
             ..*self
         };
-        drawing.inlines(content, &style, &mut text);
+        drawing.whole_text(content, &style, &mut text);
         let text = self.marked_text(text);
         let empty = text.is_empty();
         let mut spans = Vec::new();
@@ -193,7 +193,7 @@ impl Layout<'_> {
         }
         let cell = size::cell_size(self.caps);
         let words = heading_words(content);
-        if has_marks(&words, self.marking) {
+        if has_marks((content, &words), self.marking) {
             return None;
         }
         let key = ImageKey::heading_of(level, words.clone(), cell)

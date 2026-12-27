@@ -15,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
 use crate::typeset::color::Underline;
+use crate::typeset::hidden::Base;
 use crate::typeset::marking::PICTURE;
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::pixels::Pixels;
@@ -157,6 +158,9 @@ pub struct Run {
     /// picture, what it stands in the place of; none for text that the layout
     /// makes up. It does not make two runs differ.
     pub from: Origins,
+    /// What the document has before the run, until its hidden characters are
+    /// marked and where it starts with a variation selector.
+    pub before: Option<Base>,
 }
 
 impl Run {

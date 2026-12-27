@@ -131,7 +131,7 @@ impl ColumnTexts {
                 .ok()
                 .filter(|text| !text.chars().any(char::is_control))
                 .filter(|text| {
-                    let marks = hidden::marks(text, Place::Text { code: &[] }, false);
+                    let marks = hidden::marks(text, Place::TEXT, false);
                     marks.replaced.is_empty()
                 })
                 .map(|text| {

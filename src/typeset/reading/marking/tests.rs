@@ -423,6 +423,25 @@ fn a_selector_belongs_to_the_character_before_it_in_another_run() {
     }
 }
 
+#[test]
+fn a_selector_on_a_page_is_marked_by_what_the_document_has_before_it() {
+    use crate::typeset::marking::paths::{REWRITTEN, with_pictures};
+    for (source, marks) in REWRITTEN {
+        for pictures in [false, true] {
+            let mut inputs = inputs(kitty(80));
+            if pictures {
+                inputs = with_pictures(inputs);
+            }
+            let whole = all_texts(source, &inputs).join("\n");
+            assert_eq!(
+                whole.matches('▯').count(),
+                marks,
+                "{source:?} {pictures} {whole:?}"
+            );
+        }
+    }
+}
+
 /// The turned and the marked text of the text of `source` that has `with`.
 fn lit(source: &str, inputs: &Inputs, with: char) -> (String, Vec<String>) {
     let mut found = Vec::new();

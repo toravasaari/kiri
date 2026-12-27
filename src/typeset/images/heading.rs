@@ -4,11 +4,12 @@
 //! last word that fits.
 
 use crate::typeset::fonts::Fonts;
-use crate::typeset::hidden::Place;
+use crate::typeset::hidden::{Place, is_selector};
 use crate::typeset::images::svg::{Svg, decode_svg};
 use crate::typeset::images::{ImageError, Source};
 use crate::typeset::marking::Marking;
 use crate::typeset::model::{Image, Inline};
+use crate::typeset::text::{flatten, is_stand_in};
 use std::ops::Range;
 
 /// How the headings of each level are drawn, resolved from the theme and
@@ -136,8 +137,14 @@ pub(crate) fn push_word(text: &mut String, word: &HeadingWord) -> Range<usize> {
 
 /// Whether the heading of `words` has characters that `marking` marks or
 /// leaves out, or text that it highlights. An image of the words would draw
-/// all of them as they are, so such a heading is drawn as text.
-pub(crate) fn has_marks(words: &[HeadingWord], marking: Option<Marking>) -> bool {
+/// all of them as they are, so such a heading is drawn as text. `content` is
+/// what the words are of. With a picture, a formula or the number of a
+/// footnote in it the words do not tell what a selector follows, so a heading
+/// with both is drawn as text too, which marks the selector or does not.
+pub(crate) fn has_marks(
+    (content, words): (&[Inline], &[HeadingWord]),
+    marking: Option<Marking>,
+) -> bool {
     let Some(marking) = marking else {
         return false;
     };
@@ -149,7 +156,22 @@ pub(crate) fn has_marks(words: &[HeadingWord], marking: Option<Marking>) -> bool
             code.push(bytes);
         }
     }
-    marking.changes(&text, Place::Text { code: &code }, false)
+    let place = Place::Text {
+        code: &code,
+        before: &[],
+    };
+    marking.changes(&text, place, false)
+        || (words.iter()).any(|word| word.text.contains(is_selector)) && has_stand_in(content)
+}
+
+/// Whether `content` has an inline, also in another, that
+/// [`is_stand_in`].
+fn has_stand_in(content: &[Inline]) -> bool {
+    let mut found = false;
+    flatten(content, &mut String::new(), &mut |inline, _| {
+        found |= is_stand_in(inline);
+    });
+    found
 }
 
 /// What a character of a heading is in: the inline code or key, and

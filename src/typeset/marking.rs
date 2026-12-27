@@ -16,7 +16,7 @@
 use std::ops::Range;
 
 use crate::typeset::color::{Color, READABLE, VISIBLE};
-use crate::typeset::hidden::{self, Kind, Marks, Place};
+use crate::typeset::hidden::{self, Base, Kind, Marks, Place};
 use crate::typeset::inputs::{Bidi, HiddenCharacters};
 
 /// What is drawn in the place of hidden characters.
@@ -130,6 +130,9 @@ pub trait Piece: Sized {
     fn text(&self) -> &str;
     /// Whether it is inline code or a key, when it is running text.
     fn is_inline_code(&self) -> bool;
+    /// What the document has before its first character, where the pieces
+    /// before it may show something else.
+    fn before(&self) -> Option<Base>;
     /// The pieces it is made of before it is cut for the marks, so that a cut
     /// moves no line break.
     fn before_cuts(self) -> Vec<Self> {
@@ -235,17 +238,22 @@ impl Marking {
         pieces: Vec<P>,
         style: impl Fn(P, Highlighted) -> P,
     ) -> Vec<P> {
-        let mut code = Vec::new();
+        let (mut code, mut before) = (Vec::new(), Vec::new());
         let mut start = 0;
         for piece in &pieces {
             let end = start + piece.text().len();
             if piece.is_inline_code() {
                 code.push(start..end);
             }
+            before.extend(piece.before().map(|before| (start, before)));
             start = end;
         }
         // A byte order mark that starts the file is in no inline code.
-        self.apply(pieces, Place::Text { code: &code }, false, style)
+        let place = Place::Text {
+            code: &code,
+            before: &before,
+        };
+        self.apply(pieces, place, false, style)
     }
 
     /// Whether `text`, all of a paragraph or of a line of code, is shown in
@@ -257,7 +265,7 @@ impl Marking {
     /// Whether `text`, all of a paragraph or of a cell of a table and with no
     /// inline code in it, is shown in another way than it is written.
     pub fn changes_text(self, text: &str) -> bool {
-        self.changes(text, Place::Text { code: &[] }, false)
+        self.changes(text, Place::TEXT, false)
     }
 
     /// Whether `line`, a line of code, is shown in another way than it is

@@ -11,11 +11,12 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::typeset::color::Underline;
+use crate::typeset::hidden::Base;
 use crate::typeset::model::Inline;
 use crate::typeset::reading::page::{Look, Picture, Pictures};
 use crate::typeset::reading::text::{Brush, InlinePicture, Run, Script};
 use crate::typeset::style::{Origin, Origins};
-use crate::typeset::text::{Cursor, inline_len};
+use crate::typeset::text::{Cursor, inline_len, is_stand_in};
 
 /// The number of a text of a block and a range of bytes in it.
 type Doc = Option<(u32, Range<u32>)>;
@@ -39,6 +40,33 @@ impl Ink<'_> {
         self.cursor.set(cursor);
         cursor.text().map(|text| (text, bytes))
     }
+
+    /// Adds `text`, which the document has next, in `style`.
+    fn push(&self, runs: &mut Vec<Run>, text: &str, style: &Run, look: &Look) {
+        let before = self.read(text).filter(|_| look.hidden.marking.is_some());
+        let style = Run {
+            before,
+            ..style.clone()
+        };
+        push_from(runs, text, &style, self.took(text.len()));
+    }
+
+    /// Moves on over `text`, which the document has next, and gives what the
+    /// document has before it where its marks depend on that.
+    fn read(&self, text: &str) -> Option<Base> {
+        let mut cursor = self.cursor.get();
+        let before = cursor.read(text);
+        self.cursor.set(cursor);
+        before
+    }
+
+    /// Says that a selector here follows nothing, as [`Cursor::read_nothing`]
+    /// has it.
+    fn read_nothing(&self) {
+        let mut cursor = self.cursor.get();
+        cursor.read_nothing();
+        self.cursor.set(cursor);
+    }
 }
 
 /// `content` as runs of styled text, as `look` colours links and code, with
@@ -55,30 +83,37 @@ pub(super) fn marked_runs(content: &[Inline], look: &Look, ink: Ink, color: Brus
     look.marked_text(runs(content, look, ink), color)
 }
 
-/// [`runs`], added to `runs`, to its last run when it has the style.
+/// [`runs`] of `content`, all of a text, added to `runs`, to its last run when
+/// it has the style.
 pub(super) fn runs_into(runs: &mut Vec<Run>, content: &[Inline], look: &Look, ink: Ink) {
+    ink.read_nothing();
     collect(content, &Run::default(), (look, ink), runs);
 }
 
 #[expect(clippy::too_many_lines)]
 fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mut Vec<Run>) {
     for inline in content {
+        // An image's alt text is a text of its own, before it and after it.
+        let apart = is_stand_in(inline);
+        if apart {
+            ink.read_nothing();
+        }
         match inline {
             Inline::Text(text) => {
-                push_from(runs, text, style, ink.took(text.len()));
+                ink.push(runs, text, style, look);
             }
             // A tag that has no effect is shown dim, in the colour of a
             // quote's text, as the cell layout mutes it.
-            Inline::Html(tag) => push_from(
+            Inline::Html(tag) => ink.push(
                 runs,
                 tag,
                 &Run {
                     color: Some(look.quote),
                     ..style.clone()
                 },
-                ink.took(tag.len()),
+                look,
             ),
-            Inline::Code(code) => push_from(
+            Inline::Code(code) => ink.push(
                 runs,
                 code,
                 &Run {
@@ -86,10 +121,10 @@ fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mu
                     color: Some(look.code),
                     ..style.clone()
                 },
-                ink.took(code.len()),
+                look,
             ),
-            Inline::SoftBreak => push_from(runs, " ", style, ink.took(1)),
-            Inline::LineBreak => push_from(runs, "\n", style, ink.took(1)),
+            Inline::SoftBreak => ink.push(runs, " ", style, look),
+            Inline::LineBreak => ink.push(runs, "\n", style, look),
             Inline::Anchor(_) => {}
             Inline::Emphasis(inner) => {
                 collect(
@@ -216,6 +251,9 @@ fn collect(content: &[Inline], style: &Run, (look, ink): (&Look, Ink), runs: &mu
                 }
             }
         }
+        if apart {
+            ink.read_nothing();
+        }
     }
 }
 
@@ -262,10 +300,16 @@ fn push_from(runs: &mut Vec<Run>, text: &str, style: &Run, doc: Doc) {
     );
 }
 
-/// Adds `run` to `runs`, to the last run when it has its style.
+/// Adds `run` to `runs`, to the last run when it has its style and `run` does
+/// not have to tell what is before it.
 pub(super) fn push_run(runs: &mut Vec<Run>, run: Run) {
     match runs.last_mut() {
-        Some(last) if last.picture.is_none() && run.picture.is_none() && same_style(last, &run) => {
+        Some(last)
+            if last.picture.is_none()
+                && run.picture.is_none()
+                && run.before.is_none()
+                && same_style(last, &run) =>
+        {
             last.join(run);
         }
         _ => runs.push(run),

@@ -1,6 +1,11 @@
 //! The ways a document's text comes to be drawn, a document of each, for the
 //! tests that hidden characters are marked on all of them in both layouts.
 
+use crate::typeset::diagrams::request::INLINE_FORMULA;
+use crate::typeset::images::ImageKey;
+use crate::typeset::inputs::Inputs;
+use crate::typeset::reading::testing::raster;
+
 /// Text with a stretch that turns and a hidden character, as each document
 /// has it.
 pub(in crate::typeset) const TEXT: &str = "x\u{202E}ab\u{202C}y \u{E0041}z";
@@ -68,6 +73,63 @@ pub(in crate::typeset) const SELECTORS: [(&str, usize); 36] = [
     ("a\u{1}\u{FE0F} b\n", 1),
     ("**2**\u{E0100} **漢**\u{E0100} b\n", 1),
 ];
+
+/// Documents whose selector follows a place where a layout writes something
+/// else than the document has, with the number of marks, which is the same in
+/// both layouts and however the place is drawn.
+pub(in crate::typeset) const REWRITTEN: [(&str, usize); 27] = [
+    // Raised and lowered letters, which have characters of their own.
+    ("<sup>a</sup>\u{FE0F}<sup>b</sup>\u{FE0F}\n", 2),
+    ("<sub>a</sub>\u{FE0F}<sub>x</sub>\u{FE0F}\n", 2),
+    ("x<sup>1</sup>\u{FE0F} y<sub>2</sub>\u{FE0F}\n", 0),
+    ("<sup>1</sup>\u{E0100}\n", 1),
+    ("<sup>❤</sup>\u{FE0F} ❤<sup>\u{FE0F}a</sup>\n", 0),
+    ("❤\u{FE0F}<sup>a</sup>\u{200D}**\u{FE0F}**\n", 1),
+    ("# <sup>a</sup>\u{FE0F}\n", 1),
+    (
+        "| <sup>a</sup>\u{FE0F} |\n|---|\n| <sub>a</sub>\u{FE0F} |\n",
+        2,
+    ),
+    // The number of a footnote, where the document has its label.
+    ("a[^1]\u{FE0F}\n\n[^1]: b\n", 1),
+    ("a[^b]\u{FE0F}\n\n[^b]: b\n", 1),
+    // The padding of inline code and keys.
+    ("`❤`\u{FE0F} b\n", 0),
+    ("❤`\u{FE0F}a` b\n", 0),
+    ("<kbd>❤</kbd>\u{FE0F} b\n", 0),
+    ("<kbd>1</kbd>\u{FE0F}\u{20E3} b\n", 0),
+    ("`a`\u{FE0F} b\n", 1),
+    ("❤\n\n`\u{FE0F}a`\n", 1),
+    ("| ❤ | `\u{FE0F}a` |\n|---|---|\n| ❤ | `❤`\u{FE0F} |\n", 1),
+    // The address written after a link.
+    ("[❤](http://b.example)\u{FE0F} b\n", 0),
+    // Pictures and formulas, which the tests draw and do not draw.
+    ("a ![](a.png)\u{FE0F} b\n", 1),
+    ("❤![](a.png)\u{FE0F} b\n", 1),
+    ("a ![❤](a.png)\u{FE0F} b\n", 1),
+    ("a ![❤](a.png)<mark>\u{200D}\u{FE0F}</mark> b\n", 1),
+    ("a $x$\u{FE0F} b\n", 1),
+    ("a $\\to$\u{FE0F} b\n", 1),
+    (
+        "| a ![❤](a.png)\u{FE0F} | b |\n|---|---|\n| $1$\u{FE0F} | ❤\u{FE0F} |\n",
+        2,
+    ),
+    // The sign that a shortcode or an entity stands for is in the document.
+    (":rocket:\u{FE0F} &hearts;\u{FE0F} &copy;\u{FE0F}\n", 0),
+    // No quote, dash or dots are made of the plain ones.
+    ("\"a\"\u{FE0F} b--\u{FE0F} c...\u{FE0F}\n", 3),
+];
+
+/// `inputs` with the pictures and the formulas of [`REWRITTEN`] drawn.
+pub(in crate::typeset) fn with_pictures(mut inputs: Inputs) -> Inputs {
+    let picture = || Ok(raster(20, 20, [255, 0, 0]));
+    inputs.images.insert("a.png", picture());
+    for source in ["x\n", "\\to\n", "1\n"] {
+        let key = inputs.drawn(ImageKey::rendered(INLINE_FORMULA, source));
+        inputs.images.insert(key, picture());
+    }
+    inputs
+}
 
 /// Makes a test of each way, which gives `$check` the document.
 macro_rules! each_path {

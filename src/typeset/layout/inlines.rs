@@ -9,12 +9,13 @@
 use std::ops::Range;
 
 use crate::typeset::color::Underline;
+use crate::typeset::hidden::Base;
 use crate::typeset::layout::script::{self, Script};
 use crate::typeset::layout::{Layout, embed};
 use crate::typeset::model::{Image, Inline};
 use crate::typeset::size::VerticalAlign;
-use crate::typeset::style::{Origin, Spaces, Span, Style, link_to, push, push_at, push_span};
-use crate::typeset::text::{Cursor, inline_len, plain};
+use crate::typeset::style::{Origin, Spaces, Span, Style, link_to, push, push_span};
+use crate::typeset::text::{Cursor, inline_len, is_stand_in, plain};
 
 /// The number of a text of a block, and a range of bytes in it.
 type Doc = Option<(u32, Range<u32>)>;
@@ -37,7 +38,25 @@ impl Layout<'_> {
 
     /// Appends `text` as it is in the document, where the cursor is.
     fn push_text(&self, out: &mut Vec<Span>, text: &str, style: &Style) {
-        push_doc(out, text, style, self.took(text.len()));
+        let before = self.read(text);
+        push_doc(out, text, style, (self.took(text.len()), before));
+    }
+
+    /// Moves on over `text`, which the document has next, and gives what the
+    /// document has before it where its marks depend on that.
+    fn read(&self, text: &str) -> Option<Base> {
+        let mut cursor = self.cursor.get();
+        let before = cursor.read(text);
+        self.cursor.set(cursor);
+        before.filter(|_| self.marking.is_some())
+    }
+
+    /// Says that a selector here follows nothing, as [`Cursor::read_nothing`]
+    /// has it.
+    fn read_nothing(&self) {
+        let mut cursor = self.cursor.get();
+        cursor.read_nothing();
+        self.cursor.set(cursor);
     }
 
     /// What `lay_out` appends to `out`, with its text shown as the whole of
@@ -57,17 +76,26 @@ impl Layout<'_> {
         }
     }
 
-    pub(super) fn inlines(&self, inlines: &[Inline], style: &Style, out: &mut Vec<Span>) {
+    /// Appends `inlines`, which are all of a text.
+    pub(super) fn whole_text(&self, inlines: &[Inline], style: &Style, out: &mut Vec<Span>) {
+        self.read_nothing();
+        self.inlines(inlines, style, out);
+    }
+
+    fn inlines(&self, inlines: &[Inline], style: &Style, out: &mut Vec<Span>) {
         for inline in inlines {
             self.inline(inline, style, out);
+            if is_stand_in(inline) {
+                self.read_nothing();
+            }
         }
     }
 
-    pub(super) fn inline(&self, inline: &Inline, style: &Style, out: &mut Vec<Span>) {
+    fn inline(&self, inline: &Inline, style: &Style, out: &mut Vec<Span>) {
         match inline {
             Inline::Text(text) => self.push_text(out, text, style),
             Inline::Code(code) => {
-                let doc = self.took(code.len());
+                let doc = (self.took(code.len()), self.read(code));
                 self.code(style, out, |style, out| push_doc(out, code, style, doc));
             }
             // A key is drawn as inline code is.
@@ -187,11 +215,14 @@ impl Layout<'_> {
                 _ => None,
             })
             .collect();
-        match text.and_then(|text| script::characters(script, &text)) {
+        let characters = (text.as_deref()).and_then(|text| script::characters(script, text));
+        match text.zip(characters) {
             // The characters are not the text: they show all of it.
-            Some(characters) => {
+            Some((text, characters)) => {
                 let doc = self.took(length);
                 self.whole(out, &doc, |out| push(out, &characters, style));
+                // No script has a character for a selector, so none is lost.
+                self.read(&text);
             }
             None => self.inlines(&content, style, out),
         }
@@ -268,11 +299,17 @@ impl Layout<'_> {
 }
 
 /// Appends `text` that shows the bytes `doc` of the document as they are.
-fn push_doc(out: &mut Vec<Span>, text: &str, style: &Style, doc: Doc) {
-    match doc {
-        Some((number, bytes)) => push_at(out, text, style, Origin::exact(number, bytes)),
-        None => push(out, text, style),
+/// `before` is what the document has before them, where it matters.
+fn push_doc(out: &mut Vec<Span>, text: &str, style: &Style, (doc, before): (Doc, Option<Base>)) {
+    if text.is_empty() {
+        return;
     }
+    let span = Span::new(text, style.clone());
+    let span = match doc {
+        Some((number, bytes)) => span.showing(Origin::exact(number, bytes)),
+        None => span,
+    };
+    push_span(out, Span { before, ..span });
 }
 
 #[cfg(test)]
