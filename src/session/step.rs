@@ -468,6 +468,11 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     if let Some(anchor) = pager.state.document_mut().arrive_at.take() {
         pager.layout.view.restore(&anchor, pager.layout.map, false);
     }
+    // A wait that ended may have left the view on a page that stands in, as a
+    // `G` past laid-out text does: it is laid out before it is drawn.
+    if pager.layout.view.need().is_none() && far_pages::reaches_stand_in(pager.layout) {
+        return loaded(pager);
+    }
     pager.state.settle_bar(pager.layout);
     let frame = Rc::new(pager.layout.frame(pager.state, now));
     pager.shown = Some(Rc::clone(&frame));

@@ -20,7 +20,7 @@ use proptest::prelude::*;
 
 use super::animations::FOCUS_IN;
 use super::reading::reading;
-use super::replaced::{WINDOW, named, note, pages, replaced, text};
+use super::replaced::{WINDOW, named, note, pages, replaced, stream, text};
 use super::*;
 use crate::session::arrivals::GAP;
 use crate::session::step::harness::Harness;
@@ -537,6 +537,20 @@ impl Reader {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn a_waited_g_that_lands_on_a_far_page_draws_no_blank_screen() {
+    // A case the property once failed on: the layout that reading mode had
+    // ended with the view on a page that stood in, and that was drawn.
+    let mut harness = stream(vec![text("m", 300), pages(20)], true);
+    harness.keys(b"G").waited_out();
+    for (at, frame) in harness.seen().iter().enumerate() {
+        let shown = frame.text();
+        let mut above = shown.lines().rev().skip(1);
+        let drawn = above.any(|line| !line.trim().is_empty());
+        assert!(drawn, "frame {at}: {shown:?}");
     }
 }
 
