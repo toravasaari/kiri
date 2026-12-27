@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
-use clap::{Command, Parser, ValueEnum};
+use clap::{ArgGroup, Command, Parser, ValueEnum};
 use clap_complete::Shell as BuiltIn;
 use kiri::config::{
     FrontMatter, ImageBudget, ImageMemory, Megabytes, Named, Options, Origin, Passthrough, Setting,
@@ -29,6 +29,11 @@ use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
 
+// What the --list- options conflict with: the file and the other reports.
+// Two of them at once are refused by their group, `list`. Plain comments:
+// a doc comment above the derive would become the help's first line.
+const LIST_CONFLICTS: &[&str] = &["files", "format", "doctor", "raw", "completions"];
+
 /// Render a Markdown document, or show an image, in the terminal.
 #[derive(Parser)]
 #[command(
@@ -41,7 +46,13 @@ use kiri::typeset::reading::page::Wide;
     after_help = "Images and diagrams are drawn only in terminals that support \
                   kitty's graphics protocol with Unicode placeholders, such as \
                   kitty 0.28 or later and Ghostty 1.0 or later; elsewhere images \
-                  show their alt text and diagrams their code."
+                  show their alt text and diagrams their code.",
+    // One of the --list- options at a time.
+    group(
+        ArgGroup::new("list")
+            .multiple(false)
+            .args(["list_emojis", "list_code_themes", "list_formats", "list_languages"])
+    )
 )]
 pub struct Cli {
     /// Markdown, text, CSV or TSV, an image, a Mermaid diagram, or a directory
@@ -69,14 +80,35 @@ pub struct Cli {
     ///
     /// A terminal shows them as a table; a pipe or a file gets one line per
     /// emoji.
-    #[arg(long, conflicts_with_all = ["files", "format", "doctor"])]
+    #[arg(long, conflicts_with_all = LIST_CONFLICTS)]
     pub list_emojis: bool,
+
+    /// List the code block themes, for code_theme_dark and code_theme_light
+    ///
+    /// A terminal shows them as a table; a pipe or a file gets one line per
+    /// theme, with dark or light after it.
+    #[arg(long, conflicts_with_all = LIST_CONFLICTS)]
+    pub list_code_themes: bool,
+
+    /// List the values of --format
+    ///
+    /// A terminal shows them as a table; a pipe or a file gets one line per
+    /// format, with its phrase after it.
+    #[arg(long, conflicts_with_all = LIST_CONFLICTS)]
+    pub list_formats: bool,
+
+    /// List the languages of code blocks, with their names
+    ///
+    /// A terminal shows them as a table; a pipe or a file gets one line per
+    /// language, with its names and file extensions after it.
+    #[arg(long, conflicts_with_all = LIST_CONFLICTS)]
+    pub list_languages: bool,
 
     /// Write the shell completion script to standard output
     ///
     /// Install it for bash with eval "$(kiri --completions bash)" in
     /// ~/.bashrc, or save it as a file in the shell's completion directory.
-    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "list_emojis", "raw"])]
+    #[arg(long, value_name = "SHELL", conflicts_with_all = ["files", "format", "doctor", "raw"])]
     pub completions: Option<Completions>,
 
     /// With --doctor: the report as Markdown, also in a terminal

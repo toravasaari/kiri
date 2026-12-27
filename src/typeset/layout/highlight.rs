@@ -1,5 +1,5 @@
-//! Syntax highlighting for code blocks, with the grammars of two-face and
-//! the themes of syntect.
+//! Syntax highlighting for code blocks, with the grammars and the themes of
+//! two-face.
 //!
 //! A fence's language is looked up in three steps: the names of the
 //! generated table in `languages.rs` (GitHub's names and kiri's own), then
@@ -8,18 +8,21 @@
 //! which kiri gives to F#, is not taken by a grammar that merely lists it
 //! as an extension.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use syntect::highlighting::{
-    FontStyle, HighlightIterator, HighlightState, Style as SyntectStyle, ThemeSet,
+    FontStyle, HighlightIterator, HighlightState, Style as SyntectStyle, Theme,
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
+use two_face::theme::EmbeddedLazyThemeSet;
 
 mod languages;
 
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::style::{Span, Style, push};
+use crate::typeset::theme::CODE_THEMES;
 
 /// The contrast WCAG asks of text (level AA), which code tokens get.
 const READABLE: f64 = 4.5;
@@ -38,9 +41,23 @@ fn syntaxes() -> &'static SyntaxSet {
     SYNTAXES.get_or_init(two_face::syntax::extra_newlines)
 }
 
-fn themes() -> &'static ThemeSet {
-    static THEMES: OnceLock<ThemeSet> = OnceLock::new();
-    THEMES.get_or_init(ThemeSet::load_defaults)
+fn themes() -> &'static EmbeddedLazyThemeSet {
+    static THEMES: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
+    THEMES.get_or_init(two_face::theme::extra)
+}
+
+/// The bundled theme called `name`. Each theme is parsed the first time it is
+/// asked for, so a document pays only for the themes it uses. `None` unless
+/// `name` is one of `CODE_THEMES`.
+fn bundled_theme(name: &str) -> Option<&'static Theme> {
+    if !CODE_THEMES.contains(&name) {
+        return None;
+    }
+    let name = EmbeddedLazyThemeSet::theme_names()
+        .iter()
+        .copied()
+        .find(|theme| theme.as_name() == name)?;
+    Some(themes().get(name))
 }
 
 /// The grammar for a fence's language: the table's names first, then
@@ -139,7 +156,7 @@ impl Highlighter {
     /// colour is hard to read on the theme's background is made lighter or
     /// darker, in its own hue, until it reaches WCAG's contrast for text.
     pub fn new(language: Option<&str>, theme_name: &str) -> Option<Self> {
-        let theme = themes().themes.get(theme_name)?;
+        let theme = bundled_theme(theme_name)?;
         let colours = syntect::highlighting::Highlighter::new(theme);
         let state = HighlightState::new(&colours, ScopeStack::new());
         let syntax = find_syntax(language);
@@ -281,9 +298,60 @@ pub fn highlight(code: &str, language: Option<&str>, theme_name: &str) -> Option
     })
 }
 
+/// A grammar as `--list-languages` lists it: its name, and the names and
+/// file extensions that `find_syntax` resolves to it, in lower case and
+/// sorted.
+pub struct CodeLanguage {
+    pub name: &'static str,
+    pub names: Vec<String>,
+    pub extensions: Vec<String>,
+}
+
+/// The visible grammars that a fence or a file can name, each with the
+/// names and file extensions that resolve to it. A token that resolves to
+/// another grammar is listed under that one, a token with a space is left
+/// out, and plain text and a grammar with no token left are left out.
+pub fn code_languages() -> Vec<CodeLanguage> {
+    let syntaxes = syntaxes();
+    let table = languages::names()
+        .map(|(key, _)| (key, false))
+        .chain(languages::extensions().map(|(key, _)| (key, true)));
+    let own = syntaxes.syntaxes().iter().flat_map(|syntax| {
+        let extensions = syntax.file_extensions.iter().map(|e| (e.as_str(), true));
+        std::iter::once((syntax.name.as_str(), false)).chain(extensions)
+    });
+    let mut by_grammar: BTreeMap<&'static str, (BTreeSet<String>, BTreeSet<String>)> =
+        BTreeMap::new();
+    for (token, is_extension) in table.chain(own) {
+        let token = token.to_lowercase();
+        // A list separated by spaces could not tell such a token apart.
+        if token.contains(char::is_whitespace) {
+            continue;
+        }
+        let syntax = find_syntax(Some(token.as_str()));
+        if syntax.hidden || syntax.name == PLAIN_TEXT {
+            continue;
+        }
+        let (names, extensions) = by_grammar.entry(syntax.name.as_str()).or_default();
+        if is_extension {
+            extensions.insert(token);
+        } else {
+            names.insert(token);
+        }
+    }
+    by_grammar
+        .into_iter()
+        .map(|(name, (names, extensions))| CodeLanguage {
+            name,
+            names: names.into_iter().collect(),
+            extensions: extensions.into_iter().collect(),
+        })
+        .collect()
+}
+
 /// Text colour of a bundled theme; `None` if there is no such theme.
 pub fn foreground(theme: &str) -> Option<Option<Color>> {
-    let theme = themes().themes.get(theme)?;
+    let theme = bundled_theme(theme)?;
     Some(
         theme
             .settings
@@ -294,7 +362,7 @@ pub fn foreground(theme: &str) -> Option<Option<Color>> {
 
 /// Background colour of a bundled theme; `None` if there is no such theme.
 pub fn background(theme: &str) -> Option<Option<Color>> {
-    let theme = themes().themes.get(theme)?;
+    let theme = bundled_theme(theme)?;
     Some(
         theme
             .settings
@@ -355,7 +423,7 @@ mod tests {
             ),
             ("rust", "// A comment\nfn main() { let x = \"text\"; }\n"),
         ];
-        for theme in crate::typeset::theme::CODE_THEMES {
+        for theme in CODE_THEMES {
             for (language, code) in samples {
                 let highlighted = highlight(code, Some(language), theme).unwrap();
                 let background = highlighted.background.unwrap();
@@ -365,6 +433,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Names that the two-face grammars added in December 2026 are read by the
+    /// table, so that a fence names their grammar.
+    #[test]
+    fn a_fence_names_the_grammars_two_face_added_in_december() {
+        assert_eq!(find_syntax(Some("caddy")).name, "Caddyfile");
+        assert_eq!(find_syntax(Some("gradle-kotlin-dsl")).name, "Kotlin");
     }
 
     #[test]
@@ -440,10 +516,52 @@ mod tests {
         assert!(highlight("a", None, "no-such-theme").is_none());
     }
 
+    /// Every name and extension that `--list-languages` lists resolves, through
+    /// `find_syntax`, to the grammar of its own row, and no row is plain text.
     #[test]
-    fn bundles_the_code_themes_a_theme_can_name() {
-        let bundled: Vec<&str> = themes().themes.keys().map(String::as_str).collect();
-        assert_eq!(bundled, crate::typeset::theme::CODE_THEMES);
+    fn every_listed_name_and_extension_resolves_to_its_row() {
+        let languages = code_languages();
+        assert!(!languages.is_empty());
+        for language in &languages {
+            assert_ne!(language.name, PLAIN_TEXT);
+            for name in &language.names {
+                assert_eq!(find_syntax(Some(name)).name, language.name, "{name}");
+            }
+            for extension in &language.extensions {
+                assert_eq!(
+                    find_syntax(Some(extension)).name,
+                    language.name,
+                    "{extension}"
+                );
+            }
+        }
+    }
+
+    /// The code themes are two-face's themes less the four that are left out
+    /// on purpose; a library update that adds a theme shows here.
+    #[test]
+    fn offers_two_faces_themes_but_the_four_left_out() {
+        let left_out = ["ansi", "base16", "base16-256", "DarkNeon"];
+        let mut theirs: Vec<&str> = two_face::theme::EmbeddedLazyThemeSet::theme_names()
+            .iter()
+            .map(|name| name.as_name())
+            .filter(|name| !left_out.contains(name))
+            .collect();
+        theirs.sort_unstable();
+        let mut offered = CODE_THEMES.to_vec();
+        offered.sort_unstable();
+        assert_eq!(offered, theirs);
+        assert_eq!(offered.len(), 28);
+    }
+
+    #[test]
+    fn every_code_theme_loads_and_others_do_not() {
+        for theme in CODE_THEMES {
+            assert!(Highlighter::new(None, theme).is_some(), "{theme}");
+        }
+        for name in ["ansi", "base16", "base16-256", "DarkNeon", "InspiredGithub"] {
+            assert!(highlight("a", None, name).is_none(), "{name}");
+        }
     }
 
     /// Fence languages that are not code, or are plain text on purpose.

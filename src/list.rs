@@ -1,146 +1,62 @@
-//! `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the
-//! same data the parser uses, so the list matches what this build renders.
-//!
-//! This is the content of `--list-emojis`, which `src/reports.rs` shows.
+//! The lists that the `--list-` options show: the values a setting or a
+//! format takes, from the data kiri itself uses. Each list has a file of its
+//! own, with its lines for a pipe and its Markdown document for a terminal.
 
 use std::fmt::Write;
 
-use emojis::{Emoji, Group};
+mod code_themes;
+mod emoji;
+mod formats;
+mod languages;
 
-/// The emoji a document can name, in Unicode's order: those with at least
-/// one shortcode. Skin tones other than the default have none.
-fn emojis() -> impl Iterator<Item = &'static Emoji> {
-    emojis::iter().filter(|emoji| emoji.shortcode().is_some())
-}
+pub use code_themes::{code_theme_document, code_theme_lines};
+pub use emoji::{emoji_document, emoji_lines};
+pub use formats::{format_document, format_lines};
+pub use languages::{language_document, language_lines};
 
-/// One line per emoji for a file or a pipe: the emoji, its shortcodes
-/// separated by spaces, and its name, separated by tabs.
-pub fn emoji_lines() -> String {
-    let mut out = String::new();
-    for emoji in emojis() {
-        let shortcodes: Vec<_> = emoji.shortcodes().collect();
-        // Writing to a String does not fail.
-        let _ = writeln!(
-            out,
-            "{}\t{}\t{}",
-            emoji.as_str(),
-            shortcodes.join(" "),
-            emoji.name()
-        );
-    }
-    out
-}
-
-/// The list as a Markdown document: a table of emoji under a heading for
-/// each Unicode group.
-pub fn emoji_document() -> String {
+/// The Markdown document of a list with one table: a heading `title`, a
+/// `sentence`, and a table with the `header` cells and a row of `rows` for
+/// each item. The cells are Markdown already.
+fn table_document(title: &str, sentence: &str, header: &[&str], rows: &[Vec<String>]) -> String {
     let mut out = String::new();
     // Writing to a String does not fail.
-    let _ = write_document(&mut out);
+    let _ = write_table(&mut out, title, sentence, header, rows);
     out
 }
 
-fn write_document(out: &mut String) -> std::fmt::Result {
-    writeln!(out, "# Emoji shortcodes\n")?;
-    writeln!(
-        out,
-        "A shortcode such as `:smile:` in a document shows its emoji. \
-         These are the {} emoji kiri knows.",
-        emojis().count()
-    )?;
-    for group in Group::iter() {
-        let mut rows = emojis().filter(|emoji| emoji.group() == group).peekable();
-        if rows.peek().is_none() {
-            continue;
-        }
-        writeln!(out, "\n## {}\n", group_name(group))?;
-        writeln!(out, "| Emoji | Shortcodes | Name |")?;
-        writeln!(out, "| --- | --- | --- |")?;
-        for emoji in rows {
-            let shortcodes: Vec<_> = emoji
-                .shortcodes()
-                .map(|shortcode| format!("`:{shortcode}:`"))
-                .collect();
-            writeln!(
-                out,
-                "| {} | {} | {} |",
-                escaped(emoji.as_str()),
-                shortcodes.join(" "),
-                escaped(emoji.name())
-            )?;
-        }
+fn write_table(
+    out: &mut String,
+    title: &str,
+    sentence: &str,
+    header: &[&str],
+    rows: &[Vec<String>],
+) -> std::fmt::Result {
+    writeln!(out, "# {title}\n")?;
+    writeln!(out, "{sentence}")?;
+    writeln!(out, "\n| {} |", header.join(" | "))?;
+    writeln!(out, "| {} |", vec!["---"; header.len()].join(" | "))?;
+    for row in rows {
+        writeln!(out, "| {} |", row.join(" | "))?;
     }
     Ok(())
 }
 
-/// The name Unicode's data gives `group`.
-fn group_name(group: Group) -> &'static str {
-    match group {
-        Group::SmileysAndEmotion => "Smileys & Emotion",
-        Group::PeopleAndBody => "People & Body",
-        Group::AnimalsAndNature => "Animals & Nature",
-        Group::FoodAndDrink => "Food & Drink",
-        Group::TravelAndPlaces => "Travel & Places",
-        Group::Activities => "Activities",
-        Group::Objects => "Objects",
-        Group::Symbols => "Symbols",
-        Group::Flags => "Flags",
-    }
-}
-
-/// `text` with its ASCII punctuation escaped, so that keycaps such as
-/// `*️⃣` and names such as `keycap: *` stay text in a table cell.
-fn escaped(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod testing {
+    use crate::typeset::model::{Block, Inline};
 
-    #[test]
-    fn punctuation_is_escaped() {
-        assert_eq!(escaped("keycap: *"), "keycap\\: \\*");
-        assert_eq!(escaped("😄"), "😄");
-    }
+    /// The rows of one table: each row's cells, each cell's inlines.
+    pub type Rows = Vec<Vec<Vec<Inline>>>;
 
-    /// The document parses into a table under each group's heading, with a
-    /// row for every line of the pipe's form and no escape left showing.
-    #[test]
-    fn the_document_has_a_table_row_per_line() {
-        use crate::typeset::model::{Block, Inline};
-
-        let blocks = crate::typeset::parse::parse(&emoji_document()).blocks;
-        let groups = blocks
-            .iter()
-            .filter(|block| matches!(block, Block::Heading { level: 2, .. }))
-            .count();
-        let tables: Vec<_> = blocks
+    /// The rows of each table of the Markdown `document`, in order.
+    pub fn tables(document: &str) -> Vec<Rows> {
+        let blocks = crate::typeset::parse::parse(document).blocks;
+        blocks
             .iter()
             .filter_map(|block| match block {
-                Block::Table(table) => Some(table),
+                Block::Table(table) => Some(table.rows(0..table.row_count()).into_owned()),
                 _ => None,
             })
-            .collect();
-        assert!(groups > 0);
-        assert_eq!(tables.len(), groups);
-        let rows: Vec<_> = (tables.iter())
-            .flat_map(|table| table.rows(0..table.row_count()).into_owned())
-            .collect();
-        assert_eq!(rows.len(), emoji_lines().lines().count());
-        for cell in rows.iter().flat_map(|row| row.iter()) {
-            for inline in cell {
-                if let Inline::Text(text) = inline {
-                    assert!(!text.contains('\\'), "{text:?}");
-                }
-            }
-        }
+            .collect()
     }
 }

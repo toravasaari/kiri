@@ -13,13 +13,20 @@ kiri stays at 0.x until its command line settles.
 - Links in a PDF: click them or choose them with Tab, and `A` changes how they
   are marked.
 - The bookmarks of a PDF in the contents bar.
+- Options that list what a value can be: `--list-code-themes` for the code
+  block themes, `--list-formats` for `--format` and `--list-languages` for the
+  languages of code blocks.
+- Twenty-one more code block themes, such as Dracula, Nord and GitHub.
 
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
+- The default code block themes are One Half Dark and One Half Light, instead of
+  Base16 Ocean and InspiredGitHub.
 
 ### Fixed
 
+- Code blocks marked `caddy` or `gradle-kotlin-dsl` are highlighted.
 - A search no longer crashes kiri on a line with a control character, such as
   a form feed.
 - A search finds a word on a highlighted line that ends in a stray carriage

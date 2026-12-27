@@ -28,6 +28,24 @@ Options:
           
           A terminal shows them as a table; a pipe or a file gets one line per emoji.
 
+      --list-code-themes
+          List the code block themes, for code_theme_dark and code_theme_light
+          
+          A terminal shows them as a table; a pipe or a file gets one line per theme, with dark or
+          light after it.
+
+      --list-formats
+          List the values of --format
+          
+          A terminal shows them as a table; a pipe or a file gets one line per format, with its
+          phrase after it.
+
+      --list-languages
+          List the languages of code blocks, with their names
+          
+          A terminal shows them as a table; a pipe or a file gets one line per language, with its
+          names and file extensions after it.
+
       --completions <SHELL>
           Write the shell completion script to standard output
           

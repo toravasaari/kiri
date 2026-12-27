@@ -131,7 +131,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`front_matter.rs`](../src/typeset/layout/front_matter.rs) | Front matter, as a table of its keys and values or as a code block. |
 | [`header.rs`](../src/typeset/layout/header.rs) | The header of a file among several: its rows, and the one row of it that stays at the top of the pager when the rows are scrolled past. |
 | [`heading.rs`](../src/typeset/layout/heading.rs) | A heading: its sized or plain text lines, or the rows of its image, and the rule under it. |
-| [`highlight.rs`](../src/typeset/layout/highlight.rs) | Syntax highlighting for code blocks, with the grammars of two-face and the themes of syntect. |
+| [`highlight.rs`](../src/typeset/layout/highlight.rs) | Syntax highlighting for code blocks, with the grammars and the themes of two-face. |
 | [`image_block.rs`](../src/typeset/layout/image_block.rs) | An image block: a paragraph of only an image, or of only a link around one, laid out as the rendition its offers resolve to. |
 | [`image_file.rs`](../src/typeset/layout/image_file.rs) | An image file shown on its own, as one of several files is. |
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
@@ -399,10 +399,10 @@ A panel as a document: its look, its frame and its scroll.
 | [`doctor.rs`](../src/doctor.rs) | `kiri --doctor`: a report, in Markdown, of what kiri found out about the terminal and which settings it uses. |
 | [`heap.rs`](../src/heap.rs) | The heap limit of a kiri process: its global allocator, which counts the live heap and refuses an allocation that would pass a limit. Tests: `tests.rs`. |
 | [`lib.rs`](../src/lib.rs) | kiri renders Markdown documents for the terminal. Tests: `testing.rs`. |
-| [`list.rs`](../src/list.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
+| [`list.rs`](../src/list.rs) | The lists that the `--list-` options show: the values a setting or a format takes, from the data kiri itself uses. |
 | [`main.rs`](../src/main.rs) | The kiri binary: the platform's entry point. |
 | [`panics.rs`](../src/panics.rs) | Panics that kiri catches on purpose, kept apart from the others. |
-| [`reports.rs`](../src/reports.rs) | The reports that kiri writes itself instead of reading them from a file: `--doctor` and `--list-emojis`. |
+| [`reports.rs`](../src/reports.rs) | The reports that kiri writes itself instead of reading them from a file: `--doctor` and the `--list-` lists. |
 
 ### [`src/config/`](../src/config/mod.rs)
 
@@ -450,6 +450,15 @@ The images a document refers to, and what is loaded of them.
 |---|---|
 | [`pipeline.rs`](../src/images/pipeline.rs) | The jobs that load the images of a run's documents, and the bringing of the images up to date for a reload. Tests: `tests.rs`. |
 | [`stamps.rs`](../src/images/stamps.rs) | How the files behind a document's images looked when they were loaded, so that a reload loads again an image whose file has changed. |
+
+### `src/list/`
+
+| File | What it does |
+|---|---|
+| [`code_themes.rs`](../src/list/code_themes.rs) | `kiri --list-code-themes`: the code block themes that the theme file may name. |
+| [`emoji.rs`](../src/list/emoji.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
+| [`formats.rs`](../src/list/formats.rs) | `kiri --list-formats`: the values of `--format`. |
+| [`languages.rs`](../src/list/languages.rs) | `kiri --list-languages`: the languages of code blocks, with the names a fence can give each and the file extensions of each. |
 
 ### [`src/load/`](../src/load/mod.rs)
 
