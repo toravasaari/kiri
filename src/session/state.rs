@@ -30,7 +30,7 @@ use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
-use crate::session::reveal::{Seen, Show, reveal};
+use crate::session::reveal::{Seen, Show, land, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
@@ -317,8 +317,9 @@ pub(crate) fn zoom_words(percent: u16) -> String {
 /// The rule this holds: a jump that waited for its target ends in the same
 /// state as the same jump made when everything was already laid out. That
 /// state is the view's top row, the file the status line names, the
-/// contents bar's entry and what the next key does. The top the jump keeps
-/// is the one it has once the view has landed (see
+/// contents bar's entry and what the next key does, and it is the same when
+/// a new layout, whole or not, takes over the wait ([`land`]). The top the
+/// jump keeps is the one it has once the view has landed (see
 /// [`DocumentState::moved`]), not the one it had when the jump was made.
 fn go_to_file(file: usize, layout: &mut Layout) {
     let files = layout.status.files;
@@ -508,10 +509,20 @@ impl State {
             view.restore(&anchor, map, exact);
             doc.next.put_at(view.top());
         }
-        // A jump the layout was still reaching goes on in the new one: it
-        // names a place, which the old lines do not say.
+        // A jump the layout was still reaching names a place, which the old
+        // lines do not say: it goes on in the new one, and ends here when
+        // that is whole.
+        let seen = Seen { map, lines };
         if let Some(need) = need {
-            view.carry(need);
+            match whole {
+                true => land(&mut view, &need, seen),
+                false => view.carry(need),
+            }
+        }
+        // The band of a place jumped to is scrolled to it once it has lines:
+        // a whole layout does not go on to do it.
+        if let Some(edition) = &doc.edition {
+            doc.bands_moved |= doc.bands.show_waiting(edition, (map, lines));
         }
         let Some(changes) = doc.next.changes.take() else {
             return view;
@@ -527,7 +538,6 @@ impl State {
         }
         let align = Align::new(0, &changes, &edition.text);
         let ranges = changes::ranges(0, &changes, &align, &edition.text);
-        let seen = Seen { map, lines };
         let rows = |range: &Range<Pos>| {
             let lines = seen.shown(range).map(|(_, lines)| lines);
             lines.map_or(0, |lines| heights[lines].iter().sum())

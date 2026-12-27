@@ -30,10 +30,11 @@ use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::zoom_step;
+use crate::typeset::style::Line;
 
 /// What a line of the stream is.
 #[derive(Debug)]
-enum Kind {
+pub(super) enum Kind {
     /// Row `row` of page `page` of file `file`, with the words of the reason
     /// when the page failed.
     Page {
@@ -47,14 +48,15 @@ enum Kind {
 }
 
 /// The lines of the stream at a zoom and a window's size.
-struct Lines {
-    kinds: Vec<Kind>,
-    map: Map,
+pub(super) struct Lines {
+    pub(super) kinds: Vec<Kind>,
+    pub(super) map: Map,
+    pub(super) lines: Vec<Line>,
 }
 
 /// Where the reader is, as they came there.
 #[derive(Clone, Debug)]
-enum Place {
+pub(super) enum Place {
     /// Row `into` of page `page` of file `file`, which had `of` rows then.
     Page {
         file: usize,
@@ -73,16 +75,16 @@ enum Anchor {
     At(Pos, usize),
 }
 
-struct Model<'a> {
-    files: &'a [File],
-    reading: bool,
+pub(super) struct Model<'a> {
+    pub(super) files: &'a [File],
+    pub(super) reading: bool,
     /// The pages that fail to draw, as their file and number from 0.
-    failed: &'a [(usize, usize)],
-    size: (u16, u16),
-    zoom: u16,
-    top: usize,
+    pub(super) failed: &'a [(usize, usize)],
+    pub(super) size: (u16, u16),
+    pub(super) zoom: u16,
+    pub(super) top: usize,
     /// The place on a page, while the reader has not moved.
-    place: Option<Place>,
+    pub(super) place: Option<Place>,
 }
 
 impl Model<'_> {
@@ -114,7 +116,7 @@ impl Model<'_> {
         }
     }
 
-    fn lines(&self) -> Lines {
+    pub(super) fn lines(&self) -> Lines {
         let inputs = self.inputs();
         let Stream { lines, blocks } = content(Content::Files(self.files), &inputs);
         let map = Map::new(&lines, &blocks);
@@ -154,7 +156,7 @@ impl Model<'_> {
                 Kind::Other(words)
             })
             .collect();
-        Lines { kinds, map }
+        Lines { kinds, map, lines }
     }
 
     /// The rows above the status line.
@@ -163,7 +165,7 @@ impl Model<'_> {
     }
 
     /// The last line the top of the view can be, two empty rows after the end.
-    fn last_top(&self, lines: &Lines) -> usize {
+    pub(super) fn last_top(&self, lines: &Lines) -> usize {
         match lines.kinds.len() <= self.window() {
             true => 0,
             false => lines.kinds.len() - (self.window() - 2),
@@ -331,7 +333,7 @@ impl Model<'_> {
     }
 
     /// The top two rows of a screen of `lines` with the top `top`.
-    fn screen_at(lines: &Lines, top: usize) -> [String; 2] {
+    pub(super) fn screen_at(lines: &Lines, top: usize) -> [String; 2] {
         [0, 1].map(|row| match lines.kinds.get(top + row) {
             Some(Kind::Page {
                 reason: Some(words),
@@ -351,7 +353,7 @@ impl Model<'_> {
     /// The page and row, or the text, of each of the top two rows of `seen`;
     /// `None` for a row that the band of a page that waits is all there is
     /// on.
-    fn seen(seen: &Seen) -> [Option<String>; 2] {
+    pub(super) fn seen(seen: &Seen) -> [Option<String>; 2] {
         [0, 1].map(|at| {
             let row = seen.row(at + 1);
             let Some(from) = row.find("⟦p") else {
@@ -399,7 +401,7 @@ fn run(files: &[File], reading: bool, failed: &[(usize, usize)], events: &[Event
 /// Whether `seen` shows the rows of `rule`. A row of a header or of text is
 /// matched by the words the model has of it; the frame draws more, such as the
 /// bar of a header.
-fn shows(seen: &[Option<String>; 2], rule: &[String; 2]) -> bool {
+pub(super) fn shows(seen: &[Option<String>; 2], rule: &[String; 2]) -> bool {
     (seen.iter().zip(rule)).all(|(seen, rule)| {
         seen.as_ref().is_none_or(|seen| match rule.is_empty() {
             true => seen.is_empty(),
@@ -468,12 +470,12 @@ fn differs(
 /// A text file of a few lines or of more than a window, or a PDF of a few
 /// pages or of so many that the far ones are stand-in lines.
 #[derive(Clone, Debug)]
-enum Shape {
+pub(super) enum Shape {
     Text(usize),
     Pdf(Vec<(f32, f32)>),
 }
 
-fn shape() -> impl Strategy<Value = Shape> {
+pub(super) fn shape() -> impl Strategy<Value = Shape> {
     let page = prop_oneof![Just(PORTRAIT), Just(LANDSCAPE), Just(SHORT), Just(TINY)];
     let few = prop::collection::vec(page, 1..=3);
     let many = Just([PORTRAIT, LANDSCAPE, SHORT].repeat(4));

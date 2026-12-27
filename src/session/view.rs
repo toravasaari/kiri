@@ -74,6 +74,18 @@ pub enum Need {
     Reveal(Range<Pos>, Show),
 }
 
+impl Need {
+    /// The place that a line has to show for the wait to end, when the need
+    /// names one.
+    pub(crate) fn place(&self) -> Option<&Pos> {
+        match self {
+            Self::Place(pos) => Some(pos),
+            Self::Reveal(range, _) => Some(&range.start),
+            Self::End | Self::Line(_) => None,
+        }
+    }
+}
+
 impl Aligned for Need {
     /// A need that names a place goes with the place; a line is of one
     /// layout, so the need of a line is gone in the next.
@@ -259,7 +271,7 @@ impl View {
     /// Whether the view waits for a place or a range to be laid out, as a
     /// jump that the lines cannot make yet does.
     pub fn waits_for_place(&self) -> bool {
-        matches!(self.need, Some(Need::Place(_)) | Some(Need::Reveal(..)))
+        self.need.as_ref().and_then(Need::place).is_some()
     }
 
     /// The top of the view, or `None` while it waits for a place to be laid
@@ -292,13 +304,12 @@ impl View {
     }
 
     /// Waits for `need`, which a layout before this one waited for, when the
-    /// view is not whole: the places it names are the same in this layout. A
-    /// whole layout has the end, which the view goes to at once.
+    /// view is not whole: the places it names are the same in this layout. On
+    /// a whole layout the wait ends instead, as [`reveal::land`] ends it.
+    ///
+    /// [`reveal::land`]: crate::session::reveal::land
     pub(crate) fn carry(&mut self, need: Need) {
-        match need {
-            Need::End if self.whole => self.top = self.last_top(),
-            need => self.wish(need),
-        }
+        self.wish(need);
     }
 
     /// Forgets what the view waits for: it came where it wanted.

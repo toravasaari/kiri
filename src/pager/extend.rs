@@ -17,7 +17,7 @@ use super::ready;
 use crate::present::output;
 use crate::session::pages;
 use crate::session::reveal;
-use crate::session::reveal::Show;
+use crate::session::reveal::Seen;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::{Colouring, Content};
 use crate::typeset::inputs::Inputs;
@@ -150,19 +150,13 @@ pub(super) fn went_on(
     ready::to_window(laid, before..laid.len(), &inputs.caps, rows);
     let caps = &inputs.caps;
     let heights = (laid.lines()[before..].iter()).map(|line| usize::from(output::rows(line, caps)));
-    let place = match view.need() {
-        Some(Need::Place(pos)) => Some((pos.clone(), None)),
-        Some(Need::Reveal(range, show)) => {
-            Some((range.start.clone(), Some((range.clone(), *show))))
-        }
-        _ => None,
-    };
+    let waited_for = view.need().filter(|need| need.place().is_some()).cloned();
     view.stop_at(pages::last_stop(content, inputs, laid.map(), rows));
     view.grown(heights, laid.is_whole());
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.
-    if let Some((start, range)) = &place {
-        arrived(laid, view, (start, range.as_ref()), rows);
+    if let Some(need) = &waited_for {
+        arrived(laid, view, need, rows);
     }
     if waited && view.need().is_none() {
         changed.push(view.visible());
@@ -192,32 +186,21 @@ pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
     }
 }
 
-/// Brings the view to the place or range it waited for, as the jump that set
-/// it would have, when the lines show it with a window of lines past it, or
-/// the layout is whole.
-fn arrived(
-    laid: &Laid,
-    view: &mut View,
-    (start, range): (&Pos, Option<&(Range<Pos>, Show)>),
-    rows: usize,
-) {
-    let Some(line) = laid.map().line_of(start) else {
+/// Brings the view to the place or range that `need` waited for, as
+/// [`reveal::land`] does, when the lines show it with a window of lines past
+/// it, or the layout is whole.
+fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
+    let Some(line) = need.place().and_then(|place| laid.map().line_of(place)) else {
         return;
     };
     if !laid.is_whole() && laid.len() < line.saturating_add(rows + NEAR) {
         return;
     }
-    match range {
-        None => view.go_to(line),
-        Some((range, show)) => {
-            match laid.map().drawn_rows(laid.lines(), range) {
-                Ok((_, lines)) => reveal::bring(view, *show, lines, laid.len()),
-                Err(_) => view.go_to(line),
-            }
-            view.settled();
-        }
-    }
-    view.note_landed();
+    let seen = Seen {
+        map: laid.map(),
+        lines: laid.lines(),
+    };
+    reveal::land(view, need, seen);
 }
 
 /// Lays `laid`, which was just made or kept, out as far as the first frame
