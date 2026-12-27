@@ -379,6 +379,32 @@ fn without_a_colour_to_mix_running_text_is_reversed_in_the_pages_colours() {
 }
 
 #[test]
+fn reversed_turned_text_has_a_curly_underline_beside_text_that_is_reversed_too() {
+    use crate::typeset::color::Underline;
+    let mut colourless = on_a_page();
+    colourless.caps.color = false;
+    let mut none = on_a_page();
+    none.theme.alerts.warning = AlertColor::Color(None);
+    for mut inputs in [colourless, none] {
+        for source in crate::typeset::marking::BESIDE_REVERSED {
+            let spans = spans(source, &inputs);
+            for span in spans.iter().filter(|span| !span.text.trim().is_empty()) {
+                let turned = span.text.contains(['\u{202E}', 'x', '\u{202C}']);
+                let curly = span.style.underline == Underline::Curly;
+                assert_eq!(curly, turned, "{source:?}: {span:?}");
+                assert!(span.style.reverse || !turned, "{source:?}: {span:?}");
+            }
+            // A straight line where the terminal has no other.
+            for styled in [false, true] {
+                inputs.caps.styled_underlines = styled;
+                let written = written(source, &inputs);
+                assert_eq!(written.contains("4:3"), styled, "{source:?}: {written:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn text_turned_in_a_warning_does_not_look_like_the_inline_code_there() {
     let source = "> [!WARNING]\n> a `code` \u{202E}turned\u{202C} b\n";
     let spans = spans(source, &on_a_page());
@@ -678,8 +704,8 @@ mod rule {
 
     /// The text's colour and the background that `style` shows on the
     /// terminal of `inputs`, as they are likely to be where it did not say,
-    /// and whether it is underlined.
-    fn seen(style: &Style, inputs: &Inputs) -> (Color, Color, bool) {
+    /// and how it is underlined.
+    fn seen(style: &Style, inputs: &Inputs) -> (Color, Color, Underline) {
         let caps = &inputs.caps;
         let (page, text) = match caps.dark_background {
             Some(false) => (Color::Rgb(255, 255, 255), Color::Rgb(0, 0, 0)),
@@ -690,10 +716,9 @@ mod rule {
         };
         let text = of(style.fg, caps.foreground, text);
         let page = of(style.bg, caps.background, page);
-        let underlined = style.underline != Underline::None;
         match style.reverse {
-            true => (page, text, underlined),
-            false => (text, page, underlined),
+            true => (page, text, style.underline),
+            false => (text, page, style.underline),
         }
     }
 
@@ -703,7 +728,7 @@ mod rule {
         text: &str,
         find: char,
         inputs: &Inputs,
-    ) -> (Style, (Color, Color, bool)) {
+    ) -> (Style, (Color, Color, Underline)) {
         let spans = spans(&format!("{}\n", under.replace('@', text)), inputs);
         let span = spans.iter().find(|span| span.text.contains(find));
         let style = span.unwrap_or_else(|| panic!("{spans:?}")).style.clone();

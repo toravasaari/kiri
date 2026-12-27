@@ -1153,7 +1153,10 @@ these that is given decides what kiri does with them:
 
 `mark` marks direction controls, tag characters and stray variation selectors.
 With `bidi = "on"`, the default, a direction control is written as it is, so
-the text turns, and the turned stretch is highlighted. Tag characters and stray
+the text turns, and the turned stretch is highlighted: on a background with a
+little of the warning colour, or, where that cannot be drawn, as with
+`NO_COLOR` or without a warning colour, in reverse video with a curly
+underline. A terminal without curly underlines gets a straight one. Tag characters and stray
 selectors, and with `bidi = "off"` direction controls too, show as a
 highlighted `▯` in their place, one for a run of them. A variation selector
 (U+FE00 to U+FE0F) is stray when it follows another, and an ideographic

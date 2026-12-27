@@ -70,10 +70,11 @@ pub enum Turned {
         background: Color,
         text: Option<Color>,
     },
-    /// In reverse video, in the block's two colours. `underline` says that
-    /// this looks as the text does anyway, so that its underline has to tell
-    /// it apart: it gets one, or loses the one that it has.
-    Reversed { underline: bool },
+    /// In reverse video, in the block's two colours, with a curly underline
+    /// instead of any other. The line tells it apart from text that is in
+    /// reverse video anyway, such as `<mark>` without colours, and from the
+    /// straight line of a link and of `<ins>`.
+    Reversed,
 }
 
 impl Under {
@@ -81,17 +82,15 @@ impl Under {
     /// background with a little of `warning`, or on the page's where that
     /// does not stand out, as on the yellow of `<mark>`; else reversed.
     pub fn turned(self, warning: Option<Color>, text: Option<Color>) -> Turned {
-        let apart = |color: Color, others: [Option<Color>; 3]| {
-            (others.into_iter().flatten()).all(|other| color.stands_out_from(other))
-        };
         let on = |ground: Option<Color>, text| {
             let (background, text) = turned_colors(warning?, ground?, text)?;
-            let stands_out = apart(background, [Some(self.seen), self.page, self.stripe]);
-            stands_out.then_some(Turned::On { background, text })
+            let others = [Some(self.seen), self.page, self.stripe];
+            let stands_out = |other| background.stands_out_from(other);
+            (others.into_iter().flatten())
+                .all(stands_out)
+                .then_some(Turned::On { background, text })
         };
-        (on(self.own, text).or_else(|| on(self.page, None))).unwrap_or(Turned::Reversed {
-            underline: !apart(self.ink, [Some(self.seen), self.stripe, None]),
-        })
+        (on(self.own, text).or_else(|| on(self.page, None))).unwrap_or(Turned::Reversed)
     }
 
     /// The colour of a mark on `warning`, in text of the colour `text`: that
@@ -356,6 +355,16 @@ pub fn starts_file(whole_file: bool, offset: usize, line: usize) -> bool {
 pub fn text_of<P: Piece>(pieces: &[P]) -> String {
     pieces.iter().map(Piece::text).collect()
 }
+
+/// Turned text, `x`, among text that is in reverse video without colours, as
+/// it is itself.
+#[cfg(test)]
+pub(in crate::typeset) const BESIDE_REVERSED: [&str; 4] = [
+    "<mark>a [\u{202E}x\u{202C}](u) d</mark>\n",
+    "<mark>a <ins>\u{202E}x\u{202C}</ins> d</mark>\n",
+    "<mark>a </mark>\u{202E}x\u{202C}<mark> d</mark>\n",
+    "<mark><ins>a \u{202E}x\u{202C} d</ins></mark>\n",
+];
 
 #[cfg(test)]
 pub(in crate::typeset) mod paths;

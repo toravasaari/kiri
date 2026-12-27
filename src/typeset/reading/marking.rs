@@ -128,7 +128,8 @@ impl MarkedLook {
     /// `ground`, as [`Under`] chooses the colours: turned text on a
     /// background with a little of the warning colour, and a mark in the
     /// whole of it. Without the colour the run is reversed, in the colour of
-    /// `ground` on a box in the colour of its text, whatever colours it had.
+    /// `ground` on a box in the colour of its text, whatever colours it had,
+    /// and turned text has a curly underline.
     fn colored(self, run: Run, shown: Highlighted, ground: Ground) -> Run {
         let behind = color(run.background.unwrap_or(ground.color));
         let under = Under {
@@ -149,13 +150,8 @@ impl MarkedLook {
                     let text = text.unwrap_or(under.ink.readable_on(background, READABLE));
                     (text, background)
                 }
-                Turned::Reversed { underline: swap } => {
-                    if swap {
-                        underline = match underline {
-                            Underline::None => Underline::Single,
-                            _ => Underline::None,
-                        };
-                    }
+                Turned::Reversed => {
+                    underline = Underline::Curly;
                     (color(ground.color), under.ink)
                 }
             },

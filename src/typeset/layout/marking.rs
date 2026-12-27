@@ -136,8 +136,9 @@ impl Layout<'_> {
     /// [`Under`] chooses the colours: turned text on a background with a
     /// little of the warning colour, and a mark in the whole of it. Without
     /// the colour, and where the background cannot be mixed, it is
-    /// `reversed`, which is reverse video.
-    fn marked_style(&self, style: &Style, shown: Highlighted, mut reversed: Style) -> Style {
+    /// `reversed`, which is reverse video, and turned text has a curly
+    /// underline too.
+    fn marked_style(&self, style: &Style, shown: Highlighted, reversed: Style) -> Style {
         let palette = &self.caps.palette;
         let warning = self.warning_color();
         let under = self.under(style, &reversed);
@@ -158,15 +159,10 @@ impl Layout<'_> {
                 bg: Some(background),
                 ..style.clone()
             },
-            Turned::Reversed { underline } => {
-                if underline {
-                    reversed.underline = match reversed.underline {
-                        Underline::None => Underline::Single,
-                        _ => Underline::None,
-                    };
-                }
-                reversed
-            }
+            Turned::Reversed => Style {
+                underline: Underline::Curly,
+                ..reversed
+            },
         }
     }
 

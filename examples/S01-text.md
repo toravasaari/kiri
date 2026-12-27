@@ -435,7 +435,12 @@ In a quote or a list item it is as wide as the text there:
 
 This sentence has a turned stretch, ‮the words between the two controls‬,
 which a warning background marks, and a run of tag characters󠁨󠁩󠁤󠁤󠁥󠁮
-that shows as one mark.
+that shows as one mark. Without colours, as with `NO_COLOR=1`, the turned
+stretch is in reverse video with a curly underline.
+
+The curly line shows it among marked text, which is in reverse video there
+too: <mark>marked, [‮a turned link‬](https://example.com/turned),
+marked</mark>, and <mark>marked </mark>‮turned‬<mark> marked</mark>.
 
 Inline code with a zero-width space, `pri​nt`, shows a mark where the
 space is. In the table below, the `Space` row has a zero-width space outside

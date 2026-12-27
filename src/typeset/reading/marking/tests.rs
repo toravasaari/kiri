@@ -572,6 +572,34 @@ fn without_a_warning_colour_turned_inline_code_is_the_pages_colour_on_the_texts(
 }
 
 #[test]
+fn reversed_turned_text_has_a_curly_underline_beside_text_that_is_reversed_too() {
+    use crate::typeset::theme::AlertColor;
+    let colourless = inputs(Capabilities {
+        color: false,
+        ..kitty(80)
+    });
+    let mut none = inputs(kitty(80));
+    none.theme.alerts.warning = AlertColor::Color(None);
+    for inputs in [colourless, none] {
+        for source in crate::typeset::marking::BESIDE_REVERSED {
+            let pages = pages(source, &inputs);
+            let ink = pages[0].page.look().text;
+            let found = texts(&pages[0], |paragraph| {
+                let text = paragraph.text();
+                let curly = |letter: char| paragraph.curly_at(text.find(letter).unwrap());
+                let turned = text.find('\u{202E}').unwrap();
+                let grounds = paragraph.backgrounds().iter();
+                let mut under = grounds.filter(|(range, _)| range.contains(&turned));
+                let form = ['a', '\u{202E}', 'x', '\u{202C}', 'd'].map(curly);
+                (form, under.next().map(|(_, color)| *color))
+            });
+            let want = ([false, true, true, true, false], Some(ink));
+            assert_eq!(found, [want], "{source:?}");
+        }
+    }
+}
+
+#[test]
 fn the_cells_of_a_table_are_marked_in_the_page_and_in_a_band() {
     use {Bidi::*, HiddenCharacters::*};
     // Wrapped in the page, and wider than it in a band that scrolls.
