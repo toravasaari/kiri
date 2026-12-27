@@ -122,35 +122,51 @@ pub(crate) fn surely_paged(
 ///   signal ends kiri at once again; it keeps its handlers, without which
 ///   the signals would do nothing while the documents are printed.
 /// - Held, not released, while the loads the reader skipped go on into the
-///   pager.
+///   pager, and while a PDF is still opening ([`Guard::hold`]), whatever other
+///   wait ends meanwhile: its worker is kiri's to end.
 /// - Gone once the pager's screen catches the signals ([`Guard::caught`]),
 ///   before its terminal is raw, handing it a signal that came while held;
 ///   in raw mode Ctrl-C is the key `\x03`, which quits, and `term::Screen`
 ///   ends kiri by a signal from elsewhere once the terminal is restored.
 #[derive(Debug, Default)]
-pub(crate) struct Guard(Option<Interrupt>);
+pub(crate) struct Guard {
+    interrupt: Option<Interrupt>,
+    held: bool,
+}
 
 impl Guard {
     /// Catches the signals from now on, for a wait, with the `new` handlers
     /// that the platform's [`Platform::interrupt`] gave: anew, so that a
     /// guard released by an earlier load catches them again. The new
     /// handlers are set before the old ones go, so that no signal falls
-    /// between; with none given, the old ones stay.
+    /// between; with none given, or when the old ones caught a signal that
+    /// nobody has looked at, the old ones stay.
     pub(super) fn catch(&mut self, new: Option<Interrupt>) {
-        if new.is_some() {
-            self.0 = new;
+        if new.is_some() && self.signal().is_none() {
+            self.interrupt = new;
         }
+    }
+
+    /// Whether something that runs beside the waits, such as the open of a PDF
+    /// that the pager does not wait for, is kiri's to end: while it is, no wait
+    /// lets go of the signals.
+    pub(super) fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     /// The signal that came, if one did.
     pub(super) fn signal(&self) -> Option<i32> {
-        self.0.as_ref().and_then(Interrupt::signal)
+        self.interrupt.as_ref().and_then(Interrupt::signal)
     }
 
-    /// Makes the signals end kiri at once again, keeping the handlers; the
-    /// signal that came before, if one did.
+    /// Makes the signals end kiri at once again, keeping the handlers, unless
+    /// the guard is held ([`Guard::hold`]); the signal that came before, if one
+    /// did.
     pub(super) fn release(&self) -> Option<i32> {
-        self.0.as_ref().and_then(Interrupt::release)
+        match self.held {
+            true => self.signal(),
+            false => self.interrupt.as_ref().and_then(Interrupt::release),
+        }
     }
 
     /// Stops `loads` and waits at most `STOPPING` for their programs, makes
@@ -171,7 +187,7 @@ impl Guard {
     /// signal it caught meanwhile, as while the pager laid the document
     /// out, goes on to the screen, which then ends kiri by it.
     pub(crate) fn caught(&mut self) {
-        if let Some(interrupt) = self.0.take() {
+        if let Some(interrupt) = self.interrupt.take() {
             interrupt.hand_on();
         }
     }

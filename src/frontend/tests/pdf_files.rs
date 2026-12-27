@@ -207,6 +207,16 @@ pub(super) fn never_answers(dir: &Path) -> String {
     format!(": > '{}'/$$; sleep 100", dir.display())
 }
 
+/// Waits until a worker has noted its process in `dir`.
+#[track_caller]
+pub(super) fn wait_for_a_worker(dir: &Path) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::fs::read_dir(dir).unwrap().next().is_none() {
+        assert!(std::time::Instant::now() < end, "no worker started");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// Asserts that every worker that noted its process in `dir` has ended, and
 /// gives how many there were.
 #[track_caller]

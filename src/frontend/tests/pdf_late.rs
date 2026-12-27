@@ -6,10 +6,11 @@
 use std::time::{Duration, Instant};
 
 use super::pdf::{SIZES, THREE_PAGES};
-use super::pdf_files::{fine, never_answers, none_lives, pictures, refuses};
+use super::pdf_files::{fine, never_answers, none_lives, pictures, refuses, wait_for_a_worker};
 use super::{on_kitty, paged, paragraphs};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Raise, Ran, Sim, drawing, plain};
+use crate::images::{ImageError, ImageKey};
 use crate::session::settings::{InitialLoad, Paging};
 use crate::testing::Scratch;
 
@@ -30,6 +31,45 @@ fn stream(late: &str) -> Sim {
 }
 
 const FILES: [&str; 3] = ["a.md", "late.pdf", "c.md"];
+
+/// `sim`, with a worker noted in `dir` that runs as the pager's screen starts
+/// to close, and none that does once kiri may end.
+fn ends_its_worker(sim: Sim, dir: &Scratch) -> Sim {
+    let (starts, over) = (dir.to_path_buf(), dir.to_path_buf());
+    sim.closing(
+        move || wait_for_a_worker(&starts),
+        move || {
+            none_lives(&over);
+        },
+    )
+}
+
+/// Why an image does not come.
+fn gone() -> ImageError {
+    ImageError::Missing("gone".into())
+}
+
+const DIAGRAM: &str = "flowchart TD\n  A --> B\n";
+
+/// The key of [`DIAGRAM`], as the settings of the script have it drawn.
+fn diagram() -> ImageKey {
+    use crate::typeset::caps::Capabilities;
+    use crate::typeset::fonts::Fonts;
+    use crate::typeset::images::{Looks, diagram_look_for};
+    let settings = crate::config::choose(
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    )
+    .with_theme(crate::frontend::sim::fixed_theme());
+    let (theme, panel) = (&settings.theme, settings.diagram_background_panel);
+    let looks = Looks {
+        diagram_base: diagram_look_for(theme, &Capabilities::kitty(40), panel),
+        fonts: Some(std::sync::Arc::new(Fonts::reading_fixture())),
+        ..Default::default()
+    };
+    ImageKey::rendered("mermaid", DIAGRAM).with_look(looks.diagram_look_loading())
+}
 
 /// The text of each frame.
 fn screens(ran: &Ran) -> Vec<String> {
@@ -52,7 +92,7 @@ fn first_with(screens: &[String], text: &str, before: &str) -> usize {
 fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
     let dir = Scratch::new("pdf-late");
     let started = Instant::now();
-    let ran = stream(&never_answers(&dir))
+    let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
         .opens_on_the_clock()
         .keys(50, "/gamma\r")
         .keys(100, "q")
@@ -63,13 +103,12 @@ fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
     let screens = screens(&ran);
     assert!(screens[0].contains("alpha"), "{screens:#?}");
     assert!(screens[0].contains(NOTE), "{screens:#?}");
-    assert_eq!(none_lives(&dir), 1);
 }
 
 #[test]
 fn keys_and_the_pages_of_another_pdf_work_while_one_does_not_open() {
     let dir = Scratch::new("pdf-late");
-    let ran = paged(on_kitty(20), InitialLoad::Wait)
+    let ran = ends_its_worker(paged(on_kitty(20), InitialLoad::Wait), &dir)
         .file("a.md", &paragraphs(60))
         .file_of("late.pdf", THREE_PAGES)
         .file_of("ready.pdf", THREE_PAGES)
@@ -88,7 +127,6 @@ fn keys_and_the_pages_of_another_pdf_work_while_one_does_not_open() {
     assert!(screens[..note].iter().any(|s| s.contains("Line 25")));
     assert!(screens.last().unwrap().contains(PAGE), "{screens:#?}");
     assert!(pictures(&ran.out) >= 1, "the page is drawn");
-    assert_eq!(none_lives(&dir), 1);
 }
 
 #[test]
@@ -191,24 +229,46 @@ fn with_paging_on_auto_a_pdf_that_has_not_opened_is_longer_than_the_window() {
     assert!(screens(&ran)[0].contains(NOTE));
 }
 
-/// Run on its own by [`a_signal_while_a_pdf_opens_ends_its_worker`]: SIGTERM
-/// arrives after the first wait, before the pager's screen catches the signals.
-#[test]
-#[ignore = "run in a process of its own"]
-fn sigterm_before_the_screen() {
+/// SIGTERM, caught for real, arriving at the moment `when` says, with a PDF
+/// that does not open and a diagram that a program draws before the pager.
+fn sigterm(when: Raise) {
     let dir = Scratch::new("pdf-late");
-    let ran = stream(&never_answers(&dir))
+    let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
+        .settings(|settings| {
+            let command = ["draw", "{input}", "{output}"].map(str::to_owned);
+            (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
+        })
+        .file("a.md", &format!("```mermaid\n{DIAGRAM}```\n"))
+        .loads_key(diagram(), Duration::from_millis(100), Err(gone()))
         .opens_on_the_clock()
-        .raising(signal_hook::consts::SIGTERM, Raise::Screen)
+        .raising(signal_hook::consts::SIGTERM, when)
         .keys(50, "j")
         .kiri(&FILES);
     let result = &ran.result;
     assert!(matches!(result, Some(Err(_))), "{result:?}");
     assert!(ran.shown().len() <= 1, "the screen ends at the signal");
-    assert_eq!(none_lives(&dir), 1);
+    none_lives(&dir);
+}
+
+/// Run on its own by [`a_signal_while_a_pdf_opens_ends_its_worker`]: SIGTERM
+/// arrives after the first wait, before the pager's screen catches the signals.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigterm_before_the_screen() {
+    sigterm(Raise::Screen);
+}
+
+/// Run on its own by [`a_signal_while_a_pdf_opens_ends_its_worker`]: SIGTERM
+/// arrives as the diagram has been drawn, which alone would let it end kiri.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigterm_after_the_diagram() {
+    sigterm(Raise::Waited);
 }
 
 #[test]
 fn a_signal_while_a_pdf_opens_ends_its_worker() {
-    super::wait::passes_alone_in("pdf_late", "sigterm_before_the_screen");
+    for test in ["sigterm_before_the_screen", "sigterm_after_the_diagram"] {
+        super::wait::passes_alone_in("pdf_late", test);
+    }
 }

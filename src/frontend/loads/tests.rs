@@ -406,3 +406,27 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
         assert!(matches!(&reloaded, Reloaded::Failed(why) if why == "the newer"));
     });
 }
+
+/// Run on its own by [`a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released`].
+#[test]
+#[ignore = "run in a process of its own"]
+fn sighup_between_two_catches() {
+    let mut guard = Guard::default();
+    guard.catch(crate::term::Interrupt::catch());
+    guard.hold(true);
+    // Nothing came: held, the signals stay caught.
+    assert_eq!(guard.release(), None);
+    signal_hook::low_level::raise(signal_hook::consts::SIGHUP).unwrap();
+    // A wait for loads catches them for itself.
+    guard.catch(crate::term::Interrupt::catch());
+    assert_eq!(guard.signal(), Some(1));
+    assert_eq!(guard.release(), Some(1));
+}
+
+#[test]
+fn a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released() {
+    crate::testing::passes_alone(
+        &std::env::current_exe().unwrap(),
+        "frontend::loads::tests::sighup_between_two_catches",
+    );
+}

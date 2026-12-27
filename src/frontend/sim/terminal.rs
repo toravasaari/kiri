@@ -31,7 +31,13 @@ pub(super) struct SimTerminal {
     /// The signals the pager's screen catches for real, where a script
     /// raises one: a read fails once one came, as the real screen's does.
     pub(super) signals: Option<crate::term::Interrupt>,
+    /// See [`Sim::closing`](super::Sim::closing).
+    pub(super) closing: Option<Closing>,
 }
+
+/// What a test looks at as the pager's screen closes: as it starts to, and
+/// once what is done on the way is over.
+pub(super) type Closing = (Box<dyn FnOnce()>, Box<dyn FnOnce()>);
 
 impl SimTerminal {
     pub(super) fn new(world: Rc<World>, script: Vec<(Duration, Act)>) -> Self {
@@ -39,6 +45,7 @@ impl SimTerminal {
             world,
             script: script.into(),
             signals: None,
+            closing: None,
         }
     }
 
@@ -238,12 +245,19 @@ pub(crate) fn close_over_screen(loads: &mut Loads) -> Closed {
 }
 
 impl Screen for SimTerminal {
-    fn close_then(self: Box<Self>, after: Box<dyn FnOnce() + '_>) {
+    fn close_then(mut self: Box<Self>, after: Box<dyn FnOnce() + '_>) {
+        let (starts, over) = self.closing.take().unzip();
+        if let Some(starts) = starts {
+            starts();
+        }
         self.world.left.set(Some(Instant::now()));
         (self.world.answers_left).set(self.world.answers_owed());
         let told = self.world.log.written(Stream::Err);
         self.world.told_before_leaving.set(Some(told));
         after();
+        if let Some(over) = over {
+            over();
+        }
     }
 }
 
@@ -254,6 +268,14 @@ impl Screen for SimTerminal {
 pub(super) struct SimPause<'a> {
     pub(super) platform: &'a SimPlatform,
     pub(super) keys: bool,
+}
+
+impl Drop for SimPause<'_> {
+    fn drop(&mut self) {
+        if !self.keys {
+            self.platform.raise(Raise::Waited);
+        }
+    }
 }
 
 impl Pause for SimPause<'_> {

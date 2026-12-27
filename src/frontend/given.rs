@@ -28,8 +28,8 @@ use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, image_reader, parse_options};
 use super::pdf;
-use super::pdf::late::{First, first_wait};
-use super::pdf::opens::{self, Opening};
+use super::pdf::late::first_wait;
+use super::pdf::opens::{self, Opening, Taken};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
@@ -82,12 +82,11 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
                 unreachable!("it is a PDF");
             };
             at.push(number);
-            openings.push((number, opening));
+            openings.push(opening);
         }
     }
     let (platform, mut guard) = (run.context.platform, run.guard.borrow_mut());
-    let opened: Vec<First> = if run.lone {
-        let openings = openings.into_iter().map(|(_, opening)| opening).collect();
+    let opened: Vec<Taken> = if run.lone {
         let opened = opens::wait_for(platform, openings, &mut guard)?;
         opened.into_iter().map(Ok).collect()
     } else {

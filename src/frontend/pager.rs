@@ -407,11 +407,6 @@ pub(super) fn page_files(
         inputs.images.extend(images);
         parts.clear();
     }
-    // The wait for the images may have released the signals: while an open
-    // waits they are caught, so that its worker ends with kiri.
-    if pdfs.waits() && guard.signal().is_none() {
-        guard.catch(platform.interrupt());
-    }
     let tell_before = |errors: &[Option<String>], number: usize| {
         for warning in &warnings[number] {
             tell(platform, warning);

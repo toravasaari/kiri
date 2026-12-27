@@ -15,8 +15,8 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use super::opens::{Opening, wait_for};
-use super::{FIRST_WAIT, Pdf, STEP};
+use super::opens::{Opening, Taken, take, wait_for};
+use super::{FIRST_WAIT, Pdf};
 use crate::frontend::loads::Guard;
 use crate::frontend::{Failure, Platform};
 use crate::load::worker::share::Share;
@@ -26,68 +26,20 @@ use crate::typeset::model::{Block, Document};
 /// What stands at the place of a PDF that has not opened yet.
 const NOTE: &str = "opening the PDF…";
 
-/// What the first wait came to for a PDF: what its open came to, or the open
-/// that still waits.
-pub(in crate::frontend) type First = Result<Result<Pdf, String>, Opening>;
-
 /// The document of a PDF that was waited for, or why there is none, which
 /// names the file, by the number of its file.
 type Opened = (usize, Result<Document, String>);
 
-/// Waits for the opens of `openings`, all of them asked, each with the number
-/// of its file, until [`FIRST_WAIT`] after the first was asked. Those that came
-/// before are taken however late this is called. A signal that `guard` catches
-/// meanwhile ends every handle and is the failure. The guard is left held
-/// while an open still waits, for the pager's screen to take over, since the
-/// workers are then kiri's to end.
+/// Waits for the opens of `openings`, all of them asked, until [`FIRST_WAIT`]
+/// after the first was asked, as [`take`] does.
 pub(in crate::frontend) fn first_wait(
     platform: &dyn Platform,
-    openings: Vec<(usize, Opening)>,
+    openings: Vec<Opening>,
     guard: &mut Guard,
-) -> Result<Vec<First>, Failure> {
-    let Some(asked) = (openings.iter())
-        .filter_map(|(_, opening)| opening.asked())
-        .min()
-    else {
-        return Ok(Vec::new());
-    };
-    guard.catch(platform.interrupt());
-    let end = asked + FIRST_WAIT;
-    let mut first = Vec::new();
-    for (number, opening) in openings {
-        let answer = loop {
-            let left = end.saturating_duration_since(Instant::now());
-            let most = platform.open_wait(number, left);
-            let Some(most) = most.filter(|_| guard.signal().is_none()) else {
-                break None;
-            };
-            let answer = opening.answer(most.min(STEP));
-            if answer.is_some() || most <= STEP {
-                break answer;
-            }
-        };
-        first.push(match answer {
-            Some(answer) => Ok(opening.opened(answer).map_err(ended)),
-            None => Err(opening),
-        });
-    }
-    if let Some(signal) = guard.signal() {
-        // The last first, as in `wait_for`.
-        while first.pop().is_some() {}
-        return Err(guard.stopped(signal));
-    }
-    if first.iter().all(Result::is_ok)
-        && let Some(signal) = guard.release()
-    {
-        return Err(Failure::Signal(signal));
-    }
-    Ok(first)
-}
-
-/// Ends the worker of an open that failed, and gives why.
-pub(super) fn ended((worker, why): (Share, String)) -> String {
-    worker.end();
-    why
+) -> Result<Vec<Taken>, Failure> {
+    let asked = openings.iter().filter_map(Opening::asked).min();
+    let until = asked.unwrap_or_else(Instant::now) + FIRST_WAIT;
+    take(platform, openings, Some(until), guard)
 }
 
 /// An open that still waits.

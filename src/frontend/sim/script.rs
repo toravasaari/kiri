@@ -4,6 +4,7 @@ use super::files::SimFiles;
 use super::fixed_theme;
 use super::platform::{Raise, SimPlatform};
 use super::ran::{Ran, parse};
+use super::terminal::Closing;
 use super::terminal::SimTerminal;
 use super::world::{Act, Disk, Mangle, SimRunner, Stored, World};
 use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
@@ -90,6 +91,8 @@ pub(crate) struct Sim {
     pub(super) opens_at: Vec<(usize, Option<Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// What the test looks at as the screen closes.
+    pub(super) closing: Option<Closing>,
     /// Whether the pages of a PDF are asked of its worker.
     pub(super) pages_by_worker: bool,
     /// How long a later slice of the outline of a PDF takes.
@@ -150,6 +153,7 @@ impl Sim {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            closing: None,
             pages_by_worker: false,
             slices_take: Duration::ZERO,
             changes: Vec::new(),
@@ -405,6 +409,18 @@ impl Sim {
         self
     }
 
+    /// Runs `starts` as the pager's screen starts to close, and `over` once
+    /// what kiri does on the way is over. A signal that came while the pager
+    /// showed ends the real kiri right then, so nothing done later counts.
+    pub(crate) fn closing(
+        mut self,
+        starts: impl FnOnce() + 'static,
+        over: impl FnOnce() + 'static,
+    ) -> Self {
+        self.closing = Some((Box::new(starts), Box::new(over)));
+        self
+    }
+
     /// Standard error is a terminal, so that the progress line of a wait
     /// shows there, and Space can skip it.
     pub(crate) fn stderr_terminal(mut self) -> Self {
@@ -626,6 +642,7 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            closing,
             pages_by_worker,
             slices_take,
             changes,
@@ -652,7 +669,8 @@ impl Sim {
         for (url, error) in broken {
             world.will_fail_to_decode(&url, error);
         }
-        let terminal = SimTerminal::new(Rc::clone(&world), script);
+        let mut terminal = SimTerminal::new(Rc::clone(&world), script);
+        terminal.closing = closing;
         let platform = SimPlatform {
             env: (resolving.as_ref()).map_or_else(Environment::default, |(_, env)| env.clone()),
             stdin: RefCell::new(stdin.clone()),

@@ -156,6 +156,9 @@ pub(crate) enum Raise {
     /// As the wait for loads alone numbered so begins, counted from 1, such
     /// as the wait for the second page of a PDF that is printed.
     Wait(usize),
+    /// As a wait for loads alone is over and all that it started has come, such
+    /// as the diagrams that a program draws before the pager opens.
+    Waited,
     /// As the picture numbered so, counted from 1, is written, before it
     /// reaches the terminal: a signal during a write.
     Picture(usize),
