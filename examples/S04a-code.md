@@ -128,12 +128,12 @@ A `<pre>` with other tags inside stays as source in the muted colour:
 
 ## Hidden characters
 
-Some characters are invisible or reorder the text around them. Below, the
-first block has a direction control inside a string. The rest of the line,
-its `//` included, is highlighted. Reading mode also draws it reordered, so the
-comment seems to end the line while the compiler reads it as part of the
-string. In text mode the terminal decides whether it reorders the text; kitty
-does not.
+Some characters are invisible, and some change the order of the text around
+them. The first block has several of the second kind inside a string. kiri
+highlights the line from the first one to its end. In reading mode the text is
+also shown in the other order: `// check admin` looks like a comment at the end
+of the line, but the compiler reads it as part of the string. With
+`--no-reading` the terminal decides the order; kitty keeps the written one.
 
 ```javascript
 function checkAccess(accessLevel) {
@@ -144,10 +144,10 @@ function checkAccess(accessLevel) {
 }
 ```
 
-The second block has a zero-width space in `label`, and a run of tag
-characters in `note`, which kiri shows as one mark, `▯`. The flag in
-`scotland` is made of a flag base, tag characters and a cancel tag, so it is
-one flag and its tags are not marked.
+The second block has a zero-width space in `label` and a run of tag characters
+in `note`, all invisible. kiri shows each place as one mark, `▯`. The flag in
+`scotland` is also made with tag characters, but they form a flag, so kiri marks
+none of them.
 
 ```javascript
 const label = "pay​ment";
@@ -155,8 +155,8 @@ const scotland = "🏴󠁧󠁢󠁳󠁣󠁴󠁿";
 const note = "done󠁳󠁥󠁮󠁤󠀠󠁴󠁯󠀠󠁡󠁤󠁭󠁩󠁮";
 ```
 
-Below each block, a line names each kind of character with its line number,
+Below each block, kiri adds a warning line for each kind, with the line numbers,
 such as `⚠ line 2: direction controls reorder the text`. With `--bidi off`, the
-direction controls are drawn as marks and reorder nothing. With
-`--hidden-characters keep`, nothing is marked and no line is shown below the
-block, and the characters are written as they are.
+direction controls show as marks and do not reorder the text. With
+`--hidden-characters keep`, nothing is marked, there is no warning line, and
+every character is written as it is.

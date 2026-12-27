@@ -433,23 +433,23 @@ In a quote or a list item it is as wide as the text there:
 
 ## Hidden characters
 
-This sentence has a reordered stretch, ‮the words between the two controls‬,
-which a warning background marks, and a run of tag characters󠁨󠁩󠁤󠁤󠁥󠁮
-that shows as one mark. Without colours, as with `NO_COLOR=1`, the reordered
-stretch is in reverse video with a curly underline.
+In reading mode, the default, part of this sentence is shown backwards: ‮the
+words between the two controls‬. kiri puts a warning background behind it. A run
+of invisible tag characters 󠁨󠁩󠁤󠁤󠁥󠁮 shows as one mark. Without colours, as with
+`NO_COLOR=1`, the backwards part is in reverse video with a wavy underline.
 
-The curly line shows it among marked text, which is in reverse video there
-too: <mark>marked, [‮a reordered link‬](https://example.com/turned),
-marked</mark>, and <mark>marked </mark>‮reordered‬<mark> marked</mark>.
+Without colours, the wavy line sets the backwards text apart from marked text,
+which is in reverse video too: <mark>marked, [‮a reordered
+link‬](https://example.com/turned), marked</mark>, and <mark>marked
+</mark>‮reordered‬<mark> marked</mark>.
 
-Each letter of the word s️e️c️r️e️t️ has a variation selector after it, and each
-selector shows as a mark, as no Latin letter takes one. The emoji ❤️ and the
+The word s️e️c️r️e️t️ has an invisible character after each letter. kiri shows
+each one as a mark, because it does nothing after a Latin letter. The emoji ❤️ and the
 keycap 1️⃣ need theirs, so they have no mark.
 
-Inline code with a zero-width space, `pri​nt`, shows a mark where the
-space is. In the table below, the `Space` row has a zero-width space outside
-code, which kiri does not mark, so it shows nothing. The `Tags` row has a tag
-character, which shows as a mark.
+In the inline code `pri​nt`, an invisible zero-width space shows as a mark. In
+the table below, the `Space` row has one outside code: kiri does not mark it
+there. The `Tags` row has an invisible tag character, which shows as a mark.
 
 | Cell | Content |
 |---|---|
