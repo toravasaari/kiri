@@ -187,10 +187,11 @@ fn v_does_nothing_and_space_scrolls_a_window_in_a_stream() {
     let said: Vec<String> = seen.iter().filter_map(|seen| said(&seen.text())).collect();
     assert_eq!(said, Vec::<String>::new());
     let seen = drive_stream(&files, 120, &[b" ", b""], arriving);
-    // The PDF starts on line 8, after the 7 lines of the file before and the
-    // blank one: a window of 23 rows lands on its row 15, not on a top.
-    let at = top(seen.last().unwrap()).expect("a page at the top");
-    assert!(!at.ends_with(" r0"), "{at}");
+    // The first page starts 14 lines down, after the header and the three
+    // paragraphs of the file before and the header of the PDF: a window of 23
+    // rows lands on the page's row 9, not on a top.
+    let at = top(seen.last().unwrap());
+    assert_eq!(at.as_deref(), Some("p1@1 r9"));
 }
 
 #[test]
