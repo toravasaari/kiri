@@ -51,6 +51,8 @@ The other documents are named `S`, for showcase, and a number for their
 topic. Given several files, kiri shows them one after another, each under a
 header with its name. The header's band spans the whole window, also when the
 text is narrower, and it is the same grey as the status line at the bottom.
+The status line shows the name of the file you are in, with its number among
+the files in square brackets, such as `S02-lists-and-quotes.md [2/10]`.
 With `sticky_header = true` (see docs/config.md), scroll down in a document in
 the pager and its file's name stays on the top row, over the text, until the
 next file's header comes up, one row before it reaches the top, so that the
