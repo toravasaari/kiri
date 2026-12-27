@@ -370,7 +370,7 @@ pub fn starts_file(whole_file: bool, offset: usize, line: usize) -> bool {
 }
 
 /// The marks of `line` with its direction controls counted as hidden
-/// characters: with `bidi = "off"` they are shown as a mark and do not turn
+/// characters: with `bidi = "off"` they are shown as a mark and do not reorder
 /// the text, so a notice names them as hidden characters and not as a reorder.
 fn hidden_direction(line: &str, marks: Marks) -> Marks {
     let mut hidden_characters = marks.hidden_characters;
