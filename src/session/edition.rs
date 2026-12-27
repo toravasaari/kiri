@@ -232,10 +232,7 @@ impl<'a> Moves<'a> {
     pub(crate) fn replacing(old: &Edition, new: &'a Edition, replaced: &[usize]) -> Self {
         let entry = |(at, entry): (usize, &Entry)| {
             // The entries of a file follow each other, its own first.
-            let first = |edition: &Edition| {
-                let entries = edition.contents.entries();
-                entries.partition_point(|other| other.file < entry.file)
-            };
+            let first = |edition: &Edition| edition.contents.range_of(entry.file).start;
             let below = at - first(old);
             match below == 0 || !replaced.contains(&entry.file) {
                 true => (first(new) + below, true),

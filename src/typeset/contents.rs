@@ -299,8 +299,7 @@ impl Contents {
     /// of file `file`, in place of the ones it had. `more` is whether they go
     /// on.
     fn with_given(&self, file: usize, listed: &Self, more: bool) -> Self {
-        // The entries of a file follow each other, its header first.
-        let end = self.entries.partition_point(|entry| entry.file <= file);
+        let end = self.range_of(file).end;
         let start = end - self.given_of(file).count();
         let count = listed.entries.len();
         let mut entries = self.entries[..start].to_vec();
@@ -341,9 +340,15 @@ impl Contents {
     /// The given entries of file `file`: all of its entries but its header.
     /// Only a file of a list that is given has them beside the header.
     pub fn given_of(&self, file: usize) -> impl Iterator<Item = &Entry> {
+        (self.entries[self.range_of(file)].iter()).filter(|entry| entry.level > 0)
+    }
+
+    /// Where the entries of file `file` are: they follow each other, its
+    /// header first.
+    pub(crate) fn range_of(&self, file: usize) -> std::ops::Range<usize> {
         let start = self.entries.partition_point(|entry| entry.file < file);
         let end = self.entries.partition_point(|entry| entry.file <= file);
-        (self.entries[start..end].iter()).filter(|entry| entry.level > 0)
+        start..end
     }
 
     /// Whether the list goes on past the entries: an entry that is not among

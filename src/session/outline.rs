@@ -140,7 +140,7 @@ impl State {
         self.sidebar.folds.follow(names, &edition.contents);
         let now = sidebar::listed(&edition.contents, (&self.sidebar.folds, names));
         // The entries of `file` and of the files before it keep their numbers.
-        let at = before.entries().partition_point(|entry| entry.file <= file);
+        let at = before.range_of(file).end;
         let added = edition.contents.entries().len() - before.entries().len();
         let renumbered = |entry| if entry < at { entry } else { entry + added };
         // The row that shows the entry that row `row` did, or the first under
