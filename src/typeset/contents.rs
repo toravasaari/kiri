@@ -205,7 +205,9 @@ impl Contents {
             while above.last().is_some_and(|(other, _)| *other >= level) {
                 above.pop();
             }
-            let text = one_line(&given.text);
+            // The key is made of the title as it is kept, so that
+            // [`Contents::grown`], which has only that, makes it again.
+            let text = title(&given.text);
             let mut key = key_of(&(above.last().map(|(_, parent)| parent), &text));
             let count = same.entry(key.clone()).or_default();
             *count += 1;
@@ -218,7 +220,7 @@ impl Contents {
                 path: Vec::new(),
                 start: given.page.map(|page| Pos::block(0, &[page])),
                 level,
-                text: disarmed(&text).into_owned(),
+                text,
                 key: Some(key),
                 target: given.page.map_or(Target::Nowhere, Target::Page),
                 folded: given.folded,

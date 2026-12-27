@@ -698,3 +698,24 @@ fn a_given_title_shows_no_direction_control_or_tag_character() {
     let contents = Contents::listed([given], false);
     assert_eq!(contents.entries()[0].text, "a\u{fffd}b\u{fffd}");
 }
+
+#[test]
+fn a_grown_outline_keeps_the_keys_of_titles_with_a_direction_control() {
+    let given = |level, text: &str| Given {
+        level,
+        text: text.to_owned(),
+        page: None,
+        folded: false,
+    };
+    let first = [given(1, "a\u{202e}b"), given(2, "child")];
+    let contents = Contents::listed(first.clone(), true);
+    let grown = contents.grown([given(1, "next")], false);
+    let keys = |contents: &Contents| {
+        let entries = contents.entries();
+        entries[..2]
+            .iter()
+            .map(|e| e.key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&grown), keys(&contents));
+}
