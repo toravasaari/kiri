@@ -3,6 +3,7 @@
 //! for help and quitting.
 
 use crate::typeset::controls::{Special, shown};
+use crate::typeset::hidden::disarmed;
 use std::time::Duration;
 
 use unicode_width::UnicodeWidthStr;
@@ -1244,10 +1245,12 @@ fn badge_only(width: usize, styles: &Styles) -> Vec<Span> {
         .collect()
 }
 
-/// `text` with each control character replaced, so that it takes as many
-/// cells as it is measured to.
+/// `text` with each control character, direction control and tag character
+/// replaced, so that it takes as many cells as it is measured to and cannot
+/// turn the line. Only for showing: what is searched and opened stays as
+/// written.
 fn printable(text: &str) -> String {
-    shown(text, Special::Replacement, Special::Replacement)
+    disarmed(&shown(text, Special::Replacement, Special::Replacement)).into_owned()
 }
 
 pub(crate) mod path;

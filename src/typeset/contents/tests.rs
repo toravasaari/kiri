@@ -679,3 +679,22 @@ fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
 fn a_heading_runs_of_white_space_are_one_space_and_controls_are_replaced() {
     assert_eq!(one_line("  a\t\tb\x1bc\u{85}d  e \n"), "a b\u{fffd}c d e");
 }
+
+#[test]
+fn a_title_shows_no_direction_control_and_keeps_its_key() {
+    let found = of("# a\u{202e}b\n");
+    assert_eq!(found[0].1, "a\u{fffd}b");
+    assert_eq!(found[0].2, "ab");
+}
+
+#[test]
+fn a_given_title_shows_no_direction_control_or_tag_character() {
+    let given = Given {
+        level: 1,
+        text: "a\u{202e}b\u{e0041}".to_owned(),
+        page: None,
+        folded: false,
+    };
+    let contents = Contents::listed([given], false);
+    assert_eq!(contents.entries()[0].text, "a\u{fffd}b\u{fffd}");
+}
