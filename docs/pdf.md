@@ -111,12 +111,12 @@ more than four PDFs, a file rebuilt while you read may show `the file changed`
 for good. The memory limit is for each worker: four hostile PDFs may take four
 times [`max_worker_heap`](config.md#worker-heap), 8 GB by default.
 
-**What fails.** A PDF that cannot be opened has the reason at its place, and
-the other files are shown. The reason also goes to standard error, and kiri
-ends with a failure. If you quit before
-such a PDF has finished opening, kiri has not seen it fail and ends with
-success. A warning about a [missing font](#fonts-a-pdf-does-not-carry) names
-its file.
+**What fails.** A PDF that cannot be opened has the reason at its place, and the
+other files are shown. The reason also goes to standard error, and kiri ends
+with a failure. If you quit before such a PDF has finished opening, kiri has not
+seen it fail and ends with success. When printing, a warning about a [missing
+font](#fonts-a-pdf-does-not-carry) names its file; the pager's warning line does
+not.
 
 ## When something is not shown
 
