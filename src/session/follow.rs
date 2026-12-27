@@ -18,6 +18,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::session::edition::Held;
 use crate::session::history::Back;
+use crate::session::pages::PageAt;
 use crate::session::sources::ViewId;
 use crate::session::view::Anchor;
 use crate::typeset::targets::Goes;
@@ -33,8 +34,8 @@ pub(crate) enum Follow {
     Open { path: PathBuf, id: Option<String> },
     /// Copies the address: an address away, a file that is not shown.
     Copy(String),
-    /// To the top of page N of the PDF, counted from 0.
-    Page(usize),
+    /// To the top of a page of the PDF that has the link.
+    Page(PageAt),
 }
 
 /// A turn to another view: opening one over the top, or going back to one
@@ -109,7 +110,10 @@ pub(crate) fn follow((url, goes): (&str, &Goes), from: usize, paths: &[Option<Pa
             }
         }
         Goes::Nowhere | Goes::Away => copy(),
-        Goes::Page(page) => Follow::Page(page.saturating_sub(1)),
+        Goes::Page(page) => Follow::Page(PageAt {
+            file: from,
+            page: page.saturating_sub(1),
+        }),
     }
 }
 

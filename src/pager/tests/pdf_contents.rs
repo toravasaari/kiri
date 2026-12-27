@@ -4,7 +4,7 @@
 //! among headings.
 
 use super::pdf_ahead::{A4_HEIGHT, ROWS, pages_tall, planner};
-use super::pdf_place::{arriving, arriving_with, number, rested, tops};
+use super::pdf_place::{arriving, arriving_with, number, rested, top, tops};
 use super::pdf_zoom::text;
 use super::sidebar::{click, marked, status_of};
 use super::*;
@@ -35,14 +35,26 @@ fn listing(entries: &[(&str, Option<usize>)], preview: bool, typed: &[&[u8]]) ->
 
 /// [`listing`] with `files` to read the document again from, and the pages
 /// coming as `pictures` has them.
-fn listing_on(
+pub(super) fn listing_on(
     entries: &[(&str, Option<usize>)],
     preview: bool,
     typed: &[&[u8]],
     files: Option<&mut dyn SourceFiles>,
     pictures: impl FnOnce(&mut Fake, &Expecting),
 ) -> Vec<Seen> {
-    let document = pages_tall(3, A4_HEIGHT);
+    listing_pages(3, entries, preview, typed, files, pictures)
+}
+
+/// [`listing_on`] for a PDF of `count` pages.
+fn listing_pages(
+    count: usize,
+    entries: &[(&str, Option<usize>)],
+    preview: bool,
+    typed: &[&[u8]],
+    files: Option<&mut dyn SourceFiles>,
+    pictures: impl FnOnce(&mut Fake, &Expecting),
+) -> Vec<Seen> {
+    let document = pages_tall(count, A4_HEIGHT);
     let keys = rested(typed);
     let keys: Vec<&[u8]> = [b"x".as_slice()]
         .into_iter()
@@ -104,6 +116,24 @@ fn enter_on_an_entry_with_no_page_says_so_and_the_view_stays() {
     assert_eq!(tops(&seen), ["p1 r0"]);
     let said = (seen.iter()).any(|seen| status_of(seen).contains("no page for this entry"));
     assert!(said, "{}", seen.last().unwrap().text());
+}
+
+#[test]
+fn escape_from_a_preview_of_a_far_entry_comes_back_to_the_row_of_a_long_pdf() {
+    // Forty pages, the reader down page 2, then the bar's last entry on
+    // page 40 previewed, and Esc.
+    let entries = [("One", Some(0)), ("Far", Some(39))];
+    let down = vec![b"j".as_slice(); 88];
+    let before = listing_pages(40, &entries, true, &down, None, arriving);
+    let before = top(before.last().unwrap()).expect("a page at the top");
+    assert!(before.starts_with("p2 "), "{before}");
+    let typed: Vec<&[u8]> = down
+        .into_iter()
+        .chain([b"t".as_slice(), b"G", b"\x1b"])
+        .collect();
+    let seen = listing_pages(40, &entries, true, &typed, None, arriving);
+    let last = top(seen.last().unwrap());
+    assert_eq!(last.as_deref(), Some(before.as_str()), "{:?}", tops(&seen));
 }
 
 #[test]

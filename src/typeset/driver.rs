@@ -17,8 +17,8 @@
 //! with a blank line between pieces; a code block of more than 128 lines in
 //! the cell layout, and in the pager's a table of more than 128 rows, is
 //! handed over in stretches, which join without one. The driver settles the
-//! loading bands per file, and ends a layout, when the pictures that reading
-//! mode did not show are let go. `Laid::extend(until)` goes on until there
+//! loading bands per file, and ends each file, when the notes of the pictures
+//! that it did not show are dropped. `Laid::extend(until)` goes on until there
 //! are `until` lines, and `driver::laid` lays out to the end in one step.
 //!
 //! The table of blocks is filled before anything is laid out, by a walk of each
@@ -28,7 +28,8 @@
 //! The methods of `Laid` that lay out (`begin`, `extend`, `begin_measured`,
 //! `show`, `work`, `grow`, `measured` and `pending`) are written here, as the
 //! driver's entry points are; the work of each is in `progress.rs` or
-//! `near.rs`.
+//! `near.rs`. `Laid::lay_again`, which lays files of a stream out again in
+//! place, is in `in_place.rs`.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::inputs::Inputs;
@@ -49,8 +50,14 @@ use crate::testing::Counter;
 
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/props_layout.rs"))]
 pub fn layout(document: &Document, inputs: &Inputs) -> Vec<Line> {
-    document_stream(document, 0, inputs, stretch::LINES).lines
+    layout_numbered(document, 0, inputs)
+}
+
+/// [`layout`] of a document whose images' keys carry `number`.
+pub(crate) fn layout_numbered(document: &Document, number: usize, inputs: &Inputs) -> Vec<Line> {
+    document_stream(document, number, inputs, stretch::LINES).lines
 }
 
 /// `document` laid out as a lone document, with the blocks its lines come
@@ -573,7 +580,7 @@ impl Content<'_> {
     pub fn share_at(&self, pos: &Pos) -> Option<u8> {
         let documents: Vec<&Document> = match self {
             Content::Document(document) => vec![document],
-            Content::Files(files) => files.iter().map(|file| &file.document).collect(),
+            Content::Files(files) => files.iter().map(|file| &*file.document).collect(),
         };
         let sizes = (documents.iter())
             .map(|document| document.places.source_size().unwrap_or(0))
@@ -751,22 +758,22 @@ pub(super) fn units(content: Content<'_>, first: usize, at: usize) -> Vec<Unit<'
 fn table(content: Content, at: usize, inputs: &Inputs) -> Blocks {
     let mut blocks = Blocks::default();
     for unit in units(content, 0, at) {
-        if unit.header.is_some() {
-            blocks.add(unit.number, Vec::new());
-        }
-        for (path, _) in unit.document.blocks() {
-            blocks.add(unit.number, path);
-        }
-        let mut path = Vec::new();
-        hide_front_matter(
-            &mut blocks,
-            unit.number,
-            &unit.document.blocks,
-            &mut path,
-            inputs,
-        );
+        add_unit(&mut blocks, &unit, inputs);
     }
     blocks
+}
+
+/// Adds the blocks of `unit` to `blocks`, as [`table`] has them.
+pub(super) fn add_unit(blocks: &mut Blocks, unit: &Unit, inputs: &Inputs) {
+    if unit.header.is_some() {
+        blocks.add(unit.number, Vec::new());
+    }
+    for (path, _) in unit.document.blocks() {
+        blocks.add(unit.number, path);
+    }
+    let mut path = Vec::new();
+    let shown = &unit.document.blocks;
+    hide_front_matter(blocks, unit.number, shown, &mut path, inputs);
 }
 
 /// Notes in `blocks` the pieces among `document`'s blocks at `path` whose
@@ -792,7 +799,8 @@ fn hide_front_matter(
     }
 }
 
-/// Ends a layout: the notes of the images it did not show are dropped.
+/// Ends the layout of `documents`: the notes of the images it did not show
+/// are dropped.
 pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
 }

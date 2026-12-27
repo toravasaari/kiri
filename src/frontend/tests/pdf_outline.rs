@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use super::pdf_files::refuses;
 use super::{on_kitty, paged};
 use crate::frontend::sim::{NO_OUTLINE, Ran, Sim, opening, outline_answer, pages_answer, requests};
 use crate::present::seen::Seen;
@@ -400,4 +401,114 @@ fn a_pdf_read_again_asks_once_for_an_outline_that_ends_its_worker() {
         .keys(6000, "q");
     run(sim);
     assert_eq!(slices(&dir), ["outline 0", "outline 0"]);
+}
+
+/// A worker of three pages whose outline is `entry`, which notes in the file
+/// `log` of `dir` each slice it is asked for, after `name`.
+fn worker_named(dir: &Scratch, name: &str, entry: &str) -> String {
+    let log = dir.join("log");
+    let noted = format!(
+        "echo outline {name} $number >> {}; {}",
+        log.display(),
+        outline_answer(&[entry], "whole")
+    );
+    format!("{}; {}", pages_answer(&SIZES), requests(&noted, ":"))
+}
+
+/// `a.md` and the PDFs `one.pdf` and `two.pdf`, each with an entry of its
+/// own, in a window of `columns`.
+fn among(dir: &Scratch, columns: u16) -> Sim {
+    let sim = Sim::new(columns, 20).caps(Capabilities::kitty(columns));
+    paged(sim, InitialLoad::Wait)
+        .file("a.md", "# Start\n")
+        .file_of("one.pdf", THREE_PAGES)
+        .file_of("two.pdf", THREE_PAGES)
+        .worker_of("one.pdf", &worker_named(dir, "one", "1 open 1 First"))
+        .worker_of("two.pdf", &worker_named(dir, "two", "1 open 2 Second"))
+}
+
+const AMONG: [&str; 3] = ["a.md", "one.pdf", "two.pdf"];
+
+fn run_among(sim: Sim) -> Ran {
+    let ran = sim.kiri(&AMONG);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ran
+}
+
+/// The rows of the last bar, without the `▾` and the indent.
+fn listed_last(ran: &Ran) -> Vec<String> {
+    let last = bar(ran.shown().last().unwrap());
+    last.iter()
+        .map(|row| row.trim_start_matches(['▾', ' ']).to_owned())
+        .collect()
+}
+
+#[test]
+fn each_pdf_among_files_has_its_bookmarks_under_its_file() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run_among(among(&dir, 120).keys(3000, "q"));
+    let listed = ["a.md", "Start", "one.pdf", "First", "two.pdf", "Second"];
+    assert_eq!(listed_last(&ran), listed);
+    assert_eq!(slices(&dir), ["outline one 0", "outline two 0"]);
+}
+
+#[test]
+fn a_bar_that_is_not_shown_reads_no_outline_of_a_pdf_among_files() {
+    let dir = Scratch::new("pdf-outline");
+    run_among(among(&dir, 90).keys(3000, "q"));
+    assert!(slices(&dir).is_empty(), "{:?}", slices(&dir));
+}
+
+#[test]
+fn the_pdf_at_the_top_of_the_view_is_read_first() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run_among(
+        among(&dir, 90)
+            .keys(200, ":n")
+            .keys(300, ":n")
+            .keys(600, "t")
+            .keys(3000, "q"),
+    );
+    assert_eq!(slices(&dir), ["outline two 0", "outline one 0"]);
+    assert!(listed_last(&ran).contains(&"Second".to_owned()));
+}
+
+#[test]
+fn a_pdf_that_comes_later_has_its_bookmarks_and_a_broken_one_has_none() {
+    let dir = Scratch::new("pdf-outline");
+    let sim = among(&dir, 120)
+        .file_of("bad.pdf", THREE_PAGES)
+        .worker_of("bad.pdf", &refuses("broken"))
+        .opens_at(2, Some(1000))
+        .keys(3000, "q");
+    let ran = sim.kiri(&["a.md", "one.pdf", "two.pdf", "bad.pdf"]);
+    let listed = [
+        "a.md", "Start", "one.pdf", "First", "two.pdf", "Second", "bad.pdf",
+    ];
+    assert_eq!(listed_last(&ran), listed);
+}
+
+#[test]
+fn a_pdf_that_comes_later_leaves_the_bookmarks_read_of_the_others() {
+    let dir = Scratch::new("pdf-outline");
+    let ran = run_among(
+        among(&dir, 120)
+            .opens_at(2, Some(1000))
+            .keys(500, "tjjjj")
+            .keys(3000, "q"),
+    );
+    assert_eq!(slices(&dir), ["outline one 0", "outline two 0"]);
+    let listed = ["a.md", "Start", "one.pdf", "First", "two.pdf", "Second"];
+    assert_eq!(listed_last(&ran), listed);
+}
+
+#[test]
+fn an_outline_that_failed_is_not_asked_again_when_a_pdf_comes_later() {
+    let dir = Scratch::new("pdf-outline");
+    let log = dir.join("log");
+    let noted = format!("echo outline one $number >> {}; exit 1", log.display());
+    let failing = format!("{}; {}", pages_answer(&SIZES), requests(&noted, ":"));
+    let sim = among(&dir, 120).worker_of("one.pdf", &failing);
+    run_among(sim.opens_at(2, Some(1000)).keys(3000, "q"));
+    assert_eq!(slices(&dir), ["outline one 0", "outline two 0"]);
 }

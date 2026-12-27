@@ -14,10 +14,11 @@ use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
+use crate::session::arrivals::Arrivals;
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
-use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
+use crate::session::document::{Changed, DocumentState, Jump, Next};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -30,14 +31,14 @@ use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
-use crate::session::reveal::{Seen, Show, reveal};
+use crate::session::reveal::{Seen, Show, land, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
-use crate::session::step::{Effect, Run};
-use crate::session::view::{Anchor, Motion, View};
+use crate::session::step::{Effect, Lines, Run};
+use crate::session::view::{Anchor, Motion, Need, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
@@ -128,6 +129,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// The files of the stream that came late and are not taken in yet.
+    pub(crate) arrivals: Arrivals,
     /// Whether more of the outline of a PDF came since the step last looked.
     pub(crate) outline_grew: bool,
     /// Following the documents as they change.
@@ -313,6 +316,25 @@ pub(crate) fn zoom_words(percent: u16) -> String {
     format!("zoom: {percent} %")
 }
 
+/// Brings the view to the start of file `file`, as a jump to a place does,
+/// and waits for the layout when the view is not whole.
+///
+/// The rule this holds: a jump that waited for its target ends in the same
+/// state as the same jump made with everything laid out: the top row, the
+/// status line's file, the contents bar, and what every later input does. It
+/// is the same when a new layout, whole or not, takes over the wait
+/// ([`land`]). So a jump has no top while the view waits, and gets it in the
+/// round that lays the place out (see [`DocumentState::land`]).
+fn go_to_file(file: usize, layout: &mut Layout) {
+    let files = layout.status.files;
+    // A start that is laid goes to now, but with lines of its window not laid
+    // yet the view also waits, so that the top is set again once they are.
+    if let Some(line) = files.start(file) {
+        layout.view.go_to(line);
+    }
+    layout.view.wait_for_place(files.start_pos(file));
+}
+
 impl State {
     /// Nothing done yet, with `settings` taken up.
     pub(crate) fn with(settings: &PagerSettings) -> Self {
@@ -344,6 +366,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             rereading: Waiting::No,
+            arrivals: Arrivals::default(),
             outline_grew: false,
             follow: Follow::default(),
             polls: Polls::default(),
@@ -489,10 +512,20 @@ impl State {
             view.restore(&anchor, map, exact);
             doc.next.put_at(view.top());
         }
-        // A jump the layout was still reaching goes on in the new one: it
-        // names a place, which the old lines do not say.
+        // A jump the layout was still reaching names a place, which the old
+        // lines do not say: it goes on in the new one, and ends here when
+        // that is whole, as it will not be laid out further.
+        let seen = Seen { map, lines };
         if let Some(need) = need {
-            view.carry(need);
+            match whole {
+                true => land(&mut view, &need, seen),
+                false => view.carry(need),
+            }
+        }
+        // The band of a place jumped to is scrolled to it once it has lines:
+        // a whole layout does not go on to do it.
+        if let Some(edition) = &doc.edition {
+            doc.bands_moved |= doc.bands.show_waiting(edition, (map, lines));
         }
         let Some(changes) = doc.next.changes.take() else {
             return view;
@@ -508,7 +541,6 @@ impl State {
         }
         let align = Align::new(0, &changes, &edition.text);
         let ranges = changes::ranges(0, &changes, &align, &edition.text);
-        let seen = Seen { map, lines };
         let rows = |range: &Range<Pos>| {
             let lines = seen.shown(range).map(|(_, lines)| lines);
             lines.map_or(0, |lines| heights[lines].iter().sum())
@@ -615,8 +647,7 @@ impl State {
         self.nowhere = false;
         self.told = None;
         if action == Some(Action::Dismiss) {
-            self.dismiss_key(layout);
-            return Vec::new();
+            return self.dismiss_key(layout);
         }
         // A card on the deck answers the key first. The key after a colon
         // is a command's. A lone document has no files to move between, so
@@ -672,7 +703,7 @@ impl State {
             Some(Action::Help) => {
                 self.deck.open(Card::help(self.help_topic(layout)));
                 doc!(self).next.keep_top = true;
-                return vec![Effect::Relayout { reuse: true }];
+                return vec![Effect::Relayout { lines: Lines::Same }];
             }
             Some(Action::Search) => self.deck.open(Card::Prompt(Prompt::default())),
             Some(Action::GoTo(number)) => return self.go_to_number(number, layout, now),
@@ -688,7 +719,7 @@ impl State {
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),
             Some(Action::Wide) => {
-                return vec![Effect::FlipWide, Effect::Relayout { reuse: false }];
+                return vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }];
             }
             Some(Action::Snap) => return self.flip_snap(now),
             Some(Action::FitPage) => return self.zoom_to_page(layout, now),
@@ -819,12 +850,10 @@ impl State {
         layout: &mut Layout,
     ) -> Result<(), Missing> {
         let Some(id) = id else {
-            let line = if layout.status.files.several() {
-                layout.status.files.start(file)
-            } else {
-                0
-            };
-            layout.view.go_to(line);
+            match layout.status.files.several() {
+                true => go_to_file(file, layout),
+                false => layout.view.go_to(0),
+            }
             self.arrived(file, layout);
             return Ok(());
         };
@@ -875,17 +904,18 @@ impl State {
     }
 
     /// What a jump to a place in file `file` leaves behind it: no selected
-    /// link, and the file the reader went to.
+    /// link, and the file the reader went to, with the top it keeps (none
+    /// while the view waits for the place).
     pub(super) fn arrived(&mut self, file: usize, layout: &Layout) {
         // As in a browser, Tab goes on from the target, not from the link
         // that was followed: the first stop on the screen is the next.
         let doc = doc!(self);
         doc.links.selected = None;
+        // Nor is a place kept for the next layout, as Esc from a preview
+        // keeps one: this is where the reader is now.
+        doc.next.page = None;
         if layout.status.files.several() {
-            doc.went = Some(Went {
-                file,
-                top: layout.view.top(),
-            });
+            doc.went_to(file, layout.view);
         }
     }
 
@@ -936,14 +966,26 @@ impl State {
     }
 
     /// Where the reader is in file `from` of the view on top, as a place to
-    /// come back to.
+    /// come back to: on a page of a PDF the place in its pages, which a
+    /// layout with the page standing in or at another zoom puts back on it,
+    /// and elsewhere the view's anchor. While the view waits for a place, it
+    /// is the place it goes to.
     pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
+        // A `G` that waits in a PDF alone has kept the end as its place.
+        let aims = match layout.view.need() {
+            Some(Need::End | Need::KeptEnd) => layout.shown.lone_pdf().is_none(),
+            _ => layout.view.waits_for_place(),
+        };
+        let place = match doc.page_held(layout).filter(|_| !aims) {
+            Some(page) => Spot::Page(page),
+            None => Spot::Anchor(Held::new(edition, layout.view.aim(layout.map))),
+        };
         Some(Back {
             view: doc.view,
             file: from,
-            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
+            place,
         })
     }
 
@@ -1080,13 +1122,34 @@ impl State {
         self.ahead.extend(left);
     }
 
-    /// Goes back to `place` in the view on top. An anchor is restored in the
-    /// layout on the screen. The reader's place in a PDF is put to the next
-    /// layout, which shows the page at the place as `v` does, and the view
-    /// is settled first, so a `G` that waits does not win over it.
+    /// Goes back to `place` in the view on top, for Backspace.
     fn back_here(&mut self, place: Spot, layout: &mut Layout) -> Vec<Effect> {
+        let on_page = matches!(place, Spot::Page(_));
+        match self.put_place(place, layout) {
+            Some(effects) => {
+                let doc = doc!(self);
+                if on_page {
+                    doc.bar.leave_reached();
+                }
+                doc.went = None;
+                doc.bar.clear_free_scroll();
+                effects
+            }
+            None => {
+                self.told = Some(Told::new("nothing to go back to"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Puts the view at `place`, where the reader was in this view: an anchor
+    /// in the layout on the screen, and the reader's place on a page of a PDF
+    /// in the next layout, which shows the page at the place as `v` does, so
+    /// that the effects ask for it. The view is settled first, so a `G` that
+    /// waits does not win over it. `None` when the place is gone.
+    pub(super) fn put_place(&mut self, place: Spot, layout: &mut Layout) -> Option<Vec<Effect>> {
         let doc = doc!(self);
-        let effects = match place {
+        match place {
             Spot::Anchor(held) => {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
@@ -1105,20 +1168,11 @@ impl State {
                     layout.view.settled();
                     page.put(layout.view.top());
                     doc.next.page = Some(held.map(|_| page));
-                    doc.bar.leave_reached();
-                    vec![Effect::Relayout { reuse: false }]
+                    doc.bar.note_move();
+                    vec![Effect::Relayout {
+                        lines: Lines::Pictures,
+                    }]
                 })
-            }
-        };
-        match effects {
-            Some(effects) => {
-                doc.went = None;
-                doc.bar.clear_free_scroll();
-                effects
-            }
-            None => {
-                self.told = Some(Told::new("nothing to go back to"));
-                Vec::new()
             }
         }
     }
@@ -1169,7 +1223,7 @@ impl State {
         vec![
             Effect::Draw(Rc::new(frame), None),
             Effect::Widths,
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1322,9 +1376,9 @@ impl State {
     fn reading(&mut self, run: &Run) -> Vec<Effect> {
         if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
-            return vec![Effect::Relayout { reuse: false }];
+            return vec![Effect::Relayout { lines: Lines::Anew }];
         }
-        vec![Effect::SwapReading, Effect::Relayout { reuse: false }]
+        vec![Effect::SwapReading, Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// Answers `:s`: headings on whole rows in reading mode, or off them,
@@ -1335,7 +1389,7 @@ impl State {
         self.told = Some(Told::fading(format!("headings on rows: {said}"), now));
         vec![
             Effect::SetSnap(self.snap),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1389,7 +1443,7 @@ impl State {
         self.told = Some(Told::fading(said, now));
         vec![
             Effect::SetZoom(self.zoom),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1408,7 +1462,7 @@ impl State {
         self.told = Some(Told::fading(format!("PDF links: {}", next.name()), now));
         vec![
             Effect::SetLinkMarks(next),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1453,7 +1507,7 @@ impl State {
         let background = self.background.flip();
         vec![
             Effect::SetBackground(background),
-            Effect::Relayout { reuse: false },
+            Effect::Relayout { lines: Lines::Anew },
         ]
     }
 
@@ -1474,9 +1528,10 @@ impl State {
 
     /// Answers Escape with `dismiss`, and when the contents bar gave the focus
     /// back, puts the view back where the focus came to the bar.
-    fn dismiss_key(&mut self, layout: &mut Layout) {
-        if self.dismiss() {
-            self.restore_place(layout);
+    fn dismiss_key(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        match self.dismiss() {
+            true => self.restore_place(layout),
+            false => Vec::new(),
         }
     }
 
@@ -1742,11 +1797,13 @@ impl State {
             self.told = Some(Told::new(none));
             return;
         };
-        layout.view.go_to(layout.status.files.start(file));
-        doc!(self).went = Some(Went {
-            file,
-            top: layout.view.top(),
-        });
+        go_to_file(file, layout);
+        // A jump ends the reader's own scroll of the bar, also one that the
+        // view waits for, and would else end where it was.
+        if layout.view.waits_for_place() {
+            doc!(self).bar.clear_free_scroll();
+        }
+        doc!(self).went_to(file, layout.view);
     }
 
     /// Searches for `term` from the top of the view at `now`, and shows
@@ -1803,15 +1860,18 @@ impl State {
         }
         let doc = doc!(self);
         let top = layout.view.top();
+        let stands = layout.view.top_once_landed();
         if let Some(went) = &mut doc.went {
-            went.top = top;
+            went.top = stands;
         }
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
         doc.bar.note_view_top(top);
-        if layout.shown.pages.is_some() {
-            doc.bar.note_place_top(top);
-        }
+        // This layout may have the place the view waited for, or have put
+        // what a move went to off the screen.
+        doc.leave_unseen(layout);
+        doc.bar.note_place_top(stands);
+        doc.land(layout.view);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());
@@ -1827,6 +1887,14 @@ impl State {
             drop(text);
             doc.search = Some(again);
         }
+    }
+
+    /// The layout put `view` where a jump waited to take it: the jump has
+    /// its top there, and a scroll of the bar made meanwhile stays.
+    pub(crate) fn landed(&mut self, view: &View) {
+        let doc = doc!(self);
+        doc.bar.note_view_top(view.top());
+        doc.land(view);
     }
 
     /// Goes on after the layout `shown` was laid out further than it was when
@@ -1862,9 +1930,15 @@ impl State {
         if (doc.edition.as_ref()).is_some_and(|edition| edition.versions() == versions) {
             return;
         }
-        let new = Edition::new(content, session, view, doc.next.hashes.take());
-        let moves =
-            (doc.edition.as_ref()).map(|old| Moves::new(old, &new, doc.next.changes.as_ref()));
+        let mut new = Edition::new(content, session, view, doc.next.hashes.take());
+        if let Some(old) = &doc.edition {
+            new.carry_outlines(old);
+        }
+        let replaced = std::mem::take(&mut doc.next.replaced);
+        let moves = (doc.edition.as_ref()).map(|old| match replaced.is_empty() {
+            true => Moves::new(old, &new, doc.next.changes.as_ref()),
+            false => Moves::replacing(old, &new, &replaced),
+        });
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
@@ -1892,17 +1966,33 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
+            replaced: _,
             page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
-        *page = page.take().and_then(|held| held.align(moves, edition));
+        let page_held = page.take().filter(|held| !held.value().is_gone(moves));
+        *page = page_held.and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
         doc.bands.align(moves, edition);
         doc.bar.realigned(moves, edition);
+        if moves.replaces() {
+            if let Some(went) = &mut doc.went {
+                went.replaced = true;
+            }
+            let gone = |search: &Search| {
+                let current = search.current();
+                current.is_some_and(|found| moves.range(&found.range).is_none())
+            };
+            if let Some(search) = doc.search.as_mut().filter(|search| gone(search)) {
+                search.drop_current();
+            }
+            let selected = &mut self.sidebar.selected;
+            *selected = selected.and_then(|entry| moves.selection(entry));
+        }
     }
 
     /// Moves the last search to another match by `step` at `now`, and

@@ -9,11 +9,12 @@ use crate::session::areas::{self, Role};
 use crate::session::commands::{self, Action};
 use crate::session::edition::{Edition, Held};
 use crate::session::frame::Layout;
+use crate::session::history::Spot;
 use crate::session::outline::READING;
-use crate::session::pages::page_in_view;
+use crate::session::pages::{PageAt, is_pdf};
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
-use crate::session::step::Effect;
+use crate::session::step::{Effect, Lines};
 use crate::typeset::contents::{Contents, Target};
 
 /// Told when the contents bar is asked for and the document has no headings.
@@ -33,39 +34,37 @@ impl State {
     /// document. The entry is the current one until the view moves. The
     /// effects are those of a jump to a page.
     pub(super) fn reach_entry(&mut self, at: usize, layout: &mut Layout) -> Vec<Effect> {
-        self.leave_contents(layout);
+        let restore = self.leave_contents(layout);
         let doc = self.deck.document().unwrap_or(&self.base);
         let Some(entry) = doc
             .edition
             .as_ref()
             .and_then(|e| e.contents.entries().get(at))
         else {
-            return Vec::new();
+            return restore;
         };
         let (file, target) = (entry.file, entry.target.clone());
-        let from = doc
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+        let from = doc.file_or_first(&layout.status.files, layout.view.top());
         let mut effects = Vec::new();
         match target {
             Target::Top => self.go_to_target((file, None), from, layout),
             Target::Heading(id) => self.go_to_target((file, Some(&id)), from, layout),
-            Target::Page(page) => effects = self.jump_to_page(page, layout),
+            Target::Page(page) => effects = self.jump_to_page(PageAt { file, page }, layout),
             Target::Nowhere => self.told = Some(Told::new(NO_PAGE)),
         }
         if self.told.is_none() {
-            let top = layout.view.top();
+            let top = layout.view.top_once_landed();
             doc!(self).bar.reach(at, top);
         }
-        effects
+        self.jumped(effects, restore)
     }
 
     /// Gives the focus back to the document for a jump from the contents
     /// bar. A preview moved the view: the jump starts from the place the
     /// focus came with, so that Backspace goes back to before the visit.
-    pub(super) fn leave_contents(&mut self, layout: &mut Layout) {
+    pub(super) fn leave_contents(&mut self, layout: &mut Layout) -> Vec<Effect> {
         self.key_area = Role::Document;
-        self.restore_place(layout);
+        self.restore_place(layout)
     }
 
     /// Moves the view to where entry `at` goes, as the bar's selection moves
@@ -86,13 +85,15 @@ impl State {
             Target::Top => self.move_to((file, None), layout).is_ok(),
             Target::Heading(id) => self.move_to((file, Some(&id)), layout).is_ok(),
             Target::Page(page) => {
-                effects = self.preview_page(page, layout);
+                effects = self.preview_page(PageAt { file, page }, layout);
                 true
             }
             Target::Nowhere => false,
         };
         if moved {
-            doc!(self).bar.reach(at, layout.view.top());
+            let bar = &mut doc!(self).bar;
+            bar.note_move();
+            bar.reach(at, layout.view.top_once_landed());
         }
         effects
     }
@@ -103,33 +104,66 @@ impl State {
         if !self.sidebar.preview {
             return;
         }
+        let spot = self.here(0, layout);
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
             return;
         };
-        let place = Held::new(edition, layout.view.anchor(layout.map, false));
+        let anchor = || Spot::Anchor(Held::new(edition, layout.view.aim(layout.map)));
+        let place = spot.map(|back| back.place).unwrap_or_else(anchor);
+        let anchored = is_pdf(layout.shown.content).then(anchor);
         let (went, link) = (doc.went, doc.links.selected.clone());
-        doc.bar.save_view(place, went, link);
+        doc.bar
+            .save_view((place, anchored, layout.view.top()), went, link);
     }
 
     /// Puts the view back where the focus came to the contents bar, when the
     /// bar's selection has moved it since. Esc and the keys that leave the
-    /// bar without a jump do this; Enter starts from it.
-    pub(super) fn restore_place(&mut self, layout: &mut Layout) {
+    /// bar without a jump do this; Enter starts from it. The effects ask for
+    /// the layout that a place on a page needs.
+    pub(super) fn restore_place(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        self.restore_kept(layout, false)
+    }
+
+    /// [`State::restore_place`], or with `hidden` what a bar that a resize
+    /// hid puts back: in a PDF alone the anchor, so that no layout takes the
+    /// key.
+    fn restore_kept(&mut self, layout: &mut Layout, hidden: bool) -> Vec<Effect> {
         let doc = doc!(self);
         let Some(edition) = &doc.edition else {
-            return;
+            return Vec::new();
         };
         let Some(restored) = doc.bar.restore_view(edition) else {
-            return;
+            return Vec::new();
         };
-        layout.view.restore(&restored.anchor, layout.map, false);
+        let anchored = restored.anchored.filter(|_| hidden);
+        let place = anchored.unwrap_or(restored.place);
+        let effects = self.put_place(place, layout).unwrap_or_default();
+        let doc = doc!(self);
         if layout.shown.pages.is_some() {
             // The lines may be others than those the jump was noted in.
-            doc.bar.note_place_top(layout.view.top());
+            doc.bar.note_place_top(layout.view.top_once_landed());
         }
         doc.went = restored.went;
+        // A jump kept while the view waited has its place by now.
+        doc.land(layout.view);
+        // A place on a page is put back by the next layout, which looks at
+        // what is on the screen itself.
+        if effects.is_empty() {
+            doc.leave_unseen(layout);
+        }
         doc.links.selected = restored.link;
+        effects
+    }
+
+    /// The effects of a jump from the contents bar, which left the view with
+    /// `jump`: a jump that did not come to a place leaves the place that
+    /// `restore` puts back still to be laid out.
+    pub(super) fn jumped(&self, jump: Vec<Effect>, restore: Vec<Effect>) -> Vec<Effect> {
+        match jump.is_empty() && self.document().next.page.is_some() {
+            true => restore,
+            false => jump,
+        }
     }
 
     /// The entry of the contents the reader is in, with `layout` that of the
@@ -145,8 +179,10 @@ impl State {
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
         }
-        if let Some((page, _)) = page_in_view(layout) {
-            return contents.at_page(page);
+        // In the pages of a PDF, alone or among files.
+        let named = self.document().file_or_first(&layout.status.files, top);
+        if let Some((at, _)) = layout.numbered_page(named) {
+            return contents.at_page(at.file, at.page);
         }
         // The heading of the first line that is not under a sticky row.
         let first = view.uncovered().start;
@@ -175,12 +211,22 @@ impl State {
         layout: &mut Layout,
     ) -> Option<Vec<Effect>> {
         if role != Role::Contents || layout.status.contents == 0 {
-            // A resize hid the bar under a preview: the place comes back.
-            if role == Role::Contents {
-                self.restore_place(layout);
-            }
+            // A resize hid the bar under the focus: the kept place comes
+            // back. A PDF alone puts it back also when the view has not
+            // moved; elsewhere there is then nothing to come back to. A
+            // place on a page of a stream takes the key, as it is laid out
+            // first.
+            let restore = match role {
+                Role::Contents => {
+                    if !is_pdf(layout.shown.content) {
+                        doc!(self).bar.forget_unmoved();
+                    }
+                    self.restore_kept(layout, true)
+                }
+                _ => Vec::new(),
+            };
             self.key_area = Role::Document;
-            return None;
+            return (!restore.is_empty()).then_some(restore);
         }
         let key = BarKey::of(key)?;
         // The selection comes into view, wherever the wheel took the list.
@@ -209,11 +255,12 @@ impl State {
             Action::ToggleContents => self.toggle_contents(layout),
             Action::FocusContents => self.focus_contents(layout),
             _ => {
-                if self.key_area == Role::Contents {
-                    self.restore_place(layout);
-                }
+                let restore = match self.key_area {
+                    Role::Contents => self.restore_place(layout),
+                    _ => Vec::new(),
+                };
                 self.key_area = Role::Document;
-                Vec::new()
+                restore
             }
         }
     }
@@ -224,11 +271,13 @@ impl State {
     pub(super) fn toggle_contents(&mut self, layout: &mut Layout) -> Vec<Effect> {
         if layout.status.contents > 0 {
             if self.key_area == Role::Contents {
+                // The layout that the closed bar asks for also puts a place
+                // on a page.
                 self.restore_place(layout);
             }
             self.sidebar.visibility = Visibility::Closed;
             self.key_area = Role::Document;
-            return vec![Effect::Relayout { reuse: false }];
+            return vec![Effect::Relayout { lines: Lines::Anew }];
         }
         if self.waits_for_outline(layout.status.width) {
             self.sidebar.visibility = Visibility::Closed;
@@ -280,7 +329,7 @@ impl State {
             self.told = Some(Told::new(READING));
             return Vec::new();
         }
-        vec![Effect::Relayout { reuse: false }]
+        vec![Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// A press or a release ends a drag of the border or of the thumb. It
@@ -333,7 +382,7 @@ impl State {
             Key::Drag { column, .. } if self.sidebar.dragging => {
                 self.sidebar.drag(column, layout.status.width);
                 if self.bar_columns(layout.status.width) != layout.status.contents {
-                    return vec![Effect::Relayout { reuse: false }];
+                    return vec![Effect::Relayout { lines: Lines::Anew }];
                 }
             }
             // The scroll bar's thumb follows the pointer's row, wherever

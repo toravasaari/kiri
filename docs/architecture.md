@@ -97,9 +97,9 @@ that cannot be read or shown is reported while the others are still shown. In
 the document model they are `File`s, each a name and a document; an image
 file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
-name. A PDF on its own is a document of one `Block::PdfPage` a page, which the
-worker draws ([PDF pages](pdf.md)); it is not among several files. The layout
-gives each file its header, and marks each line with the block it comes from;
+name. A PDF is a document of one `Block::PdfPage` per page, which the worker
+draws ([PDF pages](pdf.md)). The layout gives each file its header, and marks
+each line with the block it comes from;
 the header has a block of its own. The documents' images load together, each
 document's relative to its own directory, under keys that carry the document's
 number among the files. With paging `auto`, the files go to the pager when
@@ -125,6 +125,16 @@ as a document on its own, without a header, and has nothing to reload. A
 document given alone goes the same way, with a few differences from several
 files: the pager reads it again when it changes, if it is a regular file, and
 the warnings about it are shown without its name.
+
+Among several files, the opens of the PDFs are asked side by side before the
+other files are parsed (`src/frontend/given.rs`), and the frontend waits for
+them 100 ms in all (`src/frontend/pdf/late.rs`). A PDF that has not opened then
+is a note at its place. When it opens, the pager takes its pages in as other
+documents for that file (`src/session/arrivals.rs`, `src/session/replaced.rs`),
+and only that file is laid out again (`src/typeset/in_place.rs`): the lines of
+the others stay. Printed, a PDF is opened when its turn comes. The workers of a
+run's PDFs share a pool (`src/load/worker/pool.rs`) in which at most four live
+at once.
 
 There is one terminal backend, not one per terminal. It lays the model out
 as styled lines of a fixed width, then writes those as bytes. What it may
@@ -202,7 +212,8 @@ above its headings), are made from those named places in
 in; it also lists entries given to it, each with a level, a page and whether
 it starts folded. That is how the bookmarks of a PDF are listed: the pager
 reads them a slice at a time while the bar shows them
-(`src/session/outline.rs`). The contents bar at the window's left
+(`src/session/outline.rs`), and among several files each PDF's bookmarks are
+under its file's entry. The contents bar at the window's left
 (`src/session/sidebar.rs`) draws that list as a second area of lines, one row
 for each heading. With the focus in the bar (`t`), the arrow keys, `j` `k` `h`
 `l`, `g` `G` and Enter move the selection, fold and open entries and jump to
@@ -332,7 +343,7 @@ fresh layout of the grown file; `r`, a change elsewhere in the file, or other
 widths of a long table's columns lay it out afresh. The pager loads what
 the new document wants and does not hold in the background, in its
 `Loads`, which it polls beside the follow poll. What a document wants is
-asked of the frontend's planner (`Planner`, in `src/pager/mod.rs`), which is
+asked of the frontend's planner (`Planner`, in `src/pager/options.rs`), which is
 given the content of a view, the number the keys of its first document's
 images carry, and the file each document was read from (`Planned`): the
 jobs of its images, diagrams and headings, in the order of the document,
@@ -367,9 +378,10 @@ The loop gives `Loads` the wanted images in that order after each layout, and
 gives it the order again at each poll, as the view may have moved; `Loads`
 hands the waiting jobs out in it. Say the reader is at the end when a reload
 adds three diagrams: the last one starts first. An image that comes is laid
-out as after a resize, but the top line stays the same line, so the view does
-not move (the pager keeps the image aside, as the layout uses the images, and
-puts it in as the next layout starts), and the tint of auto-follow's change
+out as after a resize, with only the files whose images came when there are
+several, but the top line stays the same line, so the view does not move (the
+pager keeps the image aside, as the layout uses the images, and puts it in as
+the next layout starts), and the tint of auto-follow's change
 stays on its blocks; auto-follow jumped already when the text came. A load
 stops when its image is no longer wanted: a newer reload drops it, `M` turns
 off the reading mode that wanted it, or the cells changed and the heading
@@ -753,8 +765,9 @@ back to that view, to the place Backspace pressed again and again would come
 to; the status line gives the cells of each name, and the `…` of a cut path
 stands for the topmost view it hides. Those places are in the history
 (`src/session/history.rs`), each the view's own `Anchor` and the view it is
-of, moved over a reload by `Align`; in a PDF it is the reader's place in its
-pages instead, which survives a zoom. Enter on any other link copies its URL
+of, moved over a reload by `Align`; on a page of a PDF it is the reader's
+place in its pages instead, which survives a zoom. Enter on any other link
+copies its URL
 with OSC 52 (`src/present/clipboard.rs`), wrapped in tmux's passthrough where
 the images are. `Reading` also holds a cache of the pictures scaled for the
 layout, by image, its pixels and size, so that a layout scales only what is
@@ -1354,7 +1367,7 @@ the same holds.
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
-| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; for work whose result is not an image, such as the reopen of a PDF when its file changes (its first open waits in `src/frontend/pdf.rs`, before the pages are shown), a `Job::asking` that `Loads::ask` starts under an `ImageKey::Answer`, which `Loads::poll_answers` gives back and `Loads::forget` and `Loads::halt` stop; no path yet for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs`, `src/diagrams/external.rs` or, for watching a program, `src/child.rs` |
+| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; for work whose result is not an image, such as the reopen of a PDF when its file changes (its first open is asked for and waited for in `src/frontend/pdf/opens.rs`, and among several files, one that comes after the pager has opened is received by `src/frontend/pdf/late.rs` and taken in by `src/session/arrivals.rs`), a `Job::asking` that `Loads::ask` starts under an `ImageKey::Answer`, which `Loads::poll_answers` gives back and `Loads::forget` and `Loads::halt` stop; no path yet for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs`, `src/diagrams/external.rs` or, for watching a program, `src/child.rs` |
 | block type or input format | the methods of `Block` in `src/typeset/model.rs` (`contents`, `own`, `is_of_document`, `kind`), with one `match` for each layout, in `src/typeset/layout/mod.rs` and `src/typeset/reading/page.rs`, and one in the image plan (`src/typeset/images/plan.rs`) when the block has an image to load, as `PdfPage` does, with a job kind in `src/load/jobs.rs`; an input format: a row of `INPUT_NAMES` in `src/typeset/input.rs`, an arm in each method of `Input` and in `Input::parse`, and its parser, when it is new, in `src/typeset/parse/`; in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
 | image format | the decoder in `src/typeset/images/decode.rs` |

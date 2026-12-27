@@ -42,14 +42,16 @@ pub enum Motion {
 pub struct Position {
     /// The document's rows down to the bottom of the view, in percent.
     pub percent: u8,
-    /// On the pages of a PDF: the page the view shows most of, counted from 1,
-    /// and the number of pages.
+    /// On the pages of a PDF, of the file that the status line names in a
+    /// stream: the page the view shows most of, counted from 1, and the number
+    /// of pages.
     pub page: Option<(usize, usize)>,
 }
 
 impl Position {
     /// What the status line says of the position: the page and the number of
-    /// pages, `7/10`, on the pages of a PDF, and the percent elsewhere.
+    /// pages, `7/10`, on a page of the PDF it names, and the percent
+    /// elsewhere.
     pub fn word(&self) -> String {
         match self.page {
             Some((number, count)) => format!("{number}/{count}"),
@@ -64,14 +66,32 @@ impl Position {
 pub enum Need {
     /// The end of the document.
     End,
+    /// The end of the document as a place that was kept, which the view comes
+    /// back to: as [`Need::End`], but where files are replaced it is the end
+    /// they had (`src/session/replaced.rs`).
+    KeptEnd,
     /// The line a motion or a jump past the laid lines wanted for its top:
     /// the next page of a page down, or the line a jump named.
     Line(usize),
-    /// A place that no laid line shows, which the view comes back to.
-    Place(Pos),
+    /// The top `lines` below the line of a place, or above it when negative,
+    /// which the view goes to or comes back to: no laid line shows the place,
+    /// or too few are laid below the top.
+    Place { pos: Pos, lines: isize },
     /// A range that no laid line shows, which a jump brings into view as
     /// `Show` says once the layout has laid its lines out.
     Reveal(Range<Pos>, Show),
+}
+
+impl Need {
+    /// The place whose line decides where the view goes, with the lines from
+    /// that line to the top it wants; `None` for a need that names no place.
+    pub(crate) fn place(&self) -> Option<(&Pos, isize)> {
+        match self {
+            Self::Place { pos, lines } => Some((pos, *lines)),
+            Self::Reveal(range, _) => Some((&range.start, 0)),
+            Self::End | Self::KeptEnd | Self::Line(_) => None,
+        }
+    }
 }
 
 impl Aligned for Need {
@@ -80,8 +100,12 @@ impl Aligned for Need {
     fn aligned(&self, moves: &Moves) -> Option<Self> {
         match self {
             Self::End => Some(Self::End),
+            Self::KeptEnd => Some(Self::KeptEnd),
             Self::Line(_) => None,
-            Self::Place(pos) => Some(Self::Place(moves.pos(pos)?)),
+            Self::Place { pos, lines } => Some(Self::Place {
+                pos: moves.pos(pos)?,
+                lines: moves.lines(pos, *lines),
+            }),
             Self::Reveal(range, show) => Some(Self::Reveal(moves.range(range)?, *show)),
         }
     }
@@ -117,7 +141,7 @@ impl Aligned for Anchor {
         match self {
             Self::At { pos, lines } => Some(Self::At {
                 pos: moves.pos(pos)?,
-                lines: *lines,
+                lines: moves.lines(pos, *lines),
             }),
             other => Some(other.clone()),
         }
@@ -201,6 +225,11 @@ impl View {
         }
     }
 
+    /// Whether the view has every line of the document.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole
+    }
+
     /// Tells whether the lines are every line of the document. A view that
     /// is not whole keeps what it is asked past its lines as its need.
     pub fn set_whole(&mut self, whole: bool) {
@@ -219,7 +248,7 @@ impl View {
         self.whole = whole;
         let laid = self.heights.len();
         self.need = match self.need.take() {
-            Some(Need::End) if whole => {
+            Some(Need::End | Need::KeptEnd) if whole => {
                 self.top = self.last_top();
                 None
             }
@@ -244,8 +273,48 @@ impl View {
         self.need.as_ref()
     }
 
+    /// Waits for the place `pos` to be laid out, and then goes to it as a
+    /// jump does, when the view is not whole. A place that is laid already
+    /// is gone to when the layout next runs, so the view waits until then.
+    pub fn wait_for_place(&mut self, pos: Pos) {
+        self.wish(Need::Place { pos, lines: 0 });
+    }
+
+    /// Whether the view waits for a place or a range to be laid out, as a
+    /// jump that the lines cannot make yet does.
+    pub fn waits_for_place(&self) -> bool {
+        self.need
+            .as_ref()
+            .is_some_and(|need| need.place().is_some())
+    }
+
+    /// The top of the view, or `None` while it waits for a place to be laid
+    /// out: the top a jump keeps as the one it left.
+    pub fn top_once_landed(&self) -> Option<usize> {
+        (!self.waits_for_place()).then_some(self.top)
+    }
+
+    /// Where the view is, as [`View::anchor`] gives it, or where it goes
+    /// while it waits for a place: what a jump made meanwhile comes back to,
+    /// as it would from a whole layout.
+    pub(crate) fn aim(&self, map: &Map) -> Anchor {
+        if let Some(Need::End | Need::KeptEnd) = self.need {
+            return Anchor::End;
+        }
+        match self.need.as_ref().and_then(Need::place) {
+            Some((pos, lines)) => Anchor::At {
+                pos: pos.clone(),
+                lines,
+            },
+            None => self.anchor(map, false),
+        }
+    }
+
     /// Waits for `need`, which a layout before this one waited for, when the
-    /// view is not whole: the places it names are the same in this layout.
+    /// view is not whole: the places it names are the same in this layout. On
+    /// a whole layout the wait ends instead, as [`reveal::land`] ends it.
+    ///
+    /// [`reveal::land`]: crate::session::reveal::land
     pub(crate) fn carry(&mut self, need: Need) {
         self.wish(need);
     }
@@ -444,11 +513,17 @@ impl View {
         }
     }
 
-    /// Puts the view where `anchor` says in the lines `map` is of. A top
-    /// above the place is moved down to it, as a blank top line goes to the
-    /// start of the next block, unless `exact`, for lines made again for the
-    /// same content, which keep the blank line. A place that no line shows,
-    /// as at the end of the document, puts the view on the last page.
+    /// Puts the view where `anchor` says in the lines `map` is of. The rule:
+    /// *a restored place lands on the line it would land on in the whole
+    /// layout*. While the lines that decide which one that is are not laid out,
+    /// the view goes as far as the lines go and waits for the place, with its
+    /// lines, also in the layouts after this one.
+    ///
+    /// A top above the place is moved down to it, as a blank top line goes to
+    /// the start of the next block, unless `exact`, for lines made again for
+    /// the same content, which keep the blank line. A place that no line of a
+    /// whole layout shows, as at the end of the document, puts the view on the
+    /// last page.
     pub(crate) fn restore(&mut self, anchor: &Anchor, map: &Map, exact: bool) {
         let top = match anchor {
             Anchor::Start => {
@@ -456,23 +531,23 @@ impl View {
                 0
             }
             Anchor::End => {
-                self.wish(Need::End);
+                self.wish(Need::KeptEnd);
                 usize::MAX
             }
-            Anchor::At { pos, lines } => match map.line_of(pos) {
-                Some(line) => {
-                    let top = line.saturating_add_signed(match exact {
-                        true => *lines,
-                        false => (*lines).max(0),
-                    });
-                    self.wish_line(top);
-                    top
+            Anchor::At { pos, lines } => {
+                let lines = match exact {
+                    true => *lines,
+                    false => (*lines).max(0),
+                };
+                let line = map.line_of(pos);
+                let top = line.map_or(usize::MAX, |line| line.saturating_add_signed(lines));
+                self.need = None;
+                if top > self.last_top() {
+                    let pos = pos.clone();
+                    self.wish(Need::Place { pos, lines });
                 }
-                None => {
-                    self.wish(Need::Place(pos.clone()));
-                    usize::MAX
-                }
-            },
+                top
+            }
         };
         self.top = top.min(self.last_top());
     }

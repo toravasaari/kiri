@@ -96,7 +96,8 @@ pub struct Search {
     /// In the order of the lines they start on, and then of the document;
     /// those with no line yet after them, in the order of the document.
     matches: Vec<Found>,
-    /// The index of the current match; `None` when there is none.
+    /// The index of the current match; `None` when there is none, or when the
+    /// one the reader was at was dropped ([`Search::drop_current`]).
     current: Option<usize>,
 }
 
@@ -128,7 +129,8 @@ impl Search {
     /// `lines` show, of which `map` is the map, laid out anew: at the match it was at
     /// (`current` when that is given) when that range is still found, as
     /// after a resize or when only a band was shown anew, and otherwise at
-    /// the first on line `top` or below.
+    /// the first on line `top` or below. A search whose match was dropped is
+    /// at none until the reader moves to one.
     pub(crate) fn again(
         &self,
         shown: (&Map, &[Line]),
@@ -137,6 +139,10 @@ impl Search {
         current: Option<&Range<Pos>>,
     ) -> Self {
         let mut search = Self::new(shown, text, &self.term, case, top);
+        if self.current.is_none() && !self.matches.is_empty() {
+            search.current = None;
+            return search;
+        }
         // The match it was at, which the caller gives when the document is
         // another version and it moved with it.
         let current = current
@@ -248,17 +254,23 @@ impl Search {
         Some(self.as_match(self.matches.get(self.current?)?))
     }
 
+    /// Forgets which match the reader is at, whose text is gone, and keeps the
+    /// search: the reader goes on from the lines on the screen.
+    pub(crate) fn drop_current(&mut self) {
+        self.current = None;
+    }
+
     /// Moves to the next match, or from the last to the first; true when
     /// it went around. When the current match is out of the lines
-    /// `shown`, the next is the first from the top of them, as in `less`.
+    /// `shown`, or was dropped, the next is the first from the top of them, as
+    /// in `less`.
     pub fn forward(&mut self, shown: Range<usize>) -> bool {
-        let Some(current) = self.current else {
+        if self.matches.is_empty() {
             return false;
-        };
-        let next = if self.is_in(current, &shown) {
-            current + 1
-        } else {
-            self.before(&shown)
+        }
+        let next = match self.current.filter(|&at| self.is_in(at, &shown)) {
+            Some(current) => current + 1,
+            None => self.before(&shown),
         };
         let around = next == self.matches.len();
         self.current = Some(if around { 0 } else { next });
@@ -267,16 +279,15 @@ impl Search {
 
     /// Moves to the previous match, or from the first to the last; true
     /// when it went around. When the current match is out of the lines
-    /// `shown`, the previous is the last above them, as in `less`.
+    /// `shown`, or was dropped, the previous is the last above them, as in
+    /// `less`.
     pub fn backward(&mut self, shown: Range<usize>) -> bool {
-        let Some(current) = self.current else {
+        if self.matches.is_empty() {
             return false;
-        };
-        let after = if self.is_in(current, &shown) {
-            current
-        } else {
-            self.before(&shown)
-        };
+        }
+        let after = (self.current)
+            .filter(|&at| self.is_in(at, &shown))
+            .unwrap_or_else(|| self.before(&shown));
         let around = after == 0;
         self.current = Some(after.checked_sub(1).unwrap_or(self.matches.len() - 1));
         around

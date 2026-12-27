@@ -39,8 +39,8 @@ fn files() -> Vec<File> {
         document,
     };
     vec![
-        file("a.md", parse(MARKDOWN)),
-        file("b.txt", text_file("one\ntwo\n\nfour\n", None)),
+        file("a.md", parse(MARKDOWN).into()),
+        file("b.txt", text_file("one\ntwo\n\nfour\n", None).into()),
     ]
 }
 

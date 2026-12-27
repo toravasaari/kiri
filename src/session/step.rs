@@ -29,6 +29,7 @@ use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
 use crate::session::polls::Polled;
+use crate::session::replaced::Replaced;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
@@ -172,6 +173,9 @@ pub(crate) enum Msg {
     /// layout that is on takes it in: the reread goes on as one that is
     /// asked for does.
     Answered,
+    /// These files of the stream show other documents from the next layout on:
+    /// the loop puts them in once this layout has ended.
+    Replaced(Vec<Replaced>),
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
     Settings(Checked),
@@ -298,11 +302,25 @@ pub(crate) enum Effect {
     /// Fit the columns of the long tables of the document, once it is read,
     /// to all their rows: the next layout's widths come from them.
     Widths,
-    /// Make the layout again, with the same lines when `reuse`.
-    Relayout { reuse: bool },
+    /// Make the layout again, with `lines`.
+    Relayout { lines: Lines },
     /// Open a Markdown file as a view over the top one, or go back to a
     /// view below, between layouts.
     Turn(Turn),
+}
+
+/// The lines of the layout that follows one that ended.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lines {
+    /// The same lines.
+    Same,
+    /// New lines for the files whose pictures came or went, or whose pages
+    /// near the view are others, as after a jump to a page, and the same lines
+    /// for the rest. A document alone is laid out anew.
+    Pictures,
+    /// New lines.
+    #[default]
+    Anew,
 }
 
 impl Effect {
@@ -411,6 +429,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         // What ends the layout for any reload: the tint of a change is
         // cleared, the place is kept, and the watches start afresh.
         Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
+        Msg::Replaced(files) => replaced(pager, &files),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
@@ -421,7 +440,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
 fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
     let status = &pager.layout.status;
     if pager.state.bar_columns(status.width) != status.contents {
-        return finish(pager, vec![Effect::Relayout { reuse: false }]);
+        return finish(pager, vec![Effect::Relayout { lines: Lines::Anew }]);
     }
     pager.state.settle_bar(pager.layout);
     pager.pending.again = true;
@@ -448,6 +467,13 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     }
     if let Some(anchor) = pager.state.document_mut().arrive_at.take() {
         pager.layout.view.restore(&anchor, pager.layout.map, false);
+    }
+    // A wait that ended may have left the view on a page that stands in, as a
+    // `G` past laid-out text does: it is laid out before it is drawn.
+    if pager.layout.view.need().is_none()
+        && let Some(effects) = lay_far_pages(pager)
+    {
+        return effects;
     }
     pager.state.settle_bar(pager.layout);
     let frame = Rc::new(pager.layout.frame(pager.state, now));
@@ -538,6 +564,10 @@ impl Pager<'_, '_> {
         if let Some(end) = self.state.settling {
             wait = shorter(wait, end.saturating_duration_since(self.now));
         }
+        // So does the gap before files that came are taken in.
+        if let Some(left) = self.state.arrivals_left(self.now) {
+            wait = shorter(wait, left);
+        }
         // So does the cursor move that is due.
         if let Some(nudge) = self.state.nudge {
             wait = shorter(wait, nudge.saturating_duration_since(self.now));
@@ -583,8 +613,11 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         };
         match effects.iter().position(Effect::ends) {
             Some(at) if effects.iter().any(closes) => effects.insert(at, Effect::AskPlace),
-            _ => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
+            _ => effects.extend([Effect::AskPlace, Effect::Relayout { lines: Lines::Same }]),
         }
+    }
+    if effects.iter().any(Effect::ends) {
+        pager.state.note_end(pager.layout);
     }
     // The place in the document is kept as a place, not as lines, for any
     // layout that follows this one.
@@ -647,7 +680,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     if pager.state.settling.is_some_and(|end| now >= end) {
         pager.state.settling = None;
         pager.state.document_mut().next.keep_top = true;
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     }
     // Keys that moved the view start the rest again; with none, the check
@@ -662,7 +695,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         && Some(new) != pager.cells
     {
         effects.push(Effect::SetCells(new));
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     } else {
         effects.push(Effect::PollWatches);
@@ -755,7 +788,7 @@ fn settle(pager: &mut Pager, effects: &mut Vec<Effect>) {
     if pager.pending.bands || refreshed {
         // The same lines, with the band shown anew.
         pager.state.document_mut().next.keep_top = true;
-        effects.extend(finish(pager, vec![Effect::Relayout { reuse: true }]));
+        effects.extend(finish(pager, vec![Effect::Relayout { lines: Lines::Same }]));
     } else {
         effects.push(Effect::PollLoads);
     }
@@ -765,7 +798,22 @@ fn settle(pager: &mut Pager, effects: &mut Vec<Effect>) {
 /// first, keeps its top line.
 fn loaded(pager: &mut Pager) -> Vec<Effect> {
     pager.state.document_mut().next.keep_top = true;
-    finish(pager, vec![Effect::Relayout { reuse: false }])
+    let lines = Lines::Pictures;
+    finish(pager, vec![Effect::Relayout { lines }])
+}
+
+/// Files of the stream get other documents: the next layout has new lines for
+/// those files alone, and keeps its top line.
+fn replaced(pager: &mut Pager, files: &[Replaced]) -> Vec<Effect> {
+    let effects = loaded(pager);
+    pager.state.replace_files(files, pager.layout);
+    effects
+}
+
+/// If the view came near a far page of a PDF, which is only stand-in lines, a
+/// layout that has the pages near it as their rows, as at an arrival.
+fn lay_far_pages(pager: &mut Pager) -> Option<Vec<Effect>> {
+    far_pages::reaches_stand_in(pager.layout).then(|| loaded(pager))
 }
 
 /// The last turn: if the window changed size the layout ends, and
@@ -789,13 +837,11 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         if pager.run.wants_place() {
             effects.push(Effect::AskPlace);
         }
-        effects.push(Effect::Relayout { reuse: false });
+        effects.push(Effect::Relayout { lines: Lines::Anew });
         return finish(pager, effects);
     }
-    // The view came near a far page of a PDF, which is only stand-in lines:
-    // a layout that has the pages near it as their rows, as at an arrival.
-    if far_pages::reaches_stand_in(pager.layout) {
-        return loaded(pager);
+    if let Some(effects) = lay_far_pages(pager) {
+        return effects;
     }
     let now = pager.now;
     pager.state.settle_bar(pager.layout);
@@ -850,7 +896,7 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             pager.state.document_mut().animation.reset();
         }
     }
-    vec![Effect::Relayout { reuse: false }]
+    vec![Effect::Relayout { lines: Lines::Anew }]
 }
 
 /// The effects of `keys`, read at `now`, in the order of the keys. A key
@@ -874,7 +920,7 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
         if effects.last().is_some_and(Effect::ends) {
             // A layout that ends with the same lines, as the help's does,
             // stops what plays before it ends: the next one draws first.
-            if let Some(Effect::Relayout { reuse: true }) = effects.last()
+            if let Some(Effect::Relayout { lines: Lines::Same }) = effects.last()
                 && let Some(stop) = animate(pager, now)
             {
                 effects.insert(effects.len() - 1, stop);

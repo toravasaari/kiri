@@ -36,6 +36,8 @@ pub struct Document {
     /// read with its pages. `None` for any other document, whose contents
     /// are its headings.
     pub outline: Option<Bookmarks>,
+    /// Whether this stands for a PDF that has not opened yet.
+    pub opening: bool,
 }
 
 impl Document {
@@ -45,7 +47,21 @@ impl Document {
             blocks,
             places: SourceMap::default(),
             outline: None,
+            opening: false,
         }
+    }
+
+    /// What stands for a PDF that has not opened yet: `note`.
+    pub fn opening(note: &str) -> Self {
+        Self {
+            opening: true,
+            ..Self::new(vec![Block::Note(note.to_owned())])
+        }
+    }
+
+    /// Whether it is that of a PDF: its blocks are its pages.
+    pub fn is_pages(&self) -> bool {
+        matches!(self.blocks.first(), Some(Block::PdfPage(_)))
     }
 
     /// Every block with its path, each before the blocks inside it.
@@ -291,7 +307,19 @@ impl Document {
 pub struct File {
     /// The name the header gives the file, such as its path.
     pub name: String,
-    pub document: Document,
+    /// Shared, so that another list of the files can hold it without a
+    /// copy of the document.
+    pub document: Arc<Document>,
+}
+
+impl File {
+    /// The file `name` that holds `document`.
+    pub fn new(name: String, document: Document) -> Self {
+        Self {
+            name,
+            document: document.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -349,7 +377,8 @@ pub enum Block {
     /// Raw HTML, shown as source until there is an HTML backend.
     Html(String),
     /// A note of kiri's own about the document rather than part of it,
-    /// such as how many rows of a table were left out.
+    /// such as how many rows of a table were left out, or that it is still
+    /// being opened.
     Note(String),
     /// A message of kiri's own that something went wrong, such as why a
     /// file among several cannot be shown. It stands out where a note is

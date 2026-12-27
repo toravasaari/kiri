@@ -9,7 +9,7 @@ use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
 use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
-use crate::session::settings::{self, FollowJump};
+use crate::session::settings::{self, FollowJump, PagerSettings, SearchCase};
 use crate::session::sources::{Session, SourceFile};
 use crate::session::state::{FRAME, POLL, Told};
 use crate::typeset::caps::Depth;
@@ -35,6 +35,7 @@ fn numbers_source(count: usize) -> String {
 }
 
 mod animations;
+mod arrivals;
 mod bar_place;
 mod budget;
 mod commands;
@@ -51,6 +52,8 @@ mod help_shade;
 mod idle;
 mod image_budget;
 mod images;
+mod in_place;
+mod kept_place;
 mod layers;
 mod links;
 mod loading;
@@ -72,6 +75,8 @@ mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
 mod pdf_standins_props;
+mod pdf_stream;
+mod pdf_stream_props;
 mod pdf_turns;
 mod pdf_zoom;
 mod placed;
@@ -79,8 +84,11 @@ mod placement;
 mod reading;
 mod reading_parts;
 mod reload;
+mod replaced;
+mod replaced_props;
 mod reread;
 mod reread_props;
+mod restored_props;
 mod screen;
 mod scrolling;
 mod search;
@@ -92,9 +100,11 @@ mod sidebar_scrollbar;
 mod sidebar_view;
 mod simulated;
 mod status_row;
+mod stream_measure;
 mod stretches;
 mod view;
 mod views;
+mod waited_jumps;
 mod window;
 
 thread_local! {

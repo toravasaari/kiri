@@ -6,6 +6,7 @@ use std::ops::Range;
 use crate::session::sources::Source;
 use crate::typeset::block::Header;
 use crate::typeset::locate::Map;
+use crate::typeset::position::Pos;
 use crate::typeset::style::Line;
 
 /// The files of a stream, found from the places of the document its lines
@@ -53,11 +54,15 @@ impl<'a> Files<'a> {
     }
 
     /// The line the file numbered `file` starts on, the first of its
-    /// header.
-    pub fn start(&self, file: usize) -> usize {
-        (0..self.lines)
-            .find(|&line| self.of_line(line) == Some(file))
-            .expect("every file has a header")
+    /// header. `None` while the layout has not laid out a line of the file.
+    pub fn start(&self, file: usize) -> Option<usize> {
+        (0..self.lines).find(|&line| self.of_line(line) == Some(file))
+    }
+
+    /// The place of the start of the file numbered `file`: what a jump to
+    /// the file waits for while its lines are not laid out.
+    pub fn start_pos(&self, file: usize) -> Pos {
+        Pos::block(file, &[])
     }
 
     /// The lines of the header of the file numbered `file`, and the header
@@ -122,7 +127,9 @@ impl<'a> Files<'a> {
     /// on the line `top`: `file` itself when its start is above the view,
     /// or else the one before it, if any.
     pub fn previous(&self, file: usize, top: usize) -> Option<usize> {
-        match top > self.start(file) {
+        // A file whose start is not laid out lies below every laid line, so
+        // the view is above it.
+        match self.start(file).is_some_and(|start| top > start) {
             true => Some(file),
             false => file.checked_sub(1),
         }
@@ -195,7 +202,7 @@ mod tests {
         assert_eq!(files.at(7), Some(1));
         assert_eq!(files.at(9), Some(1));
         assert_eq!(files.at(11), Some(1));
-        assert_eq!(files.start(1), 6);
+        assert_eq!(files.start(1), Some(6));
     }
 
     #[test]
@@ -281,7 +288,9 @@ mod tests {
         use crate::typeset::reading::engine::Reading;
         use crate::typeset::reading::page::Wide;
         let paths = crate::testing::documents();
-        let read = |path: &std::path::PathBuf| parse(&std::fs::read_to_string(path).unwrap());
+        let read = |path: &std::path::PathBuf| {
+            std::sync::Arc::new(parse(&std::fs::read_to_string(path).unwrap()))
+        };
         let documents: Vec<_> = paths.iter().map(read).collect();
         let reading = Inputs {
             reading: Some(Reading {
@@ -328,7 +337,7 @@ mod tests {
             }
             for file in 0..3 {
                 let start = (0..lines.len()).find(|&line| of_block(line) == Some(file));
-                assert_eq!(Some(files.start(file)), start, "{name}: file {file}");
+                assert_eq!(files.start(file), start, "{name}: file {file}");
             }
             checked += lines.len();
         });

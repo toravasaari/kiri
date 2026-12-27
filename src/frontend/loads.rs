@@ -25,7 +25,7 @@
 //! functions here do the I/O and run the programs that draw diagrams; they
 //! take the settings and the terminal's capabilities as input.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,7 +37,7 @@ use crate::images::{
     Source, Stamps, reload_in_background,
 };
 use crate::load::watch::{Reloaded, SourceFiles};
-use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::session::plan;
@@ -56,6 +56,7 @@ use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
 use super::open::{finish_text, parse_options};
+use super::pdf::late::Pdfs;
 use super::pdf::{self, Reopened};
 use super::route::Context;
 use super::{Failure, Platform};
@@ -69,11 +70,12 @@ pub(crate) const ROWS_UNLOADED: u16 = 3;
 /// paging `always`; with paging on `auto`, when it is longer than the
 /// window, laid out with `inputs` as far as the window and each image of
 /// `parts` counted at [`ROWS_UNLOADED`] rows, which then stand in for them
-/// in `inputs` until they start loading.
+/// in `inputs` until they start loading. A PDF that has not opened yet, when
+/// `pdf_waits`, counts as longer than any window.
 pub(crate) fn surely_paged(
     context: &Context,
     content: crate::typeset::driver::Content,
-    parts: &[Part],
+    (parts, pdf_waits): (&[Part], bool),
     settings: &Settings,
     adjusted: Adjusted,
     inputs: &mut Inputs,
@@ -90,6 +92,10 @@ pub(crate) fn surely_paged(
         // Without a window height `auto` pages nothing, whatever the rows.
         if height.is_none() {
             return plan::Measured { rows: 0, height };
+        }
+        if pdf_waits {
+            let rows = usize::MAX;
+            return plan::Measured { rows, height };
         }
         // Only whether the rows pass the window's height decides, which the
         // layout up to the window tells as the whole layout would.
@@ -116,35 +122,51 @@ pub(crate) fn surely_paged(
 ///   signal ends kiri at once again; it keeps its handlers, without which
 ///   the signals would do nothing while the documents are printed.
 /// - Held, not released, while the loads the reader skipped go on into the
-///   pager.
+///   pager, and while a PDF is still opening ([`Guard::hold`]), whatever other
+///   wait ends meanwhile: its worker is kiri's to end.
 /// - Gone once the pager's screen catches the signals ([`Guard::caught`]),
 ///   before its terminal is raw, handing it a signal that came while held;
 ///   in raw mode Ctrl-C is the key `\x03`, which quits, and `term::Screen`
 ///   ends kiri by a signal from elsewhere once the terminal is restored.
 #[derive(Debug, Default)]
-pub(crate) struct Guard(Option<Interrupt>);
+pub(crate) struct Guard {
+    interrupt: Option<Interrupt>,
+    held: bool,
+}
 
 impl Guard {
     /// Catches the signals from now on, for a wait, with the `new` handlers
     /// that the platform's [`Platform::interrupt`] gave: anew, so that a
     /// guard released by an earlier load catches them again. The new
     /// handlers are set before the old ones go, so that no signal falls
-    /// between; with none given, the old ones stay.
+    /// between; with none given, or when the old ones caught a signal that
+    /// nobody has looked at, the old ones stay.
     pub(super) fn catch(&mut self, new: Option<Interrupt>) {
-        if new.is_some() {
-            self.0 = new;
+        if new.is_some() && self.signal().is_none() {
+            self.interrupt = new;
         }
+    }
+
+    /// Whether something that runs beside the waits, such as the open of a PDF
+    /// that the pager does not wait for, is kiri's to end: while it is, no wait
+    /// lets go of the signals.
+    pub(super) fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     /// The signal that came, if one did.
     pub(super) fn signal(&self) -> Option<i32> {
-        self.0.as_ref().and_then(Interrupt::signal)
+        self.interrupt.as_ref().and_then(Interrupt::signal)
     }
 
-    /// Makes the signals end kiri at once again, keeping the handlers; the
-    /// signal that came before, if one did.
+    /// Makes the signals end kiri at once again, keeping the handlers, unless
+    /// the guard is held ([`Guard::hold`]); the signal that came before, if one
+    /// did.
     pub(super) fn release(&self) -> Option<i32> {
-        self.0.as_ref().and_then(Interrupt::release)
+        match self.held {
+            true => self.signal(),
+            false => self.interrupt.as_ref().and_then(Interrupt::release),
+        }
     }
 
     /// Stops `loads` and waits at most `STOPPING` for their programs, makes
@@ -165,7 +187,7 @@ impl Guard {
     /// signal it caught meanwhile, as while the pager laid the document
     /// out, goes on to the screen, which then ends kiri by it.
     pub(crate) fn caught(&mut self) {
-        if let Some(interrupt) = self.0.take() {
+        if let Some(interrupt) = self.interrupt.take() {
             interrupt.hand_on();
         }
     }
@@ -428,13 +450,13 @@ pub(super) fn load_parts_of(
     context: &Context,
     parts: &[Part],
     (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
-    pdf: Option<(PageRoom, Share)>,
+    pdf: Option<(PageRoom, PdfWorkers)>,
     guard: &mut Guard,
     wanted: impl Fn(&ImageKey) -> bool,
 ) -> Result<Images, Failure> {
     let loading = loading(context, settings, adjusted, caps);
     let loading = match pdf {
-        Some((room, worker)) => loading.with_pdf(room, worker),
+        Some((room, workers)) => loading.with_pdf(room, workers),
         None => loading,
     };
     let mut jobs = crate::images::jobs(parts, &loading);
@@ -593,16 +615,17 @@ pub(crate) struct PlatformFiles<'a> {
     pub(crate) adjusted: Adjusted,
     /// When the files behind the images were last changed.
     pub(crate) stamps: Stamps,
-    /// The worker of the PDF that is shown, which a reread opens again.
-    pub(crate) pdf: Option<Share>,
-    /// How the file of a PDF looked when its reread began, while the open
-    /// of the reread waits.
-    pub(crate) opening: Option<Option<Look>>,
-    /// The open of a PDF read again that has come, and how its file looked
-    /// when the reread began, until [`SourceFiles::answered`] takes it.
-    pub(crate) opened: Option<(Option<Look>, Reopened)>,
-    /// Where the slice of the outline that the pager asked for is.
-    pub(crate) outline: OutlineAsked,
+    /// The PDFs that are shown: their workers, which a reread opens again, and
+    /// the opens that come while the pager shows the rest.
+    pub(crate) pdfs: &'a Pdfs,
+    /// How the file of each PDF looked when its reread began, while the open
+    /// of the reread waits, by the number of its document.
+    pub(crate) opening: BTreeMap<usize, Option<Look>>,
+    /// The opens of PDFs read again that have come, and how each file looked
+    /// when its reread began, until [`SourceFiles::answered`] takes them.
+    pub(crate) opened: BTreeMap<usize, (Option<Look>, Reopened)>,
+    /// Where the slice of each outline that the pager asked for is.
+    pub(crate) outline: BTreeMap<usize, OutlineAsked>,
 }
 
 /// Where a slice of the outline that the pager asks for is.
@@ -639,33 +662,39 @@ impl SourceFiles for PlatformFiles<'_> {
 
     fn answer_came(&mut self, loads: &mut Loads) -> bool {
         self.sort_answers(loads);
-        self.opened.is_some()
+        !self.opened.is_empty()
     }
 
-    fn read_outline(&mut self, from: usize, loads: &mut Loads) {
-        let Some(worker) = &self.pdf else {
+    fn files_came(&mut self) -> Vec<(usize, Document)> {
+        self.pdfs.came(self.context.platform)
+    }
+
+    fn read_outline(&mut self, document: usize, from: usize, loads: &mut Loads) {
+        let Some(worker) = self.pdfs.workers().get(document).cloned() else {
             return;
         };
-        if !matches!(self.outline, OutlineAsked::No) {
+        // A slice at a time, of one document.
+        if (self.outline.values()).any(|asked| !matches!(asked, OutlineAsked::No)) {
             return;
         }
         // The work shows nothing, so what the terminal can do is all one.
         let caps = Capabilities::plain(80);
         let loading = loading(self.context, self.settings, self.adjusted, &caps);
-        let ask = pdf::reading_outline(worker.clone(), from);
-        loads.ask(crate::images::asking(pdf::outline_key(), ask, &loading));
-        self.outline = OutlineAsked::Asked;
+        let ask = pdf::reading_outline(worker, document, from);
+        let key = pdf::outline_key(document);
+        loads.ask(crate::images::asking(key, ask, &loading));
+        self.outline.insert(document, OutlineAsked::Asked);
     }
 
-    fn outline_came(&mut self, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+    fn outline_came(&mut self, loads: &mut Loads) -> Option<(usize, Option<Bookmarks>)> {
         self.sort_answers(loads);
-        match std::mem::take(&mut self.outline) {
-            OutlineAsked::Came(read) => Some(read),
+        (self.outline.iter_mut()).find_map(|(&document, asked)| match std::mem::take(asked) {
+            OutlineAsked::Came(read) => Some((document, read)),
             other => {
-                self.outline = other;
+                *asked = other;
                 None
             }
-        }
+        })
     }
 
     fn answered(
@@ -676,7 +705,7 @@ impl SourceFiles for PlatformFiles<'_> {
         loads: &mut Loads,
         _: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
-        let Some((look, opened)) = self.opened.take() else {
+        let Some((look, opened)) = self.opened.remove(&job.document) else {
             return (None, Reloaded::Failed("no reread is waiting".to_owned()));
         };
         let opened = opened.and_then(|(pages, outline)| {
@@ -690,7 +719,7 @@ impl SourceFiles for PlatformFiles<'_> {
         };
         // Only now: an open that failed, was dropped or has no pages leaves
         // the pages shown, and the worker draws those or none.
-        if let Some(worker) = &self.pdf {
+        if let Some(worker) = self.pdfs.workers().get(job.document) {
             worker.adopt(pages);
         }
         // Whatever the old version's pages were, the new version draws its own.
@@ -725,17 +754,22 @@ impl PlatformFiles<'_> {
     /// the pager to ask for it.
     fn sort_answers(&mut self, loads: &mut Loads) {
         for answered in loads.poll_answers() {
+            let document = answered.key.document();
             if pdf::is_open(&answered.key) {
                 let opened = match answered.answer {
                     Ok(answer) => (answer.get::<Reopened>().cloned())
                         .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
                     Err(error) => Err(error.to_string()),
                 };
-                self.opened = Some((self.opening.take().flatten(), opened));
-            } else if answered.key == pdf::outline_key() {
+                // The open of a reread that a newer one took the place of is
+                // nobody's.
+                if let Some(look) = self.opening.remove(&document) {
+                    self.opened.insert(document, (look, opened));
+                }
+            } else if pdf::is_outline(&answered.key) {
                 let read = answered.answer.ok();
                 let read = read.and_then(|answer| answer.get::<Bookmarks>().cloned());
-                self.outline = OutlineAsked::Came(read);
+                self.outline.insert(document, OutlineAsked::Came(read));
             }
         }
     }
@@ -751,7 +785,7 @@ impl PlatformFiles<'_> {
     ) -> (Option<Look>, Reloaded) {
         // Before the file is read, so that a change meanwhile counts.
         let read = self.look(&job.path).ok();
-        let Some(worker) = self.pdf.clone() else {
+        let Some(worker) = self.pdfs.workers().get(job.document).cloned() else {
             return (
                 read,
                 Reloaded::Failed("no worker to open it again".to_owned()),
@@ -761,21 +795,20 @@ impl PlatformFiles<'_> {
         // so that the worker's handle starts none of them ahead of the open.
         crate::images::stop_pages(job.document, loads);
         // A slice of the version before is no part of the new outline.
-        loads.forget(&pdf::outline_key());
-        self.outline = OutlineAsked::No;
+        loads.forget(&pdf::outline_key(job.document));
+        self.outline.remove(&job.document);
         if !worker.reload() {
             let why = "a PDF from standard input cannot be read again";
             return (read, Reloaded::Failed(why.to_owned()));
         }
         let loading = loading(self.context, self.settings, self.adjusted, caps);
-        let job = crate::images::asking(
-            pdf::open_key(job.document),
-            pdf::reopening(worker),
-            &loading,
-        );
+        let document = job.document;
+        let job = crate::images::asking(pdf::open_key(document), pdf::reopening(worker), &loading);
         loads.ask(job);
-        self.opened = None;
-        self.opening = Some(read);
+        // Only the newest reread is answered.
+        self.opened.clear();
+        self.opening.clear();
+        self.opening.insert(document, read);
         (read, Reloaded::Pending)
     }
 

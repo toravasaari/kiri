@@ -73,11 +73,19 @@ pub struct Inputs {
 /// way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NearPages {
-    /// The numbers of the pages laid out as their rows.
-    pub pages: std::ops::RangeInclusive<usize>,
+    /// The pages laid out as their rows, each as the file it is in, counted
+    /// from 0, and its number: a document shown alone is file 0.
+    pub pages: std::ops::RangeInclusive<(usize, usize)>,
     /// The most rows a stand-in line takes: the window's, as the view takes
     /// no line taller than that.
     pub rows: u8,
+}
+
+impl NearPages {
+    /// Whether page `page` of file `file` is laid out as its rows.
+    pub(crate) fn holds(&self, file: usize, page: usize) -> bool {
+        self.pages.contains(&(file, page))
+    }
 }
 
 /// Where kiri tells why something it draws from source, such as a

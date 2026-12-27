@@ -90,20 +90,13 @@ pub struct Pages {
 /// The pages of `lines` in view and those drawn ahead of them: the first page
 /// below the pages in view and the first above, which may be none.
 pub fn look_ahead(lines: &[Line], visible: Range<usize>) -> Pages {
-    let number = |key: &ImageKey| match key {
-        ImageKey::Page { number, .. } => Some(*number),
-        _ => None,
-    };
     let mut pages = Pages::default();
     let (mut below, mut above) = (None, None);
     // Outwards from the view: the pages in view come first, and then the
-    // first of those past them on either side. A page past the view has a
-    // greater number below it and a lesser above it.
+    // first of those past them on either side. The side is by the order of
+    // the lines, as page numbers start again in each PDF of a stream.
     for found in placements::outwards(lines, visible) {
-        let PlacedKey::Image(key) = &found.placement.key else {
-            continue;
-        };
-        let Some(at) = number(key) else {
+        let PlacedKey::Image(key @ ImageKey::Page { .. }) = &found.placement.key else {
             continue;
         };
         if found.in_view() {
@@ -113,13 +106,9 @@ pub fn look_ahead(lines: &[Line], visible: Range<usize>) -> Pages {
             pages.in_view.push(key.clone());
             continue;
         }
-        let first = (pages.in_view.iter().filter_map(number)).min();
-        let last = (pages.in_view.iter().filter_map(number)).max();
-        match (first, last) {
-            (_, Some(last)) if at > last && below.is_none() => below = Some(key.clone()),
-            (Some(first), _) if at < first && above.is_none() => above = Some(key.clone()),
-            (None, None) if below.is_none() => below = Some(key.clone()),
-            _ => {}
+        let side = if found.above { &mut above } else { &mut below };
+        if side.is_none() {
+            *side = Some(key.clone());
         }
         if below.is_some() && above.is_some() {
             break;
@@ -646,6 +635,12 @@ mod tests {
 
     /// Lines of pages of 3 lines each, page 1 first, keyed by number.
     fn pages(count: usize) -> Vec<Line> {
+        let pages: Vec<_> = (1..=count).map(|number| (0, number)).collect();
+        pages_of(&pages)
+    }
+
+    /// Lines of pages of 3 lines each, each given as its document and number.
+    fn pages_of(pages: &[(usize, usize)]) -> Vec<Line> {
         use crate::typeset::images::size::{Shows, Size};
         let size = Size {
             width: 20,
@@ -653,10 +648,10 @@ mod tests {
             columns: 2,
             rows: 3,
         };
-        (1..=count)
-            .flat_map(|number| {
+        (pages.iter())
+            .flat_map(|&(document, number)| {
                 let key = ImageKey::Page {
-                    document: 0,
+                    document,
                     number,
                     width: 640,
                 };
@@ -694,6 +689,27 @@ mod tests {
         let found = look_ahead(&pages(8), 20..24);
         assert_eq!(numbers(&found.in_view), [7, 8]);
         assert_eq!(numbers(&found.ahead), [6]);
+    }
+
+    #[test]
+    fn the_page_below_is_the_next_in_the_lines_whatever_pdf_it_is_of() {
+        // Pages 8 and 9 of one PDF, then page 1 of the next: with page 9 in
+        // view, page 1 of the next PDF is below it and page 8 above.
+        let lines = pages_of(&[(0, 8), (0, 9), (1, 1)]);
+        let found = look_ahead(&lines, 3..6);
+        assert_eq!(numbers(&found.in_view), [9]);
+        assert_eq!(numbers(&found.ahead), [1, 8]);
+    }
+
+    #[test]
+    fn with_no_page_in_view_one_of_each_side_is_drawn_ahead() {
+        // Text in the view between the pages of two PDFs.
+        let mut lines = pages_of(&[(0, 2)]);
+        lines.extend((0..4).map(|_| Line::new(Vec::new())));
+        lines.extend(pages_of(&[(1, 1)]));
+        let found = look_ahead(&lines, 3..7);
+        assert_eq!(numbers(&found.in_view), Vec::<usize>::new());
+        assert_eq!(numbers(&found.ahead), [1, 2]);
     }
 
     #[test]

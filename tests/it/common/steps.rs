@@ -57,7 +57,7 @@ pub fn ranges(content: Content) -> Vec<Range<Pos>> {
         Content::Files(files) => files
             .iter()
             .enumerate()
-            .map(|(number, file)| (number, &file.document))
+            .map(|(number, file)| (number, &*file.document))
             .collect(),
     };
     let mut found = Vec::new();
@@ -105,7 +105,7 @@ fn alike_lines(a: &Line, b: &Line) -> bool {
 
 /// Asserts that `laid` has as its first lines those of `whole`, and says
 /// which differs first when it has not.
-fn assert_prefix(laid: &Laid, whole: &Laid, message: &str) {
+pub fn assert_prefix(laid: &Laid, whole: &Laid, message: &str) {
     let now = laid.len();
     assert!(
         now <= whole.len(),

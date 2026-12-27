@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc da54eb7d90e9d578af703802c6cbc5a0d2e810e556714d20d21a09af4866614b # shrinks to events = [Page(7, 0), Page(3, 0), Page(0, 0), Page(3, 0), Page(4, 0), Open(1), GiveWay(1)], mut turns = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]

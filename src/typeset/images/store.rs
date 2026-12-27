@@ -175,11 +175,15 @@ impl Images {
     /// Ends a layout of the documents numbered `documents`: the notes of
     /// those are the ones it said, and those of the layouts before that it
     /// did not say again are taken back. The notes of other documents,
-    /// which belong to the layouts of other views, stay.
+    /// which belong to the layouts of other views or to files of the same
+    /// layout that are laid out apart, stay, and so does what a layout of
+    /// them that goes on has said so far.
     pub fn end_notes(&self, documents: Range<usize>) {
         let mut notes = self.notes.borrow_mut();
         notes.retain(|(((key, _), _), said)| *said || !documents.contains(&key.document()));
-        notes.iter_mut().for_each(|(_, said)| *said = false);
+        for (((key, _), _), said) in notes.iter_mut() {
+            *said &= !documents.contains(&key.document());
+        }
     }
 
     /// The notes of the last layout, as warnings, with the number of the

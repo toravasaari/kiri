@@ -597,7 +597,7 @@ fn what_is_measured_of_the_tables_of_two_files_is_kept_by_file() {
     // second has none.
     let file = |name: &str, source: String| File {
         name: name.to_owned(),
-        document: csv::parse(&source, Separator::Comma).unwrap(),
+        document: csv::parse(&source, Separator::Comma).unwrap().into(),
     };
     let narrow = csv_source(300).replace("the widest row of all with words", "short");
     let files = vec![file("a.csv", csv_source(300)), file("b.csv", narrow)];

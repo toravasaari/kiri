@@ -112,6 +112,23 @@ pub(super) struct Run {
     pub(super) colours: Colours,
 }
 
+impl Run {
+    /// A layout that is at `now`, where nothing after it is laid out.
+    pub(super) fn at(now: Checkpoint) -> Self {
+        Self {
+            now,
+            saved: Vec::new(),
+            frontier: None,
+            done: false,
+            parts: Vec::new(),
+            behind: Vec::new(),
+            gone: Vec::new(),
+            truth: true,
+            colours: Colours::default(),
+        }
+    }
+}
+
 /// How far the highlighting of the stretches that are only measured is
 /// known, and how well a guess does in this layout.
 #[derive(Debug, Default)]
@@ -175,16 +192,7 @@ impl Progress {
         size: usize,
         documents: std::ops::Range<usize>,
     ) -> Self {
-        if let Some(reading) = &inputs.reading {
-            let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
-            let scale = Scale {
-                cell,
-                zoom: inputs.zoom,
-                width,
-                wide: reading.wide,
-            };
-            reading.pictures.borrow_mut().begin(scale, documents);
-        }
+        begin_pictures(inputs, documents);
         // Reading mode cuts a code block of more than a page, whatever the
         // cell layout's stretch is.
         let size = match Engine::of(inputs) {
@@ -199,17 +207,7 @@ impl Progress {
             measure: false,
             pages: false,
             near: None,
-            run: Run {
-                now: Checkpoint::of_file(0, 0),
-                saved: Vec::new(),
-                frontier: None,
-                done: false,
-                parts: Vec::new(),
-                behind: Vec::new(),
-                gone: Vec::new(),
-                truth: true,
-                colours: Colours::default(),
-            },
+            run: Run::at(Checkpoint::of_file(0, 0)),
         }
     }
 
@@ -304,6 +302,21 @@ impl Progress {
     }
 }
 
+/// Tells reading mode's copies of the pictures that the documents numbered
+/// `documents` are about to be laid out with `inputs`.
+pub(super) fn begin_pictures(inputs: &Inputs, documents: Range<usize>) {
+    if let Some(reading) = &inputs.reading {
+        let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
+        let scale = Scale {
+            cell,
+            zoom: inputs.zoom,
+            width,
+            wide: reading.wide,
+        };
+        reading.pictures.borrow_mut().begin(scale, documents);
+    }
+}
+
 /// How many lines the layout lays out between two checkpoints it keeps, at
 /// least, and the start of every stretch of a code block is one.
 const KEPT_EVERY: usize = 512;
@@ -321,6 +334,27 @@ pub(super) fn advance(
     until: usize,
 ) -> Vec<std::ops::Range<usize>> {
     let shown = units(content, progress.first, progress.at);
+    lay(progress, &shown, inputs, (blocks, lines), until);
+    let run = &mut progress.run;
+    if run.now.file >= shown.len() && !run.done {
+        run.done = true;
+        run.frontier = None;
+    } else if !run.done {
+        run.frontier = frontier_after(&shown, &run.now);
+    }
+    std::mem::take(&mut run.gone)
+}
+
+/// The work of [`advance`], for the files `shown` of the layout, which may be
+/// the first of more: lays them out from where `progress` is until there are
+/// `until` lines or they are all laid out.
+pub(super) fn lay(
+    progress: &mut Progress,
+    shown: &[Unit],
+    inputs: &Inputs,
+    (blocks, lines): (&mut Blocks, &mut Vec<Line>),
+    until: usize,
+) {
     while !progress.run.done && lines.len() < until {
         let Some(unit) = shown.get(progress.run.now.file) else {
             break;
@@ -361,26 +395,19 @@ pub(super) fn advance(
                 },
             );
         if finished {
+            // What the file did not say again goes now: the notes of a file
+            // that is laid out again apart from the others end with it too.
+            end(inputs, unit.keys..unit.keys + 1);
             let next = run.now.file + 1;
             run.now = Checkpoint::of_file(next, lines.len());
         }
     }
-    let run = &mut progress.run;
-    if run.now.file >= shown.len() && !run.done {
-        run.done = true;
-        run.frontier = None;
-        let from = progress.first + progress.at;
-        end(inputs, from..from + shown.len());
-    } else if !run.done {
-        run.frontier = frontier_after(&shown, &run.now);
-    }
-    std::mem::take(&mut run.gone)
 }
 
 /// Where what is not laid out starts in the document, for the checkpoint
 /// `now`, which is not the last: the first block reading mode holds, or the
 /// piece the walk gives next, or the start of the next file.
-fn frontier_after(shown: &[Unit], now: &Checkpoint) -> Option<Pos> {
+pub(super) fn frontier_after(shown: &[Unit], now: &Checkpoint) -> Option<Pos> {
     let unit = shown.get(now.file)?;
     let walk = Walk::new(unit.header, &unit.document.blocks, usize::MAX);
     if let Some((first, _)) = &now.pen.held {

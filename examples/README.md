@@ -51,6 +51,8 @@ The other documents are named `S`, for showcase, and a number for their
 topic. Given several files, kiri shows them one after another, each under a
 header with its name. The header's band spans the whole window, also when the
 text is narrower, and it is the same grey as the status line at the bottom.
+The status line shows the name of the file you are in, with its number among
+the files in square brackets, such as `S02-lists-and-quotes.md [2/10]`.
 With `sticky_header = true` (see docs/config.md), scroll down in a document in
 the pager and its file's name stays on the top row, over the text, until the
 next file's header comes up, one row before it reaches the top, so that the
@@ -66,10 +68,10 @@ kiri --no-reading examples/*         # also themes/ and mermaid/
 ```
 
 `mermaid/` has no README, so kiri reports an error at its place and shows
-the rest; that is intended. So does it for the two PDFs of `S11`, which
-`examples/S*` and `examples/*` also name: a PDF is shown on its own, not among
-other files, and kiri ends with an error. The topic documents start with front
-matter, drawn as a table; this one has none.
+the rest; that is intended. `examples/S*` and `examples/*` also name the two
+PDFs of `S11`, whose pages are shown under their headers on a terminal that
+draws pictures. The topic documents start with front matter, drawn as a table;
+this one has none.
 
 Try a wide window and a narrow one (about 40 columns); no line reaches past
 the right edge. The width and margins can come from a flag, an environment
@@ -262,3 +264,25 @@ to try. Two files that cannot be shown:
 kiri tests/fixtures/pdf/encrypted.pdf    # the PDF is encrypted
 kiri tests/fixtures/pdf/truncated.pdf    # the PDF is damaged
 ```
+
+## PDFs among other files
+
+A PDF can be given with other files. In `examples/`, on a terminal that draws
+pictures, in a window of 110 columns or more:
+
+```sh
+kiri S01-text.md S11a-pdf.pdf S06b-pattern.png
+```
+
+- `:n` goes to the PDF. Its pages are under its header, and the status line
+  shows `S11a-pdf.pdf [2/3]` and the page, `1/12`. In the text file and at the
+  picture, a percent is in the page's place.
+- `:3` and Enter goes to page 3, and Backspace comes back.
+- `z` and `Z` zoom, and `V` goes back to 100 %. Space and `b` scroll a window
+  without stopping at the tops of the pages, and `v` does nothing: the PDF's
+  first page tells how these keys work when it is given alone.
+- On page 1, Tab selects the link to page 2, Enter follows it and Backspace
+  comes back.
+- The contents bar lists the PDF's bookmarks under its name. `t` moves to the
+  bar, and Enter on a bookmark goes to its page.
+- `:n` again goes to the picture, under a header of its own.

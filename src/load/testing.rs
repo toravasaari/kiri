@@ -80,10 +80,22 @@ impl Job {
             program: false,
             in_text: false,
             context: Arc::new(Context {
-                worker,
+                workers: (worker.into_iter().map(|worker| (0, worker))).collect(),
                 ..context(crate::diagrams::NoRenderer)
             }),
         }
+    }
+
+    /// What the job of a page comes to, drawn by its worker
+    /// ([`Queued::drawn_by_the_worker`]).
+    pub(crate) fn drawn_by_its_worker(self) -> Result<Loaded, ImageError> {
+        let (id, stop) = (0, Default::default());
+        Queued {
+            job: self,
+            id,
+            stop,
+        }
+        .drawn_by_the_worker()
     }
 
     /// The job of the image at `url`, relative to `base`.
@@ -202,7 +214,7 @@ pub(super) fn context(renderer: impl Renderer + Send + Sync + 'static) -> Contex
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
         animated: false,
         fonts: Arc::new(Fonts::none()),
-        worker: None,
+        workers: Default::default(),
     }
 }
 

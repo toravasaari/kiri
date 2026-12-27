@@ -1435,18 +1435,20 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
     use crate::load::worker::limits::Limits;
     use crate::load::worker::protocol::Source as Pdf;
     use crate::load::worker::share::Share;
+    use crate::load::worker::workers::PdfWorkers;
     use crate::typeset::images::size::PageRoom;
     use crate::typeset::model::{Block, PdfPage};
 
     let (env, settings) = (Environment::default(), settings(&[]));
-    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }, seat).unwrap();
     let room = PageRoom {
         cell: (10, 20),
         columns: 60,
         rows: 297,
         zoom: 100,
     };
-    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    let loading = bare_loading(&env, &settings).with_pdf(room, PdfWorkers::one(0, worker));
     let document = Document::new(vec![
         Block::PdfPage(PdfPage::new(1, 595.0, 842.0)),
         Block::PdfPage(PdfPage::new(2, 100.0, 10_000.0)),
@@ -1462,7 +1464,7 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
                 job.key.to_string(),
                 page,
                 job.program,
-                job.context.worker.is_some(),
+                job.context.workers.get(0).is_some(),
             )
         })
         .collect();
@@ -1479,6 +1481,59 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
     assert!(
         jobs.iter()
             .all(|job| job.may_go() && job.measuring().is_none())
+    );
+}
+
+#[test]
+fn a_page_of_document_2_is_drawn_by_worker_2() {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::protocol::Source as Pdf;
+    use crate::load::worker::share::Share;
+    use crate::load::worker::workers::PdfWorkers;
+    use crate::typeset::images::size::PageRoom;
+    use crate::typeset::model::{Block, PdfPage};
+
+    // Each worker refuses the page with its own name.
+    let worker = |name: &str| {
+        let script = format!(
+            r#"while read -r w a b; do case $w in
+                open) dd bs=1 count=$b of=/dev/null 2>/dev/null; printf 'PAGES 4 1\n1 1\n';;
+                page) printf 'ERROR 3\n{name}';; esac; done"#
+        );
+        let rules = Rules::of(Limits {
+            cpu: 1,
+            heap: 1 << 30,
+        });
+        Share::fake(Pdf::Path("a.pdf".into()), &script, rules).unwrap()
+    };
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 60,
+        rows: 297,
+        zoom: 100,
+    };
+    let workers = [(1, worker("one")), (2, worker("two"))]
+        .into_iter()
+        .collect::<PdfWorkers>();
+    let loading = bare_loading(&env, &settings).with_pdf(room, workers);
+    let document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+    let part = |number| Part {
+        document: &document,
+        number,
+        base: Path::new(""),
+        by_line: true,
+        inline_images: false,
+    };
+    // Document 3 has no worker, so its page is no job.
+    let jobs = jobs(&[part(2), part(3)], &loading);
+    assert_eq!(jobs.len(), 1);
+    let drawn = jobs.into_iter().next().unwrap().drawn_by_its_worker();
+    let why = drawn.err().map(|error| error.to_string());
+    assert!(
+        why.as_deref().is_some_and(|why| why.contains("two")),
+        "{why:?}"
     );
 }
 
@@ -1500,18 +1555,20 @@ fn a_page_may_be_as_tall_as_its_shape_and_no_taller_than_a_picture_can_be() {
     use crate::load::worker::limits::Limits;
     use crate::load::worker::protocol::Source as Pdf;
     use crate::load::worker::share::Share;
+    use crate::load::worker::workers::PdfWorkers;
     use crate::typeset::images::size::{PageRoom, drawn_height};
     use crate::typeset::model::{Block, PdfPage};
 
     let (env, settings) = (Environment::default(), settings(&[]));
-    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }, seat).unwrap();
     let room = PageRoom {
         cell: (10, 20),
         columns: 60,
         rows: 297,
         zoom: 100,
     };
-    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    let loading = bare_loading(&env, &settings).with_pdf(room, PdfWorkers::one(0, worker));
     // `tests/fixtures/pdf/tall.pdf`, which the worker draws at the width asked,
     // and a page too tall for any picture even one pixel wide.
     let sizes = [(612.0, 21_000.0), (1.0, 100_000.0)];

@@ -619,7 +619,7 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
     let mut session = crate::session::sources::Session::new(["a.md", "b.md"]);
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     let before = [
         file("a.md", "# One\n\n## Two\n"),
@@ -665,11 +665,11 @@ fn two_files_with_the_same_heading_id_fold_independently() {
     let files = [
         File {
             name: "a.md".to_owned(),
-            document: parse("# Intro\n\n## Deep\n"),
+            document: parse("# Intro\n\n## Deep\n").into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: parse("# Intro\n\n## Deep\n"),
+            document: parse("# Intro\n\n## Deep\n").into(),
         },
     ];
     let mut state = crate::session::state::State::new(crate::session::settings::SearchCase::Smart);
@@ -1028,7 +1028,7 @@ fn a_reload_that_adds_a_heading_above_the_jump_target_forgets_the_target() {
     let before = parse("# One\n\n## Two\n\n## Three\n");
     let mut state = showing(&session, &before);
     // A jump to `Two` (entry 1) left the view at line 7.
-    state.document_mut().bar.reach(1, 7);
+    state.document_mut().bar.reach(1, Some(7));
     let id = session.sources()[0].id();
     session.reload(id, None);
     // A heading came in above `Two`: entry 1 is a different heading now.

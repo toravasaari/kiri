@@ -28,7 +28,7 @@ struct Place {
 fn place_of(harness: &mut Harness) -> Place {
     let doc = harness.state().document();
     let reached = |reached: &Option<crate::session::document::Reached>| {
-        reached.map(|reached| (reached.entry, reached.top))
+        reached.and_then(|reached| Some((reached.entry, reached.top?)))
     };
     Place {
         first: doc.bar.first,

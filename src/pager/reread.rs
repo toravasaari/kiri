@@ -20,8 +20,10 @@
 //! or not, asks the files again, and the files answer the newer only; one that
 //! opens another view or quits is let go.
 //!
-//! The same poll asks the files for the rest of a PDF's outline, a slice at a
-//! time, and gives the state what came (`session/outline.rs`).
+//! The same poll takes the documents that came late for files of the stream to
+//! the state (`session/arrivals.rs`), and asks the files for the rest of a
+//! PDF's outline, a slice at a time, and gives the state what came
+//! (`session/outline.rs`).
 
 use std::collections::HashMap;
 use std::io;
@@ -31,16 +33,17 @@ use super::{Closed, Ended, Origin, Planned, Terminal, Tools, animate};
 use crate::load::watch::Reloaded;
 use crate::present::output::Writer;
 use crate::session::loading;
+use crate::session::replaced::Replaced;
 use crate::session::sources::Reread;
 use crate::session::state::{State, Waiting};
-use crate::session::step::{Effect, Msg, Pager, Reply, step};
+use crate::session::step::{Effect, Lines, Msg, Pager, Reply, step};
 use crate::typeset::driver::Content;
 use crate::typeset::images::{ImageKey, Placeholder};
 
 impl Origin<'_, '_> {
     /// Asks the files whether the answer of the reread that waits came, if
-    /// one waits, and for the outline of a PDF: called at each poll of the
-    /// loads.
+    /// one waits, for the files of the stream that came late, and for the
+    /// outline of a PDF: called at each poll of the loads.
     pub(super) fn poll_answer(&mut self, pager: &mut Pager) {
         let state = &mut *pager.state;
         let Some(files) = self.files.as_deref_mut() else {
@@ -49,11 +52,20 @@ impl Origin<'_, '_> {
         if state.rereading == Waiting::Asked && files.answer_came(self.loads) {
             state.rereading = Waiting::Came;
         }
-        if let Some(read) = files.outline_came(self.loads) {
-            state.outline_came(read);
+        let came = files.files_came().into_iter();
+        (state.arrivals).came(came.map(|(file, document)| Replaced {
+            file,
+            document: document.into(),
+        }));
+        // The outlines are the base view's ([`State::outline_wanted`]), whose
+        // files are numbered as its documents are.
+        if let Some((file, read)) = files.outline_came(self.loads) {
+            state.outline_came(file, read);
         }
-        if let Some(from) = state.outline_wanted(pager.layout.status.width) {
-            files.read_outline(from, self.loads);
+        let layout = &*pager.layout;
+        let top = layout.status.files.at(layout.view.top()).unwrap_or(0);
+        if let Some((file, from)) = state.outline_wanted(layout.status.width, top) {
+            files.read_outline(file, from, self.loads);
         }
     }
 }
@@ -175,7 +187,7 @@ impl Closed {
     /// The layout as it ends when the files answer a reread later: the same
     /// lines go on being shown.
     pub(super) fn waits(mut self) -> Self {
-        self.end.reuse = true;
+        self.end.lines = Lines::Same;
         self
     }
 }

@@ -1,8 +1,6 @@
 //! A PDF's warning of a missing font is the PDF's document's, also when the
 //! page comes while another view is on top.
 
-use std::collections::BTreeSet;
-
 use super::pdf_ahead::{COLUMNS, ROWS, caps, pages, planner};
 use super::*;
 use crate::images::{Arrived, Loaded, Loads, Source};
@@ -33,7 +31,7 @@ fn a_region_that_is_told_is_not_told_again_by_the_pages_that_come_after() {
     let mut inputs = Inputs::new(caps());
     let options = Options {
         planner: Some(planner()),
-        missing_fonts: Some(Box::new(|| BTreeSet::from([Region::Japan]))),
+        missing_fonts: Some(Box::new(|| vec![Diagnostic::missing_font(Region::Japan)])),
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(Expecting::default()));
@@ -79,7 +77,7 @@ fn a_page_that_comes_under_another_view_warns_the_pdf_and_not_the_view() {
     let mut inputs = Inputs::new(caps());
     let options = Options {
         planner: Some(planner()),
-        missing_fonts: Some(Box::new(|| BTreeSet::from([Region::Japan]))),
+        missing_fonts: Some(Box::new(|| vec![Diagnostic::missing_font(Region::Japan)])),
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(Expecting::default()));

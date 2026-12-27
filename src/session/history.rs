@@ -51,10 +51,29 @@ impl Spot {
         }
     }
 
+    /// Whether this place is of the versions of `edition`, so that it can be
+    /// put back.
+    pub(crate) fn is_of(&self, edition: &Edition) -> bool {
+        match self {
+            Spot::Anchor(anchor) => anchor.get(edition).is_some(),
+            Spot::Page(page) => page.get(edition).is_some(),
+        }
+    }
+
+    /// Has the end of the documents of `edition` be the place `end`.
+    pub(crate) fn pin_end(&mut self, edition: &Edition, end: &Spot) {
+        if self.anchor().get(edition) == Some(&Anchor::End) {
+            *self = end.clone();
+        }
+    }
+
     /// This place in the versions `moves` leads to; `None` when it is gone.
-    fn align(&self, moves: &Moves, edition: &Edition) -> Option<Self> {
+    pub(crate) fn align(&self, moves: &Moves, edition: &Edition) -> Option<Self> {
         Some(match self {
             Spot::Anchor(anchor) => Spot::Anchor(anchor.align(moves, edition)?),
+            Spot::Page(page) if page.value().is_gone(moves) => {
+                Spot::Anchor(self.anchor().align(moves, edition)?)
+            }
             Spot::Page(page) => Spot::Page(page.align(moves, edition)?),
         })
     }
@@ -88,6 +107,12 @@ impl History {
         self.backs.push(back);
     }
 
+    /// How many places are kept.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.backs.len()
+    }
+
     /// The last place of `view` that is kept, which stays.
     pub(crate) fn last_of(&self, view: ViewId) -> Option<&Back> {
         self.backs.iter().rev().find(|back| back.view == view)
@@ -96,6 +121,16 @@ impl History {
     /// The last place to go back to, taken off.
     pub(crate) fn pop(&mut self) -> Option<Back> {
         self.backs.pop()
+    }
+
+    /// Has the places of the view of `edition` that are the end of its
+    /// documents be the place `end`, where the end is now.
+    pub(crate) fn pin_end(&mut self, edition: &Edition, end: &Spot) {
+        for back in &mut self.backs {
+            if back.view == edition.view() {
+                back.place.pin_end(edition, end);
+            }
+        }
     }
 
     /// Moves the places of `view` to `edition` by `moves`; a place that is

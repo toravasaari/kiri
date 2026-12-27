@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 881b0e39a72880aac9fe8c794787dfc9f54a542b7680bf5d1cfa8bd5c4e8d3af # shrinks to kinds = [Markdown([0])], changes = [Comes(Index(0), 0, 1), Becomes(Index(0), Markdown([3]))], way = Way { reading: true, measures: false, first: 18446744073709551615, until: None, more: 0, top: 0 }

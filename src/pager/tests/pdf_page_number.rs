@@ -2,18 +2,13 @@
 //! the percent: the page with the largest share of itself in view, the upper
 //! one on a tie. `v` takes the same page.
 
-use super::pdf_ahead::{ROWS, drive_window, number as page_number_of};
+use super::pdf_ahead::{ROWS, drive_window, number as page_number_of, pages_sized};
 use super::pdf_place::{PORTRAIT, SHORT, TINY, number, pages_of, run};
 use super::pdf_zoom::{TEN, text};
 use super::reading::reading_on;
 use super::*;
 use crate::images::Source;
 use crate::load::testing::Expecting;
-
-/// A document of `count` pages of `points`, their width and height.
-fn pages_sized(count: usize, points: (f32, f32)) -> Document {
-    pages_of(&vec![points; count])
-}
 
 /// Makes page 2 of the document fail when it comes, and every other page load.
 fn fail_page_two(terminal: &mut Fake, asked: &Expecting) {

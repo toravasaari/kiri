@@ -1,4 +1,4 @@
-//! A page of a PDF shown on its own, at its natural size at the run's zoom.
+//! A page of a PDF, at its natural size at the run's zoom.
 //!
 //! The page's size is known from the worker's open, so its box is sized by
 //! that, and the picture drawn by the worker stands in it when it comes, as
@@ -96,7 +96,7 @@ impl Layout<'_> {
             // height, which no picture is drawn on.
             if let Some(near) = self
                 .near_pages
-                .filter(|near| !near.pages.contains(&page.number))
+                .filter(|near| !near.holds(self.document, page.number))
             {
                 return stand_ins(page_rows(page.points(), room), near.rows, &claims);
             }

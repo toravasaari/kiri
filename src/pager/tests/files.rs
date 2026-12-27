@@ -1,5 +1,6 @@
 use super::*;
 use crate::typeset::inputs::Headings;
+use proptest::prelude::*;
 
 /// The pager's options with the sticky file name on, as the tests of it
 /// have them; without the setting there is none.
@@ -21,7 +22,7 @@ pub(super) fn two_files() -> Vec<File> {
         .into_iter()
         .map(|(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect()
 }
@@ -63,11 +64,11 @@ fn the_status_line_names_the_files_after_the_sources_of_the_session() {
     .unwrap();
     let frames = terminal.frames();
     assert!(
-        status_row(&frames[0], 6).contains(" x.md 1/2 "),
+        status_row(&frames[0], 6).contains(" x.md [1/2] "),
         "{frames:#?}"
     );
     assert!(
-        status_row(&frames[1], 6).contains(" y.md 2/2 "),
+        status_row(&frames[1], 6).contains(" y.md [2/2] "),
         "{frames:#?}"
     );
 }
@@ -139,11 +140,11 @@ fn the_status_line_tells_the_file_s_place_among_the_files() {
     let frames = terminal.frames();
     assert_eq!(frames.len(), 2, "{frames:#?}");
     assert!(
-        status_row(&frames[0], 6).contains(" a.md 1/2 "),
+        status_row(&frames[0], 6).contains(" a.md [1/2] "),
         "{frames:#?}"
     );
     assert!(
-        status_row(&frames[1], 6).contains(" b.md 2/2 "),
+        status_row(&frames[1], 6).contains(" b.md [2/2] "),
         "{frames:#?}"
     );
     // A lone document has no place among others.
@@ -160,7 +161,7 @@ fn files(counts: &[(&str, usize)]) -> Vec<File> {
         .iter()
         .map(|&(name, count)| File {
             name: name.to_owned(),
-            document: numbers(count),
+            document: numbers(count).into(),
         })
         .collect()
 }
@@ -470,13 +471,14 @@ fn linked(link: &str, keys: &[&[u8]]) -> Vec<Vec<String>> {
     let files = [
         File {
             name: "docs/a.md".to_owned(),
-            document: crate::typeset::parse::parse(&format!("{link}\n\nAlpha.\n")),
+            document: crate::typeset::parse::parse(&format!("{link}\n\nAlpha.\n")).into(),
         },
         File {
             name: "docs/b.md".to_owned(),
             document: crate::typeset::parse::parse(&format!(
                 "Bravo.\n\n{filler}# Second\n\nUnder it.\n\n{filler}"
-            )),
+            ))
+            .into(),
         },
     ];
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
@@ -751,11 +753,11 @@ fn second_in(
     let shown = [
         File {
             name: "a.md".to_owned(),
-            document: numbers(3),
+            document: numbers(3).into(),
         },
         File {
             name: "b.md".to_owned(),
-            document: crate::typeset::parse::parse(markdown),
+            document: crate::typeset::parse::parse(markdown).into(),
         },
     ];
     let mut terminal = Fake::new(40, 7, reads);
@@ -879,13 +881,14 @@ fn the_bar_marks_the_heading_on_the_first_row_below_the_sticky_row() {
     let shown = [
         File {
             name: "a.md".to_owned(),
-            document: crate::typeset::parse::parse("# A\n\nText.\n"),
+            document: crate::typeset::parse::parse("# A\n\nText.\n").into(),
         },
         File {
             name: "b.md".to_owned(),
             document: crate::typeset::parse::parse(&format!(
                 "# One\n\n{filler}# Two\n\n{filler}{filler}{filler}"
-            )),
+            ))
+            .into(),
         },
     ];
     let marked_with_two_second = |downs: usize| {
@@ -964,4 +967,186 @@ fn without_the_setting_there_is_no_sticky_row_and_a_jump_lands_on_row_1() {
         names(last, 1, "b.md") && row_text(last, 2).contains("Target"),
         "{screens:#?}"
     );
+}
+
+/// The reads after which a layout of [`waited_files`] is whole.
+const WHOLE: usize = 40;
+
+/// `a.md`, long enough that the first frame of reading mode does not reach
+/// `b.md` and `c.md`, with a link to a heading at its end.
+fn waited_files() -> [File; 3] {
+    let parse = |markdown: String| crate::typeset::parse::parse(&markdown).into();
+    let text = numbers_source(200);
+    [
+        (
+            "a.md",
+            format!("# A\n\n[go](#deep)\n\n{text}## Deep\n\nEnd of a.\n"),
+        ),
+        ("b.md", format!("# B\n\n{}", numbers_source(30))),
+        ("c.md", "# C\n\nLast line.\n".to_owned()),
+    ]
+    .map(|(name, source)| File {
+        name: name.to_owned(),
+        document: parse(source),
+    })
+}
+
+/// One thing the reader, or the terminal, does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Event {
+    Key(&'static [u8]),
+    /// The window gets this many columns.
+    Resize(u16),
+}
+
+/// The screen at the end of a run in reading mode, with a contents bar:
+/// `before` empty reads, so that the layout is that far along, then the
+/// keys of `jump`, one a read, then `early`, then reads until the layout is
+/// whole, then each of `later` with such reads after it.
+fn jumped(before: usize, jump: &[&'static [u8]], early: &[Event], later: &[Event]) -> String {
+    // Each read, and the window's columns at it.
+    let mut reads: Vec<(&[u8], u16)> = vec![(b"", 100); before];
+    let mut columns = 100;
+    let mut push = |reads: &mut Vec<(&[u8], u16)>, event: Event, rest: usize| {
+        match event {
+            Event::Key(key) => reads.push((key, columns)),
+            Event::Resize(new) => {
+                columns = new;
+                reads.push((b"", columns));
+            }
+        }
+        reads.extend(std::iter::repeat_n((&b""[..], columns), rest));
+    };
+    for &key in jump {
+        push(&mut reads, Event::Key(key), 0);
+    }
+    for &event in early {
+        push(&mut reads, event, 0);
+    }
+    push(&mut reads, Event::Key(b""), WHOLE);
+    for &event in later {
+        push(&mut reads, event, WHOLE);
+    }
+    let keys: Vec<&[u8]> = reads.iter().map(|read| read.0).collect();
+    let mut terminal = Fake::new(100, 24, &keys);
+    terminal.sizes = reads.iter().map(|read| window(read.1, 24)).collect();
+    let mut inputs = super::reading::reading_on(Capabilities::kitty_with_cells(100));
+    let mut options = on();
+    options.pager.sidebar = crate::session::sidebar::Visibility::Auto;
+    // The sticky row covers only the files laid out when the layout was
+    // made, with or without a jump, so it would tell the two runs apart.
+    options.pager.sticky_header = false;
+    let files = waited_files();
+    run(
+        Content::Files(&files),
+        None,
+        Session::new(["a.md", "b.md", "c.md"]),
+        &mut inputs,
+        options,
+        &mut Loads::new(),
+        &mut terminal,
+    )
+    .unwrap();
+    terminal.seen().last().unwrap().text()
+}
+
+/// The jumps that wait: to the next files, from the contents bar and by a
+/// link, one or two of them; and whether what makes a new layout may come
+/// while the jump waits. A new layout keeps the line that is on the top row,
+/// which is the same as jumping in the new layout only for a jump to a
+/// file's header that does not stop short at the end of the document.
+const JUMPS: [(&[&[u8]], bool); 7] = [
+    (&[b":n"], true),
+    (&[b":n", b":n"], false),
+    (&[b":n", b":p"], true),
+    (&[b"t", b"j", b"\r"], false),
+    (&[b"t", b"G", b"\r"], false),
+    (&[b"\t", b"\r"], false),
+    (&[b":n", b"t", b"G", b"\r"], false),
+];
+
+/// What the reader can do that is no move, also while a jump waits.
+const EARLY: [Event; 5] = [
+    Event::Key(b"z"),
+    Event::Key(b"Z"),
+    Event::Key(b"s"),
+    Event::Key(b"T"),
+    Event::Resize(90),
+];
+
+/// What the reader can do once the layout is whole.
+const LATER: [Event; 11] = [
+    Event::Key(b"j"),
+    Event::Key(b"k"),
+    Event::Key(b"G"),
+    Event::Key(b"z"),
+    Event::Key(b"Z"),
+    Event::Key(b"s"),
+    Event::Key(b"T"),
+    Event::Resize(90),
+    Event::Key(b"/Line 7\r"),
+    Event::Key(b"\x7f"),
+    Event::Key(b":n"),
+];
+
+fn waited_ends_as_laid_out(
+    before: usize,
+    jump: &[&'static [u8]],
+    early: &[Event],
+    later: &[Event],
+) {
+    let laid = jumped(WHOLE, jump, early, later);
+    assert!(!laid.contains("laying out"), "not whole: {laid}");
+    let waited = jumped(before, jump, early, later);
+    assert_eq!(
+        waited, laid,
+        "{jump:?} {early:?} then {later:?}, after {before} reads"
+    );
+}
+
+/// As [`crate::testing::props_config`], with few cases when the number is
+/// not asked for: a case runs the pager twice.
+fn few_cases() -> proptest::test_runner::Config {
+    let mut config = crate::testing::props_config();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = 12;
+    }
+    config
+}
+
+proptest! {
+    #![proptest_config(few_cases())]
+
+    /// A jump that waited for its target ends in the same state as the same
+    /// jump made with everything laid out: the screen with its top row,
+    /// status line and contents bar, and what each later input does.
+    #[test]
+    fn a_jump_that_waited_ends_as_the_laid_out_one(
+        before in prop_oneof![Just(0usize), 0usize..12],
+        (jump, alike) in proptest::sample::select(&JUMPS[..]),
+        early in proptest::collection::vec(proptest::sample::select(&EARLY[..]), 0..3),
+        later in proptest::collection::vec(proptest::sample::select(&LATER[..]), 0..4),
+    ) {
+        let early = if alike { early } else { Vec::new() };
+        waited_ends_as_laid_out(before, jump, &early, &later);
+    }
+}
+
+#[test]
+fn a_waited_jump_keeps_its_file_after_a_key_that_is_no_move() {
+    let later = [Event::Key(b"z"), Event::Key(b"j")];
+    waited_ends_as_laid_out(0, &[b":n", b":n"], &[], &later);
+}
+
+#[test]
+fn colon_n_before_the_next_file_is_laid_out_waits_for_it_in_reading_mode() {
+    let screen = jumped(0, &[b":n", b":n"], &[], &[]);
+    assert!(screen.contains("▌ c.md"), "{screen}");
+    assert!(screen.contains(" c.md [3/3] "), "{screen}");
+}
+
+#[test]
+fn colon_p_after_a_colon_n_that_waits_goes_to_the_file_before_it() {
+    let screen = jumped(0, &[b":n", b":p"], &[], &[]);
+    assert!(screen.contains(" a.md [1/3] "), "{screen}");
 }

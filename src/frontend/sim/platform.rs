@@ -6,6 +6,7 @@ use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
 use crate::load::worker::limits::Limits;
+use crate::load::worker::pool::Seat;
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::present::adapter::{Cells, Identity, Sending};
@@ -79,10 +80,24 @@ pub(super) struct SimPlatform {
     /// The shell script of the workers of a PDF, which stand in for kiri's
     /// own; see [`Sim::worker`](super::Sim::worker).
     pub(super) worker: String,
+    /// The scripts of the files that have their own; see
+    /// [`Sim::worker_of`](super::Sim::worker_of).
+    pub(super) workers_of: Vec<(std::path::PathBuf, String)>,
     /// How long the workers' open may take on the clock, when the script
     /// says; the handle's own rule otherwise.
     pub(super) open_within: Option<std::time::Duration>,
+    /// When the opens of these files come on the virtual clock, by the files'
+    /// numbers, or never; see [`Sim::opens_at`](super::Sim::opens_at).
+    pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
+    /// Whether the waits for the opens are as long as the process's.
+    pub(super) opens_on_the_clock: bool,
+    /// Whether the screen catches the signals and then does not open.
+    pub(super) screen_fails: bool,
 }
+
+/// How long a look at the open of a PDF waits for its fake worker, which runs
+/// on the real clock: until the handle's own time is up.
+const UNTIL_ANSWERED: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl SimPlatform {
     /// Notes how many files have been opened as the signals are caught.
@@ -112,7 +127,11 @@ impl SimPlatform {
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
             worker: super::script::three_pages(),
+            workers_of: Vec::new(),
             open_within: None,
+            opens_at: Vec::new(),
+            opens_on_the_clock: false,
+            screen_fails: false,
         }
     }
 
@@ -140,6 +159,9 @@ pub(crate) enum Raise {
     /// As the wait for loads alone numbered so begins, counted from 1, such
     /// as the wait for the second page of a PDF that is printed.
     Wait(usize),
+    /// As a wait for loads alone is over and all that it started has come, such
+    /// as the diagrams that a program draws before the pager opens.
+    Waited,
     /// As the picture numbered so, counted from 1, is written, before it
     /// reaches the terminal: a signal during a write.
     Picture(usize),
@@ -257,13 +279,29 @@ impl Platform for SimPlatform {
 
     /// A fake worker that the script says what it does, in place of kiri's
     /// own, which in a test is the test's program.
-    fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
+    fn worker(&self, source: Source, limits: Limits, seat: Seat) -> io::Result<Share> {
         use crate::load::worker::handle::Rules;
         let rules = Rules {
             open: self.open_within.unwrap_or(Rules::of(limits).open),
             ..Rules::of(limits)
         };
-        Share::fake(source, &self.worker, rules)
+        let own = match &source {
+            Source::Path(path) => (self.workers_of.iter()).find(|(file, _)| path.ends_with(file)),
+            Source::Bytes(_) => None,
+        };
+        let script = own.map_or(&self.worker, |(_, script)| script);
+        Share::fake_in(source, script, rules, seat)
+    }
+
+    /// An open that the script gives a time has not come before it, and any
+    /// other has: the real clock of its worker is waited for.
+    fn open_wait(&self, file: usize, most: std::time::Duration) -> Option<std::time::Duration> {
+        let at = self.opens_at.iter().find(|(of, _)| *of == file);
+        match at {
+            Some((_, at)) if at.is_none_or(|at| self.world.elapsed.get() < at) => None,
+            _ if self.opens_on_the_clock => Some(most),
+            _ => Some(UNTIL_ANSWERED),
+        }
     }
 
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
@@ -309,6 +347,9 @@ impl Platform for SimPlatform {
         // The screen catches the signals for real where a script raises one.
         terminal.signals = self.raising.and_then(|_| crate::term::Interrupt::catch());
         caught();
+        if self.screen_fails {
+            return None;
+        }
         Some(Box::new(terminal))
     }
 }

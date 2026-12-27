@@ -36,6 +36,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
 | [`grid.rs`](../src/typeset/grid.rs) | Rows of cells, as a table or a front matter's map has them, built from the document model for both layouts. |
 | [`hidden.rs`](../src/typeset/hidden.rs) | Which characters of a paragraph or a line of code turn the text or are replaced by a mark, and the notice a code block shows about them. |
+| [`in_place.rs`](../src/typeset/in_place.rs) | Files of a stream laid out again in place: their new lines take the place of the old ones, and the lines of the other files stay. Tests: `props.rs`, `tests.rs`. |
 | [`input.rs`](../src/typeset/input.rs) | The table of input formats: what a file given on the command line is, and how it is parsed. |
 | [`inputs.rs`](../src/typeset/inputs.rs) | `Inputs`: the options that a layout takes besides the document, such as the images, the capabilities and the theme. Tests: `tests.rs`. |
 | [`laid.rs`](../src/typeset/laid.rs) | `Laid`, a layout and the questions that are asked of it. Tests: `tests.rs`. |
@@ -141,7 +142,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
 | [`marking.rs`](../src/typeset/layout/marking.rs) | The marks of hidden characters in the cell layout: their colours in code and in running text, and the message below a code block that has some. Tests: `tests.rs`. |
-| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. Tests: `tests.rs`. |
+| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF, at its natural size at the run's zoom. Tests: `tests.rs`. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
 | [`script.rs`](../src/typeset/layout/script.rs) | Unicode's superscript and subscript characters, for `<sup>` and `<sub>` where text cannot be drawn smaller. |
@@ -338,6 +339,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 |---|---|
 | [`animation.rs`](../src/session/animation.rs) | When which frame of an animated image shows: the state of each animation of the document, as the pager decides it, on the clock it is given. Tests: `tests.rs`. |
 | [`areas.rs`](../src/session/areas.rs) | The map of the window's areas: the one place that drawing and the mouse both ask which part of the window is what, and the order a key goes in. Tests: `tests.rs`. |
+| [`arrivals.rs`](../src/session/arrivals.rs) | Documents that come for files of the stream while the pager shows it, as the pages of a PDF that had not opened when the pager did: when they are taken in. Tests: `tests.rs`. |
 | [`bands.rs`](../src/session/bands.rs) | Reading mode's bands in the pager: the code blocks and tables that scroll sideways. Tests: `tests.rs`. |
 | [`changes.rs`](../src/session/changes.rs) | Where a reload changed the document, as ranges of the new version, and which of the changes auto-follow moves the view to. |
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |
@@ -347,7 +349,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
 | [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |
 | [`fade.rs`](../src/session/fade.rs) | A style that fades into another over a moment. |
-| [`far_pages.rs`](../src/session/far_pages.rs) | Which pages of a PDF are laid out as their rows, and when the view comes near a page that is not. |
+| [`far_pages.rs`](../src/session/far_pages.rs) | Which pages of a PDF are laid out as their rows, and when the view comes near a page that is not. Tests: `props.rs`. |
 | [`files.rs`](../src/session/files.rs) | The files the pager shows as one stream: where each starts, which one a line is in, where `:n` and `:p` go, and the lines of each file's header. |
 | [`follow.rs`](../src/session/follow.rs) | What Enter on a link does, worked out from the link and the paths of the files shown: no file system is asked. |
 | [`frame.rs`](../src/session/frame.rs) | What the screen shows of one layout of the document: its lines, the view of them, the status line and the panels, as a frame to draw. |
@@ -362,6 +364,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt and the number after a colon: the term as the reader types it on the status line. |
+| [`replaced.rs`](../src/session/replaced.rs) | Files of a stream that get other documents while the reader looks at it, as a PDF that opened late gets its pages in the place of the note that stood for it. Tests: `tests.rs`. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
@@ -447,6 +450,13 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
+### `src/frontend/pdf/`
+
+| File | What it does |
+|---|---|
+| [`late.rs`](../src/frontend/pdf/late.rs) | The PDFs of a run in the pager: the workers of those that have opened, and the opens that the pager does not wait for. |
+| [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
+
 ### [`src/images/`](../src/images/mod.rs)
 
 The images a document refers to, and what is loaded of them.
@@ -501,10 +511,13 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn, with their links. Tests: `tests.rs`. |
+| [`pool.rs`](../src/load/worker/pool.rs) | The pool of a run's workers: the places, of which each worker that lives holds one, the idle workers, and the requests that wait for one. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
+| [`running.rs`](../src/load/worker/running.rs) | A worker that lives, with the pages it opened and what it has drawn since. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
+| [`workers.rs`](../src/load/worker/workers.rs) | The workers of a run's PDFs, found by the number of the document each draws. |
 
 ### [`src/pager/`](../src/pager/mod.rs)
 
@@ -518,9 +531,17 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
+| [`options.rs`](../src/pager/options.rs) | What the pager is told besides the document: its options, and the types of what it asks the frontend for, such as the jobs of the images. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
+
+### `src/pager/layouts/`
+
+| File | What it does |
+|---|---|
+| [`again.rs`](../src/pager/layouts/again.rs) | A stream's layout kept to have files of it laid out again in place. Tests: `tests.rs`. |
+| [`replace.rs`](../src/pager/layouts/replace.rs) | Files of the stream that get other documents between two rounds: what the loop shows, their versions and the layout kept are brought to them. Tests: `tests.rs`. |
 
 ### [`src/term/`](../src/term/mod.rs)
 

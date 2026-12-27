@@ -15,6 +15,8 @@
 
 use std::cell::Cell;
 use std::io::{self, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
@@ -35,12 +37,12 @@ use crate::typeset::style::Line;
 
 use super::given::{Given, Shown, image_file};
 use super::loads::{
-    Guard, OutlineAsked, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error,
-    finish_loading, load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting,
-    without_path,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
+    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
 use super::pdf;
-use super::print::{Held, print_alone, print_pdf_pages};
+use super::pdf::late::Pdfs;
+use super::print::{Held, print_alone, print_pdf};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
@@ -86,14 +88,24 @@ impl Terminal for Box<dyn Screen + '_> {
     }
 }
 
-/// Ends the pager: stops what `loads` still load, leaves `screen` and
-/// restores the terminal, and then waits for the programs that drew them to
-/// end, with a line on standard error, a terminal, while that takes more
-/// than a second. The one place where the loads stop when the pager quits;
-/// the loop only stops them before it deletes the images.
-pub(super) fn close(platform: &dyn Platform, screen: Box<dyn Screen + '_>, loads: &mut Loads) {
+/// Ends the pager: stops what `loads` still load, leaves `screen` and restores
+/// the terminal, ends the opens of `pdfs` that still wait, and waits for the
+/// programs that drew the loads to end, with a line on standard error, a
+/// terminal, while that takes more than a second. The one place where the loads
+/// stop when the pager quits; the loop only stops them before it deletes the
+/// images.
+pub(super) fn close(
+    platform: &dyn Platform,
+    screen: Box<dyn Screen + '_>,
+    loads: &mut Loads,
+    pdfs: &Pdfs,
+) {
     loads.halt();
-    screen.close_then(Box::new(|| close_programs(platform, loads)));
+    // Here and not once this returns, as a signal may end kiri before.
+    screen.close_then(Box::new(|| {
+        pdfs.end();
+        close_programs(platform, loads);
+    }));
 }
 
 /// What is left to decide when the pager opens.
@@ -108,6 +120,17 @@ pub(super) struct Opening<'a> {
     pub(super) guard: Guard,
     /// What resolves the settings again, when the pager watches them.
     pub(super) resolver: Option<Resolver<'a>>,
+}
+
+/// The documents of `files` whose images load once the pager has opened, given
+/// by `documents`, their numbers and the files they were read from, as parts.
+fn document_parts<'a>(
+    documents: &'a [(usize, Option<PathBuf>)],
+    files: &'a [crate::typeset::model::File],
+) -> Vec<Part<'a>> {
+    (documents.iter())
+        .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
+        .collect()
 }
 
 /// The image file `number` among `files` as a part: its base is the path it
@@ -127,8 +150,7 @@ fn image_part<'a>(
 }
 
 /// Whether `document` is an image file named on the command line. A PDF is
-/// not: it is a document of one block a page, which its worker draws, and
-/// among several files it is not shown at all (`pdf::shows`).
+/// not: it is a document of one block a page, which its worker draws.
 fn is_image_file(document: &Document) -> bool {
     matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
 }
@@ -166,6 +188,8 @@ fn told_files(
 /// goes once the pager's screen catches the signals. With `opening.later`,
 /// the images of the documents load in the background once the pager has
 /// opened; should it not open, they load before the files are printed.
+/// A PDF that has not opened yet is a note until it does, in the pager; the
+/// files are printed only once it has.
 #[expect(clippy::too_many_lines)]
 pub(super) fn page_files(
     show: &Show,
@@ -189,8 +213,13 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
-    // The worker that draws the pages of a PDF, which is shown alone.
-    let pdf = given.first().and_then(|given| given.pdf.clone());
+    // The workers that draw the pages of the PDFs, by the files' numbers, and
+    // the opens that still wait.
+    let pdfs = Pdfs::new(
+        (given.iter().enumerate())
+            .filter_map(|(number, given)| Some((number, given.pdf.clone()?)))
+            .collect(),
+    );
     let mut files = Vec::new();
     // What is told about each file before it is shown.
     let mut errors = Vec::new();
@@ -203,7 +232,7 @@ pub(super) fn page_files(
     let mut documents = Vec::new();
     // The numbers of the image files among several, whose jobs the pager's
     // loads run, as for a document's pictures.
-    let mut image_files: Vec<(usize, std::path::PathBuf)> = Vec::new();
+    let mut image_files: Vec<(usize, PathBuf)> = Vec::new();
     // The key of the image file that is shown on its own, if it is.
     let mut alone = None;
     // The path each file was read from, which a link between them follows.
@@ -211,7 +240,7 @@ pub(super) fn page_files(
     for (number, given) in given.into_iter().enumerate() {
         drawn.push(given.drawn);
         origins.push(given.file.clone());
-        if let Shown::Document { images: true, .. } = given.shown
+        if let Shown::Document { images: true, .. } | Shown::Pdf(_) = given.shown
             && later
             && settings.images.shown()
         {
@@ -231,7 +260,7 @@ pub(super) fn page_files(
                 // The header names the file already.
                 let reason = without_path(why.clone(), &given.path);
                 error = Some(why);
-                Document::new(vec![Block::Error(reason)])
+                Document::new(vec![Block::Error(reason)]).into()
             }
             Shown::Read(image) => {
                 let key = ImageKey::from(name.as_str()).in_document(number);
@@ -251,27 +280,39 @@ pub(super) fn page_files(
                 for warning in inputs.images.warnings_in(number, stderr) {
                     warned.push(told_line(lone, &name, warning));
                 }
-                document
+                document.into()
             }
-            Shown::Diagram { document, .. } => document,
+            Shown::Diagram { document, .. } => document.into(),
             // Plain output, the only one to get text as it is, has no
             // pager, nor do images read as they are shown.
-            Shown::AsIs(text) => crate::typeset::parse::code(&text, None),
+            Shown::AsIs(text) => crate::typeset::parse::code(&text, None).into(),
             Shown::Image { .. } => unreachable!("an image file in the pager is read or measured"),
+            Shown::Pdf(opening) => pdfs.note(number, &name, opening).into(),
         };
         errors.push(error);
         warnings.push(warned);
         files.push(crate::typeset::model::File { name, document });
     }
     let one = files.len() == 1;
+    // What a warning about a PDF among several calls it.
+    let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+    let name_of = move |number: usize| (!one).then(|| names[number].clone());
     // Printed pages have no contents bar, so the outline is read only where
     // the pager surely opens; before the pages, which take the worker longer.
-    if let Some(worker) = &pdf {
+    if let Some(worker) = pdfs.workers().get(0).filter(|_| one) {
         let document = &files[0].document;
         let parts = [part(document, origins[0].as_deref(), 0)];
         let content = Content::Document(document);
-        if surely_paged(context, content, &parts, settings, adjusted, inputs) {
-            files[0].document.outline = Some(pdf::first_outline(worker));
+        if surely_paged(
+            context,
+            content,
+            (&parts, false),
+            settings,
+            adjusted,
+            inputs,
+        ) {
+            // Nothing else holds the document yet, so nothing is copied.
+            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
         }
     }
     // The pager's status line names a lone file, and each of several, after
@@ -303,27 +344,16 @@ pub(super) fn page_files(
         settings,
         adjusted,
         stamps,
-        pdf: pdf.clone(),
-        opening: None,
-        opened: None,
-        outline: OutlineAsked::default(),
+        pdfs: &pdfs,
+        opening: Default::default(),
+        opened: Default::default(),
+        outline: Default::default(),
     });
     let content = match one {
         true => Content::Document(&files[0].document),
         false => Content::Files(&files),
     };
-    // The documents whose images load later, as parts.
-    let parts_of = || -> Vec<Part> {
-        (documents.iter())
-            .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
-            .collect()
-    };
-    let image_parts = || -> Vec<Part> {
-        (image_files.iter())
-            .map(|(number, path)| image_part(&files, *number, path))
-            .collect()
-    };
-    let mut parts = parts_of();
+    let mut parts = document_parts(&documents, &files);
     // With paging on auto, the images load first unless the files are
     // longer than the window without them.
     // Waiting, the reader can open the pager before they have all come,
@@ -331,7 +361,14 @@ pub(super) fn page_files(
     let mut still = None;
     let load = (!parts.is_empty()).then(|| {
         plan::load(
-            surely_paged(context, content, &parts, settings, adjusted, inputs),
+            surely_paged(
+                context,
+                content,
+                (&parts, pdfs.waits()),
+                settings,
+                adjusted,
+                inputs,
+            ),
             settings.initial_load,
         )
     });
@@ -411,27 +448,31 @@ pub(super) fn page_files(
         planner: Some(Box::new(|planned, caps, _reading, room| {
             // The base view's files are known better here than to the
             // session: an image file or standard input has no source file.
+            // Their documents are those shown now, as a PDF may have come.
             let mut parts = planned_parts(planned, |content| match content {
                 Content::Document(document) => (documents.first().iter())
                     .map(|(_, file)| part(document, file.as_deref(), 0))
                     .collect(),
-                Content::Files(_) => {
-                    let mut parts = parts_of();
-                    parts.extend(image_parts());
+                Content::Files(files) => {
+                    let mut parts = document_parts(&documents, files);
+                    let images =
+                        (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
+                    parts.extend(images);
                     parts
                 }
             });
             // `images = off` and a terminal that draws no pictures are about
             // the pictures of documents: an image file named on the command
             // line is still read, as it is when it is printed. A PDF is not
-            // shown then, so its pages are not among the parts.
+            // shown then, so it has no pages.
             if !images_wanted(settings.images, caps) {
                 parts.retain(|part| is_image_file(part.document));
             }
             let loading = loading(context, settings, adjusted, caps);
-            let loading = match &pdf {
-                Some(worker) => loading.with_pdf(room, worker.clone()),
-                None => loading,
+            let workers = pdfs.workers().among_files(!one);
+            let loading = match workers.is_empty() {
+                true => loading,
+                false => loading.with_pdf(room, workers),
             };
             crate::images::jobs(&parts, &loading)
         })),
@@ -444,9 +485,11 @@ pub(super) fn page_files(
             SettingsCheck { check, themes }
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
-        missing_fonts: pdf
-            .clone()
-            .map(|worker| Box::new(move || worker.missing_fonts()) as crate::pager::MissingFonts),
+        missing_fonts: (pdfs.waits() || !pdfs.workers().is_empty()).then(|| {
+            let pdfs = &pdfs;
+            Box::new(move || pdf::missing_fonts(&pdfs.workers(), &name_of))
+                as crate::pager::MissingFonts
+        }),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads
@@ -457,14 +500,26 @@ pub(super) fn page_files(
         }
     };
     let opening = (opening, start);
-    if let Some(result) = page(show, content, session, inputs, options, opening) {
+    if let Some(result) = page(show, content, session, inputs, options, (opening, &pdfs)) {
         // What the pager would have hidden.
         (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
         return shown(result);
     }
-    // Printed after all, so the images load first, and what they tell is
-    // told at each document's place; the guard lives on to the end, as it
-    // does when they loaded before.
+    // Printed after all, so the PDFs that have not opened yet are waited for:
+    // their notes are never printed.
+    let mut files = files.clone();
+    // Why those that came to nothing did, which is told in any case: the
+    // screen may have told the errors of the other files and then not opened.
+    let mut late_errors = vec![None; files.len()];
+    for (number, opened) in pdfs.wait(platform, &mut guard)? {
+        match opened {
+            Ok(document) => files[number].document = document.into(),
+            Err(why) => late_errors[number] = Some(why),
+        }
+    }
+    let workers = pdfs.workers();
+    // The images load first, and what they tell is told at each document's
+    // place; the guard lives on to the end, as it does when they loaded before.
     let images_told = match (parts.is_empty(), still.take()) {
         (false, _) => {
             let images = load_parts(
@@ -487,7 +542,7 @@ pub(super) fn page_files(
                 &mut inputs.images,
                 &mut guard,
             )?;
-            told_files(&came, &parts_of(), &files, show)
+            told_files(&came, &document_parts(&documents, &files), &files, show)
         }
         (true, None) => vec![Vec::new(); files.len()],
     };
@@ -495,7 +550,7 @@ pub(super) fn page_files(
     // which the pager would have decoded: printed, they are decoded now.
     let mut images_told = images_told;
     if inputs.images.has_evicted() {
-        let parts = parts_of();
+        let parts = document_parts(&documents, &files);
         let choices = (settings, adjusted, &inputs.caps);
         let noted = decode_noted(context, &parts, choices, &mut guard, &inputs.images)?;
         let told = told_files(&noted, &parts, &files, show);
@@ -518,10 +573,13 @@ pub(super) fn page_files(
         if !told_before.get() {
             tell_before(number);
         }
+        if let Some(error) = &late_errors[number] {
+            told(platform, failed, error.clone());
+        }
         for warning in &images_told[number] {
             tell(platform, warning);
         }
-        if errors[number].is_some() {
+        if errors[number].is_some() || late_errors[number].is_some() {
             continue;
         }
         // An image file is read as it is printed, and let go after, so that
@@ -548,10 +606,11 @@ pub(super) fn page_files(
         // page of the theme.
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
-            // A PDF, which is alone, its pages drawn by its worker.
-            (true, _) if let Some(worker) = &pdf => {
-                let (pages, counter) = ((&file.document, worker), (&held, &mut next));
-                print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
+            // A PDF, its pages drawn by its worker.
+            _ if workers.get(number).is_some() => {
+                let pages = (&*file.document, number, file.name.as_str(), &workers);
+                let counter = (&held, &mut next);
+                print_pdf(show, pages, apart, inputs, counter, &mut guard, &mut out)?
             }
             (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
             (true, _) => crate::present::render::render(
@@ -613,14 +672,15 @@ pub(super) fn first_layout(
 /// the document again from, if anywhere. The pager catches Ctrl-C itself;
 /// of `opening`, `caught` runs once its screen catches the signals, and
 /// then `start`, which hands the pager the loads the reader skipped, if
-/// any; the pager's loop starts the rest after its first layout.
+/// any; the pager's loop starts the rest after its first layout. A PDF of
+/// `pdfs` that has not opened counts as longer than the window.
 fn page(
     show: &Show,
     content: crate::typeset::driver::Content,
     session: Session,
     inputs: &mut Inputs,
     options: crate::pager::Options,
-    (caught, start): (impl FnOnce(), impl FnOnce(&mut Loads)),
+    ((caught, start), pdfs): ((impl FnOnce(), impl FnOnce(&mut Loads)), &Pdfs),
 ) -> Option<io::Result<()>> {
     let Show {
         context,
@@ -649,7 +709,10 @@ fn page(
     let laid = first_layout(content, inputs, (paging, height));
     // Kept for the pager, whose first round takes them as they are.
     let tables = inputs.tables.take();
-    let rows = laid.height(&inputs.caps);
+    let rows = match pdfs.waits() {
+        true => usize::MAX,
+        false => laid.height(&inputs.caps),
+    };
     if !plan::pages(paging, terminal, rows, height) {
         return None;
     }
@@ -687,16 +750,18 @@ fn page(
         &mut screen,
     )
     .map(drop);
-    close(platform, screen, &mut loads);
+    close(platform, screen, &mut loads, pdfs);
     let stderr = inputs.render_errors.stderr();
-    // What the pager showed failed, told in the order of the files: an image
-    // file that failed to load is told as a file that failed, which ends kiri
-    // with a failure, and a document's picture as a warning.
-    let mut told_late: Vec<(usize, Result<Diagnostic, String>)> = Vec::new();
+    // What the pager showed failed, told in the order of the files: a PDF that
+    // did not open and an image file that failed to load are told as files that
+    // failed, which ends kiri with a failure, and a document's picture as a
+    // warning.
+    let failed = pdfs.take_failed().into_iter();
+    let mut told_late: Vec<(usize, Result<Diagnostic, String>)> =
+        failed.map(|(number, why)| (number, Err(why))).collect();
     if let Content::Files(files) = content {
         // Its failure is told here, not as a warning of the images. A page of
-        // a PDF that failed is a warning of the document's images: the
-        // PDF is alone, so it is not among these files.
+        // a PDF that failed is a warning of the document's images.
         let named = |key: &ImageKey| {
             (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
         };

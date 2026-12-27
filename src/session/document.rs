@@ -18,6 +18,7 @@ use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY
 use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
+use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
 use crate::session::pages::PagePlace;
@@ -97,6 +98,10 @@ pub(crate) struct DocumentState {
     /// The place that a view opened by going forward goes to in its first
     /// layout, taken then.
     pub(crate) arrive_at: Option<Anchor>,
+    /// The place at the top of the last page, as the last whole layout of a
+    /// stream had it: where the end is for a reader who saw it, once files are
+    /// replaced (`src/session/replaced.rs`).
+    pub(crate) end: Option<Spot>,
 }
 
 /// What the next layout keeps from the one before it.
@@ -111,6 +116,9 @@ pub(crate) struct Next {
     /// The hashes of the reloaded document, made when it was compared with
     /// the one before it, until the edition of the new version takes them.
     pub(crate) hashes: Option<Vec<Hashes>>,
+    /// The files of a stream that show other documents in the next layout,
+    /// until the edition of the new versions is made.
+    pub(crate) replaced: Vec<usize>,
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
@@ -170,8 +178,11 @@ pub(crate) struct Changed {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Went {
     pub(crate) file: usize,
-    /// The top of the view after the move.
-    pub(crate) top: usize,
+    /// The top of the view after the move; `None` while the view waits for
+    /// the file's start to be laid out.
+    pub(crate) top: Option<usize>,
+    /// Whether files of the stream were replaced since, as in [`Reached`].
+    pub(crate) replaced: bool,
 }
 
 /// A jump to a heading from the contents bar. The view may stop short of
@@ -181,8 +192,24 @@ pub(crate) struct Went {
 pub(crate) struct Reached {
     /// The heading, as an index of the contents' entries.
     pub(crate) entry: usize,
-    /// The top of the view after the jump.
-    pub(crate) top: usize,
+    /// The top of the view after the jump; `None` while the view waits for
+    /// the heading to be laid out.
+    pub(crate) top: Option<usize>,
+    /// Whether files of the stream were replaced since: the next layout that
+    /// has the view in its place lets go of a heading they put off the screen
+    /// ([`DocumentState::leave_unseen`]).
+    pub(crate) replaced: bool,
+}
+
+/// Whether a jump whose top is `top` still stands in `view`: one that waits
+/// for its place (`None`) while the view still waits for it, and one that
+/// has its top while the view is on it and waits for nothing. A jump takes
+/// its top when the view lands (see [`DocumentState::land`]).
+fn stands(top: Option<usize>, view: &View) -> bool {
+    match top {
+        Some(top) => view.need().is_none() && top == view.top(),
+        None => view.waits_for_place(),
+    }
 }
 
 /// The contents bar's list scrolled by the reader with the wheel, apart
@@ -201,14 +228,21 @@ pub(crate) struct Scrolled {
 /// place, and Enter goes on from the view as it is.
 #[derive(Debug, Clone)]
 pub(crate) struct Preview {
-    /// Where the view was when the focus came to the bar.
-    pub(crate) place: Held<Anchor>,
+    /// Where the view was when the focus came to the bar, as going back
+    /// keeps it: a page that stands in does not move it.
+    pub(crate) place: Spot,
+    /// What a hidden bar puts back in a PDF alone instead: the view's
+    /// anchor, which the layout on the screen takes at once.
+    anchored: Option<Spot>,
     /// The heading the reader was in then, as it was marked.
     pub(crate) reached: Option<Reached>,
     /// The last move to a file, as it was then.
     pub(crate) went: Option<Went>,
     /// The link that was selected then.
     pub(crate) link: Option<Held<Range<Pos>>>,
+    /// The top of the view, while nothing has moved the view since the focus
+    /// came: a new layout is no move, a preview and a scroll are.
+    unmoved: Option<usize>,
 }
 
 /// The contents bar's place in a view, which each view has of its own: where
@@ -241,8 +275,10 @@ pub(crate) struct BarPlace {
 /// What the view had before the bar's selection moved it, but the jump:
 /// [`BarPlace::restore_view`] puts that back itself.
 pub(crate) struct Restored {
-    /// Where the view was.
-    pub(crate) anchor: Anchor,
+    /// Where the view was, of the version that is shown.
+    pub(crate) place: Spot,
+    /// What a hidden bar puts back instead, in a PDF alone.
+    pub(crate) anchored: Option<Spot>,
     /// The last move to a file, as it was.
     pub(crate) went: Option<Went>,
     /// The link that was selected.
@@ -274,28 +310,34 @@ impl BarPlace {
         if let Some(scrolled) = &mut self.scrolled {
             scrolled.top = top;
         }
+        if let Some(before) = &mut self.before {
+            before.unmoved = before.unmoved.map(|_| top);
+        }
     }
 
-    /// Forgets what the view's move from the line it was on, to `top`, ends:
-    /// the last jump, which makes the heading it reached the current one
-    /// while the view stays, and the reader's scroll of the list.
-    pub(crate) fn moved(&mut self, top: usize) {
-        self.keep_reached(top);
-        self.scrolled = self.scrolled_at(top);
+    /// Forgets what the move of `view` ends: the last jump, which makes the
+    /// heading it reached the current one while the view stays, and the
+    /// reader's scroll of the list.
+    pub(crate) fn moved(&mut self, view: &View) {
+        self.reached = (self.reached).filter(|reached| stands(reached.top, view));
+        self.scrolled = self.scrolled_at(view.top());
+        if let Some(before) = &mut self.before {
+            before.unmoved = (before.unmoved).filter(|&top| stands(Some(top), view));
+        }
     }
 
     /// Keeps the last jump only while the view's top, now on the line `top`,
-    /// is where it left it.
+    /// is where it left it, or while it waits for its place.
     pub(crate) fn keep_reached(&mut self, top: usize) {
         self.reached = self.reached_at(top);
     }
 
-    /// Notes that the view of a new layout, put at the reader's place in the
-    /// pages of a PDF, has its top on the line `top`: that is no move, so the
-    /// entry the last jump reached stays the current one. What moves the view
+    /// Notes that the view of a new layout, put at the reader's place, has its
+    /// top on the line `top`: that is no move, so the entry the last jump
+    /// reached stays the current one. What moves the view
     /// ends the jump before that ([`BarPlace::keep_reached`],
     /// [`BarPlace::leave_reached`]).
-    pub(crate) fn note_place_top(&mut self, top: usize) {
+    pub(crate) fn note_place_top(&mut self, top: Option<usize>) {
         if let Some(reached) = &mut self.reached {
             reached.top = top;
         }
@@ -306,16 +348,30 @@ impl BarPlace {
         self.reached = None;
     }
 
+    /// Entries came into the contents: `renumbered` gives the number each of
+    /// the ones there was has now.
+    pub(crate) fn renumber(&mut self, renumbered: impl Fn(usize) -> usize) {
+        let before = self.before.as_mut().map(|before| &mut before.reached);
+        for reached in ([Some(&mut self.reached), before].into_iter().flatten()).flatten() {
+            reached.entry = renumbered(reached.entry);
+        }
+    }
+
     /// Notes a jump to the heading `entry`, which left the view's top on the
     /// line `top`.
-    pub(crate) fn reach(&mut self, entry: usize, top: usize) {
-        self.reached = Some(Reached { entry, top });
+    pub(crate) fn reach(&mut self, entry: usize, top: Option<usize>) {
+        self.reached = Some(Reached {
+            entry,
+            top,
+            replaced: false,
+        });
     }
 
     /// The last jump, while the view's top is still on the line `top` it
-    /// left it on.
+    /// left it on, or while it waits for its place.
     pub(crate) fn reached_at(&self, top: usize) -> Option<Reached> {
-        self.reached.filter(|reached| reached.top == top)
+        self.reached
+            .filter(|reached| reached.top.is_none_or(|left| left == top))
     }
 
     /// The reader's own scroll of the list, while the view's top is still on
@@ -324,21 +380,38 @@ impl BarPlace {
         self.scrolled.filter(|scrolled| scrolled.top == top)
     }
 
-    /// Keeps the view as the focus comes to the bar: its `place`, the last
-    /// move to a file, `went`, and the selected `link`, with the last jump
-    /// the bar has now.
+    /// Keeps the view as the focus comes to the bar: its `place` and
+    /// `anchored`, the line `top` at the top, the last move to a file, `went`, and the
+    /// selected `link`, with the last jump the bar has now.
     pub(crate) fn save_view(
         &mut self,
-        place: Held<Anchor>,
+        (place, anchored, top): (Spot, Option<Spot>, usize),
         went: Option<Went>,
         link: Option<Held<Range<Pos>>>,
     ) {
         self.before = Some(Preview {
             place,
+            anchored,
             reached: self.reached,
             went,
             link,
+            unmoved: Some(top),
         });
+    }
+
+    /// Notes that the view moved, or moves in the next layout, while the bar
+    /// has the focus: by the bar's selection, or by a jump that goes
+    /// through a new layout, which ends before the move is seen.
+    pub(crate) fn note_move(&mut self) {
+        if let Some(before) = &mut self.before {
+            before.unmoved = None;
+        }
+    }
+
+    /// Drops the kept view when nothing has moved the view since it was
+    /// kept: there is nothing to put back.
+    pub(crate) fn forget_unmoved(&mut self) {
+        self.before = self.before.take().filter(|before| before.unmoved.is_none());
     }
 
     /// Drops the link that was selected from the kept view, so that Esc
@@ -356,29 +429,51 @@ impl BarPlace {
     /// jump stays as it is.
     pub(crate) fn restore_view(&mut self, edition: &Edition) -> Option<Restored> {
         let before = self.before.take()?;
-        let anchor = before.place.get(edition)?.clone();
+        if !before.place.is_of(edition) {
+            return None;
+        }
         self.reached = before.reached;
         Some(Restored {
-            anchor,
+            place: before.place,
+            anchored: before.anchored,
             went: before.went,
             link: before.link,
         })
     }
 
     /// Moves what is kept with its version to `edition` by `moves`: the last
-    /// jump is forgotten, since an index of the old contents names another
-    /// entry in the new; the kept view is moved, knowing no jump and no move
-    /// to a file, and is gone when its place cannot be. Where the list starts
-    /// and the reader's scroll of it stay as they are.
+    /// jump is forgotten in a document read again, since an index of the old
+    /// contents names another entry in the new; the kept view is moved,
+    /// knowing no jump and no move to a file then, and is gone when its place
+    /// cannot be. When files of a stream were replaced, the jumps and the move
+    /// stay, and take their top from the view of the new layout. Where the
+    /// list starts and the reader's scroll of it stay as they are.
     pub(crate) fn realigned(&mut self, moves: &Moves, edition: &Edition) {
-        self.reached = None;
+        let reached = |reached: Reached| {
+            let entry = moves.entry(reached.entry)?;
+            Some(Reached {
+                entry,
+                top: None,
+                replaced: true,
+            })
+        };
+        self.reached = self.reached.and_then(reached);
         self.before = self.before.take().and_then(|before| {
             let place = before.place.align(moves, edition)?;
+            let went = before.went.filter(|_| moves.replaces());
             Some(Preview {
                 place,
-                reached: None,
-                went: None,
+                anchored: before
+                    .anchored
+                    .and_then(|place| place.align(moves, edition)),
+                reached: before.reached.and_then(reached),
+                went: went.map(|went| Went {
+                    top: None,
+                    replaced: true,
+                    ..went
+                }),
                 link: before.link.and_then(|link| link.align(moves, edition)),
+                unmoved: before.unmoved,
             })
         });
     }
@@ -417,6 +512,7 @@ impl DocumentState {
             deferred: Vec::new(),
             arrive: None,
             arrive_at: None,
+            end: None,
         }
     }
 
@@ -464,8 +560,7 @@ impl DocumentState {
     /// told again is not told twice.
     pub(crate) fn warn_again(&mut self, warning: Diagnostic, now: Instant) {
         let before = self.warnings.len() + self.notes.len();
-        let same =
-            |other: &Diagnostic| other.code == warning.code && other.subject == warning.subject;
+        let same = |other: &Diagnostic| about_the_same(other, &warning);
         self.warnings.retain(|other| !same(other));
         self.warnings.insert(0, warning);
         self.warned(before, now);
@@ -475,8 +570,7 @@ impl DocumentState {
     /// only when none about its subject is told: then nothing changes, and
     /// the warning line does not show anew.
     pub(crate) fn warn_once(&mut self, warning: Diagnostic, now: Instant) {
-        let told = (self.warnings.iter())
-            .any(|other| other.code == warning.code && other.subject == warning.subject);
+        let told = (self.warnings.iter()).any(|other| about_the_same(other, &warning));
         if !told {
             self.warn_again(warning, now);
         }
@@ -634,14 +728,75 @@ impl DocumentState {
         self.went.map(|went| went.file).or_else(|| files.at(top))
     }
 
+    /// [`Self::file`], and the first file where there is none.
+    pub(crate) fn file_or_first(&self, files: &Files, top: usize) -> usize {
+        self.file(files, top).unwrap_or(0)
+    }
+
+    /// Keeps `file` as the one the reader went to, with the top `view` came
+    /// to, until the view moves on.
+    pub(crate) fn went_to(&mut self, file: usize, view: &View) {
+        self.went = Some(Went {
+            file,
+            top: view.top_once_landed(),
+            replaced: false,
+        });
+    }
+
     /// Forgets the last move to a file, and lets go of the reader's place in
     /// the pages of a PDF, once `view` has moved from where each of them left
     /// it.
     pub(crate) fn moved(&mut self, view: &View) {
-        let top = view.top();
-        self.went = self.went.filter(|went| went.top == top);
+        self.went = self.went.filter(|went| stands(went.top, view));
         self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
-        self.bar.moved(top);
+        self.bar.moved(view);
+    }
+
+    /// Gives the jumps that waited for their place the top of the view, when
+    /// it waits for none any more: they are then as jumps made with the
+    /// place laid out.
+    pub(crate) fn land(&mut self, view: &View) {
+        let Some(top) = view.top_once_landed() else {
+            return;
+        };
+        if let Some(went) = &mut self.went {
+            went.top.get_or_insert(top);
+        }
+        if let Some(reached) = &mut self.bar.reached {
+            reached.top.get_or_insert(top);
+        }
+    }
+
+    /// Forgets the last move to a file, and the last jump to an entry of the
+    /// contents, once files that were replaced have put it off the screen: a
+    /// move may stop short of the top, on the last page. A window of another
+    /// size and a zoom keep both until the reader moves, though the file or
+    /// the heading may then be off the screen.
+    pub(crate) fn leave_unseen(&mut self, layout: &Layout) {
+        if layout.view.waits_for_place() {
+            return;
+        }
+        let shown = layout.view.visible();
+        if let Some(went) = self.went.filter(|went| went.replaced) {
+            let on = |line| layout.map.first_on(line);
+            let seen = (shown.clone().filter_map(on)).any(|pos| pos.file == went.file);
+            self.went = seen.then_some(Went {
+                replaced: false,
+                ..went
+            });
+        }
+        if let Some(reached) = self.bar.reached.filter(|reached| reached.replaced)
+            && let Some(edition) = &self.edition
+        {
+            let entry = edition.contents.entries().get(reached.entry);
+            let start = entry.and_then(|entry| entry.start.as_ref());
+            let line = start.and_then(|start| layout.map.line_of(start));
+            let seen = line.is_some_and(|line| shown.contains(&line));
+            self.bar.reached = seen.then_some(Reached {
+                replaced: false,
+                ..reached
+            });
+        }
     }
 
     /// The stops of the layout, in the order of the document: the links
@@ -659,9 +814,12 @@ impl DocumentState {
         };
         let seen = layout.seen();
         let mut all = links::of_document(edition, &self.animation, seen, layout.shown.links);
-        // A PDF has no other stops than those of its pages' links.
+        // The links of the pages come with their pictures, and join those of
+        // the documents in their order: a PDF alone has no others, a stream
+        // has those of its other files too.
         if layout.shown.pages.is_some() {
             all.extend(links::page_stops(seen));
+            all.sort_by(|a, b| a.range.start.cmp(&b.range.start));
         }
         all
     }
@@ -693,12 +851,21 @@ impl DocumentState {
     }
 }
 
+/// Whether the warning `other` is about what `warning` is about: the same
+/// subject, and for a missing font the same file too, as each PDF among
+/// several files lacks its own.
+fn about_the_same(other: &Diagnostic, warning: &Diagnostic) -> bool {
+    other.code == warning.code
+        && other.subject == warning.subject
+        && (warning.code != Code::MissingFont || other.file == warning.file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::settings::SearchCase;
     use crate::session::state::State;
-    use crate::typeset::diagnostic::Code;
+    use crate::typeset::fonts::Region;
     use std::time::Duration;
 
     fn diagnostic(text: &str) -> Diagnostic {
@@ -719,6 +886,18 @@ mod tests {
         document.warn_once(about("two"), t1);
         assert_eq!(document.all_warnings(), [about("two"), about("one")]);
         assert_eq!(document.counted, Some(t1));
+    }
+
+    #[test]
+    fn a_warning_told_of_one_file_is_told_of_another_too() {
+        let t0 = Instant::now();
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let of = |file: &str| Diagnostic::missing_font(Region::Japan).in_file(file);
+        document.warn_once(of("a.pdf"), t0);
+        document.warn_once(of("b.pdf"), t0);
+        document.warn_once(of("a.pdf"), t0);
+        assert_eq!(document.all_warnings(), [of("b.pdf"), of("a.pdf")]);
     }
 
     #[test]

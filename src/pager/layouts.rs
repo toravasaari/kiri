@@ -21,8 +21,13 @@
 //! `Effect::Turn`: Enter on a link to a Markdown file that is not shown
 //! opens a view, and Backspace goes back to one below.
 
+mod again;
+pub(crate) mod replace;
+
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+use again::Again;
 
 use super::copies::Copied;
 use super::extend::{self, near};
@@ -37,15 +42,15 @@ use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::{REST, State, Waiting};
+use crate::session::step::Lines;
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
-use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::Document;
+use crate::typeset::model::{Document, File};
 use crate::typeset::stretch::Tables;
 use crate::typeset::style::Line;
 
@@ -68,15 +73,18 @@ enum Keeps {
     /// the layout goes on into it when what its long tables were measured
     /// to ask for, kept here as it was when it was made, still is.
     Grown(Option<Tables>),
+    /// The files of a stream that did not change, nor their pictures, the
+    /// others being laid out again in place.
+    Files(Again),
 }
 
 /// How a round ended, for what its layout becomes: whether the next round
-/// has the same lines, whether a reload of follow mode found the document
-/// grown at its end, and whether a setting that every view is laid out by
-/// changed.
+/// has the same lines, new ones, or new ones for some files alone, whether a
+/// reload of follow mode found the document grown at its end, and whether a
+/// setting that every view is laid out by changed.
 #[derive(Default)]
 pub(crate) struct RoundEnd {
-    pub reuse: bool,
+    pub lines: Lines,
     pub grown: bool,
     pub modes: bool,
 }
@@ -140,21 +148,32 @@ impl Layouts {
         (rows, place, anchor): (usize, &Option<View>, Option<&Anchor>),
     ) -> Laid {
         let top = place.as_ref().map_or(0, View::top);
-        let kept = match self.kept.remove(&sheet) {
-            Some(kept) if lays_out_alike(&kept.caps, &inputs.caps) => match kept.keeps {
-                Keeps::Same => Some(kept.laid),
+        let kept = self.kept.remove(&sheet);
+        let kept = kept.filter(|kept| lays_out_alike(&kept.caps, &inputs.caps));
+        // Where a layout that is new, or has new lines, is to put the view,
+        // which one that goes on with its lines has in them.
+        let mut anchor = anchor;
+        let kept = match kept {
+            Some(mut kept) => match std::mem::replace(&mut kept.keeps, Keeps::Same) {
+                Keeps::Same => {
+                    anchor = None;
+                    Some(kept.laid)
+                }
+                Keeps::Files(again) => {
+                    let shown = (content, first);
+                    again::laid_again(kept, &again, shown, inputs, (rows, anchor))
+                }
                 // A document that grew at its end is laid out on from the
                 // last stretch it had, with the inputs it was made with.
                 Keeps::Grown(tables) => {
                     let mut laid = kept.laid;
-                    (tables == inputs.tables && laid.grow(content, inputs)).then_some(laid)
+                    let grew = tables == inputs.tables && laid.grow(content, inputs);
+                    anchor = anchor.filter(|_| !grew);
+                    grew.then_some(laid)
                 }
             },
-            _ => None,
+            None => None,
         };
-        // Where a layout that is new is to put the view, which a kept one
-        // has in the lines it has.
-        let anchor = anchor.filter(|_| kept.is_none());
         let mut laid = kept.unwrap_or_else(|| driver::begun_measured(content, first, inputs));
         let top = extend::first_frame(&mut laid, (content, inputs), (top, rows), anchor);
         // The stretches of a large block near the view get their lines;
@@ -199,7 +218,9 @@ impl Layouts {
     /// `inputs`, becomes when its round ends as `end` says: kept for the
     /// next round when that has the same lines; kept to be laid out on into
     /// the document when a reload of follow mode found it grown at its end,
-    /// if the next round's inputs are those; let go otherwise. Unless the
+    /// if the next round's inputs are those; kept to have the files laid out
+    /// again whose pictures changed, when nothing else did; let go otherwise.
+    /// Unless the
     /// lines are the same, the panels are let go, and when a setting of
     /// every view changed the layouts of the other views too
     /// ([`Layouts::drop_stale`]).
@@ -211,18 +232,22 @@ impl Layouts {
         inputs: &Inputs,
     ) {
         let RoundEnd {
-            reuse,
+            lines,
             grown,
             modes,
         } = end;
         #[cfg(test)]
         driver::lines_noted(laid.len());
         let near = inputs.near_pages.clone();
-        if reuse {
+        if lines == Lines::Same {
             return self.keep(sheet, (caps, near), laid);
         }
-        if grown {
-            let keeps = Keeps::Grown(inputs.tables.clone());
+        let keeps = match lines {
+            _ if grown => Some(Keeps::Grown(inputs.tables.clone())),
+            Lines::Pictures => Some(Keeps::Files(Again::of(inputs))),
+            _ => None,
+        };
+        if let Some(keeps) = keeps {
             self.kept.insert(
                 sheet,
                 Kept {
@@ -348,11 +373,13 @@ pub(super) fn path<'s>(session: &'s Session, state: &State) -> Vec<&'s str> {
     }
 }
 
-/// What a view shows: the content lent at the start, or a document the
-/// loop read, as a reload or an open.
+/// What a view shows: the content lent at the start, a document the loop
+/// read, as a reload or an open, or the stream lent at the start with other
+/// documents for some of its files.
 pub(super) enum Shows<'a> {
     Lent(Content<'a>),
     Read(Document),
+    Files(Vec<File>),
 }
 
 impl Shows<'_> {
@@ -360,6 +387,7 @@ impl Shows<'_> {
         match self {
             Shows::Lent(content) => *content,
             Shows::Read(document) => Content::Document(document),
+            Shows::Files(files) => Content::Files(files),
         }
     }
 }
@@ -529,6 +557,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     started: terminal.now(),
                     watcher: Watcher::default(),
                     arrived: Vec::new(),
+                    replaced: Vec::new(),
                     window: None,
                     planner,
                     settings,
@@ -554,12 +583,23 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
     }
 
-    /// What a round starts with: the images that came go in, the window's
-    /// size is taken in and the images of the document on top are planned.
-    /// Gives the sheet on top, its view, and the capabilities the layout
-    /// is made for.
-    pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
+    /// What a round starts with: the files of the stream that are replaced get
+    /// their documents, the images that came go in, the window's size is taken
+    /// in and the images of the document on top are planned. Gives the sheet on
+    /// top, its view, the capabilities the layout is made for, and whether the
+    /// run shows a PDF.
+    pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities, bool) {
+        let replaced = std::mem::take(&mut self.tools.source.replaced);
+        if !replaced.is_empty() {
+            let top = self.state.deck.document_sheet();
+            let kept = (&mut self.layouts, &mut self.views, &mut self.session);
+            replace::take_in(replaced, top, kept);
+            // The new documents have images of their own.
+            self.tools.source.planned_for = None;
+        }
         // Nothing uses the images yet, so the ones that came go in now.
+        let arrived = self.tools.source.arrived.iter();
+        self.layouts.pictures_changed(arrived.map(|came| &came.key));
         let mut pages = Vec::new();
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
             if matches!(key, ImageKey::Page { .. }) && image.is_ok() {
@@ -594,7 +634,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let next = &mut self.state.document_mut().next;
         next.scale_place(content, self.tools.inputs, first.unwrap_or(0));
         self.plan(sheet, view);
-        (sheet, view, self.tools.inputs.caps.clone())
+        let pdf = self.session.shows_pdf(self.views.content(Sheet::Base));
+        (sheet, view, self.tools.inputs.caps.clone(), pdf)
     }
 
     /// Tells the PDF's document, the base whatever view is on top of it, each
@@ -606,8 +647,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             return;
         };
         let now = self.tools.terminal.now();
-        for region in missing() {
-            let warning = Diagnostic::missing_font(region);
+        for warning in missing() {
             self.state.base.warn_once(warning, now);
         }
     }
@@ -633,6 +673,24 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
         self.tools.source.copied.forget_closed();
         let copies = self.tools.source.copied.weigh();
+        // The copies that a layout holds are not let go of, so past the budget
+        // a layout of reading mode that was to have lines anew goes, when
+        // there are such copies.
+        let bytes = eviction::total(
+            &self.tools.inputs.images,
+            &copies,
+            self.tools.source.prepared,
+        );
+        let top = self.top().0;
+        let held = copies.weights.iter().any(|copy| copy.in_use);
+        let over = held && bytes > self.tools.source.budget && self.layouts.has_again(top);
+        let copies = match over && self.tools.inputs.reading.is_some() {
+            true => {
+                self.layouts.drop_layout(top);
+                self.tools.source.copied.weigh()
+            }
+            false => copies,
+        };
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let held = (&*images, &copies, self.tools.source.prepared);
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
@@ -664,6 +722,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
         images.remove_all(&forgotten);
         let removed: Vec<ImageKey> = pixels.iter().cloned().collect();
+        self.layouts.pictures_changed(&removed);
         loading::restand_pages(images, &removed);
         // What is left of the copies, those let go of gone. Defensive: a copy
         // is let go of only when no layout holds it, and a layout that shows
@@ -676,7 +735,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let gone = pixels;
         for (sheet, note) in &self.views.notes {
             if note.places(&gone) {
-                self.layouts.drop_layout(*sheet);
+                self.layouts.drop_unless_again(*sheet);
             }
         }
     }
@@ -724,6 +783,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let keys = source.planned.iter().map(|job| &job.key);
         let starting = loading::starting(keys, &inputs.images);
         for (key, stand) in loading::old_stand_ins(starting, &inputs.images) {
+            self.layouts.pictures_changed([&key]);
             // A page of the same document has a picture to stand in for the
             // new width: the new widths wait for the reader to rest.
             if room_changed && stand.is_some() {
@@ -732,7 +792,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             inputs
                 .images
                 .wait(key, stand.unwrap_or(Placeholder::Unsized));
-            self.layouts.drop_layout(sheet);
+            self.layouts.drop_unless_again(sheet);
         }
         // While a reread waits, a page asked for could be drawn of the version
         // before or of the new one, whose pages are not shown yet.

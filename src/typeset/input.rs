@@ -103,16 +103,17 @@ impl Input {
 }
 
 impl Input {
-    /// Whether a file of this input is shown on its own, as an image is: an
-    /// image or a diagram, which nobody reads again.
+    /// Whether a file of this input is no text document: an image, a diagram
+    /// or a PDF. Such a file that is the only one keeps its path even when the
+    /// path is no regular file.
     pub fn shown_alone(self) -> bool {
         matches!(self, Input::Image(_) | Input::Diagram(_) | Input::Pdf)
     }
 
     /// Whether a file of this input can be read again when it changes: a
     /// document, a table, text or a PDF, but not an image or a diagram. The
-    /// answer is separate from `shown_alone` because a PDF is shown alone and
-    /// yet read again, so the two answers differ.
+    /// answer is separate from `shown_alone` because a PDF, which is no text
+    /// document, is read again all the same, so the two answers differ.
     pub fn reloads(self) -> bool {
         !matches!(self, Input::Image(_) | Input::Diagram(_))
     }
@@ -594,7 +595,7 @@ mod tests {
             assert!(!input.shown_alone(), "{input:?}");
             assert!(input.reloads(), "{input:?}");
         }
-        // A PDF is shown on its own, yet read again when it changes.
+        // A PDF is no text document, yet read again when it changes.
         assert!(Input::Pdf.shown_alone());
         assert!(Input::Pdf.reloads());
     }

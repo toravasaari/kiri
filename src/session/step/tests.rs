@@ -197,7 +197,7 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
     effects
         .iter()
         .map(|effect| match effect {
-            Effect::Relayout { reuse: true } => "relayout, same lines",
+            Effect::Relayout { lines: Lines::Same } => "relayout, same lines",
             Effect::Turn(Turn::Open(_)) => "turn: open",
             Effect::Turn(Turn::Back(_)) => "turn: back",
             other => other.kind(),
@@ -2953,7 +2953,7 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let near = NearPages {
-        pages: 1..=1,
+        pages: (0, 1)..=(0, 1),
         rows: 10,
     };
     let (document, inputs) = linked_pages(Some(near));

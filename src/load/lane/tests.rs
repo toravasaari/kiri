@@ -606,7 +606,7 @@ fn a_consumer_lives_on_an_empty_queue_takes_by_the_order_and_ends_when_told() {
     let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
     lane.order.set(first(&["hold", "near"]));
     let (consumer, ender) = lane.consumer();
-    let thread = std::thread::spawn(move || consumer.run());
+    let thread = std::thread::spawn(move || consumer.run(|| {}));
     std::thread::sleep(Duration::from_millis(100));
     assert!(!thread.is_finished(), "it waits while the queue is empty");
     let gate = Gate::default();
@@ -658,7 +658,7 @@ fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
     });
     lane.add(bad);
     lane.add(noting("good", 1, &noted).0);
-    let thread = std::thread::spawn(move || consumer.run());
+    let thread = std::thread::spawn(move || consumer.run(|| {}));
     for _ in 0..1000 {
         if !log(&noted).is_empty() || thread.is_finished() {
             break;
@@ -667,6 +667,22 @@ fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
     }
     assert_eq!(log(&noted), ["good"], "the task after the panic ran");
     assert!(!thread.is_finished(), "the consumer's thread lives on");
+    drop(ender);
+    thread.join().unwrap();
+}
+
+#[test]
+fn a_consumer_that_finds_nothing_to_do_tells_it_with_the_queue_locked() {
+    let lane = Lane::new(0, Order::default());
+    let (consumer, ender) = lane.consumer();
+    let queue = Arc::clone(&lane.shared);
+    let (sender, rests) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        consumer.run(|| {
+            let _ = sender.send(queue.try_lock().is_err());
+        });
+    });
+    assert_eq!(rests.recv_timeout(Duration::from_secs(10)), Ok(true));
     drop(ender);
     thread.join().unwrap();
 }

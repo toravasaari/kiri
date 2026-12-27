@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 73b1e790b8853b79e99086604459e59c03a3667beeec579f3773ef0f7406c97e # shrinks to case = Case { middle: [Pdf([(600.0, 849.0), (849.0, 600.0), (600.0, 200.0), (600.0, 849.0), (849.0, 600.0), (600.0, 200.0), (600.0, 849.0), (849.0, 600.0), (600.0, 200.0), (600.0, 849.0), (849.0, 600.0), (600.0, 200.0)])], first: 40, before_target: 30, short: true, reading: true, before: Some(Resize(54, 14)), jump: NextFile(2), changes: [(Smaller, true)] }

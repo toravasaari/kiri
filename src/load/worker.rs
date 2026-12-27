@@ -28,10 +28,13 @@ pub(crate) mod handle;
 pub mod limits;
 #[cfg(feature = "pdf")]
 mod pdf;
+pub(crate) mod pool;
 pub mod protocol;
+mod running;
 pub mod serve;
 pub(crate) mod share;
 pub(crate) mod spawn;
+pub(crate) mod workers;
 
 /// The stack of the thread the worker works on: drawing a page may recurse
 /// once for each level of nesting in the file.

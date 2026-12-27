@@ -354,7 +354,7 @@ fn a_file_header_and_a_notes_text_are_the_layouts() {
     use crate::typeset::model::{Block, File};
     let shown = [File {
         name: "dir/a.md".into(),
-        document: parse("Text\n"),
+        document: parse("Text\n").into(),
     }];
     let stream = crate::typeset::driver::files(&shown, &Inputs::new(Capabilities::kitty(60)));
     let header = stream

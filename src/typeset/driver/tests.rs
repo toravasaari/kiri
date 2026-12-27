@@ -17,7 +17,7 @@ fn lone(source: &str) -> Stream {
 fn file_of(name: &str, source: &str) -> File {
     File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     }
 }
 
@@ -401,7 +401,7 @@ fn an_error_between_two_reading_documents_is_cells_and_each_document_is_a_page()
         file_of("a.md", "One\n"),
         File {
             name: "b.md".to_owned(),
-            document: crate::typeset::model::Document::new(vec![Block::Error("bad".into())]),
+            document: crate::typeset::model::Document::new(vec![Block::Error("bad".into())]).into(),
         },
         file_of("c.md", "Three\n"),
     ];
@@ -471,7 +471,7 @@ fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
             assert_eq!(table, known, "{entry:?}");
             let shown = [File {
                 name: "a.md".to_owned(),
-                document: parse(&source),
+                document: parse(&source).into(),
             }];
             let stream = files(&shown, &inputs);
             let table: Vec<Vec<usize>> = stream
@@ -748,6 +748,27 @@ fn a_long_table_in_a_centred_wrapper_is_laid_out_in_stretches_as_whole() {
         row.find(find).unwrap()
     };
     assert!(pad("Intro.") > 10 && pad("Name") > 10, "{rows:?}");
+}
+
+#[test]
+fn the_pager_lays_out_a_note_that_is_all_of_a_document_and_not_that_of_a_capped_table() {
+    let mut inputs = inputs();
+    inputs.tables = Some(crate::typeset::stretch::Tables::default());
+    let texts = |document: &Document| -> Vec<String> {
+        let stream = content(Content::Document(document), &inputs);
+        marked(&stream).into_iter().map(|(text, _)| text).collect()
+    };
+    let note = || Block::Note("a note of kiri's own".to_owned());
+    let alone = texts(&Document::new(vec![note()]));
+    assert!(
+        alone.iter().any(|row| row.contains("a note of kiri's own")),
+        "{alone:?}"
+    );
+    // The table of the pager shows every row, so none is left out to note.
+    let mut table = parse("| a |\n|---|\n| 1 |\n");
+    table.blocks.push(note());
+    let below = texts(&table);
+    assert!(!below.iter().any(|row| row.contains("note")), "{below:?}");
 }
 
 #[test]
@@ -1303,7 +1324,7 @@ fn the_rows_a_header_leaves_to_others_are_kept_between_the_steps() {
     );
     let image = File {
         name: "a.png".to_owned(),
-        document: Document::new(vec![Block::ImageFile("a.png".to_owned())]),
+        document: Document::new(vec![Block::ImageFile("a.png".to_owned())]).into(),
     };
     let shown = [image, file_of("b.md", "Two\n")];
     assert_in_steps("an image file", Content::Files(&shown), alike(&inputs));
@@ -1377,6 +1398,32 @@ fn a_layout_in_steps_lets_go_of_what_it_did_not_show_when_it_is_whole() {
     assert_eq!(inputs.images.notes().len(), 0);
     // A layout that is whole does not end again.
     assert!(laid.extend(content, &inputs, usize::MAX));
+}
+
+/// What a layout of several files does not show again of a file goes when that
+/// file is laid out, whatever is left of the others.
+#[test]
+fn a_layout_of_files_in_steps_ends_the_notes_of_each_file_with_the_file() {
+    use crate::typeset::images::ImageKey;
+    let files = ["a.md", "b.md"].map(|name| File {
+        name: name.to_owned(),
+        document: parse("One\n\nTwo\n").into(),
+    });
+    let content = Content::Files(&files);
+    let inputs = inputs();
+    for document in 0..2 {
+        let key = ImageKey::from("a.png").in_document(document);
+        (inputs.images).note_still(&key, (2, 2), "an earlier note".to_owned());
+    }
+    inputs.images.end_notes(0..2);
+    let mut laid = Laid::begin(content, 0, &inputs);
+    // The first file has six lines, and the second starts with a blank one.
+    laid.extend(content, &inputs, 8);
+    assert!(!laid.is_whole());
+    assert_eq!(inputs.images.notes_in(0..1).len(), 0);
+    assert_eq!(inputs.images.notes_in(1..2).len(), 1);
+    laid.extend(content, &inputs, usize::MAX);
+    assert_eq!(inputs.images.notes().len(), 0);
 }
 
 /// The band of an image that loads covers the lines of the code above
@@ -1519,7 +1566,7 @@ fn a_file_without_places_counts_as_no_bytes_in_the_share_of_several() {
     // An image file or a diagram has blocks, but no place in a source.
     let bare = File {
         name: "picture.png".to_owned(),
-        document: Document::new(vec![Block::Paragraph(Vec::new())]),
+        document: Document::new(vec![Block::Paragraph(Vec::new())]).into(),
     };
     let files = [bare.clone(), file_of("b", &"b".repeat(100))];
     let content = Content::Files(&files);

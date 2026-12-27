@@ -24,6 +24,25 @@ fn opened_by(worker: &str) -> Sim {
 }
 
 #[test]
+fn each_document_may_have_a_fake_worker_of_its_own() {
+    let workers = |file| {
+        opened_by(&refuses("the PDF is damaged"))
+            .file_of("other.pdf", THREE_PAGES)
+            .worker_of("other.pdf", &refuses("the PDF is encrypted"))
+            .kiri(&[file])
+            .err
+    };
+    assert_eq!(
+        workers("three-pages.pdf"),
+        "kiri: three-pages.pdf: the PDF is damaged\n"
+    );
+    assert_eq!(
+        workers("other.pdf"),
+        "kiri: other.pdf: the PDF is encrypted\n"
+    );
+}
+
+#[test]
 fn an_encrypted_pdf_is_told_and_nothing_is_drawn() {
     let ran = opened_by(&refuses("the PDF is encrypted")).kiri(&["three-pages.pdf"]);
     assert_eq!(ran.err, "kiri: three-pages.pdf: the PDF is encrypted\n");
@@ -249,30 +268,6 @@ fn a_pdf_with_images_off_is_told_so() {
         .file_of("three-pages.pdf", THREE_PAGES)
         .kiri(&["three-pages.pdf"]);
     told_not_shown(&ran, "PDF pages are pictures, and images are off");
-}
-
-#[test]
-fn a_pdf_among_several_files_is_told_in_its_place_and_the_others_are_shown() {
-    let ran = paged(on_kitty(20), InitialLoad::Wait)
-        .file_of("three-pages.pdf", THREE_PAGES)
-        .file("a.md", "alpha\n")
-        .keys(1000, "q")
-        .kiri(&["three-pages.pdf", "a.md"]);
-    assert_eq!(
-        ran.err,
-        "kiri: three-pages.pdf: a PDF is shown on its own, not among other files\n"
-    );
-    assert!(
-        matches!(ran.result, Some(Err(Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert!(
-        ran.texts().iter().any(|text| text.contains("alpha")),
-        "{:?}",
-        ran.texts()
-    );
-    assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
 }
 
 #[test]

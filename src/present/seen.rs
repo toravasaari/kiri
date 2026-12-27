@@ -339,7 +339,16 @@ fn name_of(key: &PlacedKey) -> String {
         PlacedKey::Image(ImageKey::Rendered { language, .. }) => language.clone(),
         PlacedKey::Image(ImageKey::Heading { level, .. }) => format!("h{level}"),
         PlacedKey::Image(ImageKey::Answer { name, .. }) => name.clone(),
-        PlacedKey::Image(ImageKey::Page { number, .. }) => format!("p{number}"),
+        // A page of the first document is `p2`; one of another file of a
+        // stream also names its document, `p2@1`.
+        PlacedKey::Image(ImageKey::Page {
+            document: 0,
+            number,
+            ..
+        }) => format!("p{number}"),
+        PlacedKey::Image(ImageKey::Page {
+            document, number, ..
+        }) => format!("p{number}@{document}"),
         PlacedKey::Reading(ReadingKey::Page { slice, .. }) => format!("page{slice}"),
         PlacedKey::Reading(ReadingKey::Band { band, slice, .. }) => {
             format!("band{band}.{slice}")

@@ -89,19 +89,27 @@ pub trait SourceFiles {
         (None, Reloaded::Failed("no reread is waiting".to_owned()))
     }
 
-    /// Asks for a slice of the outline of the PDF from its entry `from`, the
-    /// first being 0. The pager asks at each poll of the loads while it wants
-    /// one: nothing is asked while a slice is on its way. Files without an
-    /// outline do nothing.
-    fn read_outline(&mut self, from: usize, loads: &mut Loads) {
-        let _ = (from, loads);
+    /// Asks for a slice of the outline of the PDF of the document numbered
+    /// `document` from its entry `from`, the first being 0. The pager asks at
+    /// each poll of the loads while it wants one: nothing is asked while a
+    /// slice, of any document, is on its way. Files without an outline do nothing.
+    fn read_outline(&mut self, document: usize, from: usize, loads: &mut Loads) {
+        let _ = (document, from, loads);
     }
 
-    /// The slice of the outline that came since the last call, if one did:
-    /// `None` inside when it could not be read.
-    fn outline_came(&mut self, loads: &mut Loads) -> Option<Option<Bookmarks>> {
+    /// The slice of an outline that came since the last call, if one did, with
+    /// the number of its document: `None` inside when it could not be read.
+    fn outline_came(&mut self, loads: &mut Loads) -> Option<(usize, Option<Bookmarks>)> {
         let _ = loads;
         None
+    }
+
+    /// The documents that came since the last call for files of the stream
+    /// that the run began without, each by the number of its file. The pager
+    /// asks at each poll of the loads. Files that are all there from the
+    /// start give none.
+    fn files_came(&mut self) -> Vec<(usize, Document)> {
+        Vec::new()
     }
 
     /// Opens the file at `path`, read as `input`, as a document of its

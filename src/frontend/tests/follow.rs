@@ -198,7 +198,7 @@ fn following_from_the_configuration_file_is_quiet_where_there_is_nothing_to_foll
         .quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let texts = ran.texts();
-    assert!(texts[0].contains("long.md 1/2"), "{texts:?}");
+    assert!(texts[0].contains("long.md [1/2]"), "{texts:?}");
     assert!(
         !texts.iter().any(|text| text.contains("nothing to follow")),
         "{texts:?}"

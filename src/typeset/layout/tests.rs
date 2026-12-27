@@ -458,7 +458,7 @@ fn header_widths(name: &str, inputs: &Inputs) -> Vec<usize> {
     use crate::typeset::model::File;
     let shown = [File {
         name: name.into(),
-        document: parse("Text\n"),
+        document: parse("Text\n").into(),
     }];
     let stream = crate::typeset::driver::files(&shown, inputs);
     (stream.lines.iter())
@@ -491,7 +491,7 @@ fn headed(names: &[&str], inputs: &Inputs) -> (Vec<Line>, Map) {
     let shown: Vec<File> = (names.iter())
         .map(|name| File {
             name: (*name).into(),
-            document: parse("Text\n"),
+            document: parse("Text\n").into(),
         })
         .collect();
     let stream = crate::typeset::driver::files(&shown, inputs);
@@ -1564,7 +1564,7 @@ fn a_far_page_is_a_few_stand_in_lines_as_tall_as_its_rows_and_never_taller_than_
     let mut inputs = page_inputs();
     // The window has 20 rows, and page 2 is the near one.
     inputs.near_pages = Some(NearPages {
-        pages: 2..=2,
+        pages: (0, 2)..=(0, 2),
         rows: 20,
     });
     let lines = layout(&document, &inputs);
@@ -1599,7 +1599,7 @@ fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
     let document = three_pages();
     let mut inputs = page_inputs();
     inputs.near_pages = Some(NearPages {
-        pages: 2..=2,
+        pages: (0, 2)..=(0, 2),
         rows: 20,
     });
     let key = ImageKey::Page {

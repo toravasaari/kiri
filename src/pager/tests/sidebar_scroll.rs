@@ -283,7 +283,8 @@ fn ran_files(keys: &[&[u8]]) -> Fake {
                 &(1..=3)
                     .map(|n| format!("# {letter}{n}\n\nline\n\n"))
                     .collect::<String>(),
-            ),
+            )
+            .into(),
         })
         .collect();
     let mut terminal = Fake::new(120, 12, keys);

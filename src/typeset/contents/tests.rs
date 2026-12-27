@@ -1,8 +1,9 @@
 use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
+use crate::typeset::images::bookmarks::{Bookmarks, MOST_ENTRIES};
 use crate::typeset::inputs::Inputs;
-use crate::typeset::model::File;
+use crate::typeset::model::{Block, Document, File, PdfPage};
 use crate::typeset::parse::csv::parse as csv;
 use crate::typeset::parse::{file as text_file, parse};
 use crate::typeset::source_rows::Separator;
@@ -98,7 +99,7 @@ fn a_control_character_in_a_heading_is_the_replacement_character() {
 fn an_empty_heading_has_a_key_unlike_the_entry_of_its_file() {
     let files = [File {
         name: "a.md".to_owned(),
-        document: parse("#\n\n# ![](a.png)\n"),
+        document: parse("#\n\n# ![](a.png)\n").into(),
     }];
     let contents = of_files(&files);
     let keys: Vec<_> = (contents.entries().iter())
@@ -145,7 +146,7 @@ fn csv_and_plain_text_have_no_entries() {
 fn files() -> Vec<File> {
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     vec![
         file("a.md", "# A one\n\n## A two\n"),
@@ -155,9 +156,9 @@ fn files() -> Vec<File> {
 }
 
 fn of_files(files: &[File]) -> Contents {
-    let found = targets(files.iter().map(|f| &f.document));
+    let found = targets(files.iter().map(|f| &*f.document));
     contents(
-        files.iter().map(|f| (Some(f.name.as_str()), &f.document)),
+        files.iter().map(|f| (Some(f.name.as_str()), &*f.document)),
         &found,
     )
 }
@@ -558,7 +559,7 @@ fn a_heading_with_an_id_is_listed_once_with_its_text() {
 fn every_line_of_files_with_html_headings_is_in_the_last_entry_at_or_above() {
     let file = |name: &str, source: &str| File {
         name: name.to_owned(),
-        document: parse(source),
+        document: parse(source).into(),
     };
     let files = [
         file(
@@ -675,6 +676,64 @@ fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
     assert!(longest <= Some(32), "{longest:?}");
 }
 
+/// A file `name` that is a PDF of three pages with the bookmarks `entries`,
+/// each its text and its page.
+fn pdf(name: &str, entries: &[(&str, usize)]) -> File {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 800.0));
+    let mut document = Document::new((1..=3).map(page).collect());
+    let entries = entries
+        .iter()
+        .map(|&(text, page)| given(1, text, Some(page)));
+    document.outline = Some(Bookmarks {
+        entries: entries.collect(),
+        more: false,
+    });
+    File {
+        name: name.to_owned(),
+        document: document.into(),
+    }
+}
+
+#[test]
+fn the_entry_of_a_page_is_one_of_the_pages_own_file() {
+    let files = [
+        pdf("p.pdf", &[("P three", 2)]),
+        pdf("q.pdf", &[("Q two", 1), ("Q one", 0)]),
+    ];
+    let contents = of_files(&files);
+    let text = |file, page| {
+        let at = contents.at_page(file, page);
+        at.map(|at| contents.entries()[at].text.clone())
+    };
+    let seen = [text(1, 0), text(1, 2), text(0, 1), text(0, 2)];
+    let seen = seen.map(Option::unwrap);
+    // Before its first bookmark a file is at its header.
+    assert_eq!(seen, ["Q one", "Q two", "p.pdf", "P three"]);
+}
+
+#[test]
+fn the_bookmarks_of_several_files_are_held_to_the_most_entries_in_all() {
+    let many = vec![("Entry", 0); MOST_ENTRIES - 1];
+    let files = [pdf("p.pdf", &many), pdf("q.pdf", &many)];
+    let contents = of_files(&files);
+    assert_eq!(contents.entries().len(), MOST_ENTRIES);
+    // There is no room for more of any file.
+    assert!(!contents.is_partial());
+}
+
+#[test]
+fn bookmarks_carried_from_the_old_list_are_held_to_the_most_entries_too() {
+    let many = vec![("Entry", 0); MOST_ENTRIES - 1];
+    let half = &many[..MOST_ENTRIES / 2];
+    let old = of_files(&[pdf("p.pdf", &many), pdf("q.pdf", &[])]);
+    let mut unread = pdf("p.pdf", &[]);
+    unread.document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 800.0))]).into();
+    let new = of_files(&[unread, pdf("q.pdf", half)]);
+    let carried = new.carried(&old, 0);
+    assert_eq!(carried.entries().len(), MOST_ENTRIES);
+    assert!(!carried.is_partial());
+}
+
 #[test]
 fn a_heading_runs_of_white_space_are_one_space_and_controls_are_replaced() {
     assert_eq!(one_line("  a\t\tb\x1bc\u{85}d  e \n"), "a b\u{fffd}c d e");
@@ -709,7 +768,7 @@ fn a_grown_outline_keeps_the_keys_of_titles_with_a_direction_control() {
     };
     let first = [given(1, "a\u{202e}b"), given(2, "child")];
     let contents = Contents::listed(first.clone(), true);
-    let grown = contents.grown([given(1, "next")], false);
+    let grown = contents.grown(0, [given(1, "next")], false);
     let keys = |contents: &Contents| {
         let entries = contents.entries();
         entries[..2]
@@ -718,4 +777,30 @@ fn a_grown_outline_keeps_the_keys_of_titles_with_a_direction_control() {
             .collect::<Vec<_>>()
     };
     assert_eq!(keys(&grown), keys(&contents));
+}
+
+#[test]
+fn bookmarks_put_in_the_middle_show_no_direction_control_and_keep_their_keys() {
+    let files = [
+        pdf("p\u{202e}.pdf", &[("a\u{202e}b", 0), ("a\u{2066}b", 1)]),
+        pdf("q.pdf", &[("Q\u{e0041}", 0)]),
+    ];
+    let contents = of_files(&files);
+    let grown = contents.grown(0, [given(1, "c\u{202e}", Some(2))], false);
+    let texts: Vec<&str> = (grown.entries().iter().map(|entry| &*entry.text)).collect();
+    let q = ["q.pdf", "Q\u{fffd}"];
+    let p = ["p\u{fffd}.pdf", "a\u{fffd}b", "a\u{fffd}b", "c\u{fffd}"];
+    assert_eq!(texts, [&p[..], &q[..]].concat());
+    let keys = |contents: &Contents, file| -> Vec<_> {
+        let given = contents.given_of(file);
+        given.map(|entry| entry.key.clone()).collect()
+    };
+    assert_eq!(keys(&grown, 0)[..2], keys(&contents, 0));
+    assert_ne!(keys(&grown, 0)[0], keys(&grown, 0)[1]);
+    // So they do when a list made anew takes them over.
+    let mut unread = pdf("p\u{202e}.pdf", &[]);
+    unread.document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 800.0))]).into();
+    let [_, q] = files;
+    let carried = of_files(&[unread, q]).carried(&grown, 0);
+    assert_eq!(carried.entries(), grown.entries());
 }

@@ -879,7 +879,7 @@ mod rule {
 fn header(name: &str, inputs: &Inputs) -> (Vec<Line>, Line) {
     let files = [File {
         name: name.to_owned(),
-        document: parse("Text\n"),
+        document: parse("Text\n").into(),
     }];
     let stream = crate::typeset::driver::files(&files, inputs);
     let header = &stream.blocks.headers()[&0];

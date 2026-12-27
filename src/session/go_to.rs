@@ -1,19 +1,20 @@
 //! Going to a number typed after a colon: page 12 of a PDF, or line 12 of a
 //! file.
 //!
-//! `:12` and Enter goes there. The file of a line is the one the status line
-//! names.
+//! `:12` and Enter goes there. The file of a page or a line is the one the
+//! status line names: a PDF has its pages, any other file its lines. A PDF
+//! that is still opening has neither, which the status line shows.
 
 use std::ops::Range;
 use std::time::Instant;
 
 use crate::session::areas::Role;
-use crate::session::edition::documents;
+use crate::session::edition::{document_of, documents};
 use crate::session::frame::Layout;
+use crate::session::pages::PageAt;
 use crate::session::reveal::{Seen, Show, bring};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
-use crate::typeset::driver::Content;
 use crate::typeset::locate::Hidden;
 use crate::typeset::position::Pos;
 use crate::typeset::source_lines::{self, LineAt};
@@ -62,21 +63,25 @@ impl State {
     /// Answers `:12` and Enter: the top of page 12 of a PDF, and line 12 of
     /// any other file. A number past the end, or of a line that no line of the
     /// screen's layout shows, leaves the view where it is, and the status line
-    /// says so.
+    /// says so. A PDF that has not opened yet has no pages to go to.
     pub(crate) fn go_to_number(
         &mut self,
         number: usize,
         layout: &mut Layout,
         now: Instant,
     ) -> Vec<Effect> {
-        // Pages are shown of a drawn PDF only.
-        let pdf = match layout.shown.content {
-            Content::Document(document) if layout.shown.pages.is_some() => Some(document),
-            _ => None,
-        };
-        let Some(document) = pdf else {
-            self.go_to_line(number, layout, now);
+        let file = self
+            .document()
+            .file_or_first(&layout.status.files, layout.view.top());
+        let document = document_of(layout.shown.content, file);
+        if document.is_some_and(|document| document.opening) {
+            self.told = Some(Told::fading("the PDF is still opening".to_owned(), now));
             return Vec::new();
+        }
+        // Only pages that are drawn are numbered.
+        let pdf = document.filter(|document| layout.shown.pages.is_some() && document.is_pages());
+        let Some(document) = pdf else {
+            return self.go_to_line(number, layout, now);
         };
         let last = document.blocks.len();
         if number > last {
@@ -86,25 +91,30 @@ impl State {
             ));
             return Vec::new();
         }
-        self.leave_bar_for_jump(layout);
-        self.jump_to_page(number - 1, layout)
+        let restore = self.leave_bar_for_jump(layout);
+        let at = PageAt {
+            file,
+            page: number - 1,
+        };
+        let jump = self.jump_to_page(at, layout);
+        self.jumped(jump, restore)
     }
 
     /// From the contents bar, as Enter there: the focus goes to the
     /// document, and the jump starts from the place the focus came with.
-    fn leave_bar_for_jump(&mut self, layout: &mut Layout) {
-        if self.key_area == Role::Contents {
-            self.leave_contents(layout);
+    fn leave_bar_for_jump(&mut self, layout: &mut Layout) -> Vec<Effect> {
+        match self.key_area {
+            Role::Contents => self.leave_contents(layout),
+            _ => Vec::new(),
         }
     }
 
     /// Goes to line `number` of the file that the status line names. The place
     /// the reader left goes to the history, as a link's does.
-    fn go_to_line(&mut self, number: usize, layout: &mut Layout, now: Instant) {
+    fn go_to_line(&mut self, number: usize, layout: &mut Layout, now: Instant) -> Vec<Effect> {
         let file = self
             .document()
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+            .file_or_first(&layout.status.files, layout.view.top());
         let found = source_lines::find(documents(layout.shown.content)[file], file, number);
         let not_shown = format!("line {number} is not shown");
         let wrong = match found {
@@ -114,18 +124,17 @@ impl State {
         };
         if let Some(wrong) = wrong {
             self.told = Some(Told::fading(wrong, now));
-            return;
+            return Vec::new();
         }
         let target = target(found, layout.seen());
         if target == Target::Hidden {
             self.told = Some(Told::fading(not_shown, now));
-            return;
+            return Vec::new();
         }
-        self.leave_bar_for_jump(layout);
+        let restore = self.leave_bar_for_jump(layout);
         let from = self
             .document()
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
+            .file_or_first(&layout.status.files, layout.view.top());
         let back = self.here(from, layout);
         let went = match target {
             Target::Range(range) => self.move_to_range(file, &range, layout).is_ok(),
@@ -139,13 +148,14 @@ impl State {
         };
         if !went {
             self.told = Some(Told::fading(not_shown, now));
-            return;
+            return self.jumped(Vec::new(), restore);
         }
         // A jump ends the reader's own scroll of the bar.
         self.document_mut().bar.clear_free_scroll();
         if let Some(back) = back {
             self.history.push(back);
         }
+        self.jumped(Vec::new(), restore)
     }
 }
 
@@ -156,7 +166,7 @@ mod tests {
     use super::*;
     use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
-    use crate::typeset::driver::content;
+    use crate::typeset::driver::{Content, content};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
     use crate::typeset::model::{Block, Document};

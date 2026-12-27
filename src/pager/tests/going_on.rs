@@ -232,7 +232,7 @@ fn a_page_turn_waits_for_a_page_that_is_not_laid_out() {
     let document = pages(500);
     // Every page laid as its rows, and the pages past the second as stand-ins.
     let near = NearPages {
-        pages: 1..=2,
+        pages: (0, 1)..=(0, 2),
         rows: 23,
     };
     for near_pages in [None, Some(near)] {
@@ -269,7 +269,13 @@ fn a_view_that_waits_for_a_place_gets_the_layout_as_far_as_the_place() {
         lines: 0,
     };
     shown.restore(&anchor, laid.map(), false);
-    assert_eq!(shown.need(), Some(&Need::Place(place.clone())));
+    assert_eq!(
+        shown.need(),
+        Some(&Need::Place {
+            pos: place.clone(),
+            lines: 0
+        })
+    );
     let content = Content::Document(&document);
     went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
     let line = laid.map().line_of(&place).expect("the place is laid out");

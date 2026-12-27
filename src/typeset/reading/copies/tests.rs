@@ -82,7 +82,7 @@ fn printing_files_one_by_one_keeps_the_pictures_of_each_as_spares() {
         );
         let file = crate::typeset::model::File {
             name: format!("{number}.md"),
-            document: parse("![a](a.png)\n"),
+            document: parse("![a](a.png)\n").into(),
         };
         driver::file(&file, number, &inputs);
         assert_eq!(

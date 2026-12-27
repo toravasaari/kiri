@@ -21,6 +21,7 @@ pub mod fonts;
 pub mod grid;
 pub mod hidden;
 pub mod images;
+pub(crate) mod in_place;
 pub mod input;
 pub mod inputs;
 pub mod laid;

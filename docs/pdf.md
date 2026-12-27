@@ -23,7 +23,8 @@ the drawing busy for over a minute, and another can ask for 13 GB of memory.
 
 ## Reading a PDF
 
-A PDF is shown on its own, in a terminal that draws pictures. In the pager:
+A PDF needs a terminal that draws pictures. These are the keys of a PDF given
+alone; [among other files](#a-pdf-among-other-files) some differ.
 
 | Key | What it does |
 |---|---|
@@ -69,6 +70,54 @@ opens in the pager with `--paging always`, as
 [Paging](config.md#paging) tells. kiri holds all of it in memory, up to 1 GB,
 and cannot read it again with `r`.
 
+## A PDF among other files
+
+```sh
+kiri notes.md report.pdf
+```
+
+PDFs can be given with other files, and each has its pages under its header.
+
+**Opening.** The PDFs are opened side by side. The pager waits for them 100 ms
+at most, all together. A PDF that has not opened by then has `opening the PDF…`
+at its place, and its pages, or why there are none, take that place when they
+come. What is at the top of the view stays there. With `--paging auto`, a PDF
+still opening counts as longer than the window. Printed, each PDF is opened
+when its turn comes.
+
+**In the pager:**
+
+- The status line has the file's number in brackets, `report.pdf [2/3]`. While
+  the page that shows most is of the file named there, its number, such as
+  `7/10`, is in place of the percent.
+- `:12` goes to page 12 when the status line names a PDF, and to line 12 of
+  any other file. On a PDF that has not opened it shows
+  `the PDF is still opening`.
+- Space, `b`, `PgDn` and `PgUp` scroll a window, and `v` does nothing. `z`,
+  `Z` and `V` zoom, in reading mode the text too.
+- Links and `A` work as in a PDF alone. A link to a page goes to a page of the
+  same PDF.
+- The contents bar lists each PDF's bookmarks under its file. They are read
+  only while the bar is shown, first those of the file at the top of the view.
+- Nothing is read again, so `r` and `--follow` do nothing. A page drawn after
+  its file has changed can show `the file changed`, and stays so until kiri
+  is run again.
+
+**Workers and memory.** Each PDF has its own
+[worker](#why-the-pages-are-drawn-in-a-process-of-their-own), and at most four
+live at once. When another PDF needs one, the worker that has been idle the
+longest ends, and a new one is started when its PDF needs it again. So with
+more than four PDFs, a file rebuilt while you read may show `the file changed`
+for good. The memory limit is for each worker: four hostile PDFs may take four
+times [`max_worker_heap`](config.md#worker-heap), 8 GB by default.
+
+**What fails.** A PDF that cannot be opened has the reason at its place, and the
+other files are shown. The reason also goes to standard error, and kiri ends
+with a failure. If you quit before such a PDF has finished opening, kiri has not
+seen it fail and ends with success. When printing, a warning about a [missing
+font](#fonts-a-pdf-does-not-carry) names its file; the pager's warning line does
+not.
+
 ## When something is not shown
 
 When a page fails, kiri shows the reason in its place, and the other pages are
@@ -76,7 +125,7 @@ usually still shown. Here page 11 of the example PDF is broken on purpose:
 
 ![Between pages 10 and 12 of the example PDF, a red line shows why page 11 could not be drawn](assets/pdf-failed-page.png)
 
-When kiri cannot show the PDF at all, it prints the reason on the command line
+When kiri cannot show a PDF at all, it prints the reason on the command line
 and ends with a failure. The worker in the messages is [the process that draws
 the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 
@@ -84,7 +133,8 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 |---|---|---|
 | `the terminal cannot show images` | The terminal draws no pictures, or the output is not a terminal, as in `kiri a.pdf \| less` | A terminal with colours, where kiri can use [block characters](block-images.md); no pipe after kiri |
 | `PDF pages are pictures, and images are off` | Images are turned off | [`images`](config.md#images) |
-| `a PDF is shown on its own, not among other files` | Several files were given; the others are shown | `kiri` with the PDF alone |
+| `opening the PDF…` | Among several files, at the place of a PDF that has not opened yet | Waiting |
+| `the PDF is still opening` | `:12` on such a PDF | Waiting |
 | `this kiri was built without PDF` | It is the minimal build | The default build |
 | `the PDF is encrypted` | It needs a password, which kiri cannot ask for yet | |
 | `the PDF is damaged`, `the PDF has no pages` | There is nothing to draw | |
@@ -95,6 +145,7 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 | `too slow (CPU limit)`, `too slow` | The page took more than its time | |
 | `too big (memory limit)` | The page needs more memory than kiri gives it | [`max_worker_heap`](config.md#worker-heap) |
 | `the file changed, reload` | The file changed after kiri opened it | `r` |
+| `the file changed` | The same among several files, which are not read again | Running kiri again |
 | `could not be drawn: …` | Something else, with the reason after the colon | |
 | `worker broke the protocol: …` | The worker answered something the pager did not ask for | |
 | `not tried: its worker ended too many times` | Too many pages before this one [ended their worker](#when-a-worker-ends) | `r` in the pager tries again |
@@ -158,7 +209,8 @@ limits of time and memory. When a page goes over a limit, the worker ends and
 the pager stays: it shows the reason in the page's place and starts a new
 worker for the next page.
 
-There is one worker for a document, not one for each page. With a new process
+There is one worker for a document, not one for each page
+([several PDFs](#a-pdf-among-other-files) share a limit of four live workers). With a new process
 for every page, going through a file took about twice as long. A worker is still
 replaced now and then, once the pixels it has drawn add up to half its memory
 limit, in case hayro leaves something behind in memory. With the default limit
@@ -318,10 +370,12 @@ OUTLINE 53 2 more
 ```
 
 Here `more` says that the outline goes on, and `whole` in its place that it does
-not. The first slice, of 200 ms, comes before the first view, which waits for
-it 300 ms at most. The rest is read while the contents bar is shown, 500 ms at
-a time, and `…` ends the list until all of it is there. kiri lists 10,000
-bookmarks at most, 32 levels deep (deeper ones are left out), and cuts a title
+not. For a PDF alone, the first slice, of 200 ms, comes before the first view,
+which waits for it 300 ms at most; among several files, nothing is read before
+the contents bar is shown. The rest is read while the contents bar is shown, 500
+ms at a time, and `…` ends the list until all of it is there. kiri lists 10,000
+bookmarks at most, among several files in the whole list, 32 levels deep (deeper
+ones are left out), and cuts a title
 at 300 characters. A worker that takes over 3 seconds for a slice is ended, and
 the list then stays as far as it came.
 

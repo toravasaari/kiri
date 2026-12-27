@@ -25,6 +25,7 @@ use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
 use crate::load::worker::failure::Failure;
 use crate::load::worker::handle::Handle;
+use crate::load::worker::protocol::FILE_CHANGED;
 use crate::session::look::Look;
 
 /// A load that has come.
@@ -297,7 +298,7 @@ impl Threads {
         let What::Page(page) = job.compute else {
             unreachable!("only a page goes to a worker");
         };
-        let Some(worker) = job.context.worker.as_ref() else {
+        let Some(worker) = job.context.workers.get(job.key.document()) else {
             let error = ImageError::Page("no worker draws this page".to_owned());
             let _ = done.send(Done {
                 id,
@@ -314,6 +315,7 @@ impl Threads {
             self.handles.push(weak);
         }
         worker.follow(self.queue.order.get());
+        let among_files = job.context.workers.are_among_files();
         let (sender, key, flag) = (done.clone(), job.key.clone(), Arc::clone(&stop));
         worker.page(job.key, page, stop, move |page| {
             // What was stopped is dropped, as the queue drops it.
@@ -328,6 +330,10 @@ impl Threads {
                 Err(Failure::Stopped) => return,
                 Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
                     Err(ImageError::PageLimit(why.to_string()))
+                }
+                // Among files nothing is read again, so no reload is offered.
+                Err(Failure::Changed) if among_files => {
+                    Err(ImageError::Page(FILE_CHANGED.to_owned()))
                 }
                 Err(why) => Err(ImageError::Page(why.to_string())),
             };
@@ -483,7 +489,8 @@ mod tests {
         let rules = Rules::of(Limits { cpu: 1, heap: 1 });
         let source = Source::Path("a.pdf".into());
         let order = threads.queue.order.clone();
-        let handle = Handle::start_with(source, script("exit 0"), rules, order).unwrap();
+        let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
+        let handle = Handle::start_with(source, script("exit 0"), rules, seat, order).unwrap();
         threads.prefer(HashMap::from([(ImageKey::from("p1"), 0)]));
         assert!(Arc::ptr_eq(
             &handle.order().get(),
@@ -519,8 +526,10 @@ mod tests {
             heap: 1 << 30,
         });
         let source = Source::Path("a.pdf".into());
+        let seat = crate::load::worker::pool::WorkerPool::default().seat(0);
         let handle =
-            Handle::start_with(source, script(&script_text), rules, Order::default()).unwrap();
+            Handle::start_with(source, script(&script_text), rules, seat, Order::default())
+                .unwrap();
         Share::new(handle)
     }
 

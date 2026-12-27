@@ -116,11 +116,15 @@ pub(crate) fn inner_turn(
 ) -> Again {
     let before = laid.len();
     let was_whole = laid.is_whole();
+    let waited = view.waits_for_place();
     let changed = extend::went_on(laid, idle, (content, inputs), view, now);
     // The state has the lines that came and those that changed; a turn that
     // did neither has nothing for it.
     if laid.len() != before || !changed.is_empty() {
         state.extended((laid.map(), laid.lines()));
+    }
+    if waited && !view.waits_for_place() {
+        state.landed(view);
     }
     // The animations among the lines that came, and those of a page laid out
     // again, are known as those laid before are: `animate::plan` scans the
@@ -259,10 +263,9 @@ pub(crate) fn viewed(
         pages::last_stop(content, inputs, laid.map(), rows),
     );
     let shown = state.view_for(place, sized, (tintable(inputs), now), held);
-    if state
-        .document_mut()
-        .refresh_bands(laid.map(), shown.uncovered())
-    {
+    let document = state.document_mut();
+    let moved = std::mem::take(&mut document.bands_moved);
+    if document.refresh_bands(laid.map(), shown.uncovered()) || moved {
         bands_applied(state, laid);
     }
     shown

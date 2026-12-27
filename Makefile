@@ -112,6 +112,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::restored_props::a_restored_place_lands_where_it_does_in_the_whole_layout \
+	load::worker::handle::tests::pool::props::every_request_of_ten_documents_is_told_with_four_workers_alive_at_most \
+	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \
 	typeset::reading::paint::tests::bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range \
 	load::worker::handle::tests::a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worker \
 	typeset::layout::marking::tests::a_long_document_with_marks_has_the_rows_it_was_counted_to_have \
@@ -164,7 +167,6 @@ SLOW_TESTS = \
 	typeset::reading::pen::tests::a_long_code_block_has_the_colours_of_one_highlighter_fed_all_of_its_lines \
 	typeset::reading::pen::tests::a_long_text_has_its_rows_its_band_and_the_places_of_its_lines \
 	typeset::reading::pen::tests::the_gap_where_two_stretches_of_code_meet_is_less_than_a_row \
-	frontend::tests::first_layout::a_list_of_image_files_keeps_its_whole_first_layout \
 	frontend::tests::first_layout::an_image_far_down_a_document_is_shown_when_the_view_comes_to_it \
 	guard_global_state::no_code_keeps_global_mutable_state \
 	guard_laid::nothing_outside_the_typesetting_engine_names_stream_or_makes_a_map \
@@ -189,7 +191,6 @@ SLOW_TESTS = \
 	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines \
 	typeset::measured::grown::a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh \
 	typeset::near::tests::a_page_laid_again_is_one_call_to_the_layout_of_pages \
-	typeset::near::tests::a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back \
 	typeset::near::tests::a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it \
 	typeset::near::tests::a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid \
 	typeset::parse::html::tests::table::centring_divs_one_in_another_cut_by_blank_lines_are_read_in_linear_time \
@@ -220,7 +221,6 @@ SLOW_TESTS = \
 	typeset::measured::tables::a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one \
 	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
 	typeset::wrap::tests::wrapping_text_at_a_fraction_never_overflows \
-	cli_pager::ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager \
 	examples::a_code_block_longer_than_a_stretch_is_laid_out_in_steps_as_it_is_whole \
 	pager::tests::growing::a_followed_file_that_changed_before_its_end_is_laid_out_afresh \
 	pager::tests::stretches::a_key_that_comes_in_two_pieces_is_one_key_while_the_layout_works \

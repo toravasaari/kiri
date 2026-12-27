@@ -14,7 +14,7 @@ use crate::session::bands::Bands;
 use crate::session::document::DocumentState;
 use crate::session::edition::Edition;
 use crate::session::frame::Layout;
-use crate::session::view::View;
+use crate::session::view::{Need, View};
 use crate::typeset::locate::{Hidden, Map, Part};
 use crate::typeset::position::Pos;
 use crate::typeset::style::Line;
@@ -78,6 +78,37 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
     }
 }
 
+/// Ends the wait of a jump for what `need` names, in the lines `at` tells of.
+///
+/// The rule this holds: a jump that waits for a place ends where it would on
+/// a whole layout, whether or not the next layout is whole. So a layout that
+/// shows what was waited for, one that went on or a new one, brings the view
+/// there by this function. A line that a motion waited for is of the layout
+/// it was asked in, and nothing is done for it.
+pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
+    if matches!(need, Need::End | Need::KeptEnd) {
+        view.go_to(usize::MAX);
+        view.settled();
+        return;
+    }
+    let Some((pos, lines)) = need.place() else {
+        return;
+    };
+    let Some(line) = at.map.line_of(pos) else {
+        return;
+    };
+    let line = line.saturating_add_signed(lines);
+    let shown = match need {
+        Need::Reveal(range, show) => at.shown(range).ok().map(|(_, lines)| (*show, lines)),
+        _ => None,
+    };
+    match shown {
+        Some((show, lines)) => bring(view, show, lines, at.lines.len()),
+        None => view.go_to(line),
+    }
+    view.settled();
+}
+
 /// Brings `range` into `view` as `show` says, and scrolls the band that
 /// shows it, when it is in one, to it. Whether a band was scrolled or
 /// selected, or why `range` is not shown, and then the view stays.
@@ -106,6 +137,12 @@ pub(crate) fn reveal(
         return Ok(false);
     }
     bring(view, show, lines.clone(), at.lines.len());
+    // With less than a window of lines laid after it, the view may have
+    // stopped short of where it goes on a whole layout: it waits for the
+    // place, as for a range that is not laid.
+    if lines.start + view.rows() > at.lines.len() {
+        view.wait_for(range.clone(), show);
+    }
     // A range in a band scrolls the band to it, and selects it.
     let band = parts.iter().find_map(|part| part.band.as_ref());
     // A page that is let go knows no band's pixels: the band is scrolled to

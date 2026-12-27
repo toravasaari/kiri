@@ -4,10 +4,19 @@
 
 use super::pdf::THREE_PAGES;
 use super::{last_frame, paged};
+use crate::frontend::pdf::missing_fonts;
 use crate::frontend::sim::{Sim, by_page, drawing};
+use crate::load::jobs::Job;
+use crate::load::worker::handle::Rules;
+use crate::load::worker::limits::Limits;
+use crate::load::worker::protocol::Source;
+use crate::load::worker::share::Share;
+use crate::load::worker::workers::PdfWorkers;
 use crate::session::settings::InitialLoad;
 use crate::testing::Scratch;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::fonts::Region;
 
 /// Three pages small enough that all are drawn at once.
 const SIZES: [(f32, f32); 3] = [(600.0, 60.0); 3];
@@ -97,4 +106,24 @@ fn a_reread_to_a_file_that_lacks_no_font_takes_the_warning_away() {
     let screen = last_screen(sim);
     assert!(screen.contains("reloaded"), "{screen}");
     assert!(!screen.contains('\u{26a0}'), "{screen}");
+}
+
+#[test]
+fn among_several_files_the_warning_names_the_pdf() {
+    let rules = Rules::of(Limits {
+        cpu: 1,
+        heap: 1 << 30,
+    });
+    let script = drawing(&SIZES, r"printf 'NOTE 0 Japan1\n'");
+    let worker = Share::fake(Source::Path("b.pdf".into()), &script, rules).expect("a handle");
+    let job = Job::page(1, 8, Some(worker.clone()));
+    assert!(job.drawn_by_its_worker().is_ok());
+    let workers = PdfWorkers::one(2, worker);
+    let name_of = |number| (number == 2).then(|| "b.pdf".to_owned());
+    let warning = Diagnostic::missing_font(Region::Japan);
+    assert_eq!(
+        missing_fonts(&workers, name_of),
+        [warning.clone().in_file("b.pdf")]
+    );
+    assert_eq!(missing_fonts(&workers, |_| None), [warning]);
 }
