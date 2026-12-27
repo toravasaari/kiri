@@ -24,6 +24,10 @@ kiri stays at 0.x until its command line settles.
 - The default code block themes are One Half Dark and One Half Light, instead of
   Base16 Ocean and InspiredGitHub.
 
+### Fixed
+
+- Links and inline code inside marked text are readable without colours.
+
 ### Security
 
 - Characters that hide or reorder text, such as those of the Trojan Source

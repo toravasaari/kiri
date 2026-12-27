@@ -274,7 +274,9 @@ x<sup>2</sup><sub>i</sub>, keeps each at its own height, and struck, as in
 
 Some text is <mark>marked as found</mark>, as a highlighter would, even
 **<mark>in bold</mark>**: black on yellow by default, greys on the paper
-themes, reverse video without colours.
+themes, reverse video without colours. A link or inline code inside a mark
+is readable too: <mark>a [link](https://example.com/mark) and `code`</mark> is
+one box, and every word in it shows, with colours and without them.
 
 ```sh
 kiri --light examples/S01-text.md

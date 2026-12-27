@@ -83,6 +83,7 @@ const LOOK: Look = Look {
     marked: Marked {
         foreground: Some([0; 3]),
         background: Some([0xff, 0xff, 0]),
+        reversed: false,
     },
     hidden: MarkedLook {
         marking: None,
