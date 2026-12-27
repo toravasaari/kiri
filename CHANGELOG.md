@@ -18,6 +18,7 @@ kiri stays at 0.x until its command line settles.
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
+- With several files, the number of a file is shown in brackets, as in `[2/3]`.
 
 ### Fixed
 
