@@ -1161,6 +1161,11 @@ highlight and no line. Output without styling (a pipe, `--mode plain`) is
 written as it is, whatever this is set to. On a terminal `-P` is styled, so its
 marks show.
 
+The name in a file's header is marked like running text. The status line, the
+contents bar and messages on standard error are kiri's own, so they show a
+direction control or a tag character as `�` whatever this is set to, such as a
+file named `a<U+202E>b.md`.
+
 ## Bidi
 
 Direction controls, such as U+202E, turn the text after them, up to the end of
