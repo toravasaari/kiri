@@ -5,9 +5,9 @@
 //! The rule: a jump that landed stays landed through relayouts until the
 //! reader moves.
 //!
-//! A property tries `:n`, `:p`, `G`, a search and a link, each followed by
-//! zooms, windows of other sizes, pages that come and keys that do nothing, in
-//! the read of the jump, right after it or once it has landed, in streams of
+//! A property tries `:n`, `:p`, `:12`, `G`, a search and a link, each followed
+//! by zooms, windows of other sizes, pages that come and keys that do nothing,
+//! in the read of the jump, right after it or once it has landed, in streams of
 //! Markdown and PDFs, in cell mode and in reading mode. The target of the jump
 //! is taken from the lines of the stream as the run left the window and the
 //! zoom, all laid out.
@@ -30,6 +30,7 @@ use crate::load::testing::Arrival;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
 use crate::testing::props_config;
+use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
@@ -49,6 +50,9 @@ enum Jump {
     NextFile(usize),
     /// `:p`, from the start of this file.
     PreviousFile(usize),
+    /// `:n` this many times and a page number, in a read, from the start: the
+    /// file come to is a PDF with that page.
+    Page(usize, usize),
     /// `G`.
     End,
     /// A search for a word of the last file.
@@ -133,6 +137,16 @@ impl Case {
         });
         let mut files = vec![parsed("a", first)];
         files.extend(middle);
+        if let Jump::Page(times, page) = self.jump {
+            while files.len() <= times {
+                files.push(words("e", 1));
+            }
+            let document = &files[times].document;
+            let pages = matches!(document.blocks.first(), Some(Block::PdfPage(_)));
+            if !pages || document.blocks.len() < page {
+                files[times] = pdf("p", &vec![PORTRAIT; page]);
+            }
+        }
         files.push(parsed("z", last));
         files
     }
@@ -194,6 +208,11 @@ fn script(case: &Case, count: usize, landed: Option<usize>) -> Script {
     let jump = match case.jump {
         Jump::NextFile(times) => b":n".repeat(times.min(count - 1)),
         Jump::PreviousFile(_) => b":p".to_vec(),
+        Jump::Page(times, page) => {
+            let mut keys = b":n".repeat(times);
+            keys.extend(format!(":{page}\r").into_bytes());
+            keys
+        }
         Jump::End => b"G".to_vec(),
         Jump::Search => b"/deepword\r".to_vec(),
         Jump::Link => b"\t\r".to_vec(),
@@ -312,6 +331,7 @@ fn differs(case: &Case) -> Option<String> {
             let file = from.min(last) - 1;
             (line(Pos::block(file, &[])), Some(file))
         }
+        Jump::Page(file, page) => (line(Pos::block(file, &[page - 1])), Some(file)),
         Jump::End => (usize::MAX, None),
         // The rows that show the word, which is where the link goes too.
         Jump::Search | Jump::Link => {
@@ -355,6 +375,7 @@ fn jump() -> impl Strategy<Value = Jump> {
     prop_oneof![
         3 => (1usize..=4).prop_map(Jump::NextFile),
         1 => (1usize..=4).prop_map(Jump::PreviousFile),
+        3 => (1usize..=3, 1usize..=3).prop_map(|(times, page)| Jump::Page(times, page)),
         2 => Just(Jump::End),
         2 => Just(Jump::Search),
         2 => Just(Jump::Link),
@@ -421,6 +442,12 @@ fn next_file_and_a_zoom_end_at_it_in_a_stream_of_markdown() {
         middle: vec![Shape::Text(60), Shape::Text(60)],
         ..stream_of_four(Jump::NextFile(3), vec![(Change::Larger, true)])
     };
+    assert_eq!(differs(&case), None);
+}
+
+#[test]
+fn a_page_of_the_third_file_typed_in_the_read_of_next_file_ends_there() {
+    let case = stream_of_four(Jump::Page(2, 2), Vec::new());
     assert_eq!(differs(&case), None);
 }
 
