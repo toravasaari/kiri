@@ -106,7 +106,14 @@ fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
 #[test]
 fn a_page_of_a_pdf_that_has_not_opened_is_not_gone_to() {
     let dir = Scratch::new("pdf-late");
-    let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
+    // Text above and below the PDF, so that the view has where to move.
+    let sim = paged(on_kitty(20), InitialLoad::Wait)
+        .file("a.md", &paragraphs(60))
+        .file_of("late.pdf", THREE_PAGES)
+        .file("c.md", &paragraphs(60))
+        .worker(&never_answers(&dir))
+        .pages_from_the_worker();
+    let ran = ends_its_worker(sim, &dir)
         .opens_at(1, None)
         .keys(100, ":n")
         .keys(200, ":12\r")
@@ -115,7 +122,15 @@ fn a_page_of_a_pdf_that_has_not_opened_is_not_gone_to() {
     fine(&ran);
     let screens = screens(&ran);
     let told = "the PDF is still opening";
-    assert!(screens.iter().any(|s| s.contains(told)), "{screens:#?}");
+    let at = screens.iter().position(|s| s.contains(told));
+    let at = at.unwrap_or_else(|| panic!("{screens:#?}"));
+    // All but the status line, which the frame before has the prompt on.
+    let view = |screen: &str| {
+        let (view, _) = screen.trim_end().rsplit_once('\n').expect("two lines");
+        view.to_owned()
+    };
+    assert!(view(&screens[at]).contains(NOTE), "{screens:#?}");
+    assert_eq!(view(&screens[at]), view(&screens[at - 1]), "{screens:#?}");
 }
 
 #[test]
