@@ -55,8 +55,13 @@ fn files_that_come_under_an_opened_view_wait_for_the_way_back() {
     assert!(screen(&mut harness).contains(PAGE));
 }
 
-/// Files of which some come at each poll of the loads.
-struct Late(VecDeque<Vec<(usize, Document)>>);
+/// Files of which some come at each poll of the loads, and when each poll was,
+/// for `stream_measure.rs`.
+#[derive(Default)]
+pub(super) struct Late(
+    pub(super) VecDeque<Vec<(usize, Document)>>,
+    pub(super) std::rc::Rc<std::cell::RefCell<Vec<std::time::Instant>>>,
+);
 
 impl SourceFiles for Late {
     fn look(&mut self, _: &Path) -> Result<Look, String> {
@@ -75,6 +80,7 @@ impl SourceFiles for Late {
     }
 
     fn files_came(&mut self) -> Vec<(usize, Document)> {
+        self.1.borrow_mut().push(std::time::Instant::now());
         self.0.pop_front().unwrap_or_default()
     }
 }
@@ -82,7 +88,8 @@ impl SourceFiles for Late {
 #[test]
 fn the_loop_takes_in_the_files_that_come_and_shows_no_reload() {
     let files = named(vec![note(), note(), note()]);
-    let mut late = Late([vec![(0, pages(1))], vec![(1, pages(1)), (2, pages(1))]].into());
+    let came = [vec![(0, pages(1))], vec![(1, pages(1)), (2, pages(1))]];
+    let mut late = Late(came.into(), Default::default());
     let mut terminal = Fake::new(60, 60, &[&b""[..]; 12]);
     let mut inputs = Inputs::new(Capabilities::kitty_with_cells(60));
     let options = Options {
