@@ -3,7 +3,7 @@
 
 use crate::typeset::block::Header;
 use crate::typeset::layout::Layout;
-use crate::typeset::style::{Line, Spaces, Span, Style, push};
+use crate::typeset::style::{self, Line, Spaces, Span, Style, push};
 use crate::typeset::wrap::{self, wrap};
 
 impl Layout<'_> {
@@ -111,7 +111,7 @@ impl Layout<'_> {
         // The marks cross from the directory to the name as they turn, so
         // they are made of the whole and then cut apart at the last `/`,
         // which no mark takes the place of.
-        let at = joined(&spans).rfind('/').map_or(0, |at| at + 1);
+        let at = style::text(&spans).rfind('/').map_or(0, |at| at + 1);
         split_at(spans, at)
     }
 
@@ -159,11 +159,6 @@ impl Layout<'_> {
     }
 }
 
-/// The text of `spans` put together.
-fn joined(spans: &[Span]) -> String {
-    spans.iter().map(|span| span.text.as_str()).collect()
-}
-
 /// `spans` cut apart before the byte `at` of their text.
 fn split_at(spans: Vec<Span>, at: usize) -> (Vec<Span>, Vec<Span>) {
     let (mut before, mut after) = (Vec::new(), Vec::new());
@@ -186,7 +181,7 @@ fn split_at(spans: Vec<Span>, at: usize) -> (Vec<Span>, Vec<Span>) {
 /// The end of `spans` in at most `cells` cells, after `…` in the style `dots`
 /// when their start is left out, as [`wrap::tail`] has it for a text.
 fn tail_spans(spans: Vec<Span>, cells: usize, dots: &Style) -> Vec<Span> {
-    let text = joined(&spans);
+    let text = style::text(&spans);
     let kept = wrap::tail(&text, cells);
     if kept == text {
         return spans;
