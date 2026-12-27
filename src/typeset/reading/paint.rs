@@ -114,13 +114,28 @@ impl<'a> Canvas<'a> {
         } else {
             paragraph.bytes_on_canvas(y, height)
         };
+        self.draw_marked(paragraph, x, y, chip, marks, &shown);
+    }
+
+    /// `text_marked`, with the bytes that have a line on the canvas given as
+    /// `shown`; the ranges outside them get no boxes. A test gives every byte,
+    /// to draw without the skip.
+    fn draw_marked(
+        &mut self,
+        paragraph: &Paragraph,
+        x: f32,
+        y: f32,
+        chip: Option<Brush>,
+        marks: &[TextMark],
+        shown: &[Range<usize>],
+    ) {
         if let Some(chip) = chip {
             let size = paragraph.look.size;
             let lines = paragraph.lines();
             for range in paragraph
                 .code()
                 .iter()
-                .filter(|range| touches(&shown, range))
+                .filter(|range| touches(shown, range))
             {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
@@ -142,7 +157,7 @@ impl<'a> Canvas<'a> {
             let lines = paragraph.lines();
             for (range, background) in backgrounds
                 .iter()
-                .filter(|(range, _)| touches(&shown, range))
+                .filter(|(range, _)| touches(shown, range))
             {
                 for part in paragraph.boxes(range.clone()) {
                     let baseline = y + lines[part.line].baseline;
@@ -157,7 +172,7 @@ impl<'a> Canvas<'a> {
             }
         }
         self.glyphs_over(paragraph, x, y, None);
-        self.marks(paragraph, x, y, marks, &shown);
+        self.marks(paragraph, x, y, marks, shown);
     }
 
     /// Lays `marks` over the text drawn at (`x`, `y`): a box of its

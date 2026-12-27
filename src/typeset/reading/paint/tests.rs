@@ -911,9 +911,27 @@ fn rectangles_fill_their_pixels() {
 
 /// A long paragraph of `groups` groups: a background, inline code, plain
 /// text, a subscript on a background, and right-to-left text on a
-/// background; each mark covers the first background of a group.
+/// background; each mark covers the first background of a group. Before the
+/// groups, three backgrounds of their own: a left-to-right one and a
+/// right-to-left one, each over several lines and more than a band high, and
+/// one with a hard line break in it. A mark covers the whole of the first
+/// of them, which overlaps the marks of its own start, and one covers the
+/// break.
 fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
-    let mut runs = Vec::new();
+    let mut runs = vec![
+        Run {
+            background: Some([250, 210, 150]),
+            ..Run::new(&"lang ".repeat(60))
+        },
+        Run {
+            background: Some([150, 210, 250]),
+            ..Run::new(&"שלום ".repeat(40))
+        },
+        Run {
+            background: Some([210, 250, 150]),
+            ..Run::new("split\nline ")
+        },
+    ];
     for _ in 0..groups {
         runs.push(Run {
             background: Some([240, 230, 120]),
@@ -938,7 +956,7 @@ fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
         });
     }
     let paragraph = lay_out(&Fonts::fixture(), &runs, &LOOK, 400.0);
-    let marks = (0..paragraph.backgrounds().len())
+    let mut marks: Vec<TextMark> = (0..paragraph.backgrounds().len())
         .map(|at| {
             let start = paragraph.backgrounds()[at].0.start;
             TextMark {
@@ -948,36 +966,51 @@ fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
             }
         })
         .collect();
+    let (long, broken) = (
+        paragraph.backgrounds()[0].0.clone(),
+        paragraph.backgrounds()[2].0.clone(),
+    );
+    marks.push(TextMark {
+        range: long.start + 5..long.end - 5,
+        foreground: None,
+        background: Some([200, 0, 200]),
+    });
+    marks.push(TextMark {
+        range: broken.start + 2..broken.start + 8,
+        foreground: Some([0, 200, 0]),
+        background: None,
+    });
     (paragraph, marks)
 }
 
 #[test]
-fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_the_whole() {
-    bands_match_the_whole(120, 7);
+fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range() {
+    bands_match_drawing_every_range(120, 7);
 }
 
-fn bands_match_the_whole(groups: usize, step: usize) {
+/// Each band of the paragraph, at every `step` rows, drawn as the painter
+/// draws it and drawn with every range looked up, differs in no pixel.
+fn bands_match_drawing_every_range(groups: usize, step: usize) {
     let (paragraph, marks) = long_marked(groups);
     let height = paragraph.height().ceil() as u32 + 40;
-    let mut glyphs = GlyphCache::default();
-    let mut whole = Canvas::new(420, height, &mut glyphs);
-    whole.text_marked(&paragraph, 4.0, 4.0, Some(CHIP), &marks);
-    let whole = whole.into_image();
-    for top in (0..height.saturating_sub(30)).step_by(step) {
+    let band = |top: u32, every: bool| {
         let mut glyphs = GlyphCache::default();
         let mut canvas = Canvas::new(420, 30, &mut glyphs);
-        canvas.text_marked(&paragraph, 4.0, 4.0 - top as f32, Some(CHIP), &marks);
-        // A band and the whole differ in a few pixels by more than a level
-        // at glyph and chip edges, on the old code too; the exact output is
-        // checked against the old build in the report.
-        let rows = |image: &RgbaImage, from: u32| {
-            image::imageops::crop_imm(image, 0, from, 420, 24).to_image()
-        };
-        let (band, cut) = (rows(&canvas.into_image(), 3), rows(&whole, top + 3));
-        let far = (band.pixels().zip(cut.pixels()))
-            .filter(|(a, b)| a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 8))
+        let y = 4.0 - top as f32;
+        if every {
+            let all = std::slice::from_ref(&(0..usize::MAX));
+            canvas.draw_marked(&paragraph, 4.0, y, Some(CHIP), &marks, all);
+        } else {
+            canvas.text_marked(&paragraph, 4.0, y, Some(CHIP), &marks);
+        }
+        canvas.into_image()
+    };
+    for top in (0..height.saturating_sub(30)).step_by(step) {
+        let (skipped, every) = (band(top, false), band(top, true));
+        let differ = (skipped.pixels().zip(every.pixels()))
+            .filter(|(a, b)| a.0 != b.0)
             .count();
-        assert!(far <= 4, "{far} pixels of the band at row {top} differ");
+        assert_eq!(differ, 0, "{differ} pixels of the band at row {top} differ");
     }
 }
 
