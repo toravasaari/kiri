@@ -208,6 +208,28 @@ fn a_pdf_that_fails_after_the_pager_opened_has_why_at_its_place_and_at_the_end()
 }
 
 #[test]
+fn hidden_characters_of_a_late_pdf_are_marked_in_its_header_and_replaced_elsewhere() {
+    let name = "l\u{e0041}ate.pdf";
+    let ran = paged(on_kitty(40), InitialLoad::Wait)
+        .file("a.md", "alpha\n")
+        .file_of(name, THREE_PAGES)
+        .worker(&refuses("dam\u{202e}aged"))
+        .opens_at(1, Some(300))
+        .keys(2000, "q")
+        .kiri(&["a.md", name]);
+    let screens = screens(&ran);
+    let failed = first_with(&screens, "✗ dam\u{fffd}aged", NOTE);
+    let opening = screens.iter().find(|screen| screen.contains(NOTE));
+    for screen in [opening.unwrap(), &screens[failed]] {
+        assert!(screen.contains("l▯ate.pdf"), "{screen}");
+    }
+    let raw = |c: char| c == '\u{e0041}' || c == '\u{202e}';
+    assert!(!screens.concat().contains(raw), "{screens:#?}");
+    let told = ran.told_after_the_pager_left();
+    assert_eq!(told, "kiri: l\u{fffd}ate.pdf: dam\u{fffd}aged\n");
+}
+
+#[test]
 fn a_pdf_that_would_fail_after_the_reader_quits_is_not_told() {
     let ran = stream(&refuses("the PDF is damaged"))
         .opens_at(1, Some(5000))

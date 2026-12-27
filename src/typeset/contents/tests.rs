@@ -778,3 +778,29 @@ fn a_grown_outline_keeps_the_keys_of_titles_with_a_direction_control() {
     };
     assert_eq!(keys(&grown), keys(&contents));
 }
+
+#[test]
+fn bookmarks_put_in_the_middle_show_no_direction_control_and_keep_their_keys() {
+    let files = [
+        pdf("p\u{202e}.pdf", &[("a\u{202e}b", 0), ("a\u{2066}b", 1)]),
+        pdf("q.pdf", &[("Q\u{e0041}", 0)]),
+    ];
+    let contents = of_files(&files);
+    let grown = contents.grown(0, [given(1, "c\u{202e}", Some(2))], false);
+    let texts: Vec<&str> = (grown.entries().iter().map(|entry| &*entry.text)).collect();
+    let q = ["q.pdf", "Q\u{fffd}"];
+    let p = ["p\u{fffd}.pdf", "a\u{fffd}b", "a\u{fffd}b", "c\u{fffd}"];
+    assert_eq!(texts, [&p[..], &q[..]].concat());
+    let keys = |contents: &Contents, file| -> Vec<_> {
+        let given = contents.given_of(file);
+        given.map(|entry| entry.key.clone()).collect()
+    };
+    assert_eq!(keys(&grown, 0)[..2], keys(&contents, 0));
+    assert_ne!(keys(&grown, 0)[0], keys(&grown, 0)[1]);
+    // So they do when a list made anew takes them over.
+    let mut unread = pdf("p\u{202e}.pdf", &[]);
+    unread.document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 800.0))]).into();
+    let [_, q] = files;
+    let carried = of_files(&[unread, q]).carried(&grown, 0);
+    assert_eq!(carried.entries(), grown.entries());
+}

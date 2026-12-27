@@ -20,7 +20,8 @@ use crate::typeset::reading::engine::Reading;
 const IMAGES: [&str; 3] = ["a.png", "b.png", "c.png"];
 
 /// Blocks of Markdown: of one line and more, with and without images, with
-/// blocks inside blocks, and with parts of the driver's own.
+/// blocks inside blocks, with parts of the driver's own, and with characters
+/// that hide or reorder text, one of them with no end in its paragraph.
 const PIECES: &[&str] = &[
     "A paragraph.\n",
     "# A heading\n",
@@ -33,6 +34,9 @@ const PIECES: &[&str] = &[
     "| a | b |\n|---|---|\n| 1 | 2 |\n",
     "<details>\n<summary>More</summary>\n\nHidden ![b](b.png)\n\n</details>\n",
     "<div align=\"center\">\n\nIn the middle\n\n</div>\n",
+    "# Hid\u{200b}den\n\nText that \u{202e}turns and ==is \u{e0041}marked==\n",
+    "```rust\nlet a = \"\u{202e}b\u{200b}\";\n```\n",
+    "| a\u{200b} | b |\n|---|---|\n| \u{2066}1 | \u{e0041} |\n",
 ];
 
 /// A file, by what it is made of.
@@ -40,7 +44,8 @@ const PIECES: &[&str] = &[
 enum Kind {
     Markdown(Vec<usize>),
     /// Code of so many lines, which may be cut in stretches, and whether it
-    /// is highlighted.
+    /// is highlighted. Some lines have hidden characters, so there is a
+    /// notice below it.
     Code(usize, bool),
     /// A CSV of so many rows.
     Table(usize),
@@ -60,6 +65,7 @@ impl Kind {
                     .map(|n| match n % 60 {
                         30 => "/* a comment\n".to_owned(),
                         31 => "that ends */\n".to_owned(),
+                        40 => format!("let y{n} = \"\u{202e}{n}\u{200b}\";\n"),
                         _ => format!("let x{n} = \"{n}\";\n"),
                     })
                     .collect();
@@ -135,6 +141,8 @@ fn change() -> impl Strategy<Value = Change> {
 #[derive(Debug, Clone, Copy)]
 struct Way {
     reading: bool,
+    /// Whether there are colours: without them a code block has a frame.
+    colours: bool,
     /// Whether it only measures what is far from the view.
     measures: bool,
     /// The lines each round lays out at first.
@@ -150,14 +158,15 @@ struct Way {
 fn way(reading: bool) -> impl Strategy<Value = Way> {
     let far = || prop_oneof![Just(usize::MAX), 0..200usize];
     (
-        any::<bool>(),
+        any::<(bool, bool)>(),
         far(),
         proptest::option::of(0..80usize),
         0..60usize,
         0..400usize,
     )
-        .prop_map(move |(measures, first, until, more, top)| Way {
+        .prop_map(move |((measures, colours), first, until, more, top)| Way {
             reading,
+            colours,
             measures,
             first,
             until,
@@ -175,7 +184,7 @@ struct World {
 
 fn named(at: usize, kind: &Kind) -> File {
     File {
-        name: format!("file {at}"),
+        name: format!("dir\u{200b}/\u{202e}file {at}"),
         document: kind.document().into(),
     }
 }
@@ -186,14 +195,15 @@ fn picture(tall: u32) -> Source {
 
 impl World {
     /// Inputs with the images that came, the others loading.
-    fn inputs(&self, reading: bool) -> Inputs {
+    fn inputs(&self, way: Way) -> Inputs {
         let mut inputs = Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
             height: Some(24),
+            color: way.colours,
             ..Capabilities::kitty(40)
         });
         inputs.tables = Some(Default::default());
-        inputs.reading = reading.then(Reading::fixture);
+        inputs.reading = way.reading.then(Reading::fixture);
         // The fonts are part of a page's id only once some text has loaded
         // them, so both layouts begin with them loaded.
         if let Some(reading) = &inputs.reading {
@@ -295,7 +305,7 @@ fn holds(kinds: &[Kind], near: Option<Range>, changes: &[Change], way: Way) {
         came: Vec::new(),
         near: near.map(|near| near_pages(near, kinds.len())),
     };
-    let mut inputs = world.inputs(way.reading);
+    let mut inputs = world.inputs(way);
     let near = way.top..way.top + 24;
     let mut laid = begun(Content::Files(&world.files), &inputs, way);
     laid.keeps_near(near.clone());
@@ -313,7 +323,7 @@ fn holds(kinds: &[Kind], near: Option<Range>, changes: &[Change], way: Way) {
         laid.extend(content, &inputs, laid.len() + way.more);
         // Everything is laid out in both, to hold all the lines.
         laid.show(content, &inputs, 0..usize::MAX);
-        let fresh = world.inputs(way.reading);
+        let fresh = world.inputs(way);
         let mut anew = begun(content, &fresh, way);
         anew.extend(content, &fresh, usize::MAX);
         anew.show(content, &fresh, 0..usize::MAX);
@@ -337,7 +347,7 @@ fn holds(kinds: &[Kind], near: Option<Range>, changes: &[Change], way: Way) {
     while laid.pending(0..laid.len(), colouring.budget) {
         laid.work(content, &inputs, 0..laid.len(), colouring);
     }
-    let fresh = world.inputs(way.reading);
+    let fresh = world.inputs(way);
     let whole = driver::laid(content, &fresh);
     assert_eq!(laid.len(), whole.len());
     assert_the_same(&laid, &whole, content, &format!("at the end, {way:?}"));
