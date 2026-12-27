@@ -96,12 +96,12 @@ pub(crate) struct Rules {
     /// is in a call into hayro that has no end in sight, and the pages wait
     /// behind it.
     pub outline: Duration,
-    /// How long a page that is no longer wanted is waited for when a wanted
-    /// one waits behind it, of its document or of another that has no place
-    /// for its worker, or when the open of another waits for a place. Ending it early costs the next one a new worker,
-    /// about 3 ms to start, and its open, 0.15 ms in the median of 501
-    /// files and 16 ms at most, while the unwanted page may take up to the
-    /// CPU limit.
+    /// How long a page that is no longer wanted is waited for when a wanted one
+    /// waits behind it, of its document or of another that has no place for its
+    /// worker, or when the open of another waits for a place. Ending it early
+    /// costs the next one a new worker, about 3 ms to start, and its open, 0.15
+    /// ms in the median of 501 files and 16 ms at most, while the unwanted page
+    /// may take up to the CPU limit.
     pub unwanted: Duration,
     /// The bytes of pixels a worker may draw before a new one takes its
     /// place: an estimate of what drawing leaves in its heap, from the page

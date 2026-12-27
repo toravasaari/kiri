@@ -88,11 +88,12 @@ impl Terminal for Box<dyn Screen + '_> {
     }
 }
 
-/// Ends the pager: stops what `loads` still load, leaves `screen` and
-/// restores the terminal, ends the opens of `pdfs` that still wait, and waits
-/// for the programs that drew the loads to end, with a line on standard
-/// error, a terminal, while that takes more than a second. The one place where the loads stop when the pager quits;
-/// the loop only stops them before it deletes the images.
+/// Ends the pager: stops what `loads` still load, leaves `screen` and restores
+/// the terminal, ends the opens of `pdfs` that still wait, and waits for the
+/// programs that drew the loads to end, with a line on standard error, a
+/// terminal, while that takes more than a second. The one place where the loads
+/// stop when the pager quits; the loop only stops them before it deletes the
+/// images.
 pub(super) fn close(
     platform: &dyn Platform,
     screen: Box<dyn Screen + '_>,

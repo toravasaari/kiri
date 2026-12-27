@@ -266,8 +266,9 @@ pub(super) enum Shown {
     },
     /// An image file read whole.
     Read(Source),
-    /// An image file that is not read yet, of which only the natural size is known, which is all that tells how
-    /// many rows it takes: the pager reads it near the view.
+    /// An image file that is not read yet, of which only the natural size is
+    /// known, which is all that tells how many rows it takes: the pager reads
+    /// it near the view.
     Sized { measured: Measured },
     /// A document, with its images unless it is text.
     Document { document: Document, images: bool },

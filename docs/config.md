@@ -930,20 +930,21 @@ the top of the view is shown, with a star when the window holds it below the
 zoom, as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z`
 goes to the first step that makes it smaller.
 
-In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a notch up
-is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
-scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
-terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
+In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a
+notch up is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel
+only scrolls a Markdown document, as the wheel does, and the zoom stays as it
+is. Whether the terminal passes Ctrl with the wheel on to kiri is the terminal's
+choice.
 
 On a PDF shown alone `v` zooms once so that one page fills the window and puts
-it at the top, and the status line shows the zoom it came to, which may be under 50 % or
-over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
-`z` works.
+it at the top, and the status line shows the zoom it came to, which may be under
+50 % or over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %,
+wherever `z` works.
 
-On a PDF shown alone Space and `b` stop at the tops of the pages, taking a window at a time
-through a page taller than the window, and `PgDn` and `PgUp` move a window.
-The top of a last page that fits in the window is as far as the view goes: `G`
-and `End` put it at the top of the window.
+On a PDF shown alone Space and `b` stop at the tops of the pages, taking a
+window at a time through a page taller than the window, and `PgDn` and `PgUp`
+move a window. The top of a last page that fits in the window is as far as the
+view goes: `G` and `End` put it at the top of the window.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown
 alone, an error and the header of a file. They stay as the text layout draws

@@ -379,10 +379,9 @@ gives it the order again at each poll, as the view may have moved; `Loads`
 hands the waiting jobs out in it. Say the reader is at the end when a reload
 adds three diagrams: the last one starts first. An image that comes is laid
 out as after a resize, with only the files whose images came when there are
-several, but the
-top line stays the same line, so the view does not move (the pager keeps the
-image aside, as the layout uses the images, and
-puts it in as the next layout starts), and the tint of auto-follow's change
+several, but the top line stays the same line, so the view does not move (the
+pager keeps the image aside, as the layout uses the images, and puts it in as
+the next layout starts), and the tint of auto-follow's change
 stays on its blocks; auto-follow jumped already when the text came. A load
 stops when its image is no longer wanted: a newer reload drops it, `M` turns
 off the reading mode that wanted it, or the cells changed and the heading

@@ -21,8 +21,9 @@
 //! opens another view or quits is let go.
 //!
 //! The same poll takes the documents that came late for files of the stream to
-//! the state (`session/arrivals.rs`), and asks the files for the rest of a PDF's outline, a slice at a
-//! time, and gives the state what came (`session/outline.rs`).
+//! the state (`session/arrivals.rs`), and asks the files for the rest of a
+//! PDF's outline, a slice at a time, and gives the state what came
+//! (`session/outline.rs`).
 
 use std::collections::HashMap;
 use std::io;
