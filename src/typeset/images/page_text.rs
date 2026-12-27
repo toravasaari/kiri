@@ -61,7 +61,8 @@ pub struct Boxes<'t> {
 
 impl Boxes<'_> {
     /// A box for each line that the bytes `range` of the text have characters
-    /// on, the top line first. The range ends and starts between characters.
+    /// on, in the order of the text, which need not be from the top of the
+    /// page down. The range ends and starts between characters.
     pub fn of(&mut self, range: Range<usize>) -> Vec<Piece> {
         if range.start < self.at.byte {
             self.at = Position::default();
