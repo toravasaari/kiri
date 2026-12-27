@@ -59,6 +59,11 @@ impl Document {
         }
     }
 
+    /// Whether it is that of a PDF: its blocks are its pages.
+    pub fn is_pages(&self) -> bool {
+        matches!(self.blocks.first(), Some(Block::PdfPage(_)))
+    }
+
     /// Every block with its path, each before the blocks inside it.
     pub fn blocks(&self) -> Vec<(Vec<usize>, &Block)> {
         fn walk<'a>(block: &'a Block, path: Vec<usize>, out: &mut Vec<(Vec<usize>, &'a Block)>) {

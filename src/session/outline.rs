@@ -5,8 +5,10 @@
 //! is read a slice at a time, and only while the contents bar shows it, or
 //! the reader opened the bar and there is nothing in it yet. The pager asks
 //! [`State::outline_wanted`] at each poll of the loads and gives what comes
-//! to [`State::outline_came`]; the step then shows it. A PDF is the document
-//! kiri was started with, so its outline is that of the base view.
+//! to [`State::outline_came`]; the step then shows it. A PDF is a document
+//! kiri was started with, alone or among files, so its outline is in the base
+//! view's contents: under its file's header there, the file at the top of the
+//! view read first. A PDF among files has nothing read before the pager.
 //!
 //! [`Document::outline`]: crate::typeset::model::Document::outline
 

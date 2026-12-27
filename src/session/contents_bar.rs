@@ -11,7 +11,7 @@ use crate::session::edition::{Edition, Held};
 use crate::session::frame::Layout;
 use crate::session::history::Spot;
 use crate::session::outline::READING;
-use crate::session::pages::{PageAt, is_pdf, page_in_view};
+use crate::session::pages::{PageAt, is_pdf};
 use crate::session::panels::scrollbar::{self, Grabbed};
 use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::{Effect, Lines};
@@ -170,8 +170,8 @@ impl State {
 
     /// The entry of the contents the reader is in, with `layout` that of the
     /// document on top: the one that was jumped to from the bar while the
-    /// view has not moved. Else in the pages of a PDF alone, the entry of the
-    /// page that the status line numbers. Else the last heading on the screen when
+    /// view has not moved. Else in the pages of a PDF, the entry of the page
+    /// that the status line numbers. Else the last heading on the screen when
     /// the view is scrolled to the end of the document, or the last one at or
     /// above the top of the view.
     pub(crate) fn current_entry(&self, contents: &Contents, layout: &Layout) -> Option<usize> {
@@ -181,11 +181,10 @@ impl State {
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
         }
-        // Of a PDF alone: a stream's entries are of files and headings.
-        if layout.shown.lone_pdf().is_some()
-            && let Some((at, _)) = page_in_view(layout)
-        {
-            return contents.at_page(at.page);
+        // In the pages of a PDF, alone or among files.
+        let named = self.document().file(&layout.status.files, top);
+        if let Some((at, _)) = layout.numbered_page(named.unwrap_or(0)) {
+            return contents.at_page(at.file, at.page);
         }
         // The heading of the first line that is not under a sticky row.
         let first = view.uncovered().start;

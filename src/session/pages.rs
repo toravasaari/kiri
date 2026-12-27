@@ -453,7 +453,7 @@ pub(crate) fn is_pdf(content: Content) -> bool {
 
 /// Whether `document` is that of a PDF: its blocks are its pages.
 pub(crate) fn is_pages(document: &Document) -> bool {
-    matches!(document.blocks.first(), Some(Block::PdfPage(_)))
+    document.is_pages()
 }
 
 /// Whether there are pages of a PDF, alone or among the files of a stream.

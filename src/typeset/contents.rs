@@ -15,12 +15,15 @@
 //! a text, a page and whether it starts folded, such as the bookmarks of a
 //! PDF; their levels may go past 6 and their pages need not be in order.
 //! `Contents::current` finds the entry that a line of either layout is in, and
-//! `Contents::at_page` the one a page is in, by binary search. The state engine's `Edition` holds the list.
+//! `Contents::at_page` the one a page of a file is in, by binary search. The state engine's `Edition` holds the list.
+//! `Contents::grown` puts more of a given list of a file under its header,
+//! such as the bookmarks of a PDF among several files.
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::typeset::anchors::anchor_text;
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
@@ -101,7 +104,12 @@ pub fn contents<'a>(
     // `named` is in the order of the documents, so a file's headings are
     // one run of it.
     let mut named = targets.named.iter().peekable();
+    // The PDFs among several files, with the bookmarks that came with them.
+    let mut pdfs = Vec::new();
     for (file, (name, document)) in files.into_iter().enumerate() {
+        if name.is_some() && document.is_pages() {
+            pdfs.push((file, document.outline.as_ref()));
+        }
         if let Some(name) = name {
             entries.push(Entry {
                 file,
@@ -156,11 +164,20 @@ pub fn contents<'a>(
     }
     // The headings are listed in the order of the documents.
     let order = (0..entries.len()).collect();
-    Contents {
+    let mut contents = Contents {
         entries,
         order,
         partial: BTreeSet::new(),
+    };
+    for (file, outline) in pdfs {
+        contents = match outline {
+            Some(Bookmarks { entries, more }) => {
+                contents.grown(file, entries.iter().cloned(), *more)
+            }
+            None => contents.grown(file, [], true),
+        };
     }
+    contents
 }
 
 /// The key of a given entry made of `parts`: their hash, since the titles
@@ -343,14 +360,22 @@ impl Contents {
         shown.checked_sub(1).map(|last| self.order[last])
     }
 
-    /// The entry of a reader on page `page`, counted from 0: of the entries
-    /// whose page is at or before it, those with the greatest page, and of
-    /// them the last one listed, as an index of [`Contents::entries`].
-    pub fn at_page(&self, page: usize) -> Option<usize> {
-        let before = self.order.partition_point(
-            |&at| matches!(self.entries[at].target, Target::Page(other) if other <= page),
-        );
-        before.checked_sub(1).map(|last| self.order[last])
+    /// The entry of a reader on page `page` of file `file`, counted from 0:
+    /// of the file's entries whose page is at or before it, those with the
+    /// greatest page, and of them the last one listed, as an index of
+    /// [`Contents::entries`]; else the file's header, when it has one.
+    pub fn at_page(&self, file: usize, page: usize) -> Option<usize> {
+        let before = self.order.partition_point(|&at| {
+            let entry = &self.entries[at];
+            let reached = match entry.target {
+                Target::Page(other) => other <= page,
+                Target::Top => true,
+                Target::Heading(_) | Target::Nowhere => false,
+            };
+            entry.file < file || (entry.file == file && reached)
+        });
+        let at = self.order[before.checked_sub(1)?];
+        (self.entries[at].file == file).then_some(at)
     }
 }
 

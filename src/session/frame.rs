@@ -17,7 +17,7 @@ use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
 use crate::session::links::{self, Kind};
-use crate::session::pages::{has_drawn_pages, page_in_view, page_of, page_start};
+use crate::session::pages::{PageAt, has_drawn_pages, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
 use crate::session::sidebar;
@@ -677,6 +677,13 @@ impl Layout<'_> {
         (self.status.width, u16::try_from(rows).unwrap_or(u16::MAX))
     }
 
+    /// The page that the status line numbers, and the number of pages of its
+    /// PDF: the page the view shows most of, while it is of the file `named`,
+    /// the one the status line names. A PDF alone is file 0.
+    pub(crate) fn numbered_page(&self, named: usize) -> Option<(PageAt, usize)> {
+        page_in_view(self).filter(|(at, _)| at.file == named)
+    }
+
     /// How far down the document the view is: by the rows laid, as long as
     /// that is the document, and by the bytes of its source while the layout
     /// is only laid so far. While the page the view shows most of is one of
@@ -687,10 +694,7 @@ impl Layout<'_> {
         let share = (at..self.lines.len().min(at + self.view.rows()))
             .find_map(|line| self.map.first_on(line))
             .and_then(|pos| self.shown.content.share_at(pos));
-        // A PDF alone is file 0.
-        let page = page_in_view(self)
-            .filter(|(at, _)| at.file == named)
-            .map(|(at, count)| (at.page + 1, count));
+        let page = (self.numbered_page(named)).map(|(at, count)| (at.page + 1, count));
         Position {
             page,
             ..self.view.position_by(share)

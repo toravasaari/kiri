@@ -1,8 +1,9 @@
 use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::inputs::Inputs;
-use crate::typeset::model::File;
+use crate::typeset::model::{Block, Document, File, PdfPage};
 use crate::typeset::parse::csv::parse as csv;
 use crate::typeset::parse::{file as text_file, parse};
 use crate::typeset::source_rows::Separator;
@@ -673,4 +674,39 @@ fn the_keys_of_a_deep_outline_of_long_titles_are_short() {
     let deep = (1..=32).map(|level| given(level, &title, None)).collect();
     let longest = keys(deep).iter().map(String::len).max();
     assert!(longest <= Some(32), "{longest:?}");
+}
+
+/// A file `name` that is a PDF of three pages with the bookmarks `entries`,
+/// each its text and its page.
+fn pdf(name: &str, entries: &[(&str, usize)]) -> File {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 800.0));
+    let mut document = Document::new((1..=3).map(page).collect());
+    let entries = entries
+        .iter()
+        .map(|&(text, page)| given(1, text, Some(page)));
+    document.outline = Some(Bookmarks {
+        entries: entries.collect(),
+        more: false,
+    });
+    File {
+        name: name.to_owned(),
+        document: document.into(),
+    }
+}
+
+#[test]
+fn the_entry_of_a_page_is_one_of_the_pages_own_file() {
+    let files = [
+        pdf("p.pdf", &[("P three", 2)]),
+        pdf("q.pdf", &[("Q two", 1), ("Q one", 0)]),
+    ];
+    let contents = of_files(&files);
+    let text = |file, page| {
+        let at = contents.at_page(file, page);
+        at.map(|at| contents.entries()[at].text.clone())
+    };
+    let seen = [text(1, 0), text(1, 2), text(0, 1), text(0, 2)];
+    let seen = seen.map(Option::unwrap);
+    // Before its first bookmark a file is at its header.
+    assert_eq!(seen, ["Q one", "Q two", "p.pdf", "P three"]);
 }
