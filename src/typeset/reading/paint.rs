@@ -115,9 +115,9 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
+        let lines = paragraph.lines();
         for (range, background) in paragraph.backgrounds() {
             let size = paragraph.look.size;
-            let lines = paragraph.lines();
             for part in paragraph.boxes(range.clone()) {
                 let baseline = y + lines[part.line].baseline;
                 self.rect(
