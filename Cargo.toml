@@ -68,6 +68,7 @@ mermaid = ["dep:merman", "dep:merman-markup"]
 pdf = ["dep:hayro", "dep:memmap2", "skrifa/agl"]
 
 [dependencies]
+anstream = "1.0.1"
 base64 = "0.23.1"
 color_quant = "1.1.0"
 clap = { version = "4.6.8", features = ["derive", "wrap_help"] }

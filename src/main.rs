@@ -38,7 +38,7 @@ use kiri::typeset::caps::{Capabilities, Depth};
 mod cli;
 mod reports;
 
-use cli::{Cli, completions, followed, options};
+use cli::{Cli, completions, followed, options, refuse};
 use reports::{doctor, list_emojis};
 
 fn main() -> ExitCode {
@@ -51,13 +51,13 @@ fn main() -> ExitCode {
         fonts: kiri::load::fonts::system(),
     };
     let mut command = Cli::command();
-    let matches = command.get_matches_mut();
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    let matches = command
+        .try_get_matches_from_mut(std::env::args_os())
+        .unwrap_or_else(|error| refuse(&error));
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| refuse(&error));
     // clap's `requires` takes --doctor's default value for the flag itself.
     if cli.raw && !cli.doctor {
-        command
-            .error(ErrorKind::MissingRequiredArgument, "--raw needs --doctor")
-            .exit();
+        refuse(&command.error(ErrorKind::MissingRequiredArgument, "--raw needs --doctor"));
     }
     let result = if let Some(shell) = cli.completions {
         completions(&mut command, shell, &mut io::stdout().lock())
@@ -69,18 +69,14 @@ fn main() -> ExitCode {
         match plan::route(&cli.files, kiri::term::stdin_is_terminal()) {
             // clap cannot require the file only when stdin is a terminal,
             // so this is its own error for a missing argument.
-            Route::Missing => command
-                .error(
-                    ErrorKind::MissingRequiredArgument,
-                    "the following required arguments were not provided:\n  <FILE>...",
-                )
-                .exit(),
-            Route::RepeatedStdin => command
-                .error(
-                    ErrorKind::ArgumentConflict,
-                    "- (standard input) can be given only once",
-                )
-                .exit(),
+            Route::Missing => refuse(&command.error(
+                ErrorKind::MissingRequiredArgument,
+                "the following required arguments were not provided:\n  <FILE>...",
+            )),
+            Route::RepeatedStdin => refuse(&command.error(
+                ErrorKind::ArgumentConflict,
+                "- (standard input) can be given only once",
+            )),
             route => run(&real, &cli, route),
         }
     };

@@ -24,6 +24,7 @@ use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
 use kiri::typeset::caps::Depth;
+use kiri::typeset::hidden::disarmed;
 use kiri::typeset::images::page_links::LinkMarks;
 use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Bidi, Headings, HiddenCharacters, RenderErrors, TableRows};
@@ -414,6 +415,20 @@ pub fn followed(cli: &Cli) -> Follow {
 /// does not tell which of them the user gave.
 fn flag<T>(value: Option<T>, name: &'static str) -> Option<Setting<T>> {
     value.map(|value| Setting::new(value, Origin::Flag(name)))
+}
+
+/// Ends kiri as [`clap::Error::exit`] does, but shows the arguments that the
+/// error quotes with no direction control or tag character, so that they cannot
+/// turn the message. Help and the version quote none and are left to clap.
+pub(crate) fn refuse(error: &clap::Error) -> ! {
+    if !error.use_stderr() {
+        error.exit();
+    }
+    // clap's own printing takes no text of ours. Its colours are escape
+    // sequences, which stay, and `anstream` keeps or drops them as clap does.
+    let shown = error.render().ansi().to_string();
+    let _ = write!(anstream::stderr(), "{}", disarmed(&shown));
+    std::process::exit(error.exit_code())
 }
 
 #[cfg(test)]
