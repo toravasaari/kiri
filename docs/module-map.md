@@ -128,7 +128,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | File | What it does |
 |---|---|
 | [`centred.rs`](../src/typeset/layout/centred.rs) | A centred wrapper such as `<p align="center">` in the cell layout: its paragraphs, headings and pictures centred in its room. |
-| [`code.rs`](../src/typeset/layout/code.rs) | Code blocks and the colours code takes from its highlighting theme. |
+| [`code.rs`](../src/typeset/layout/code.rs) | Code blocks, their boxes and frames, and the colours code takes from its highlighting theme. |
 | [`definition.rs`](../src/typeset/layout/definition.rs) | Definition lists in text mode: a term in bold, and its definitions indented as a list's items are. |
 | [`embed.rs`](../src/typeset/layout/embed.rs) | Images and formulas inside running text: made into spans that are the cells of an image, and placed in the lines the wrapper made of them. |
 | [`front_matter.rs`](../src/typeset/layout/front_matter.rs) | Front matter, as a table of its keys and values or as a code block. |

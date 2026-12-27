@@ -1,4 +1,5 @@
-//! Code blocks and the colours code takes from its highlighting theme.
+//! Code blocks, their boxes and frames, and the colours code takes from its
+//! highlighting theme.
 
 use crate::typeset::controls::{Special, shown_char};
 use crate::typeset::marking::starts_file;
