@@ -379,7 +379,7 @@ pub(super) fn path<'s>(session: &'s Session, state: &State) -> Vec<&'s str> {
 pub(super) enum Shows<'a> {
     Lent(Content<'a>),
     Read(Document),
-    Stream(Vec<File>),
+    Files(Vec<File>),
 }
 
 impl Shows<'_> {
@@ -387,7 +387,7 @@ impl Shows<'_> {
         match self {
             Shows::Lent(content) => *content,
             Shows::Read(document) => Content::Document(document),
-            Shows::Stream(files) => Content::Files(files),
+            Shows::Files(files) => Content::Files(files),
         }
     }
 }

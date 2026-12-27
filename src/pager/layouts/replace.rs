@@ -36,7 +36,7 @@ pub(crate) fn take_in(
             changed.insert(file);
         }
     }
-    views.shows.insert(Sheet::Base, Shows::Stream(files));
+    views.shows.insert(Sheet::Base, Shows::Files(files));
     let base = session.base();
     let numbers = changed.iter().map(|&file| base.document(file)).collect();
     layouts.documents_changed(Sheet::Base, &numbers);
