@@ -112,7 +112,7 @@ impl<'a> Canvas<'a> {
         {
             Vec::new()
         } else {
-            bytes_on_canvas(paragraph, y, height)
+            paragraph.bytes_on_canvas(y, height)
         };
         if let Some(chip) = chip {
             let size = paragraph.look.size;
@@ -848,47 +848,6 @@ fn clusters_after<'a, B: parley::Brush>(
         passed += cluster.glyphs().count();
     }
     clusters
-}
-
-/// The bytes of the text on the lines that reach a canvas `height` high, with
-/// the line before and after each, as sorted disjoint ranges. The paragraph's
-/// top is at `y` on the canvas. A range with a box on the canvas has a byte in
-/// one of them.
-fn bytes_on_canvas(paragraph: &Paragraph, y: f32, height: f32) -> Vec<Range<usize>> {
-    // A line reaches the canvas as `glyphs_over` decides it, with a font size
-    // of room past its boxes.
-    let reach = paragraph.look.size;
-    let mut lines: Vec<(bool, Range<usize>)> = Vec::new();
-    for piece in &paragraph.pieces {
-        for line in piece.layout.lines() {
-            let metrics = line.metrics();
-            let top = y + piece.top;
-            let reaches = top + metrics.block_max_coord + reach >= 0.0
-                && top + metrics.block_min_coord - reach <= height;
-            let text = line.text_range();
-            lines.push((reaches, piece.start + text.start..piece.start + text.end));
-        }
-    }
-    let mut spans: Vec<Range<usize>> = Vec::new();
-    for (at, (_, bytes)) in lines.iter().enumerate() {
-        let near = lines[at.saturating_sub(1)..(at + 2).min(lines.len())]
-            .iter()
-            .any(|(reaches, _)| *reaches);
-        if near && bytes.start < bytes.end {
-            spans.push(bytes.clone());
-        }
-    }
-    // The lines are in the order of the text, but the spans are sorted and
-    // joined here so that `touches` may rely on it.
-    spans.sort_by_key(|span| span.start);
-    let mut joined: Vec<Range<usize>> = Vec::new();
-    for span in spans {
-        match joined.last_mut() {
-            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
-            _ => joined.push(span),
-        }
-    }
-    joined
 }
 
 /// Whether `range` has a byte in one of the `spans`, which are sorted and
