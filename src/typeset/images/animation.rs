@@ -14,7 +14,7 @@ use image::metadata::LoopCount;
 use image::{AnimationDecoder, ImageDecoder, ImageFormat, RgbaImage};
 
 use crate::typeset::images::ImageError;
-use crate::typeset::images::decode::{MAX_PIXELS, from_image_error};
+use crate::typeset::images::decode::{MAX_PIXELS, from_image_error, pixel_bytes};
 
 /// The most RGBA bytes the frames of one animation may take together. An
 /// animation over it shows its first frame, with a warning.
@@ -95,14 +95,31 @@ pub enum Decoded {
 /// The frames of the image in `bytes`, if it is an animated GIF, WebP or
 /// APNG, as long as they take at most `budget` bytes in RGBA.
 pub fn decode_animation(bytes: &[u8], budget: u64) -> Result<Decoded, ImageError> {
+    decode_animation_within(bytes, budget, MAX_PIXELS)
+}
+
+/// [`decode_animation`], with at most `max_pixels` pixels in the canvas and
+/// in each frame.
+fn decode_animation_within(
+    bytes: &[u8],
+    budget: u64,
+    max_pixels: u64,
+) -> Result<Decoded, ImageError> {
     let cursor = Cursor::new(bytes);
     match image::guess_format(bytes) {
         Ok(ImageFormat::Gif) => {
-            let decoder = GifDecoder::new(cursor).map_err(from_image_error)?;
+            let mut decoder = GifDecoder::new(cursor).map_err(from_image_error)?;
+            // A frame may be larger than the canvas, which is all that
+            // `collect` checks. The decoder holds the canvas twice and one
+            // frame at a time.
+            let mut limits = image::Limits::default();
+            let canvas = pixel_bytes(decoder.dimensions());
+            limits.max_alloc = Some(2 * canvas + 4 * max_pixels);
+            decoder.set_limits(limits).map_err(from_image_error)?;
             // The image crate takes a GIF without the loop extension to
             // loop forever; browsers play it once.
             let plays = gif_plays(bytes);
-            collect(decoder.dimensions(), decoder, plays, budget)
+            collect(decoder.dimensions(), decoder, plays, (budget, max_pixels))
         }
         Ok(ImageFormat::WebP) => {
             let decoder = WebPDecoder::new(cursor).map_err(from_image_error)?;
@@ -110,7 +127,7 @@ pub fn decode_animation(bytes: &[u8], budget: u64) -> Result<Decoded, ImageError
                 return Ok(Decoded::Still);
             }
             let plays = counted_plays(decoder.loop_count());
-            collect(decoder.dimensions(), decoder, plays, budget)
+            collect(decoder.dimensions(), decoder, plays, (budget, max_pixels))
         }
         Ok(ImageFormat::Png) => {
             let decoder = PngDecoder::new(cursor).map_err(from_image_error)?;
@@ -120,7 +137,7 @@ pub fn decode_animation(bytes: &[u8], budget: u64) -> Result<Decoded, ImageError
             let size = decoder.dimensions();
             let decoder = decoder.apng().map_err(from_image_error)?;
             let plays = counted_plays(decoder.loop_count());
-            collect(size, decoder, plays, budget)
+            collect(size, decoder, plays, (budget, max_pixels))
         }
         _ => Ok(Decoded::Still),
     }
@@ -157,9 +174,9 @@ fn collect<'a>(
     (width, height): (u32, u32),
     decoder: impl AnimationDecoder<'a>,
     plays: Plays,
-    budget: u64,
+    (budget, max_pixels): (u64, u64),
 ) -> Result<Decoded, ImageError> {
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if u64::from(width) * u64::from(height) > max_pixels {
         return Err(ImageError::TooLarge { width, height });
     }
     let mut frames = Vec::new();

@@ -297,3 +297,33 @@ fn a_truncated_animation_gives_the_frames_before_the_cut() {
     }
     assert!(shown > 0, "no cut kept frames");
 }
+
+/// A GIF of a frame of each of `sizes`, on a canvas as large as the first.
+fn gif(sizes: &[(u32, u32)]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+    for &(width, height) in sizes {
+        let red = image::Rgba([255, 0, 0, 255]);
+        let frame = image::Frame::new(RgbaImage::from_pixel(width, height, red));
+        encoder.encode_frame(frame).unwrap();
+    }
+    drop(encoder);
+    bytes
+}
+
+#[test]
+fn a_gif_frame_larger_than_its_canvas_has_the_limit_of_the_canvas() {
+    let read = |sizes: &[(u32, u32)]| match decode_animation_within(
+        &gif(sizes),
+        FRAME_BUDGET,
+        100 * 100,
+    ) {
+        Ok(Decoded::Animated(animation)) => Ok(animation.frames.len()),
+        Ok(_) => Ok(1),
+        Err(error) => Err(error),
+    };
+    assert_eq!(read(&[(10, 10), (100, 100), (10, 10)]), Ok(3));
+    // What came before a frame that cannot be read plays.
+    assert_eq!(read(&[(10, 10), (10, 10), (102, 100), (10, 10)]), Ok(2));
+    assert_eq!(read(&[(10, 10), (102, 100)]), Ok(1));
+}

@@ -40,7 +40,7 @@ pub fn decode_rgba8(
     if reader.format().is_none() {
         return Err(DecodeError::UnknownFormat);
     }
-    decode_reader(reader, max_pixels, max_alloc)
+    decode_reader(reader, bytes, max_pixels, max_alloc)
 }
 
 /// `decode_rgba8` in `format`, whatever format the bytes name.
@@ -52,7 +52,7 @@ pub fn decode_rgba8_as(
 ) -> Result<RgbaImage, DecodeError> {
     let mut reader = ImageReader::new(Cursor::new(bytes));
     reader.set_format(format);
-    decode_reader(reader, max_pixels, max_alloc)
+    decode_reader(reader, bytes, max_pixels, max_alloc)
 }
 
 /// The width and height of the image in `bytes` as `decode_rgba8` would
@@ -74,7 +74,7 @@ pub fn dimensions(
     if reader.format().is_none() {
         return Err(DecodeError::UnknownFormat);
     }
-    reader_dimensions(reader, max_pixels)
+    reader_dimensions(reader, bytes, max_pixels)
 }
 
 /// `dimensions` in `format`, whatever format the bytes name, as
@@ -86,20 +86,52 @@ pub fn dimensions_as(
 ) -> Result<(u32, u32), DecodeError> {
     let mut reader = ImageReader::new(Cursor::new(bytes));
     reader.set_format(format);
-    reader_dimensions(reader, max_pixels)
+    reader_dimensions(reader, bytes, max_pixels)
+}
+
+/// The width and height of the first frame of the GIF `bytes`, which may be
+/// larger than its canvas; `None` when it has none.
+fn gif_frame(bytes: &[u8]) -> Option<(u32, u32)> {
+    // A table of colours takes three bytes for each, and how many there are
+    // is in the flags before it, which say whether there is one.
+    let table = |flags: u8| match flags & 0x80 {
+        0 => 0,
+        _ => 3 * (2 << (flags & 0x07)),
+    };
+    // After the signature, the canvas has seven bytes.
+    let mut at = 13 + table(*bytes.get(10)?);
+    // Before the first frame come extensions, each a run of blocks that start
+    // with their length, up to an empty one.
+    while *bytes.get(at)? == 0x21 {
+        at += 2;
+        while let length @ 1.. = usize::from(*bytes.get(at)?) {
+            at += 1 + length;
+        }
+        at += 1;
+    }
+    let frame = bytes.get(at..at + 9)?;
+    let side = |at: usize| u32::from(u16::from_le_bytes([frame[at], frame[at + 1]]));
+    (frame[0] == 0x2c).then(|| (side(5), side(7)))
 }
 
 /// What both the size and the decode start with: the decoder of `reader`,
-/// the size the file says, and its orientation, with the pixel limit
-/// checked.
-fn opened(
-    reader: ImageReader<Cursor<&[u8]>>,
+/// which reads `bytes`, the size the file says, and its orientation, with the
+/// pixel limit checked.
+fn opened<'a>(
+    reader: ImageReader<Cursor<&'a [u8]>>,
+    bytes: &[u8],
     max_pixels: u64,
-) -> Result<(impl ImageDecoder + use<'_>, (u32, u32), Orientation), DecodeError> {
+) -> Result<(impl ImageDecoder + use<'a>, (u32, u32), Orientation), DecodeError> {
+    let frame = match reader.format() {
+        Some(ImageFormat::Gif) => gif_frame(bytes),
+        _ => None,
+    };
     let mut decoder = reader.into_decoder().map_err(DecodeError::Image)?;
     let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > max_pixels {
-        return Err(DecodeError::TooLarge { width, height });
+    for (width, height) in [Some((width, height)), frame].into_iter().flatten() {
+        if u64::from(width) * u64::from(height) > max_pixels {
+            return Err(DecodeError::TooLarge { width, height });
+        }
     }
     // Broken EXIF data does not make the picture unusable.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
@@ -108,9 +140,10 @@ fn opened(
 
 fn reader_dimensions(
     reader: ImageReader<Cursor<&[u8]>>,
+    bytes: &[u8],
     max_pixels: u64,
 ) -> Result<(u32, u32), DecodeError> {
-    let (_, (width, height), orientation) = opened(reader, max_pixels)?;
+    let (_, (width, height), orientation) = opened(reader, bytes, max_pixels)?;
     Ok(match orientation {
         Orientation::Rotate90
         | Orientation::Rotate270
@@ -122,13 +155,14 @@ fn reader_dimensions(
 
 fn decode_reader(
     mut reader: ImageReader<Cursor<&[u8]>>,
+    bytes: &[u8],
     max_pixels: u64,
     max_alloc: u64,
 ) -> Result<RgbaImage, DecodeError> {
     let mut limits = Limits::default();
     limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
-    let (decoder, (width, height), orientation) = opened(reader, max_pixels)?;
+    let (decoder, (width, height), orientation) = opened(reader, bytes, max_pixels)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|error| match error {
         ImageError::Limits(_) => DecodeError::TooLarge { width, height },
         error => DecodeError::Image(error),
@@ -231,5 +265,40 @@ mod tests {
             ),
             "{result:?}"
         );
+    }
+
+    /// A GIF of one 3 × 2 frame on a canvas of 1 × 1.
+    fn gif() -> Vec<u8> {
+        let mut gif = b"GIF89a".to_vec();
+        // The canvas, with a table of two colours, and an extension.
+        gif.extend([1, 0, 1, 0, 0x80, 0, 0]);
+        gif.extend([255, 0, 0, 0, 0, 255]);
+        gif.extend([0x21, 0xf9, 4, 0, 0, 0, 0, 0]);
+        // The frame, whose pixels are never read here.
+        gif.extend([0x2c, 0, 0, 0, 0, 3, 0, 2, 0, 0]);
+        gif.extend([2, 0, 0x3b]);
+        gif
+    }
+
+    #[test]
+    fn refuses_a_gif_frame_of_more_pixels_than_allowed_by_its_own_size() {
+        // The frame is what is decoded, whatever the canvas.
+        for result in [
+            decode_rgba8(&gif(), None, 5, LIMIT).map(|image| image.dimensions()),
+            decode_rgba8_as(&gif(), ImageFormat::Gif, 5, LIMIT).map(|image| image.dimensions()),
+            dimensions(&gif(), None, 5),
+        ] {
+            assert!(
+                matches!(
+                    result,
+                    Err(DecodeError::TooLarge {
+                        width: 3,
+                        height: 2
+                    })
+                ),
+                "{result:?}"
+            );
+        }
+        assert_eq!(dimensions(&gif(), None, 6).unwrap(), (1, 1));
     }
 }
