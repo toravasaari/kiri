@@ -13,25 +13,31 @@ use crate::typeset::source_lines::line_of;
 /// The line to open file `file` at, counted from 1, when the view's top line
 /// is `top`: the line of the first text that the layout shows at or below it,
 /// or of the nearest above when none is below, and line 1 at the start of the
-/// document. A block with no text of its own, and a label of a CSV's header
-/// that a stacked row repeats, are not text of the document's lines. Only
-/// tests call it until `E` does.
+/// document. A block with no text of its own is not text of the document's
+/// lines, and nor is a label that a stacked CSV row repeats from its header,
+/// below the first row. Only tests call it until `E` does.
 #[cfg(test)]
 pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) -> usize {
     if top == 0 {
         return 1;
     }
-    let keep = |pos: &Pos| matches!(pos.within, Within::Text { .. }) && !is_label(document, pos);
+    // A stacked CSV repeats its header above each row: the header that comes
+    // before the first row of the body is the document's own, and counts.
+    let text = |pos: &Pos| matches!(pos.within, Within::Text { .. });
+    let body = |pos: &Pos| text(pos) && !is_header(document, pos);
+    let body_from = map.text_near(0, body).and_then(|pos| map.line_of(pos));
+    let keep = |pos: &Pos| {
+        text(pos) && (!is_header(document, pos) || body_from.is_none_or(|from| top <= from))
+    };
     match map.text_near(top, keep) {
         Some(pos) if pos.file == file => line_of(document, pos),
         _ => 1,
     }
 }
 
-/// Whether `pos` is a cell of the header of a CSV, which a stacked row shows
-/// as its label.
+/// Whether `pos` is a cell of the header of a CSV.
 #[cfg(test)]
-fn is_label(document: &Document, pos: &Pos) -> bool {
+fn is_header(document: &Document, pos: &Pos) -> bool {
     match (document.blocks.first(), &pos.within) {
         (Some(Block::Table(table)), Within::Text { text, .. }) => table
             .source()
@@ -42,7 +48,8 @@ fn is_label(document: &Document, pos: &Pos) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::line_for;
+    use super::{is_header, line_for};
+    use crate::session::view::{Anchor, View};
     use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
     use crate::typeset::driver::{Content, Stream, content};
@@ -50,6 +57,8 @@ mod tests {
     use crate::typeset::locate::Map;
     use crate::typeset::model::Document;
     use crate::typeset::parse::{csv, file};
+    use crate::typeset::position::{Pos, Within};
+    use crate::typeset::source_lines::line_of;
     use crate::typeset::source_rows::Separator;
     use crate::typeset::style::text;
     use proptest::prelude::*;
@@ -87,6 +96,15 @@ mod tests {
         if top == 0 {
             return 1;
         }
+        // The header above the first row is the document's own text: a top
+        // line at or above it, with text in between, is the first line.
+        let first_mark = shown.iter().position(|line| !marks(line).is_empty());
+        let header_above = first_mark.is_some_and(|first| {
+            top <= first && (top..first).any(|line| shown[line].chars().any(char::is_alphanumeric))
+        });
+        if header_above {
+            return 1;
+        }
         let below = (top..shown.len()).find_map(|line| marks(&shown[line]).into_iter().next());
         let mark = below.or_else(|| {
             (0..top.min(shown.len()))
@@ -104,10 +122,28 @@ mod tests {
     fn check_every_top(source: &str, document: &Document, width: u16) -> Vec<String> {
         let (stream, map) = laid(document, width);
         let shown = texts(&stream);
+        let mut view = View::new(vec![1; shown.len()], 1);
         for top in 0..shown.len() {
             let got = line_for(&map, top, 0, document);
             let want = expected(source, &shown, top);
             assert_eq!(got, want, "top {top} of {shown:?}");
+            // Where the view's anchor is a text, that text is the line's place.
+            view.go_to(top);
+            // A stacked row's label below the first row is no place of the
+            // lines that E takes, so the anchor is compared only where it is.
+            let header_ok = |pos: &Pos| {
+                !is_header(document, pos)
+                    || shown
+                        .iter()
+                        .position(|line| !marks(line).is_empty())
+                        .is_some_and(|first| top <= first)
+            };
+            if let Anchor::At { pos, .. } = view.anchor(&map, true)
+                && matches!(pos.within, Within::Text { .. })
+                && header_ok(&pos)
+            {
+                assert_eq!(got, line_of(document, &pos), "top {top}, anchor {pos:?}");
+            }
         }
         shown
     }
