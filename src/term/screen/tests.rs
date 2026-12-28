@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rustix::termios::{LocalModes, OutputModes};
+use rustix::termios::{InputModes, LocalModes, OutputModes};
 
 use super::*;
 use crate::term::testing::{local_settings, pty, size};
@@ -93,28 +93,30 @@ fn the_screen_is_entered_again_with_the_modes_of_the_start() {
     screen.leave.run(&mut screen.out);
     let original = tcgetattr(&tty).unwrap();
     assert_ne!(local_settings(&original), local_settings(&raw));
+    let modes = |modes: &Termios| {
+        let (input, output) = (modes.input_modes, modes.output_modes);
+        (local_settings(modes), input, output, modes.control_modes)
+    };
     for _ in 0..2 {
-        // A program that had the terminal leaves it in modes of its own.
+        // A program that had the terminal leaves it in modes of its own:
+        // some that raw mode sets anyway, and some that it leaves alone.
         let mut changed = original.clone();
-        changed.local_modes.toggle(LocalModes::ECHO);
-        changed.output_modes.toggle(OutputModes::OPOST);
+        (changed.local_modes).toggle(LocalModes::ECHO | LocalModes::TOSTOP);
+        (changed.output_modes).toggle(OutputModes::OPOST | OutputModes::ONLCR);
+        changed.input_modes.toggle(InputModes::IXANY);
         tcsetattr(&tty, OptionalActions::Now, &changed).unwrap();
 
         screen.out.clear();
         screen.leave.enter(&mut screen.out).unwrap();
         assert_eq!(screen.out, ENTER_SCREEN);
-        let again = tcgetattr(&tty).unwrap();
-        assert_eq!(local_settings(&again), local_settings(&raw));
-        assert_eq!(again.output_modes, raw.output_modes);
+        assert_eq!(modes(&tcgetattr(&tty).unwrap()), modes(&raw));
 
         screen.out.clear();
         screen.leave.run(&mut screen.out);
         // Left already.
         screen.leave.run(&mut screen.out);
         assert_eq!(screen.out, LEAVE_SCREEN);
-        let left = tcgetattr(&tty).unwrap();
-        assert_eq!(local_settings(&left), local_settings(&original));
-        assert_eq!(left.output_modes, original.output_modes);
+        assert_eq!(modes(&tcgetattr(&tty).unwrap()), modes(&original));
     }
 }
 
