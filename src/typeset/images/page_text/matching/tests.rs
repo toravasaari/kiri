@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::typeset::text::places;
+use crate::typeset::text::{places, same};
 
 const NONE: [Range<usize>; 0] = [];
 
@@ -228,5 +228,139 @@ proptest! {
             .map(|at| to_one[at.start]..to_one[at.end - 1] + 1)
             .collect();
         prop_assert_eq!(found, expected, "{:?} in {:?}", term, page.text);
+    }
+}
+
+/// A term may be long, as a pasted one, and the file chooses the text.
+#[test]
+fn a_long_term_on_a_repetitive_page_is_searched_for_in_time() {
+    let folded = page(&[&"a".repeat(100_000)]).folded();
+    let started = std::time::Instant::now();
+    let term = "a".repeat(10_000);
+    assert_eq!(folded.find(&format!("{term}b"), true, usize::MAX), NONE);
+    assert_eq!(folded.find(&term, true, usize::MAX).len(), 10);
+    let took = started.elapsed();
+    // Keeping each way the term may be apart would take a minute.
+    assert!(
+        crate::testing::timing_off() || took.as_secs_f32() < 5.0,
+        "{took:?}"
+    );
+}
+
+/// The search as it was first written, a list of the ways the term may be
+/// at a character: slow for a long term, and simple to check by eye.
+fn simply(folded: &Folded, term: &str, ignore_case: bool) -> Vec<Range<usize>> {
+    let mut characters: Vec<char> = Vec::new();
+    for c in term.chars().filter(|&c| c != '\u{ad}') {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        if c != ' ' || characters.last() != Some(&' ') {
+            characters.push(c);
+        }
+    }
+    let length = characters.len();
+    // With `behind` characters behind, and past the spaces that may be missing.
+    let add = |ways: &mut Vec<(usize, usize)>, mut behind: usize, start: usize| loop {
+        match ways.iter_mut().find(|way| way.0 == behind) {
+            Some(way) => way.1 = way.1.min(start),
+            None => ways.push((behind, start)),
+        }
+        if !(behind > 0 && behind + 1 < length && characters[behind] == ' ') {
+            return;
+        }
+        behind += 1;
+    };
+    let mut found = Vec::new();
+    let mut from = 0;
+    if length == 0 {
+        return found;
+    }
+    loop {
+        let mut ways = Vec::new();
+        let mut best: Option<Range<usize>> = None;
+        for (at, c) in folded.text[from..].char_indices() {
+            let at = from + at;
+            let left_out = folded.may_leave_out(at);
+            let page = if c == '\u{ad}' { '-' } else { c };
+            let mut next = Vec::new();
+            // The place that starts here goes after those that started before.
+            for (behind, start) in ways.iter().copied().chain([(0, at)]) {
+                if same(page, characters[behind], ignore_case) {
+                    if behind + 1 < length {
+                        add(&mut next, behind + 1, start);
+                    } else if best.as_ref().is_none_or(|best| start < best.start) {
+                        best = Some(start..at + c.len_utf8());
+                    }
+                }
+                if left_out && behind > 0 {
+                    add(&mut next, behind, start);
+                }
+            }
+            if let Some(best) = &best {
+                next.retain(|&(_, start)| start < best.start);
+                if next.is_empty() {
+                    break;
+                }
+            }
+            ways = next;
+        }
+        let Some(place) = best else {
+            break;
+        };
+        from = place.end;
+        found.push(folded.spot(place));
+    }
+    found
+}
+
+/// Text of the characters that the search has rules for.
+fn mixed(longest: usize) -> impl Strategy<Value = String> {
+    let characters = vec![
+        'a', 'a', 'a', 'A', 'b', ' ', ' ', '\n', '\n', '-', '\u{2010}', '\u{ad}', '中', '文', 'İ',
+    ];
+    prop::collection::vec(prop::sample::select(characters), 0..longest).prop_map(String::from_iter)
+}
+
+/// A page, and a term that is often in it: a part of its folded text with
+/// some characters left out, or any short one. Long ones take more than a
+/// word of a set.
+fn page_and_term() -> impl Strategy<Value = (String, String)> {
+    let long = (mixed(40), 1..12_usize).prop_map(|(text, times)| text.repeat(times));
+    let pages = prop_oneof![mixed(60), long];
+    let part = (
+        any::<prop::sample::Index>(),
+        0..200_usize,
+        prop::collection::vec(any::<prop::sample::Index>(), 0..4),
+    );
+    (pages, mixed(8), prop::option::weighted(0.8, part)).prop_map(|(text, short, part)| {
+        let Some((from, length, gone)) = part else {
+            return (text, short);
+        };
+        let page = PageText {
+            text: text.clone(),
+            ..PageText::default()
+        };
+        let folded: Vec<char> = page.folded().text.chars().collect();
+        let from = from.index(folded.len() + 1);
+        let mut term: Vec<char> = folded[from..].iter().take(length).copied().collect();
+        for gone in gone {
+            if !term.is_empty() {
+                term.remove(gone.index(term.len()));
+            }
+        }
+        (text, term.into_iter().collect())
+    })
+}
+
+proptest! {
+    /// The search with sets finds what the simple one does.
+    #[test]
+    fn the_places_are_those_that_a_simple_search_finds(
+        (text, term) in page_and_term(),
+        ignore_case: bool,
+    ) {
+        let page = PageText { text, ..PageText::default() };
+        let folded = page.folded();
+        let found = folded.find(&term, ignore_case, usize::MAX);
+        prop_assert_eq!(found, simply(&folded, &term, ignore_case), "{:?} in {:?}", term, page.text);
     }
 }

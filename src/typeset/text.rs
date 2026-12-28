@@ -653,9 +653,21 @@ pub fn places(text: &str, term: &[char], ignore_case: bool) -> Vec<Range<usize>>
 /// Whether the characters `a` and `b` match: a no-break space matches a
 /// space, and with `ignore_case` an upper-case letter its lower case.
 pub(crate) fn same(a: char, b: char, ignore_case: bool) -> bool {
-    let plain = |c| if c == '\u{a0}' { ' ' } else { c };
-    let (a, b) = (plain(a), plain(b));
-    a == b || (ignore_case && a.to_lowercase().eq(b.to_lowercase()))
+    a == b || matched_as(a, ignore_case) == matched_as(b, ignore_case)
+}
+
+/// What a character is compared as.
+pub(crate) type MatchedAs = (char, Option<char>);
+
+/// What `c` is compared as: two characters match when these are equal. The
+/// lower case of a letter has at most two characters.
+pub(crate) fn matched_as(c: char, ignore_case: bool) -> MatchedAs {
+    let plain = if c == '\u{a0}' { ' ' } else { c };
+    if !ignore_case {
+        return (plain, None);
+    }
+    let mut lower = plain.to_lowercase();
+    (lower.next().unwrap_or(plain), lower.next())
 }
 
 /// What comes before the cell of a table in `column`: a line break before

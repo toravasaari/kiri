@@ -7,15 +7,21 @@
 //! back to the bytes of the page's text, and letters are compared as in a
 //! document ([`same`]). What may be left out of a place, the hyphen at the end
 //! of a line, a line break between two Chinese or Japanese characters and a
-//! space of the term that the page does not have, is left to the search: it
-//! goes over the folded text once, with every way the term may be at a
-//! character, so its time is in line with the text for any one term. There
-//! are no columns: a place goes on only to the next line of the text.
+//! space of the term that the page does not have, is left to the search.
+//!
+//! The file chooses the text and the reader may paste a long term, so every
+//! way the term may be at a character is kept as one bit of a set, and a set
+//! is worked on 64 ways at a time. The text is gone over from its end to find
+//! where places start, and then each place from its start to find its end, so
+//! the time is in line with the length of the text times that of the term
+//! divided by 64. There are no columns: a place goes on only to the next line
+//! of the text.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::typeset::images::page_text::PageText;
-use crate::typeset::text::same;
+use crate::typeset::text::{MatchedAs, matched_as};
 
 /// The soft hyphen: kept in the folded text only where it ends a line, as the
 /// hyphen that the page prints there.
@@ -108,74 +114,136 @@ impl Folded {
     pub fn find(&self, term: &str, ignore_case: bool, most: usize) -> Vec<Range<usize>> {
         let term = Term::new(term, ignore_case);
         let mut found = Vec::new();
+        // A term with more characters that must be there than the page has is
+        // nowhere, however long it is.
+        if most == 0 || term.length == 0 || term.needed > self.text.chars().count() {
+            return found;
+        }
         let mut from = 0;
-        while found.len() < most && !term.characters.is_empty() {
-            let Some(place) = self.first(&term, from) else {
+        for start in self.starts(&term).into_iter().rev() {
+            if start < from {
+                continue;
+            }
+            from = self.end(&term, start);
+            found.push(self.spot(start..from));
+            if found.len() == most {
                 break;
-            };
-            from = place.end;
-            let last = self.text[..place.end].chars().next_back();
-            // A space stands for its whole run.
-            let end = match last {
-                Some(' ') => self.origin(place.end),
-                last => {
-                    let length = last.map_or(0, char::len_utf8);
-                    self.origin(place.end - length) + length
-                }
-            };
-            found.push(self.origin(place.start)..end);
+            }
         }
         found
     }
 
-    /// The bytes of the folded text of the place of `term` that starts first
-    /// at `from` or after it.
-    fn first(&self, term: &Term, from: usize) -> Option<Range<usize>> {
-        let mut optional = self.optional.partition_point(|&at| (at as usize) < from);
-        // The ways the term may be at the character, by how many characters
-        // of the term are behind, each with where it started.
-        let mut ways: Vec<(usize, usize)> = Vec::new();
-        let mut next = Vec::new();
-        let mut best: Option<Range<usize>> = None;
-        for (at, c) in self.text[from..].char_indices() {
-            let at = from + at;
-            let left_out = self.optional.get(optional) == Some(&small(at));
-            optional += usize::from(left_out);
-            let end = at + c.len_utf8();
-            next.clear();
-            let mut take = |next: &mut Vec<_>, behind: usize, start: usize| {
-                if !term.takes(behind, c) {
-                } else if behind + 1 < term.characters.len() {
-                    term.add(next, behind + 1, start);
-                } else if best.as_ref().is_none_or(|best| start < best.start) {
-                    best = Some(start..end);
-                }
-            };
-            for &(behind, start) in &ways {
-                take(&mut next, behind, start);
-                if left_out {
-                    term.add(&mut next, behind, start);
+    /// The bytes of the page's text that the bytes `place` of the folded text
+    /// are.
+    fn spot(&self, place: Range<usize>) -> Range<usize> {
+        let last = self.text[..place.end].chars().next_back();
+        // A space stands for its whole run.
+        let end = match last {
+            Some(' ') => self.origin(place.end),
+            last => {
+                let length = last.map_or(0, char::len_utf8);
+                self.origin(place.end - length) + length
+            }
+        };
+        self.origin(place.start)..end
+    }
+
+    /// Whether a place may leave out the character at byte `at`.
+    fn may_leave_out(&self, at: usize) -> bool {
+        self.optional.binary_search(&small(at)).is_ok()
+    }
+
+    /// Where in the folded text a place of `term` starts, from the last to
+    /// the first.
+    fn starts(&self, term: &Term) -> Vec<usize> {
+        let mut starts = Vec::new();
+        // Bit n: with n characters of the term behind, the rest of it is
+        // found from this character on. With all behind, nothing is left.
+        let mut after = term.set(term.length);
+        let mut here = term.set(term.length);
+        for (at, c) in self.text.char_indices().rev() {
+            here.fill(0);
+            // This character is the next one of the term, and the rest is
+            // found after it.
+            for &(word, bits) in term.takes(c) {
+                here[word] = bits & down(&after, word);
+            }
+            if here[0] & 1 != 0 {
+                starts.push(at);
+            }
+            // Or, within a place, this character is left out.
+            if self.may_leave_out(at) {
+                for (here, after) in here.iter_mut().zip(&after) {
+                    *here |= after;
                 }
             }
-            // A place that starts here: after those that started before.
-            take(&mut next, 0, at);
-            if let Some(best) = &best {
-                // Only a way that started before it may still be better.
-                next.retain(|&(_, start)| start < best.start);
-                if next.is_empty() {
-                    break;
+            // Or a space of the term is missing here. No two of those are side
+            // by side, so one step is enough.
+            for word in 0..here.len() {
+                here[word] |= down(&here, word) & term.spaces[word];
+            }
+            here[term.length / 64] |= 1 << (term.length % 64);
+            std::mem::swap(&mut after, &mut here);
+        }
+        starts
+    }
+
+    /// Where the shortest place of `term` that starts at byte `start` of the
+    /// folded text ends; [`Folded::starts`] has found that one starts there.
+    fn end(&self, term: &Term, start: usize) -> usize {
+        // Bit n: the term may be at n characters behind.
+        let mut ways = term.set(0);
+        let mut next = term.set(0);
+        for (at, c) in self.text[start..].char_indices() {
+            next.fill(0);
+            for &(word, bits) in term.takes(c) {
+                let taken = ways[word] & bits;
+                next[word] |= taken << 1;
+                if let Some(above) = next.get_mut(word + 1) {
+                    *above |= taken >> 63;
                 }
+            }
+            // A place does not start by leaving a character out.
+            if at > 0 && self.may_leave_out(start + at) {
+                for (next, way) in next.iter_mut().zip(&ways) {
+                    *next |= way;
+                }
+            }
+            let mut carried = 0;
+            for (next, spaces) in next.iter_mut().zip(&term.spaces) {
+                let skipped = *next & spaces;
+                *next |= skipped << 1 | carried;
+                carried = skipped >> 63;
+            }
+            if next[term.length / 64] >> (term.length % 64) & 1 != 0 {
+                return start + at + c.len_utf8();
             }
             std::mem::swap(&mut ways, &mut next);
         }
-        best
+        self.text.len()
     }
+}
+
+/// A set of numbers of characters of a term, a bit each.
+type Set = Vec<u64>;
+
+/// Word `word` of `set` with each number one less.
+fn down(set: &[u64], word: usize) -> u64 {
+    set[word] >> 1 | set.get(word + 1).map_or(0, |above| above << 63)
 }
 
 /// A term as it is looked for.
 struct Term {
-    characters: Vec<char>,
+    /// How many characters it has.
+    length: usize,
+    /// How many of them must be on the page.
+    needed: usize,
     ignore_case: bool,
+    /// Which of its characters each character of a page may be, as the words
+    /// of a [`Set`] that are not empty, by what the character is compared as.
+    takes: HashMap<MatchedAs, Vec<(usize, u64)>>,
+    /// The spaces between other characters, which a page may not have.
+    spaces: Set,
 }
 
 impl Term {
@@ -188,35 +256,42 @@ impl Term {
                 characters.push(c);
             }
         }
-        Self {
-            characters,
+        let length = characters.len();
+        let mut term = Self {
+            length,
+            needed: length,
             ignore_case,
+            takes: HashMap::new(),
+            spaces: vec![0; length / 64 + 1],
+        };
+        for (number, &c) in characters.iter().enumerate() {
+            let (word, bit) = (number / 64, 1 << (number % 64));
+            let words = term.takes.entry(matched_as(c, ignore_case)).or_default();
+            match words.last_mut() {
+                Some(last) if last.0 == word => last.1 |= bit,
+                _ => words.push((word, bit)),
+            }
+            if c == ' ' && number > 0 && number + 1 < length {
+                term.spaces[word] |= bit;
+                term.needed -= 1;
+            }
         }
+        term
     }
 
-    /// Whether character `number` of the term matches `c` of the page.
-    fn takes(&self, number: usize, c: char) -> bool {
+    /// The set of the number `number` alone.
+    fn set(&self, number: usize) -> Set {
+        let mut set = vec![0; self.spaces.len()];
+        set[number / 64] = 1 << (number % 64);
+        set
+    }
+
+    /// The characters of the term that `c` of the page may be.
+    fn takes(&self, c: char) -> &[(usize, u64)] {
+        // The hyphen that ends a line.
         let c = if c == SOFT { '-' } else { c };
-        same(c, self.characters[number], self.ignore_case)
-    }
-
-    /// Adds to `ways`, which are in the order of their first numbers, that
-    /// with `behind` characters behind and started at `start`; of two with as
-    /// many behind, the one that started first stays. A space between other
-    /// characters may be missing, so then one more is behind too.
-    fn add(&self, ways: &mut Vec<(usize, usize)>, behind: usize, start: usize) {
-        let mut at = ways.len();
-        while at > 0 && ways[at - 1].0 > behind {
-            at -= 1;
-        }
-        match at.checked_sub(1).map(|before| &mut ways[before]) {
-            Some(way) if way.0 == behind => way.1 = way.1.min(start),
-            _ => ways.insert(at, (behind, start)),
-        }
-        let inner = behind > 0 && behind + 1 < self.characters.len();
-        if inner && self.characters[behind] == ' ' {
-            self.add(ways, behind + 1, start);
-        }
+        let words = self.takes.get(&matched_as(c, self.ignore_case));
+        words.map_or(&[], Vec::as_slice)
     }
 }
 
