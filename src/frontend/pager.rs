@@ -646,9 +646,10 @@ pub(super) fn page_files(
 /// what the decision needs: with `Auto` a window of `height` rows and one
 /// line more, as every line takes a row, and with `Always` the first piece.
 /// The pager goes on from this layout in reading mode; the cell layout is
-/// taken only when it is whole, and laid out again otherwise (`page`). A
-/// layout that is not whole is longer than the window, so its height decides
-/// the paging as the whole layout's would.
+/// taken only when it is whole, and laid out again otherwise (`page`). With
+/// `Auto` a layout that is not whole is longer than the window, so its height
+/// decides the paging as the whole layout's would; with `Always` the height
+/// does not decide.
 pub(super) fn first_layout(
     content: crate::typeset::driver::Content,
     inputs: &Inputs,
@@ -701,8 +702,9 @@ fn page(
         return None;
     }
     // The pager's cell layout shows every row of a long table, in
-    // stretches, and its first layout is this one, which decides the paging;
-    // printed, a large table is capped, as `tables` left unset has it.
+    // stretches, so this one, which decides the paging and which the pager
+    // takes when it is whole, does too; printed, a large table is capped, as
+    // `tables` left unset has it.
     let mut tables = Default::default();
     crate::typeset::driver::scanned(content, inputs, &mut tables);
     inputs.tables = Some(tables);
