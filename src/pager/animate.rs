@@ -23,8 +23,8 @@
 //!
 //! Where the terminal is asked after each frame of an animation whether it
 //! has handled it (sixel), the loop counts each answer as owed, makes the
-//! next frame wait for it, and reads the answers still owed before the pager
-//! quits.
+//! next frame wait for it. Before the pager quits it reads the answers still
+//! owed, those for images and for the size of the cells too (`read_owed`).
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -32,7 +32,8 @@ use std::ops::Range;
 use super::{Terminal, Tools};
 use crate::images::Loads;
 use crate::load::{Delivery, Fresh, Still};
-use crate::present::encoder::{Command, Near};
+use crate::present::encoder::{Command, Encoder, Near};
+use crate::present::keys::Key;
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
 use crate::session::animation::{self, ANSWER_WAIT, Pacing};
@@ -311,14 +312,20 @@ pub(super) fn draw(
     Ok(())
 }
 
-/// Reads the answers owed to the queries after frames before the pager
-/// leaves its screen, or the terminal would show them at the shell's prompt
-/// as text such as `^[[12;1R`: as long as one is owed, for
-/// [`ANSWER_WAIT`] at most. Keys typed meanwhile go unheeded, and so does a
-/// read that fails, as when a signal came: the pager is leaving anyway.
-pub(super) fn read_owed(pager: &mut Pager, terminal: &mut impl Terminal) {
+/// Reads every answer the terminal still owes before it is another
+/// program's, as when the pager quits, or the answers would reach that
+/// program as keys typed: `^[[12;1R` at the shell's prompt. They are the
+/// answers to the queries after frames, for the size of the cells and for
+/// the images `encoder` checked, which are waited for as long as one is
+/// owed, for [`ANSWER_WAIT`] at most. Images that an answer lets go of are
+/// deleted, which the caller flushes.
+///
+/// The size of the cells is kept in `pager` for the next layout. Keys typed
+/// meanwhile go unheeded. A read or a write that fails, as when a signal
+/// came, ends the wait: the caller meets it again.
+pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut impl Terminal) {
     let end = terminal.now() + ANSWER_WAIT;
-    while pager.state.decoder.owed_at(terminal.now()) > 0 {
+    while pager.state.decoder.owed_at(terminal.now()) > 0 || encoder.owes_answers() {
         let left = end.saturating_duration_since(terminal.now());
         if left.is_zero() {
             break;
@@ -326,7 +333,15 @@ pub(super) fn read_owed(pager: &mut Pager, terminal: &mut impl Terminal) {
         let Ok(bytes) = terminal.read(left) else {
             break;
         };
-        pager.state.decoder.keys(&bytes);
+        let keys = pager.state.decoder.keys(&bytes);
+        pager.state.keep_answer(&keys);
+        for key in keys {
+            if let Key::Checked(id, _) = key
+                && encoder.answered(id, terminal).is_err()
+            {
+                return;
+            }
+        }
     }
 }
 
@@ -353,7 +368,6 @@ mod tests {
 
     use super::*;
     use crate::present::adapter::Sending;
-    use crate::present::encoder::Encoder;
     use crate::present::output::Page;
     use crate::typeset::images::size::{Frame, Shows, Size};
     use crate::typeset::images::{Images, Source};

@@ -609,6 +609,7 @@ impl Encoder {
             };
             asked.push(id);
             held_of(&mut self.adapter)?.check(id, Cells::of(seen.placement.size), out)?;
+            self.ledger.checking_again(id);
         }
         Ok(())
     }

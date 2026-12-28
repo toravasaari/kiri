@@ -969,9 +969,10 @@ fn under_tmux_a_changed_image_is_deleted_once_kitty_answers_for_the_new_one() {
     // its cells, and a blue one it lacks is sent again.
     for held in [true, false] {
         let (out, terminal, [red, _]) = recoloured(true, &[&answer(blue, held)], &[]);
-        // Read after the `r`, then the answer, then the end of the keys.
+        // Read after the `r`, then the answer, then the end of the keys, and
+        // then for the answer about the red one, which never comes.
         let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-        assert_eq!(marks.len(), 3, "{out:?}");
+        assert_eq!(marks.len(), 4, "{out:?}");
         assert!(deleted_ids(&out[..marks[1]]).is_empty(), "{out:?}");
         let answered = &out[marks[1]..marks[2]];
         assert_eq!(deleted_ids(answered), [red], "{held}: {answered:?}");

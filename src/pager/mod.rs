@@ -360,10 +360,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // The caller waits for the programs, once the
                         // screen is left.
                         self.source.loads.halt();
+                        animate::read_owed(pager, &mut self.encoder, self.terminal);
                         self.presenter.close(&mut self.encoder, self.terminal)?;
                         self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
-                        animate::read_owed(pager, self.terminal);
                         closed.quit = true;
                         return Ok(closed);
                     }
@@ -391,7 +391,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         let mode = ready::set_mode(&effect, self.inputs, &mut self.other);
                         closed.end.modes |= mode;
                         if !mode {
-                            self.close_with(effect)?;
+                            self.close_with(effect, pager)?;
                         }
                     }
                 }
@@ -402,13 +402,14 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
 
     /// Carries out `effect`, one of those that end a layout, which needs
     /// nothing of the document's source.
-    fn close_with(&mut self, effect: Effect) -> io::Result<()> {
+    fn close_with(&mut self, effect: Effect, pager: &mut Pager) -> io::Result<()> {
         let inputs = &mut *self.inputs;
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
                 cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
+                pager.state.decoder.owe_cells(self.terminal.now());
             }
             // The place is kept when tmux does not tell: only a run that has
             // one asks, and it has none to lose at run time.

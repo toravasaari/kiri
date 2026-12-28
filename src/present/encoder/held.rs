@@ -54,6 +54,11 @@ impl Encoder {
         self.delete(&ids, out)
     }
 
+    /// Whether the terminal has yet to answer a check of an image.
+    pub fn owes_answers(&self) -> bool {
+        self.ledger.owes_answers()
+    }
+
     /// Tells the encoder that kitty answered it holds image `id`: the
     /// tries to send it again for being lost start anew, so the cap of
     /// [`AGAIN`] means failures in a row.

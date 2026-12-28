@@ -467,8 +467,9 @@ impl Sim {
         self
     }
 
-    /// A terminal that answers a query for the cursor's position after
-    /// `delay`; by default it answers at once.
+    /// A terminal that answers a query after `delay`: for the cursor's
+    /// position, for an image, which it holds, and for the size of its cells,
+    /// where [`Sim::caps`] has one. By default it answers at once.
     pub(crate) fn answers_after(mut self, delay: Duration) -> Self {
         self.answering = Some(delay);
         self
@@ -489,7 +490,7 @@ impl Sim {
         self
     }
 
-    /// A terminal that never answers a query for the cursor's position.
+    /// A terminal that never answers a query.
     pub(crate) fn never_answers(mut self) -> Self {
         self.answering = None;
         self
@@ -671,7 +672,7 @@ impl Sim {
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
-        world.answer_as(answering, mangled);
+        world.answer_as(answering, caps.cell_pixels, mangled);
         world.pages_by_worker.set(pages_by_worker);
         world.slices_take.set(slices_take);
         for (key, after, image) in loads {
@@ -796,7 +797,7 @@ impl Sim {
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
-        world.answer_as(answering, mangled);
+        world.answer_as(answering, caps.cell_pixels, mangled);
         // What each image comes to, in the order it starts loading.
         let script_of =
             |key: &str, after, image| world.will_load(ImageKey::from(key), after, image);

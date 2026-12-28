@@ -52,9 +52,8 @@ pub(crate) struct Ran {
     /// How much of `err` was written before the pager left its screen;
     /// `None` when it never opened.
     pub(super) before_leaving: Option<usize>,
-    /// How many answers to queries for the cursor's position were still on
-    /// their way when the pager left its screen: on a terminal they would
-    /// show at the shell's prompt.
+    /// How many answers to queries were still on their way when the pager
+    /// left its screen: on a terminal they would show at the shell's prompt.
     pub(crate) answers_left: usize,
     /// Where each write to the terminal starts in `out`, with the time on
     /// the virtual clock then.

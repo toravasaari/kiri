@@ -133,13 +133,13 @@ const PENDING: usize = 256;
 /// Keys from reads of the terminal, which may cut a key's sequence in
 /// two: the part at the end of one read waits for the rest in the next.
 ///
-/// It also counts the cursor position reports that are owed: a report for
-/// row 1, `CSI 1 ; column R`, is the same sequence as F3 with a modifier,
-/// so a report is taken as one only while one is owed, and is otherwise
-/// a sequence the pager does not use.
+/// It also counts the answers that are owed: the cell sizes and the cursor
+/// position reports. A report for row 1, `CSI 1 ; column R`, is the same
+/// sequence as F3 with a modifier, so a report is taken as one only while
+/// one is owed, and is otherwise a sequence the pager does not use.
 ///
-/// A report owed for longer than [`LOST`] is taken to be lost, as when a
-/// terminal ignored the query or a read cut the report and the pager took
+/// An answer owed for longer than [`LOST`] is taken to be lost, as when a
+/// terminal ignored the query or a read cut the answer and the pager took
 /// its piece for a key: it is no longer owed, or the count would stay one
 /// too high for good.
 #[derive(Debug, Default)]
@@ -148,10 +148,13 @@ pub struct Decoder {
     /// When each cursor position report owed and not yet read was asked
     /// for, the oldest first.
     owed: VecDeque<Instant>,
+    /// When each cell size owed and not yet read was asked for, the oldest
+    /// first.
+    cells: VecDeque<Instant>,
 }
 
-/// How long a cursor position report is owed at most: one not read by then
-/// is taken to be lost.
+/// How long an answer is owed at most: one not read by then is taken to be
+/// lost.
 pub const LOST: Duration = Duration::from_secs(5);
 
 impl Decoder {
@@ -169,19 +172,29 @@ impl Decoder {
         self.owed.push_back(now);
     }
 
-    /// Takes the reports owed for longer than [`LOST`] at `now` to be lost:
-    /// the one place that says when a report is.
+    /// A query for the size of the cells was written at `now`: its answer is
+    /// owed.
+    pub fn owe_cells(&mut self, now: Instant) {
+        self.forget_lost(now);
+        self.cells.push_back(now);
+    }
+
+    /// Takes the answers owed for longer than [`LOST`] at `now` to be lost:
+    /// the one place that defines when an answer is.
     fn forget_lost(&mut self, now: Instant) {
-        while (self.owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
-            self.owed.pop_front();
+        for owed in [&mut self.owed, &mut self.cells] {
+            while (owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
+                owed.pop_front();
+            }
         }
     }
 
-    /// How many cursor position reports are owed and not yet read at `now`:
-    /// those that were asked for longer than [`LOST`] ago are not.
+    /// How many cursor position reports and cell sizes are owed and not yet
+    /// read at `now`: those that were asked for longer than [`LOST`] ago are
+    /// not.
     pub fn owed_at(&mut self, now: Instant) -> usize {
         self.forget_lost(now);
-        self.owed.len()
+        self.owed.len() + self.cells.len()
     }
 
     /// The keys in `input`, after what the last read left cut off.
@@ -225,12 +238,18 @@ impl Decoder {
     }
 
     /// The key at the start of `input` and its length, or `None` when
-    /// `input` ends before the key does; a report taken is no longer owed.
+    /// `input` ends before the key does; an answer taken is no longer owed.
     fn next(&mut self, input: &[u8]) -> Option<(Key, usize)> {
         let (mut key, length) = key(input, !self.owed.is_empty())?;
-        if let Key::CursorReport { owed } = &mut key {
-            self.owed.pop_back();
-            *owed = self.owed.len();
+        match &mut key {
+            Key::CursorReport { owed } => {
+                self.owed.pop_back();
+                *owed = self.owed.len();
+            }
+            Key::CellSize(..) => {
+                self.cells.pop_back();
+            }
+            _ => {}
         }
         Some((key, length))
     }

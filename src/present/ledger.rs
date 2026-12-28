@@ -128,6 +128,10 @@ pub(crate) struct Ledger {
     /// for: the focus may go while they are being written, and tmux then
     /// drops the rest of them without a word.
     unconfirmed: Vec<Identity>,
+    /// The images checked again with the reader at rest that the terminal
+    /// has not yet answered for. It held them before, so the pane coming
+    /// back does not take them for lost: only the answers are owed.
+    checked_again: Vec<Identity>,
     /// How many times each image has been sent again for being lost.
     again: HashMap<Identity, u8>,
     /// What the terminal holds for each id, as sent, and when it was last
@@ -294,6 +298,7 @@ impl Ledger {
     /// send again: one it does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
         self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
+        self.checked_again.retain(|&checked| checked != id);
         let mut due = Vec::new();
         self.replaced.retain(|&(old, by)| {
             if by == id && !due.contains(&old) {
@@ -574,6 +579,8 @@ impl Ledger {
     /// waited for; they are noted anew when they are sent again. Whether
     /// any was lost; nothing changes when none was.
     pub(crate) fn lose_away(&mut self) -> bool {
+        // tmux dropped the answers that had not come, too.
+        self.checked_again.clear();
         let lost = std::mem::take(&mut self.unconfirmed);
         if lost.is_empty() {
             return false;
@@ -586,6 +593,19 @@ impl Ledger {
     /// which [`Ledger::lose_away`] would take for lost.
     pub(crate) fn unconfirmed(&self) -> &[Identity] {
         &self.unconfirmed
+    }
+
+    /// Notes that the terminal was asked again whether it holds `id`, with
+    /// the reader at rest.
+    pub(crate) fn checking_again(&mut self, id: Identity) {
+        if !self.checked_again.contains(&id) {
+            self.checked_again.push(id);
+        }
+    }
+
+    /// Whether an answer to a check of an image has yet to come.
+    pub(crate) fn owes_answers(&self) -> bool {
+        !self.unconfirmed.is_empty() || !self.checked_again.is_empty()
     }
 
     /// The terminal answered that it holds `id`: its tries start anew.

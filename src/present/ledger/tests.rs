@@ -353,6 +353,24 @@ fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_che
 }
 
 #[test]
+fn an_answer_is_owed_for_each_check_until_it_comes_or_the_pane_was_away() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    assert!(!ledger.owes_answers());
+    ledger.awaiting([id(1)]);
+    ledger.checking_again(id(2));
+    ledger.answered(id(1));
+    assert!(ledger.owes_answers());
+    ledger.answered(id(2));
+    assert!(!ledger.owes_answers());
+    // An image checked again was held before: it is not taken for lost.
+    ledger.checking_again(id(1));
+    assert!(!ledger.lose_away());
+    assert!(ledger.holds_sent(id(1)));
+    assert!(!ledger.owes_answers());
+}
+
+#[test]
 fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     let mut ledger = Ledger::default();
     ledger.put_still(placement("a"), held(1));

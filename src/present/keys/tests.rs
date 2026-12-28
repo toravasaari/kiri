@@ -474,6 +474,22 @@ fn a_report_owed_is_forgotten_when_asked_after_lost_with_no_query_between() {
 }
 
 #[test]
+fn a_cell_size_is_owed_until_it_is_read_or_lost() {
+    let start = Instant::now();
+    let mut decoder = Decoder::default();
+    decoder.owe_cells(start);
+    decoder.owe_report(start);
+    assert_eq!(decoder.owed_at(start), 2);
+    // Neither answer is taken for the other.
+    decoder.keys(b"\x1b[6;24;10t");
+    assert_eq!(decoder.owed_at(start), 1);
+    assert_eq!(decoder.keys(b"\x1b[1;2R"), [Key::CursorReport { owed: 0 }]);
+    decoder.owe_cells(start);
+    assert_eq!(decoder.owed_at(start + LOST), 1);
+    assert_eq!(decoder.owed_at(start + LOST + Duration::from_millis(1)), 0);
+}
+
+#[test]
 fn a_report_owed_longer_than_lost_is_forgotten() {
     let start = Instant::now();
     let mut decoder = Decoder::default();
