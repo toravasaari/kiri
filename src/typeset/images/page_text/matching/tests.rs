@@ -236,7 +236,16 @@ proptest! {
         }
         let characters: Vec<char> = one.chars().collect();
         let from = from.index(characters.len());
-        let term: String = characters.iter().skip(from).take(length).collect();
+        let mut term: String = characters.iter().skip(from).take(length).collect();
+        // With Chinese lines, a space of the term may be a break that is not in
+        // the one line, or be missing between two characters, neither of which
+        // one line shows: the term then has none, and examples have both.
+        if lines.iter().any(|(line, _)| chinese(line.chars().next())) {
+            term.retain(|c| c != ' ');
+            if term.is_empty() {
+                term.push('中');
+            }
+        }
         let letters: Vec<char> = term.chars().collect();
         let expected = places(&one, &letters, ignore_case);
         let found: Vec<_> = (page.folded().find(&term, ignore_case, usize::MAX))
