@@ -4,6 +4,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
+use crate::present::keys::LOST;
 use crate::testing::props_config;
 use crate::typeset::images::size::{Shows, Size};
 

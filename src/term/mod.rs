@@ -37,6 +37,7 @@ pub use keys::WaitKeys;
 #[cfg(test)]
 pub(crate) use keys::skips;
 pub use printable::printable;
+pub(crate) use probe::controlling_terminal;
 pub use screen::Screen;
 pub use stop::stop;
 pub use window::{WindowSize, window_size};

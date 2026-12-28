@@ -157,6 +157,12 @@ pub struct Decoder {
 /// lost.
 pub const LOST: Duration = Duration::from_secs(5);
 
+/// Whether the answer to a query written at `asked` may still arrive at
+/// `now`: the one place that defines when an answer is lost.
+pub(crate) fn may_arrive(asked: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(asked) <= LOST
+}
+
 impl Decoder {
     /// A query for the cursor's position was written at `now`: its report
     /// is owed, and those owed for longer than [`LOST`] are not.
@@ -179,11 +185,10 @@ impl Decoder {
         self.cells.push_back(now);
     }
 
-    /// Takes the answers owed for longer than [`LOST`] at `now` to be lost:
-    /// the one place that defines when an answer is.
+    /// Takes the answers that can no longer arrive at `now` to be lost.
     fn forget_lost(&mut self, now: Instant) {
         for owed in [&mut self.owed, &mut self.cells] {
-            while (owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
+            while (owed.front()).is_some_and(|&asked| !may_arrive(asked, now)) {
                 owed.pop_front();
             }
         }

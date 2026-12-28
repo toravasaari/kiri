@@ -310,26 +310,10 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
 fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
     // The stop is a SIGSTOP of the whole process, which would freeze the
     // other tests of a `cargo test` run, so the test runs in a process of
-    // its own, as `in_child` does in `term::screen::tests`. A test that
-    // runs nothing would pass, so the child's output must name one that passed.
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late",
-            "--ignored",
-            "--test-threads",
-            "1",
-        ])
-        .output()
-        .unwrap();
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        output.status.success() && said.contains("1 passed"),
-        "{said}"
+    // its own.
+    crate::testing::passes_alone(
+        &std::env::current_exe().unwrap(),
+        "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late",
     );
 }
 

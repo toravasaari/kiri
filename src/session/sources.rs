@@ -224,9 +224,9 @@ impl Source {
     /// What the file the source came from is, as [`FileKind`] says. A lone file
     /// read by path tells its own kind.
     pub(crate) fn kind(&self) -> FileKind {
-        match &self.file {
-            Some(file) if file.input == Input::Pdf => FileKind::Pdf,
-            _ => self.origin_kind,
+        match self.is_pdf() {
+            true => FileKind::Pdf,
+            false => self.origin_kind,
         }
     }
 

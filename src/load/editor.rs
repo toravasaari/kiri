@@ -4,8 +4,8 @@
 //! The run stays in kiri's own process group, and the editor's input is the
 //! terminal.
 
+use crate::term::controlling_terminal;
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
@@ -97,9 +97,9 @@ fn blank(value: &OsStr) -> bool {
 /// The editor's input is `/dev/tty`, as kiri's own may be something else, such
 /// as `/dev/null` under `xargs`. Without a terminal to read, it gives 127.
 pub fn start(command: &OsStr, file: &Path, line: usize) -> i32 {
-    match File::options().read(true).open("/dev/tty") {
-        Ok(tty) => run(command, file, line, Stdio::from(tty)),
-        Err(_) => 127,
+    match controlling_terminal() {
+        Some(tty) => run(command, file, line, Stdio::from(tty)),
+        None => 127,
     }
 }
 
@@ -304,13 +304,10 @@ mod tests {
         assert_eq!(command(None, None), None);
     }
 
-    /// A script that writes its arguments, one to a line, into `args`.
+    /// A script in `dir`, with a space in its name, that runs `body`.
     fn script(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("ed script.sh");
-        let text = format!("#!/bin/sh\n{body}\n");
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        executable(&path, body);
         path
     }
 

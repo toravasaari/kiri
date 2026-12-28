@@ -199,15 +199,20 @@ impl SourceMap {
         self.places.values().map(|place| place.bytes.end).max()
     }
 
+    /// Where the block at `path` was written, or the nearest block above it
+    /// when it has no place of its own.
+    pub(crate) fn nearest(&self, path: &[usize]) -> Option<&Place> {
+        (1..=path.len())
+            .rev()
+            .find_map(|steps| self.places.get(&path[..steps]))
+    }
+
     /// The byte of the source that the block at `path` starts at, or that
     /// the nearest block above it does when it has no place of its own;
     /// `offset` bytes further in, but not past where the place ends. The
     /// start of the source for a path with none, such as a file's header.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
-        let place = (1..=path.len())
-            .rev()
-            .find_map(|steps| self.places.get(&path[..steps]));
-        match place {
+        match self.nearest(path) {
             Some(place) => Some(
                 place
                     .bytes

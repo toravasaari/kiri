@@ -81,7 +81,7 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
 /// as the inverse of [`find`]: a place in a text file or a code block is on
 /// the line of its byte, a CSV cell on the first line of its row's text, and
 /// a Markdown block on the line the block starts, or the nearest block above
-/// it that has a place, as `SourceMap::byte_at` walks.
+/// it that has a place.
 pub(crate) fn line_of(document: &Document, place: &Pos) -> usize {
     let whole = whole_file(document);
     let (number, offset) = match place.within {
@@ -94,10 +94,7 @@ pub(crate) fn line_of(document: &Document, place: &Pos) -> usize {
             1 + line_ends(code).take_while(|&end| end <= offset).count()
         }
         Some(Block::Table(table)) if whole && let Some(rows) = table.source() => {
-            let row = (0..rows.len())
-                .rev()
-                .find(|&row| rows.first_text(row) <= number)
-                .unwrap_or(0);
+            let row = rows.row_of(number);
             let bytes = rows.bytes();
             let start = rows.row_start(row);
             // The blank lines before a row are part of its stretch: its line
@@ -109,10 +106,7 @@ pub(crate) fn line_of(document: &Document, place: &Pos) -> usize {
                     .count();
             1 + line_ends(bytes).take_while(|&end| end <= text).count()
         }
-        _ => (1..=place.path.len())
-            .rev()
-            .find_map(|steps| document.places.get(&place.path[..steps]))
-            .map_or(1, |block| block.line),
+        _ => (document.places.nearest(&place.path)).map_or(1, |block| block.line),
     }
 }
 

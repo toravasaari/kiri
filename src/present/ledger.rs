@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
-use crate::present::keys::LOST;
+use crate::present::keys::may_arrive;
 use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, PlacedKey};
 
@@ -608,7 +608,7 @@ impl Ledger {
     }
 
     /// Whether an answer to a check may still arrive at `now`. The rule: an
-    /// answer is owed from its query until it is read or [`LOST`] has gone
+    /// answer is owed from its query until it is read or [`LOST`](crate::present::keys::LOST) has gone
     /// by, one for each query. Images taken for lost change nothing, as
     /// the pane can come back before the answers do.
     pub(crate) fn owes_answers(&self, now: Instant) -> bool {
@@ -659,11 +659,6 @@ impl Ledger {
     pub(crate) fn has_bands(&self) -> bool {
         !self.shown.is_empty()
     }
-}
-
-/// Whether the answer to a query written at `asked` may still arrive at `now`.
-fn may_arrive(asked: Instant, now: Instant) -> bool {
-    now.saturating_duration_since(asked) <= LOST
 }
 
 /// The placements of a layout, and those of its parts of pages by the part

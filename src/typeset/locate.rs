@@ -1394,10 +1394,17 @@ impl Map {
     /// The first of the places of line `line` that `keep` takes, the smallest
     /// first and then the place after the last one.
     fn kept_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<&Pos> {
+        let (first, last) = self.ends_on(line);
+        first.into_iter().chain(last).find(|pos| keep(pos))
+    }
+
+    /// The smallest place shown on line `line`, and the place after the last
+    /// one; of a line that is only measured, the start of its stretch alone.
+    fn ends_on(&self, line: usize) -> (Option<&Pos>, Option<&Pos>) {
         if line >= self.rows {
-            return None;
+            return (None, None);
         }
-        let (first, last) = match self
+        match self
             .shown_on
             .binary_search_by_key(&line, |entry| entry.line)
         {
@@ -1406,8 +1413,7 @@ impl Map {
                 Some(&self.shown_on[at].last),
             ),
             Err(_) => (self.measured_at(line).map(|stretch| &stretch.lo), None),
-        };
-        first.into_iter().chain(last).find(|pos| keep(pos))
+        }
     }
 
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is
@@ -1493,16 +1499,7 @@ impl Map {
     /// shows no place of the document. In a page of reading mode it is the
     /// start of the first text line that touches the row, see `row_starts`.
     pub fn first_on(&self, line: usize) -> Option<&Pos> {
-        if line >= self.rows {
-            return None;
-        }
-        let first = self
-            .shown_on
-            .binary_search_by_key(&line, |entry| entry.line)
-            .ok()
-            .map(|at| &self.shown_on[at].first);
-        // A line that is only measured is at the start of its stretch.
-        first.or_else(|| self.measured_at(line).map(|stretch| &stretch.lo))
+        self.ends_on(line).0
     }
 
     /// The bands of reading mode among the lines, in their order.
