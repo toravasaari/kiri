@@ -1,6 +1,8 @@
 //! What a file is for `E`, as the frontend records it in the session.
 
-use crate::frontend::given::Shown;
+use std::path::Path;
+
+use crate::frontend::given::{Shown, edit_kind};
 use crate::frontend::pager::origin_kind;
 use crate::session::sources::FileKind;
 
@@ -14,4 +16,16 @@ fn a_file_that_could_not_be_shown_was_not_opened_unless_it_is_a_pdf() {
     assert_eq!(origin_kind(&failed(), FileKind::Pdf), FileKind::Pdf);
     let shown = Shown::AsIs(String::new());
     assert_eq!(origin_kind(&shown, FileKind::Regular), FileKind::Regular);
+}
+
+#[test]
+fn a_pipe_given_by_its_path_is_not_a_regular_file_and_a_pdf_stays_one() {
+    let pipe = Path::new("/dev/fd/63");
+    assert_eq!(
+        edit_kind(false, Some(pipe), |_| false),
+        FileKind::NotRegular
+    );
+    assert_eq!(edit_kind(false, Some(pipe), |_| true), FileKind::Regular);
+    assert_eq!(edit_kind(false, None, |_| false), FileKind::Regular);
+    assert_eq!(edit_kind(true, Some(pipe), |_| false), FileKind::Pdf);
 }

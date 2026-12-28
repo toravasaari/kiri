@@ -30,7 +30,7 @@ pub(crate) fn request(
 ) -> Result<Edit, &'static str> {
     match kind {
         FileKind::NotOpened => return Err(NOT_OPENED),
-        FileKind::Pdf => return Err(NOT_TEXT),
+        FileKind::Pdf | FileKind::NotRegular => return Err(NOT_TEXT),
         FileKind::Regular => {}
     }
     let Some(path) = path else {

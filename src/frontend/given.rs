@@ -10,7 +10,7 @@
 //! `print.rs`).
 
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
@@ -103,11 +103,18 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What a file is for `E`: a PDF, or else a regular file.
-fn edit_kind(pdf: bool) -> FileKind {
-    match pdf {
-        true => FileKind::Pdf,
-        false => FileKind::Regular,
+/// What a file is for `E`: a PDF, or else a file that is not a regular file
+/// when it has a path, such as a pipe given by its path, or else a regular
+/// file. `is_file` tells whether the path is a regular file.
+pub(super) fn edit_kind(
+    pdf: bool,
+    file: Option<&Path>,
+    is_file: impl Fn(&Path) -> bool,
+) -> FileKind {
+    match (pdf, file) {
+        (true, _) => FileKind::Pdf,
+        (false, Some(file)) if !is_file(file) => FileKind::NotRegular,
+        (false, _) => FileKind::Regular,
     }
 }
 
@@ -125,6 +132,7 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
     let platform = run.context.platform;
     let file = (opened.file).filter(|file| alone || !lone || platform.is_file(file));
     let pdf = matches!(opened.content, Content::Pdf(_));
+    let kind = edit_kind(pdf, file.as_deref(), |path| platform.is_file(path));
     let name = opened.path.display().to_string();
     let mut warnings = Vec::new();
     let warn = |warning: Diagnostic| {
@@ -187,7 +195,7 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
         drawn: None,
         reload,
         pdf: None,
-        kind: edit_kind(pdf),
+        kind,
     })
 }
 

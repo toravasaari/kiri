@@ -270,6 +270,24 @@ fn e_on_a_file_that_was_not_opened_says_so_and_gives_no_work() {
 }
 
 #[test]
+fn e_on_a_pipe_among_several_says_it_is_not_text_and_gives_no_work() {
+    // b.md is a pipe given by its path, such as `kiri a.md <(git diff)`.
+    let keys: [&[u8]; 2] = [b":n", EDIT];
+    let terminal = several_as(
+        [Some("a.md"), Some("b.md")],
+        [FileKind::Regular, FileKind::NotRegular],
+        &keys,
+        Done::Edited(0),
+    );
+    assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);
+    let status = status(&terminal);
+    assert!(
+        status.contains("nothing to edit: not a text file"),
+        "{status}"
+    );
+}
+
+#[test]
 fn e_without_an_editor_says_so_and_gives_no_work() {
     let terminal = edits(&[EDIT], None, Done::Edited(0));
     assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);

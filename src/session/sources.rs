@@ -167,6 +167,8 @@ pub enum FileKind {
     Pdf,
     /// A file that could not be opened or shown, as the status line says.
     NotOpened,
+    /// A file that is not a regular file, such as a pipe given by its path.
+    NotRegular,
 }
 
 /// Where a document comes from: one file, or standard input.
