@@ -38,6 +38,7 @@ use crate::images::{
 };
 use crate::load::jobs::Ask;
 use crate::load::watch::{Reloaded, SourceFiles};
+use crate::load::worker::failure::one_line;
 use crate::load::worker::workers::PdfWorkers;
 use crate::session::loading::Need;
 use crate::session::look::Look;
@@ -768,13 +769,15 @@ impl PlatformFiles<'_> {
     /// open of a reread, a slice of the outline or the texts of pages, each of
     /// which waits for the pager to ask for it.
     fn sort_answers(&mut self, loads: &mut Loads) {
+        // Work that crashed may quote the PDF, and the status line shows it.
+        let reason = |error: ImageError| one_line(&error.to_string());
         for answered in loads.poll_answers() {
             let document = answered.key.document();
             if pdf::is_open(&answered.key) {
                 let opened = match answered.answer {
                     Ok(answer) => (answer.get::<Reopened>().cloned())
                         .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
-                    Err(error) => Err(error.to_string()),
+                    Err(error) => Err(reason(error)),
                 };
                 // The open of a reread that a newer one took the place of is
                 // nobody's.
@@ -789,7 +792,7 @@ impl PlatformFiles<'_> {
                 let came = match answered.answer {
                     Ok(answer) => (answer.get::<TextsCame>().cloned())
                         .ok_or_else(|| "the worker gave no texts".to_owned()),
-                    Err(error) => Err(error.to_string()),
+                    Err(error) => Err(reason(error)),
                 };
                 // Work that was stopped gives an answer, so an error is that of
                 // work that crashed, which would crash again.

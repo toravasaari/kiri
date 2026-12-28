@@ -146,7 +146,7 @@ fn last_words(said: &str) -> Option<String> {
 
 /// `text` as one line that is safe to show: control characters replaced,
 /// and a line break or a tab by a space.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     (crate::term::printable(text).chars())
         .map(|c| if c == '\n' || c == '\t' { ' ' } else { c })
         .collect()

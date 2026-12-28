@@ -442,13 +442,16 @@ fn texts_whose_work_crashed_are_answered_as_lost() {
             most: 5,
         };
         files.read_texts(texts, &mut loads);
-        (runner.take().1).come_as(Err(ImageError::Corrupt("it crashed".to_owned())));
+        (runner.take().1).come_as(Err(ImageError::Corrupt(
+            "it crashed\nat \x1b[31mred".to_owned(),
+        )));
         let (file, came) = files.texts_came(&mut loads).expect("an answer");
         assert_eq!(file, 1);
         let Err(Unread::Lost(why)) = came.read else {
             panic!("the same texts would be asked for again: {came:?}");
         };
-        assert!(why.contains("it crashed"), "{why}");
+        // The status line shows it: a crash may quote the text of the PDF.
+        assert!(why.ends_with("it crashed at \u{fffd}[31mred"), "{why:?}");
     });
 }
 
@@ -488,6 +491,32 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
         assert!(files.answer_came(&mut loads));
         let (_, reloaded) = files.answered(&job(1), None, &mut images, &mut loads, caps);
         assert!(matches!(&reloaded, Reloaded::Failed(why) if why == "the newer"));
+    });
+}
+
+#[test]
+fn the_reason_of_a_reread_whose_open_crashed_is_one_printable_line() {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
+    sim.with_files(|files, caps| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdfs.draws(1, share);
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let mut images = crate::images::Images::new();
+        files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
+        let crash = ImageError::Corrupt("it crashed\nat \x1b[31mred".to_owned());
+        (runner.take().1).come_as(Err(crash));
+        assert!(files.answer_came(&mut loads));
+        let (_, reloaded) = files.answered(&doc_pdf(), None, &mut images, &mut loads, caps);
+        let Reloaded::Failed(why) = reloaded else {
+            panic!("the open crashed");
+        };
+        assert!(why.ends_with("it crashed at \u{fffd}[31mred"), "{why:?}");
     });
 }
 
