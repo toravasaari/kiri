@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b9dfeab07f2d34953501e183a6768d27da3859a53f6ac8ff83a19a0254b99cf6 # shrinks to events = [Keys([122]), Keys([122]), Keys([122]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([122]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110]), Keys([58, 110])]
