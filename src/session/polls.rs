@@ -2,13 +2,13 @@
 //! half written is not read.
 //!
 //! A change is read only once a look at least [`POLL`] later finds the file
-//! looking the same. A followed document that does not stop changing, such as
-//! a log, is read after [`LONGEST_WAIT`] all the same. The state engine keeps one entry for each watch
-//! ([`Polls`], keyed by [`Watched`]) and asks it what each look calls for
-//! ([`Polled`]); an entry goes when its watch leaves the list, as the loop's
-//! `Watcher` forgets a watch. A reread of a document forgets the change seen
-//! of its source, not of an image's file, whose change is still to be
-//! read, and not what the status line told.
+//! looking the same. A followed document that does not stop changing, such
+//! as a log, is read after [`LONGEST_WAIT`] all the same. The state engine
+//! keeps one entry for each watch ([`Polls`], keyed by [`Watched`]) and asks
+//! it what each look calls for ([`Polled`]); an entry goes when its watch
+//! leaves the list, as the loop's `Watcher` forgets a watch. A reread of a
+//! document forgets the change seen of its source, not of an image's file,
+//! whose change is still to be read, and not what the status line told.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
