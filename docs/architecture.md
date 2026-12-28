@@ -302,9 +302,12 @@ looked when it was read), and the loop's `Watcher` looks at it through
 turn: a key that comes before the poll's time is over, or a step of a fade,
 does not look at the file again. It reads the document again once a change
 still looks the same a poll's time after it was first seen, so that a file
-caught half written is not shown. The local image files of a followed document
-are watched the same way: the pager's loop lists them beside the session's
-watches (`src/pager/watching.rs`, from the stamps the reload keeps), and a
+caught half written is not shown. A document that does not stop changing, such
+as a log, is read a second after the first change that was not read
+(`LONGEST_WAIT`, `src/session/polls.rs`), but for a PDF, which cannot be opened
+half written, and an empty file. The local image files of a followed document
+are watched the same way, without that second: the pager's loop lists them
+beside the session's watches (`src/pager/watching.rs`, from the stamps the reload keeps), and a
 changed or removed one starts the same reload, which loads that image again.
 The configuration file is watched whether or not anything is followed, once a
 second (`Watched::Settings`, from the path and look that the frontend gives
