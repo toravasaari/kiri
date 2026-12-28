@@ -11,6 +11,7 @@ use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::style::{Origin, Span};
 use crate::typeset::text::DocumentText;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Which engine and how wide a window.
@@ -59,10 +60,13 @@ const STYLES: [FrontMatterStyle; 3] = [
 
 /// Every fixture and example in every engine and with each way of
 /// showing front matter: the name, the document, its layout and map.
-fn each_layout(mut check: impl FnMut(&str, &Document, &Stream, &Map, Engine)) {
-    for path in crate::testing::documents() {
+fn each_layout(
+    documents: &[PathBuf],
+    mut check: impl FnMut(&str, &Document, &Stream, &Map, Engine),
+) {
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let source = std::fs::read_to_string(&path).unwrap();
+        let source = std::fs::read_to_string(path).unwrap();
         let document = parse(&source);
         for engine in ENGINES {
             for style in STYLES {
@@ -139,8 +143,9 @@ fn line_of_by_scan(map: &Map, pos: &Pos) -> Option<usize> {
 /// layout of each fixture; a stretch from one text to another has none. The scan is slow, so all of them would take over a minute.
 #[test]
 fn line_of_is_the_smallest_line_of_the_stretches_after_the_place() {
+    let (documents, complete) = crate::testing::sampled_documents();
     let mut asked = 0;
-    each_layout(|name, _, _, map, _| {
+    each_layout(&documents, |name, _, _, map, _| {
         let (mut places, mut inside): (Vec<Pos>, Vec<Pos>) = (Vec::new(), Vec::new());
         for shown in &map.texts {
             places.extend([shown.lo.clone(), shown.hi.clone()]);
@@ -175,13 +180,14 @@ fn line_of_is_the_smallest_line_of_the_stretches_after_the_place() {
             asked += 1;
         }
     });
-    assert!(asked > 300, "{asked}");
+    assert!(!complete || asked > 300, "{asked}");
 }
 
 /// The first line of each piece is where [`Map::start`] says.
 #[test]
 fn a_piece_starts_at_its_first_line() {
-    each_layout(|name, _, stream, map, _| {
+    let documents = crate::testing::sampled_documents().0;
+    each_layout(&documents, |name, _, stream, map, _| {
         let places = stream.blocks.places(&stream.lines);
         let mut checked = 0;
         for (line, place) in places.iter().enumerate() {
@@ -292,7 +298,8 @@ fn has(map: &Map, lines: &[Line], parts: &[Part], line: usize) -> bool {
 #[test]
 fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line() {
     let (mut exact, mut whole) = (0, 0);
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let texts = DocumentText::new([&document]);
@@ -341,7 +348,7 @@ fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds
             }
         }
     }
-    assert!(exact > 5000 && whole > 20, "{exact} {whole}");
+    assert!(!complete || (exact > 5000 && whole > 20), "{exact} {whole}");
 }
 
 /// The pieces of the parts of a result, or why there are none.
@@ -592,7 +599,8 @@ const PIECES_DIFFER: &[(&str, &[usize], &str)] = &[(
 fn the_same_range_is_in_the_same_pieces_in_both_engines() {
     let (mut compared, mut breaks, mut differing): (usize, usize, Vec<String>) = (0, 0, Vec::new());
     let mut known_pieces = vec![false; PIECES_DIFFER.len()];
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let texts = DocumentText::new([&document]);
@@ -625,7 +633,7 @@ fn the_same_range_is_in_the_same_pieces_in_both_engines() {
             }
         }
     }
-    assert!(compared > 5000, "{compared}");
+    assert!(!complete || compared > 5000, "{compared}");
     assert!(
         differing.is_empty(),
         "{} differ:\n{}",
@@ -633,14 +641,21 @@ fn the_same_range_is_in_the_same_pieces_in_both_engines() {
         differing.join("\n")
     );
     // A known difference that no text shows any more is not known.
-    assert!(breaks > 0, "the spaces at line breaks differ no more");
-    assert!(known_pieces.iter().all(|&seen| seen), "{known_pieces:?}");
+    assert!(
+        !complete || breaks > 0,
+        "the spaces at line breaks differ no more"
+    );
+    assert!(
+        !complete || known_pieces.iter().all(|&seen| seen),
+        "{known_pieces:?}"
+    );
 }
 
 #[test]
 fn what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row() {
     let (mut cells, mut files) = (0, 0);
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let texts = DocumentText::new([&document]);
@@ -691,7 +706,7 @@ fn what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row() {
             }
         }
     }
-    assert!(cells > 5000, "{cells} {files}");
+    assert!(!complete || cells > 5000, "{cells} {files}");
 }
 
 #[test]
@@ -1089,7 +1104,8 @@ fn the_map_is_the_same_after_every_band_is_scrolled_and_selected() {
     // The pager makes the map before it shows the bands as scrolled, and
     // keeps it while the lines stay the same.
     let mut scrolled = 0;
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         for setting in [
@@ -1115,13 +1131,14 @@ fn the_map_is_the_same_after_every_band_is_scrolled_and_selected() {
             }
         }
     }
-    assert!(scrolled > 50, "{scrolled} bands scrolled");
+    assert!(!complete || scrolled > 50, "{scrolled} bands scrolled");
 }
 
 #[test]
 fn the_first_place_on_a_line_and_the_first_line_of_a_place_agree() {
     let (mut checked, mut empty) = (0, 0);
-    each_layout(|name, document, stream, map, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_layout(&documents, |name, document, stream, map, _| {
         for line in 0..stream.lines.len() {
             let Some(first) = map.first_on(line) else {
                 empty += 1;
@@ -1157,7 +1174,7 @@ fn the_first_place_on_a_line_and_the_first_line_of_a_place_agree() {
         }
     });
     assert!(
-        checked > 1_000,
+        !complete || checked > 1_000,
         "{checked} lines checked, {empty} without a place"
     );
 }
@@ -1268,7 +1285,8 @@ fn band_of(
 #[test]
 fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages() {
     let (mut pages, mut ranges, mut headings) = (0, 0, 0);
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let texts = DocumentText::new([&document]);
@@ -1333,7 +1351,7 @@ fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages() {
         }
     }
     assert!(
-        pages > 100 && ranges > 10_000 && headings > 500,
+        !complete || (pages > 100 && ranges > 10_000 && headings > 500),
         "{pages} {ranges} {headings}"
     );
 }

@@ -333,7 +333,8 @@ const TERMS: [&str; 8] = ["the", "e", "a b", "text", "code", "table", "|", "kiri
 #[test]
 fn both_engines_find_the_same_number_of_matches_in_every_fixture() {
     let mut total = 0;
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let source = std::fs::read_to_string(&path).unwrap();
         for term in TERMS {
@@ -344,7 +345,7 @@ fn both_engines_find_the_same_number_of_matches_in_every_fixture() {
             total += text;
         }
     }
-    assert!(total > 2000, "{total}");
+    assert!(!complete || total > 2000, "{total}");
 }
 
 #[test]

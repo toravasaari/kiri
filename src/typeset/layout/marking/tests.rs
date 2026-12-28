@@ -195,7 +195,8 @@ fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_
     use crate::typeset::hidden::{Marks, Place, marks};
     use crate::typeset::reading::testing::{inputs as reading, kitty};
     let mut compared = 0;
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let source = std::fs::read_to_string(&path).unwrap();
         if (source.lines()).any(|line| marks(line, Place::Code, false) != Marks::default()) {
             continue;
@@ -211,7 +212,7 @@ fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_
             assert!(marked == kept, "{}", path.display());
         }
     }
-    assert!(compared > 30, "{compared} documents");
+    assert!(!complete || compared > 30, "{compared} documents");
 }
 
 #[test]

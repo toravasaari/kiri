@@ -67,7 +67,8 @@ fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     use crate::steps::{Inputses, assert_in_steps};
     use crate::typeset::driver::Content;
     let mut documents: Vec<(String, crate::typeset::model::Document)> = Vec::new();
-    for path in crate::testing::documents() {
+    let (paths, complete) = crate::testing::sampled_documents();
+    for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
         documents.push((path.display().to_string(), parse(&source)));
     }
@@ -96,7 +97,7 @@ fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
         assert_in_steps(name, Content::Document(document), refs);
         checked += 1;
     }
-    assert!(checked > 20, "{checked}");
+    assert!(!complete || checked > 20, "{checked}");
 }
 
 /// The number that names the first page of `DOCUMENT` laid out in `fonts`.

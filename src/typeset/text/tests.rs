@@ -572,7 +572,8 @@ fn every_word_a_layout_shows_is_in_the_text_of_the_document() {
     use crate::typeset::style;
     let inputs = Inputs::new(Capabilities::kitty(200));
     let mut checked = 0;
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let text = DocumentText::new([&document]);
         let languages: Vec<&str> = (document.blocks().into_iter())
@@ -616,7 +617,7 @@ fn every_word_a_layout_shows_is_in_the_text_of_the_document() {
         }
         assert!(missing.is_empty(), "{}: {missing:?}", path.display());
     }
-    assert!(checked > 5000, "{checked}");
+    assert!(!complete || checked > 5000, "{checked}");
 }
 
 #[test]

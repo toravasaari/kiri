@@ -457,7 +457,8 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
 #[test]
 fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
     let mut seen = 0;
-    for entry in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for entry in documents {
         let source = std::fs::read_to_string(&entry).unwrap();
         let document = parse(&source);
         let known: Vec<Vec<usize>> = document.blocks().into_iter().map(|(p, _)| p).collect();
@@ -485,7 +486,7 @@ fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
         }
         seen += 1;
     }
-    assert!(seen > 10);
+    assert!(!complete || seen > 10, "{seen}");
 }
 
 #[test]
@@ -1060,11 +1061,12 @@ fn content_from_0_is_content() {
 fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
     use crate::typeset::inputs::FrontMatterStyle;
     let mut seen = 0;
-    let mut documents = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];
-    for entry in crate::testing::documents() {
-        documents.push(std::fs::read_to_string(&entry).unwrap());
+    let mut sources = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];
+    let (documents, complete) = crate::testing::sampled_documents();
+    for entry in documents {
+        sources.push(std::fs::read_to_string(&entry).unwrap());
     }
-    for source in &documents {
+    for source in &sources {
         let document = parse(source);
         let shown = [file_of("a.md", source), file_of("b.md", "Two\n\n- x\n")];
         for mut inputs in [inputs(), reading()] {
@@ -1090,7 +1092,7 @@ fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
             }
         }
     }
-    assert!(seen > 60);
+    assert!(!complete || seen > 60, "{seen}");
 }
 
 /// `laid` extended to its end, with `inputs`.
