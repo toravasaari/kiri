@@ -3048,6 +3048,25 @@ fn the_same_animation_at_two_places_plays_at_one_of_them() {
         assert_eq!(frames_on(&shown, after, playing), 3, "row {playing}");
         assert_eq!(frames_on(&shown, after, still), 1, "row {still}");
     }
+    // Ghostty's frames are images of their own, which kiri draws one after
+    // another on the row of the place that plays.
+    for (click, playing, still) in [(CLICK, 0, 4), (second, 4, 0)] {
+        let mut reads: Vec<&[u8]> = vec![b"", click];
+        reads.extend(idle(60));
+        reads.push(b"q");
+        let (_, terminal) = played_wide(60, 10, ghostty(twice()), &reads);
+        let shown = Shown::of(&terminal, (10, 20));
+        let ids = |row: usize| {
+            (0..shown.updates())
+                .filter_map(|update| shown.row(update, row).iter().flatten().next())
+                .map(|cell| cell.id)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        };
+        // The three frames, the first being the still picture, or that one only.
+        assert_eq!(ids(playing), 3, "row {playing}");
+        assert_eq!(ids(still), 1, "row {still}");
+    }
 }
 
 #[test]
