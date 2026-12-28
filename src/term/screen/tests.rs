@@ -121,6 +121,19 @@ fn the_screen_is_entered_again_with_the_modes_of_the_start() {
 }
 
 #[test]
+fn a_screen_that_cannot_be_raw_again_writes_nothing() {
+    let (mut screen, terminal, _tty) = screen();
+    screen.leave.run(&mut screen.out);
+    screen.out.clear();
+    // The terminal goes away, so its modes cannot be set.
+    drop(terminal);
+    assert!(screen.leave.enter(&mut screen.out).is_err());
+    // The main screen was never left: leaving bytes would change it.
+    assert_eq!(String::from_utf8_lossy(&screen.out), "");
+    assert!(screen.leave.is_away());
+}
+
+#[test]
 fn a_panic_leaves_the_screen_once_for_each_time_it_was_entered() {
     let once = [ENTER_SCREEN, LEAVE_SCREEN].concat();
     // While the screen is away.

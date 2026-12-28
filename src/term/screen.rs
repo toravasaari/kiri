@@ -157,16 +157,19 @@ struct Leave {
 impl Leave {
     /// Makes the terminal raw and enters the alternate screen on `out`, at
     /// first and again after [`run`](Self::run). After an error the terminal
-    /// is as `run` leaves it.
+    /// is as `run` leaves it; when it could not be made raw, nothing is
+    /// written, as the main screen was never left.
     fn enter(&self, out: &mut impl Write) -> io::Result<()> {
-        // Before the terminal changes, so that a panic on the way restores
-        // it.
+        if let Err(error) = self.raw.set() {
+            self.raw.restore();
+            return Err(error);
+        }
+        // Before the first byte, so that a panic on the way leaves the
+        // screen.
         self.away.store(false, Ordering::SeqCst);
         let mouse_on: &[u8] = if self.mouse { MOUSE_ON } else { b"" };
-        let entered = self
-            .raw
-            .set()
-            .and_then(|()| out.write_all(&[ENTER_SCREEN, mouse_on].concat()))
+        let entered = out
+            .write_all(&[ENTER_SCREEN, mouse_on].concat())
             .and_then(|()| out.flush());
         // And after, as a panic on another thread may have left the screen
         // in between, while it was being entered.
