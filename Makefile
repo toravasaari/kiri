@@ -111,8 +111,8 @@ NEXTEST = python3 scripts/slow-tests.py
 # The tests that take more than 5 s. `check` runs them; `check-fast` and the
 # checks and tests of one part leave them out. A test over 5 s (10 s in a
 # container) in two runs in a row goes on this list by itself, first in it,
-# through $(NEXTEST); commit the change. The tests that go through every
-# document are on SAMPLED_TESTS, not here.
+# through $(NEXTEST); commit the change. The tests that take their documents
+# from `testing::sampled_documents()` are on SAMPLED_TESTS, not here.
 SLOW_TESTS = \
 	pager::tests::copy_budget::whatever_is_done_the_copies_stay_few_and_the_layouts_too \
 	pager::tests::files::a_jump_that_waited_ends_as_the_laid_out_one \
@@ -242,9 +242,10 @@ SLOW_TESTS = \
 
 # The tests that go through every example and fixture, which take more than
 # 5 s with every document. `check-fast` and the checks and tests of one part
-# run them on a sample of four documents (see SAMPLE_SIZE and KIRI_DOCS); `check` and
-# `test-slow` run them on all. They are not timed for SLOW_TESTS: a sample run
-# prints one that is over the limit, and a person decides what to do.
+# run them on a sample of four documents (see SAMPLE_SIZE and KIRI_DOCS);
+# `check` and `test-slow` run them on all. They are not timed for SLOW_TESTS:
+# a sample run prints one that is over the limit, and a person decides what
+# to do.
 SAMPLED_TESTS = \
 	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
 	session::links::tests::the_stops_tab_visits_in_every_fixture_and_example_are_pinned \
