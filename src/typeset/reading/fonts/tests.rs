@@ -218,6 +218,17 @@ fn a_font_file_removed_after_the_collection_is_built_does_not_panic() {
 }
 
 #[test]
+#[ignore = "kiri panics: whether to accept, keep the maps or catch the panic is the maintainer's decision"]
+fn a_font_file_that_is_no_font_after_the_collection_is_built_does_not_panic() {
+    let dir = Scratch::new("fonts-broken");
+    let mut fonts = two_fonts(&dir);
+    let broken = dir.join("broken");
+    std::fs::write(&broken, b"not a font").expect("written");
+    std::fs::rename(&broken, dir.join("DejaVuSans.ttf")).expect("renamed");
+    drawn_from(&mut fonts, "Hello, world");
+}
+
+#[test]
 fn the_faces_of_a_collection_file_alike_in_style_are_in_the_same_order_as_by_bytes() {
     // Two faces of one file with one family, weight, style and width: the
     // first of them in the list wins the query.
