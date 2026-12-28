@@ -27,9 +27,8 @@ kiri stays at 0.x until its command line settles.
   Base16 Ocean and InspiredGitHub.
 - A code block without a background colour, such as under `NO_COLOR` or in
   piped output, has a frame that shows its language.
-- A long document in the plain text view shows its first page sooner.
-- Reading mode uses less memory, as it no longer keeps every installed font
-  file in memory.
+- Long documents open faster in text mode.
+- Reading mode uses less memory.
 
 ### Fixed
 
