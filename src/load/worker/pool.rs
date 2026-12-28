@@ -421,9 +421,10 @@ impl Seat {
     }
 
     /// Whether this seat's worker, at work on a page that was stopped or on
-    /// texts, is to be ended for a page that is wanted, or an open, that waits: no other place
-    /// is free or about to be. The caller then ends it, which is counted from
-    /// now on, so that no more workers end than pages and opens wait.
+    /// texts, is to be ended for a page that is wanted, or an open, that waits:
+    /// no other place is free or about to be. The caller then ends it, which is
+    /// counted from now on, so that no more workers end than pages and opens
+    /// wait.
     pub(super) fn gives_way(&self) -> bool {
         let mut places = lock(&self.places);
         let number = self.owner.number;

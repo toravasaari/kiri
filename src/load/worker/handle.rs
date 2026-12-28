@@ -34,10 +34,10 @@
 //! before. The worker is ended, and the next request starts a new one unless
 //! the limit below holds, when it ends by itself, passes the time a request
 //! may take, says what the protocol does not allow, or has drawn pages and
-//! read texts past the mark; and when the request at work is no longer wanted, has run over a
-//! while, and a wanted one waits, here or in the pool. A page whose worker
-//! ends at its heap limit or is killed (SIGKILL or SIGTERM) after drawing
-//! other pages is asked once more of a new worker, once in all.
+//! read texts past the mark; and when the request at work is no longer wanted,
+//! has run over a while, and a wanted one waits, here or in the pool. A page
+//! whose worker ends at its heap limit or is killed (SIGKILL or SIGTERM) after
+//! drawing other pages is asked once more of a new worker, once in all.
 //!
 //! No new worker starts once a request was told that the file changed, nor
 //! once the opens, pages and outline slices whose worker ended (`Ends`) reach,
@@ -842,9 +842,9 @@ impl Shared {
     /// find what the owner shows, or the file changed, unless it is for an
     /// open after a reload. No new one starts for a page of a file found
     /// changed, nor for a document at its limit, whose texts get no idle one
-    /// either. Texts that wait are given up for a page or an open. When the pool has none to
-    /// give, the request waits for its turn, and is given up when `stop` is
-    /// set meanwhile.
+    /// either. Texts that wait are given up for a page or an open. When the
+    /// pool has none to give, the request waits for its turn, and is given up
+    /// when `stop` is set meanwhile.
     fn worker(
         &self,
         state: &mut State,
@@ -994,9 +994,10 @@ impl Shared {
     }
 
     /// Whether a request that `ran` so long gives way to one that waits: it is
-    /// over the rules' `unwanted`, `stop` is set, and one that is wanted waits in the queue, or a page or the open of
-    /// another document for a place, which is asked first, since the pool counts the
-    /// workers that end for one.
+    /// over the rules' `unwanted`, `stop` is set, and one that is wanted waits
+    /// in the queue, or a page or the open of another document for a place,
+    /// which is asked first, since the pool counts the workers that end for
+    /// one.
     fn gives_way(&self, stop: Option<&AtomicBool>, ran: Duration) -> bool {
         let unwanted = ran >= self.rules.unwanted && is_set(stop);
         unwanted && (self.seat.gives_way() || self.waits.any())

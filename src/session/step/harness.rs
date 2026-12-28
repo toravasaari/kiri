@@ -22,7 +22,8 @@
 //!   moves, and the files of a stream get other documents only by
 //!   [`Harness::replace`]; the texts of a PDF's pages come from what the test gave
 //!   to [`Harness::texts`], and a slice of its outline from
-//!   [`Harness::outline_came`]; the window is the one the test sets with [`Harness::resize`].
+//!   [`Harness::outline_came`]; the window is the one the test sets with
+//!   [`Harness::resize`].
 //! - `Draw` keeps what the frame shows. A picture in it is allowed only where
 //!   the frame is told drawn by an answer, kitty's direct mode, and only the
 //!   pages and bands of reading mode (`ReadingKey::Page`, `ReadingKey::Band`)

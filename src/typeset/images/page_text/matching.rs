@@ -5,9 +5,10 @@
 //! line breaks is one space, a U+00AD inside a line is gone, and so is the
 //! break after a hyphen that ends a line. A table leads from the folded text
 //! back to the bytes of the page's text, and letters are compared as in a
-//! document ([`same`](crate::typeset::text::same)). What may be left out of a place, the hyphen at the end
-//! of a line, a line break between two Chinese or Japanese characters and a
-//! space of the term that the page does not have, is left to the search.
+//! document ([`same`](crate::typeset::text::same)). What may be left out of a
+//! place, the hyphen at the end of a line, a line break between two Chinese or
+//! Japanese characters and a space of the term that the page does not have, is
+//! left to the search.
 //!
 //! The file chooses the text and the reader may paste a long term, so every
 //! way the term may be at a character is kept as one bit of a set, and a set
