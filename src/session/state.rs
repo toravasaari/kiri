@@ -2106,7 +2106,7 @@ impl State {
             });
         }
         let search = self.document().search.as_ref()?;
-        if self.nowhere {
+        if self.nowhere && !self.is_unread() {
             return Some(match self.is_wordless() {
                 true => status::Found::Told {
                     message: NO_TEXT,

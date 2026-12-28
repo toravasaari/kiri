@@ -174,7 +174,7 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 | `opening the PDF…` | Among several files, at the place of a PDF that has not opened yet | Waiting |
 | `the PDF is still opening` | `:12` on such a PDF | Waiting |
 | `this PDF has no text to search` | No page has text, as in a scan without a text layer. Among several files it is `not found: …` | A program that adds a text layer (OCR) |
-| `some pages could not be read`, also with a reason | A search could not read the text of some pages, so it may have missed matches | `r`, when the file changed |
+| `some pages could not be read`, also with a reason | A search could not read the text of some pages, so it may have missed matches. When it could read none of them, the line does not show `not found: …` | `r`, when the file changed |
 | `this kiri was built without PDF` | It is the minimal build | The default build |
 | `the PDF is encrypted` | It needs a password, which kiri cannot ask for yet | |
 | `the PDF is damaged`, `the PDF has no pages` | There is nothing to draw | |

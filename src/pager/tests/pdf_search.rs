@@ -583,6 +583,39 @@ fn a_pdf_whose_texts_cannot_be_read_ends_the_search_with_what_was_found() {
 }
 
 #[test]
+fn a_term_is_not_told_not_found_when_no_page_could_be_read() {
+    // Either the reading is lost, or no page has a text that can be read.
+    let lost = {
+        let (harness, worker) = lone(&[&[30], &[]]);
+        worker.0.borrow_mut().fails = Some("the file changed");
+        harness
+    };
+    let unreadable = lone_of(vec![None, None]).0;
+    for mut harness in [lost, unreadable] {
+        harness.keys(b"/needle\r");
+        read_out(&mut harness);
+        let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
+        harness.pass(Duration::from_secs(60)).idle();
+        let line = status(&mut harness);
+        assert!(!line.contains("not found"), "{line}");
+        harness.keys(b"n").idle();
+        let line = status(&mut harness);
+        assert!(!line.contains("not found"), "{line}");
+    }
+}
+
+#[test]
+fn a_term_is_not_found_when_some_pages_were_read() {
+    let (mut harness, _) = lone_of(vec![needles(&[]), None]);
+    harness.keys(b"/absent\r");
+    read_out(&mut harness);
+    harness.pass(Duration::from_secs(60)).idle();
+    let line = status(&mut harness);
+    assert!(line.contains("not found: absent"), "{line}");
+}
+
+#[test]
 fn a_pdf_read_again_after_its_texts_were_lost_is_not_told_at_the_end() {
     let texts = || vec![needles(&[30]); 4];
     let files = named(vec![pages_of(&[POINTS; 4]), pages_of(&[POINTS; 4])]);

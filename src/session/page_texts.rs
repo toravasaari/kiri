@@ -209,6 +209,13 @@ impl PageTexts {
         (self.files.values().flatten()).any(|known| matches!(known, Known::Unreadable))
     }
 
+    /// Whether there are pages and the text of none of them was read.
+    fn is_unread(&self) -> bool {
+        let mut pages = self.files.values().flatten().peekable();
+        pages.peek().is_some()
+            && pages.all(|known| matches!(known, Known::Nothing | Known::Unreadable))
+    }
+
     /// Whether every page there is was read and has no text.
     fn is_blank(&self) -> bool {
         (self.files.values().flatten()).all(|known| matches!(known, Known::Blank))
@@ -504,6 +511,12 @@ impl State {
         if let Some(told) = told {
             self.told = Some(Told::fading(told, now));
         }
+    }
+
+    /// Whether no page of the PDFs could be read, so that a term that has no
+    /// match is not known to be nowhere.
+    pub(super) fn is_unread(&self) -> bool {
+        self.document().texts.is_unread()
     }
 
     /// Whether the last search is nowhere because there is no text at all.
