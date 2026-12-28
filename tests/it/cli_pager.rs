@@ -1766,20 +1766,19 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
 }
 
 /// A stand-in `vi` in `bin/` of the scratch directory, which kiri starts
-/// as `EDITOR="./bin/vi"`: it writes its arguments to `args.txt` and
-/// changes `Line 9` of the file it is given (its last argument) to
-/// `Edited 9`.
+/// as `EDITOR="./bin/vi"`: it writes its arguments to `args.txt`, exits
+/// with status 1 unless its standard input is a terminal, and changes
+/// `Line 9` of the file it is given (its last argument) to `Edited 9`.
+/// The change goes to a file of its own that is then moved over the
+/// original, as `sed -i` is not the same on every system.
 fn editing_vi(dir: &std::path::Path) {
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let vi = bin.join("vi");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nsed -i 's/^Line 9$/Edited 9/' \"$2\"\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n\
+         [ -t 0 ] || exit 1\n\
+         sed 's/^Line 9$/Edited 9/' \"$2\" > \"$2.new\" && mv \"$2.new\" \"$2\"",
         dir.join("args.txt").display()
     );
-    std::fs::write(&vi, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&vi, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::executable(&dir.join("bin/vi"), &script);
 }
 
 /// The text of the top row of `frame`, which is drawn at row 1, the last
@@ -1806,10 +1805,11 @@ fn e_opens_the_editor_at_the_top_line_and_shows_its_change() {
         env: &[("EDITOR", "./bin/vi")],
         ..Setup::default()
     };
-    // Each space turns the page by one paragraph, so the fifth frame has
+    // Each space moves the top two paragraphs down, so the fifth frame has
     // `Line 9` at the top, and `E` is typed there. Once the reloaded frame
     // is drawn, the test reads what the editor was given and quits. No
-    // standard input is piped in, so kiri's input is /dev/null.
+    // standard input is piped in, so kiri's input is /dev/null; the editor
+    // must get the terminal instead, which its `[ -t 0 ]` checks.
     let (mut pressed, mut editing) = (0, false);
     let before = std::cell::RefCell::new(String::new());
     let after = std::cell::RefCell::new((String::new(), String::new()));
