@@ -6,10 +6,11 @@
 //! (`src/typeset/fonts.rs`), and builds parley's contexts on the first layout.
 //! It registers the font files of the database by path, so that parley maps
 //! only the files it tries for the text, when it tries them; fonts held in
-//! memory are registered by their bytes. Parley drops a file's font that the
-//! last layouts have not used, and reads it again when one does, so its glyphs
-//! are drawn again. That is I/O inside typesetting. The system's fonts are
-//! scanned by `src/load/fonts.rs`.
+//! memory, and a file with two faces alike in style (`twin_files`), are
+//! registered by their bytes. Parley drops a file's font that the last
+//! layouts have not used, and reads it again when one does, so its glyphs are
+//! drawn again. That is I/O inside typesetting. The system's fonts are scanned
+//! by `src/load/fonts.rs`.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

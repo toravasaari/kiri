@@ -191,8 +191,8 @@ fn the_pager_lays_a_long_document_out_again_when_the_cell_layout_it_was_given_is
     // Without reading mode, and with no contents bar at this width to take
     // columns, the layout that decided the paging stops at the window, and
     // the pager does not take it: it begins one of its own, the second of
-    // the run. Taken as it is, the pager would show a document that ends
-    // where the decision stopped.
+    // the run. Taken as it is, the pager would lay the rest out piece by
+    // piece and draw a frame for each, which is far slower.
     let sim = Sim::new(40, 24)
         .caps(Capabilities::kitty(40))
         .file("d.md", &sections(5000))
