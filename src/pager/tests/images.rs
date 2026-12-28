@@ -1041,6 +1041,23 @@ fn under_tmux_four_answers_that_kitty_lacks_the_image_give_three_sends_again() {
 }
 
 #[test]
+fn an_answer_behind_a_key_that_ends_the_layout_in_the_same_read_is_not_waited_for() {
+    let held = checked(true);
+    let behind = |key: &[u8]| [key, &held].concat();
+    let (quit, relaid) = (behind(b"q"), behind(b"W"));
+    let cases: [&[&[u8]]; 2] = [&[&quit], &[&relaid, b"q"]];
+    for keys in cases {
+        let (document, mut inputs) = pictured([255, 0, 0, 255]);
+        inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+        let mut terminal = Fake::new(60, 6, keys);
+        let out = written(&document, inputs, &mut terminal, None);
+        assert!(out.contains(CHECK), "{out:?}");
+        // No read after the quit, for an answer that has come.
+        assert_eq!(terminal.waits.len(), keys.len(), "{keys:?}");
+    }
+}
+
+#[test]
 fn an_answer_that_kitty_holds_the_image_starts_its_tries_anew() {
     let (lost, held) = (checked(false), checked(true));
     let (out, _) = pictured_with(

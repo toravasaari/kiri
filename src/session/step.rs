@@ -935,8 +935,8 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
 
 /// The effects of `keys`, read at `now`, in the order of the keys. A key
 /// that ends the layout ends them: the keys after it are dropped, but the
-/// last cell size answer among them is kept, and so is the end of a drag
-/// of the contents bar's border.
+/// last cell size answer among them is kept, and so are the answers about
+/// images and the end of a drag of the contents bar's border.
 fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
     let mut effects = Vec::new();
     let mut keys = keys.into_iter();
@@ -976,6 +976,17 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
                 .state
                 .keep_drag(keys.as_slice(), pager.layout.status.width);
             let quit = matches!(effects.last(), Some(Effect::Quit));
+            // What the terminal answered about its images has come, and is
+            // not waited for; the pager that quits sends none again.
+            let mut answers = Vec::new();
+            for key in keys.filter(|key| matches!(key, Key::Checked(..))) {
+                report(pager, key, &mut answers);
+            }
+            answers.retain(|answer| !quit || matches!(answer, Effect::Answered(..)));
+            // Before the first effect that ends the layout, as several may.
+            let ends = effects.iter().position(Effect::ends);
+            let at = ends.unwrap_or(effects.len());
+            effects.splice(at..at, answers);
             return if quit {
                 effects
             } else {
