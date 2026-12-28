@@ -43,9 +43,9 @@
 //! decisions, what a key, a poll, a resize, a load or a reload's result asks
 //! for, are in `src/session/step.rs`.
 
-use std::io::{self, Write};
+use std::io;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use self::copies::Copied;
 use self::idle::{Again, Before};
@@ -65,7 +65,7 @@ use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
-use crate::term::{Screen, WindowSize};
+use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, cell_size};
@@ -74,45 +74,6 @@ use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::style::Line;
-
-/// The terminal the pager shows a document on.
-pub trait Terminal: Write {
-    /// The size of the window now.
-    fn size(&self) -> Option<WindowSize>;
-    /// The bytes of the keys pressed, waiting at most `timeout` for the
-    /// first; empty when none came.
-    fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>>;
-    /// Whether tmux told, since the last time it was asked, that the pane
-    /// may have moved or lost its pictures; only a screen behind tmux with
-    /// hooks set tells.
-    fn moved(&mut self) -> bool {
-        false
-    }
-    /// The time now.
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-    /// Told what a frame shows before it is written; only tests use it.
-    fn drew(&mut self, _: &crate::present::scene::Scene<'_>, _: &dyn Fn(&Line) -> u8) {}
-    /// Told what the store of pictures holds once a frame is drawn, and
-    /// what reading mode's copies are, called only when it is wanted; only
-    /// tests use it.
-    fn holds(&mut self, _: &crate::images::Images, _: &dyn Fn() -> Copies) {}
-}
-
-impl<W: Write> Terminal for Screen<W> {
-    fn size(&self) -> Option<WindowSize> {
-        Screen::size(self)
-    }
-
-    fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>> {
-        Screen::read(self, timeout)
-    }
-
-    fn moved(&mut self) -> bool {
-        Screen::moved(self)
-    }
-}
 
 /// Shows `content` on `terminal` until the reader quits, laid out with
 /// `inputs` for the window's size, or `options.width` columns when it is
@@ -830,8 +791,10 @@ pub(crate) mod layouts;
 mod options;
 pub(crate) mod ready;
 mod reread;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod watching;
 pub use options::{MissingFonts, Options, PaneAsk, Planned, Planner};
+pub use terminal::Terminal;
 pub use watching::SettingsCheck;

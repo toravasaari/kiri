@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::*;
 use crate::images::{ImageError, ImageKey, Images};

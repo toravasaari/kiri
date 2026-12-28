@@ -558,6 +558,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`options.rs`](../src/pager/options.rs) | What the pager is told besides the document: its options, and the types of what it asks the frontend for, such as the jobs of the images. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
+| [`terminal.rs`](../src/pager/terminal.rs) | What the pager needs of the terminal it shows a document on, and the screen's side of it. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
 
 ### `src/pager/layouts/`
