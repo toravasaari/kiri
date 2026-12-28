@@ -824,18 +824,37 @@ fn the_focus_coming_back_outside_tmux_changes_nothing() {
 }
 
 #[test]
-fn on_sixel_the_focus_coming_back_draws_the_screen_anew_with_its_sixel() {
+fn on_sixel_the_focus_coming_back_and_a_lend_draw_the_screen_anew_with_its_sixel() {
     // xterm keeps only some of the sixels it drew when it redraws its
-    // window, as it does when it gets the focus back.
+    // window, as it does when it gets the focus back. Ctrl+Z lends the
+    // terminal for a stop.
+    for key in [b"\x1b[I".as_slice(), b"\x1a"] {
+        let (document, mut inputs) = pictured([255, 0, 0, 255]);
+        inputs.caps = Capabilities::sixel(80);
+        let mut terminal = Fake::new(60, 6, &[key]);
+        let out = written(&document, inputs, &mut terminal, None);
+        let frames = terminal.frames();
+        assert_eq!(frames.len(), 2, "{out:?}");
+        let last = frames.last().unwrap();
+        assert!(last.contains("\x1b[2J"), "{out:?}");
+        assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
+    }
+}
+
+#[test]
+fn placed_pictures_are_sent_and_placed_again_after_a_lend() {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps = Capabilities::sixel(80);
-    let mut terminal = Fake::new(60, 6, &[b"\x1b[I"]);
+    inputs.caps = super::placed::caps(80);
+    let mut terminal = Fake::new(60, 6, &[b"\x1a"]);
     let out = written(&document, inputs, &mut terminal, None);
-    let frames = terminal.frames();
-    assert_eq!(frames.len(), 2, "{out:?}");
-    let last = frames.last().unwrap();
+    let (before, after) = out.split_once(LENT).expect("lent");
+    let sent = |out: &str| out.matches("\x1b_Ga=t,").count();
+    let placed = |out: &str| out.matches("\x1b_Ga=p,").count();
+    assert_eq!((sent(before), placed(before)), (1, 1), "{out:?}");
+    assert!(before.contains("\x1b_Ga=d,d=I,"), "{out:?}");
+    assert_eq!((sent(after), placed(after)), (1, 1), "{out:?}");
+    let last = terminal.frames().pop().unwrap();
     assert!(last.contains("\x1b[2J"), "{out:?}");
-    assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
 }
 
 #[test]
