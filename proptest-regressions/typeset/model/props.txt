@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc dc5732a91beb5f0ac89a139751eb47cca25a38b78c9c14260c363aadb2ad2786 # shrinks to source = "<div>\n<p>one</p>\n<ul><li>item</li></ul>\n<p>two</p>\n</div>\n"
+cc 45fd769fc7f4044e56b5e4d1decda229a334a2d2b0c61e44aae21ca6b1b240d1 # shrinks to source = "<p>one</p>\n<p>two</p>\n<div align=\"center\">\n[^c]: <ul>\n    <li>in a note<ul><li>nested</li></ul></li>\n    </ul>\n</div>\n"
+cc 46282fcbc636aa494d775fec68a1c80d9aa5a1153ce2910c0ed6964eccab3e3a # shrinks to source = "x[^a] y[^b] z[^c]\n\n> quoted\n>\n> [^a]: a note in a quote\n"

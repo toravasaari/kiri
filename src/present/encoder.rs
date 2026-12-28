@@ -450,7 +450,7 @@ impl Encoder {
                 here.into_iter().map(|(pic, _)| pic.key).collect()
             }
             PlacedKey::Reading(ReadingKey::Band { .. }) => Vec::new(),
-            PlacedKey::Image(key) => vec![key.clone()],
+            PlacedKey::Image(key) => vec![key.copy(placement.copy)],
         };
         (keys.into_iter())
             .filter_map(|key| Some((key.clone(), *marks.get(&key)?)))

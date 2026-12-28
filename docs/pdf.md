@@ -445,9 +445,12 @@ own and may change in any version.
 - **What the worker may do.** The limits hold back what a PDF costs, but the
   worker is not a sandbox. It runs with your rights, so a PDF that managed to
   take it over could do what you can: read, change and send your files.
-- **Core dumps.** The worker asks for none, so a crash should leave no copy of
-  its memory on the disk. A system that hands core dumps to a program of its
-  own may still keep one; this was not measured.
+- **Core dumps.** The worker turns them off, so a crash leaves no copy of its
+  memory on the disk. On Linux this was measured with systemd-coredump, which
+  is not even started. The exception is a kiri started with a hard core limit
+  of 0, as after `ulimit -c 0`: a program that the system hands core dumps to
+  is then started, and decides itself what it keeps. systemd-coredump keeps no
+  memory in that case.
 - **macOS.** The tests of the CPU and memory limits pass there too, but the
   measurements on this page were made only on Linux.
 - **A file cut short while a page is drawn.** The worker should end and the

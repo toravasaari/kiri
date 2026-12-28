@@ -3020,3 +3020,92 @@ fn the_bytes_of_a_part_with_the_inset_of_a_picture_that_plays() {
     deletes.sort();
     insta::assert_snapshot!([drawn.join("\n"), deletes.join("\n")].join("\n"));
 }
+
+/// The same animation at two places, the second below a line of text.
+fn twice() -> (Document, Inputs) {
+    let (_, inputs) = animated(0, Plays::Forever);
+    let document = crate::typeset::parse::parse("![a](anim.gif)\n\ntext\n\n![a](anim.gif)\n");
+    (document, inputs)
+}
+
+/// How many frames the image on row `row` of the screen after update
+/// `update` has.
+fn frames_on(shown: &Shown, update: usize, row: usize) -> usize {
+    let cell = shown.row(update, row).iter().flatten().next();
+    let image = shown.image(update, cell.expect("an image on the row").id);
+    image.expect("a sent image").frames.len()
+}
+
+#[test]
+fn the_same_animation_at_two_places_plays_at_one_of_them() {
+    // The images are on the first and the fifth row.
+    let second: &[u8] = b"\x1b[<0;3;5M\x1b[<0;3;5m";
+    for (click, playing, still) in [(CLICK, 0, 4), (second, 4, 0)] {
+        let reads: [&[u8]; 4] = [b"", click, b"", b"q"];
+        let (_, terminal) = played_wide(60, 10, twice(), &reads);
+        let shown = Shown::of(&terminal, (10, 20));
+        let after = shown.updates() - 2;
+        assert_eq!(frames_on(&shown, after, playing), 3, "row {playing}");
+        assert_eq!(frames_on(&shown, after, still), 1, "row {still}");
+    }
+    // Ghostty's frames are images of their own, which kiri draws one after
+    // another on the row of the place that plays.
+    for (click, playing, still) in [(CLICK, 0, 4), (second, 4, 0)] {
+        let mut reads: Vec<&[u8]> = vec![b"", click];
+        reads.extend(idle(60));
+        reads.push(b"q");
+        let (_, terminal) = played_wide(60, 10, ghostty(twice()), &reads);
+        let shown = Shown::of(&terminal, (10, 20));
+        let ids = |row: usize| {
+            (0..shown.updates())
+                .filter_map(|update| shown.row(update, row).iter().flatten().next())
+                .map(|cell| cell.id)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        };
+        // The three frames, the first being the still picture, or that one only.
+        assert_eq!(ids(playing), 3, "row {playing}");
+        assert_eq!(ids(still), 1, "row {still}");
+    }
+}
+
+#[test]
+fn in_reading_mode_the_second_place_of_an_animation_plays_by_itself() {
+    let (document, mut inputs) = twice();
+    inputs.caps.cell_pixels = Some((10, 20));
+    inputs.reading = Some(super::reading::reading());
+    // The second Tab selects the picture below the text.
+    let mut reads: Vec<&[u8]> = vec![b"", b"\t", b"\t", b"p"];
+    reads.extend(idle(4));
+    reads.push(b"q");
+    let (_, terminal) = played_wide(60, 20, (document, inputs), &reads);
+    let shown = Shown::of(&terminal, (10, 20));
+    let last = *shown.with_images().last().unwrap();
+    // The rows where the screen shows an image of three frames, which is the
+    // inset of the picture that plays.
+    let playing: Vec<usize> = (0..20)
+        .filter(|row| {
+            let cells = shown.row(last, *row).iter().flatten();
+            let images = cells.filter_map(|cell| shown.image(last, cell.id));
+            images.into_iter().any(|image| image.frames.len() > 1)
+        })
+        .collect();
+    assert!(
+        !playing.is_empty() && playing.iter().all(|row| *row > 2),
+        "{playing:?}"
+    );
+}
+
+#[test]
+fn a_picture_in_a_line_and_the_same_one_below_it_play_apart() {
+    let (_, inputs) = animated(0, Plays::Forever);
+    let source = "one ![a](anim.gif) two\n\n![a](anim.gif)\n";
+    let document = crate::typeset::parse::parse(source);
+    // Tab twice selects the block below the line, and `p` starts it.
+    let reads: [&[u8]; 6] = [b"", b"\t", b"\t", b"p", b"", b"q"];
+    let (_, terminal) = played_wide(60, 10, (document, inputs), &reads);
+    let shown = Shown::of(&terminal, (10, 20));
+    let after = shown.updates() - 2;
+    assert_eq!(frames_on(&shown, after, 2), 3, "the block plays");
+    assert_eq!(frames_on(&shown, after, 0), 1, "the one in the line");
+}

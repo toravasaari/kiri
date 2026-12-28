@@ -12,7 +12,7 @@ use super::{on_kitty, paged};
 use crate::frontend::sim::{NO_OUTLINE, Sim, drawing, pages_answer, plain, requests};
 use crate::images::{ImageError, Source};
 use crate::present::seen::Seen;
-use crate::session::settings::InitialLoad;
+use crate::session::settings::{Follow, FollowJump, InitialLoad};
 use crate::testing::Scratch;
 use crate::typeset::images::ImageKey;
 
@@ -116,6 +116,23 @@ fn a_page_that_loads_when_the_reopen_fails_is_asked_for_again_and_tells_why() {
     let last = screens.last().expect("a frame");
     assert!(last.contains("the PDF is damaged"), "{screens:?}");
     assert!(last.contains("page 2: damaged now"), "{screens:?}");
+}
+
+#[test]
+fn a_followed_pdf_that_is_still_written_is_read_only_once_it_stays_the_same() {
+    let dir = Scratch::new("pdf-reload-written");
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = shown_twice(&worker).follow(Follow::On, FollowJump::First);
+    // Written every 100 ms for two seconds: longer than a document that is
+    // being written is left unread.
+    for at in 1..=20 {
+        let written = format!("%PDF-1.4 {}", "x".repeat(at));
+        sim = sim.write(at as u64 * 100, "three-pages.pdf", &written);
+    }
+    let ran = sim.keys(4000, "q").kiri(&["three-pages.pdf"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let opens = std::fs::read_to_string(format!("{}/opens", dir.display())).unwrap();
+    assert_eq!(opens.trim(), "2", "the first open and one reload");
 }
 
 #[test]

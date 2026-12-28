@@ -46,7 +46,7 @@ proptest! {
 
         let on_rows = |fallback| {
             (0..rows)
-                .filter(|&row| piece_on_row(top, bottom - top, row, cell_height, fallback))
+                .filter(|&row| piece_on_row(top, bottom - top, u32::from(row), cell_height, fallback))
                 .collect::<Vec<_>>()
         };
         let with = on_rows(true);

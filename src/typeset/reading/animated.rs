@@ -33,8 +33,12 @@ use crate::typeset::images::marks::{self, Mark};
 use crate::typeset::images::{ImageKey, Images, Source};
 
 /// The id of the animated picture `key` shown `size` pixels large, which
-/// its hole carries.
+/// its hole carries. At a later place of an animation the document shows
+/// more than once, the low 16 bits are the number of the place.
 pub fn hole_id(key: &ImageKey, size: (u32, u32)) -> u64 {
+    if let ImageKey::Copy { of, nth } = key {
+        return (hole_id(of, size) & !0xFFFF) | u64::from(*nth);
+    }
     // FNV-1a, as the image ids are made.
     let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
     let text = format!("{key}{size:?}");
@@ -54,6 +58,12 @@ pub(super) fn render(source: &Source, key: &ImageKey, size: (u32, u32)) -> RgbaI
     if !animated || size.0 * size.1 < 3 {
         return first;
     }
+    hole(key, size)
+}
+
+/// The hole that the animation `key` is drawn into, of `size` pixels, at
+/// least three.
+pub(super) fn hole(key: &ImageKey, size: (u32, u32)) -> RgbaImage {
     // Almost nothing: the id in three pixels of an alpha of one.
     let mut hole = RgbaImage::new(size.0, size.1);
     let id = hole_id(key, size).to_le_bytes();
@@ -92,8 +102,11 @@ fn animation_in(images: &Images, pixels: &Pixels) -> Option<(ImageKey, Arc<Anima
     let id = pixels.hole()?;
     let size = pixels.dimensions();
     images.iter().find_map(|(key, image)| match image {
-        Ok(Source::Animated(animation)) if hole_id(key, size) == id => {
-            Some((key.clone(), Arc::clone(animation)))
+        Ok(Source::Animated(animation)) => {
+            // The hole of a later place carries its number.
+            let places = [key.clone(), key.copy((id & 0xFFFF) as u16)];
+            let place = (places.into_iter()).find(|place| hole_id(place, size) == id)?;
+            Some((place, Arc::clone(animation)))
         }
         _ => None,
     })
@@ -164,7 +177,7 @@ pub(super) fn note_stills(parts: &Parts, images: &Images) {
             bytes.div_ceil(1024 * 1024),
             FRAME_BUDGET / (1024 * 1024)
         );
-        images.note_still(&pic.key, (pic.width, pic.height), text);
+        images.note_still(pic.key.original(), (pic.width, pic.height), text);
     }
 }
 
@@ -204,7 +217,7 @@ impl Parts {
     pub fn in_part(&self, part: u32, pictures: &[Pic]) -> Vec<(Pic, f32)> {
         let cell = f32::from(self.cell.1);
         let top = (part * u32::from(PART_ROWS)) as f32 * cell;
-        let rows = (u32::from(self.rows) - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
+        let rows = (self.rows - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
         let bottom = top + rows as f32 * cell;
         (pictures.iter())
             .filter(|pic| pic.y < bottom && pic.y + pic.height as f32 > top)
@@ -214,7 +227,7 @@ impl Parts {
 
     /// How many parts of the page there are.
     fn part_count(&self) -> u32 {
-        u32::from(self.rows).div_ceil(u32::from(PART_ROWS))
+        self.rows.div_ceil(u32::from(PART_ROWS))
     }
 
     /// The rectangle of picture `pic`, whose top is `top` pixels below the
@@ -224,7 +237,7 @@ impl Parts {
     /// part, as for one whose bottom reaches less than half a pixel into it.
     pub fn rect(&self, part: u32, pic: &Pic, top: f32) -> Option<Rect> {
         let (cell_width, cell_height) = (i64::from(self.cell.0), i64::from(self.cell.1));
-        let rows = (u32::from(self.rows) - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
+        let rows = (self.rows - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
         let (width, height) = (
             i64::from(self.columns_of(part)) * cell_width,
             i64::from(rows) * cell_height,

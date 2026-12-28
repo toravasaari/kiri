@@ -44,7 +44,8 @@ pub struct Highlight {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Paint {
     /// A background mixed `amount` of the way toward the text colour, across
-    /// the text area, on the lines of the range from its first to its last.
+    /// the text area, on the lines of the range from its first to its last,
+    /// and on a page of reading mode from the row where its letters start.
     Tint { amount: f32 },
     /// A search match. `current` is the one jumped to, and `fade` how far
     /// its fade in is, from 0 to 1; `None` when it is done.
@@ -54,11 +55,21 @@ pub enum Paint {
 }
 
 /// What a layout needs to paint: how a match looks in text, the colours that
-/// are mixed as RGB and the width of the text area.
+/// are mixed as RGB and how far a tint reaches.
 pub struct Look<'a> {
     pub marks: &'a Marks,
     pub rgb: Option<&'a Rgb>,
+    pub reach: Reach,
+}
+
+/// How far a tint reaches on its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// The cells of the text area, which a tint spans.
     pub columns: usize,
+    /// Whether the background of a picture's cells shows where the picture
+    /// is transparent, and changes without the picture being sent again.
+    pub behind_images: bool,
 }
 
 /// The lines `window` of `lines`, the lines of a layout that `map` is of,
@@ -80,9 +91,10 @@ pub fn paint(
         let Ok((_, rows)) = map.drawn_rows(lines, &highlight.range) else {
             continue;
         };
-        for row in rows.start.max(window.start)..rows.end.min(window.end) {
+        let first = map.letters_from(&highlight.range, rows.start);
+        for row in first.max(window.start)..rows.end.min(window.end) {
             let line = &mut painted[row - window.start];
-            *line = tint(line, rgb, amount, look.columns);
+            *line = tint(line, rgb, amount, look.reach);
         }
     }
     // Matches and the selection are on the window when their range overlaps
@@ -106,9 +118,11 @@ pub fn paint(
 /// `line` with its background mixed `amount` of the way toward the text
 /// colour, across the `width` cells of the text area. The background a span
 /// has of its own, such as a code block's, is the one mixed; a span in
-/// reverse video is left as it is. `line` as it is where the colours are
-/// not known as RGB.
-pub fn tint(line: &Line, rgb: &Rgb, amount: f32, width: usize) -> Line {
+/// reverse video is left as it is. The cells of an image get it too where
+/// they show behind the image, unless the image is of an opaque page, which
+/// would hide it. `line` as it is where the colours are not known as RGB.
+pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
+    let width = reach.columns;
     let Some(page) = rgb.tinted(None, amount) else {
         return line.clone();
     };
@@ -130,11 +144,15 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, width: usize) -> Line {
     // The cells the line fills: what is repeated on every row, the text,
     // as scaled, an image row and the trail. A part of a page may be
     // narrower than the page, whose cells it stands for: the gap up to the
-    // page's edge is left plain, as the part's own cells are, and only the
+    // page's edge looks as the part's own cells do, tinted or plain, and the
     // margin beyond it is tinted.
     let mut image = 0;
-    if let Some(row) = &line.image {
+    if let Some(row) = &mut line.image {
         image = row.columns.len();
+        let hides = row.page.as_ref().is_some_and(|parts| parts.is_opaque());
+        if reach.behind_images && !hides {
+            row.background = rgb.tinted(row.background, amount).or(row.background);
+        }
         if let Some(parts) = &row.page {
             let gap = usize::from(parts.cells().0.0).saturating_sub(image);
             if gap > 0 {
@@ -255,7 +273,10 @@ mod tests {
         let look = Look {
             marks: &marks,
             rgb: Some(&rgb),
-            columns: 20,
+            reach: Reach {
+                columns: 20,
+                behind_images: true,
+            },
         };
         paint(&stream.lines, window, map, set, &look)
     }
@@ -386,6 +407,83 @@ mod tests {
         assert_eq!(
             lines.iter().map(tinted).collect::<Vec<_>>(),
             [true, true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn a_tint_on_a_page_starts_above_the_letters_and_close_to_them() {
+        let words = ["Halb", "- Kahl", "## Huld", "Bild", "Ähky"];
+        for height in 14..=32 {
+            let source = words.map(|word| format!("{word}\n\n")).concat();
+            let document = parse(&source);
+            let mut inputs = inputs(true, 40);
+            inputs.caps.cell_pixels = Some((height / 2, height));
+            let stream = content(Content::Document(&document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let text = DocumentText::new([&document]);
+            let page = engine::pages(&stream.lines).remove(0);
+            // Each word is a run of pixel rows with something drawn on them,
+            // with no more between them than there is below the dots of `Ä`.
+            let drawn = page.parts.draw(0, None);
+            let mut tops = Vec::new();
+            let mut last = None;
+            for y in 0..drawn.height() {
+                let inked = (0..drawn.width()).any(|x| drawn.get_pixel(x, y).0[3] > 60);
+                // The rule under the heading is one pixel tall.
+                let tall = (0..drawn.width())
+                    .any(|x| y + 4 < drawn.height() && drawn.get_pixel(x, y + 4).0[3] > 60);
+                if inked && tall && last.is_none_or(|last| y > last + 4) {
+                    tops.push(y);
+                }
+                last = if inked { Some(y) } else { last };
+            }
+            assert_eq!(tops.len(), words.len(), "{tops:?} at {height}");
+            for (word, top) in words.iter().zip(tops) {
+                let word = word.trim_start_matches(['-', '#', ' ']);
+                let tint = Highlight {
+                    range: text.find(word, false).remove(0),
+                    paint: Paint::Tint { amount: 0.15 },
+                    z: 0,
+                };
+                let lines = painted(&stream, &map, 0..stream.lines.len(), &[tint]);
+                let row = (lines.iter())
+                    .position(|line| {
+                        (line.image.as_ref()).is_some_and(|row| row.background.is_some())
+                    })
+                    .expect("a tinted row");
+                // No letter is above the tint, and it takes no row more than
+                // a mark over a capital needs.
+                let (row, height) = ((row - page.lines.start) as u32, u32::from(height));
+                let letters = row * height..(row + 1) * height + 8;
+                assert!(
+                    letters.contains(&top),
+                    "{word} starts at pixel {top} and the tint at {}, in cells {height} pixels \
+                     tall",
+                    row * height
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tint_on_a_page_starts_at_the_text_of_a_band_that_scrolls() {
+        let source = format!(
+            "{}```\nneedle {}\n```\n",
+            "Text.\n\n".repeat(6),
+            "word ".repeat(60)
+        );
+        let document = parse(&source);
+        let mut inputs = inputs(true, 40);
+        inputs.reading.as_mut().expect("reading mode").wide = Wide::Scroll;
+        let stream = content(Content::Document(&document), &inputs);
+        assert!(!engine::bands(&stream.lines).is_empty(), "a band");
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let range = (DocumentText::new([&document]).find("needle", false)).remove(0);
+        let (_, rows) = map.drawn_rows(&stream.lines, &range).expect("laid out");
+        let first = map.letters_from(&range, rows.start);
+        assert!(
+            first <= rows.start && rows.start <= first + 1,
+            "{first} {rows:?}"
         );
     }
 

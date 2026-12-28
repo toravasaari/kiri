@@ -14,7 +14,7 @@ impl Parts {
     pub fn draw(&self, part: u32, overlay: Option<&Overlay>) -> RgbaImage {
         let (width, height) = (u32::from(self.cell.0), u32::from(self.cell.1));
         let first = part * u32::from(PART_ROWS);
-        let rows = (u32::from(self.rows) - first).min(u32::from(PART_ROWS));
+        let rows = (self.rows - first).min(u32::from(PART_ROWS));
         let mut glyphs = self.glyphs.borrow_mut();
         (self.page).draw_with(
             &mut glyphs,

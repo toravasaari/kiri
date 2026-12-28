@@ -263,7 +263,7 @@ fn piece_claims(
     let rows = (top / cell_height) as u16..(bottom / cell_height).ceil() as u16;
     columns.into_iter().flat_map(move |(columns, over)| {
         (rows.clone())
-            .filter(move |&row| piece_on_row(top, bottom - top, row, cell_height, true))
+            .filter(move |&row| piece_on_row(top, bottom - top, u32::from(row), cell_height, true))
             .map(move |row| (row, columns.clone(), over))
     })
 }

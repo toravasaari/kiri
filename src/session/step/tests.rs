@@ -28,6 +28,7 @@ use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::page_links::{LinkTarget, PageLink, Piece};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::inputs::NearPages;
+use crate::typeset::layers::Reach;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, PdfPage};
@@ -182,7 +183,10 @@ fn with_shown_in(
         shown,
         marks: &marks,
         rgb: rgb.as_ref(),
-        columns: 60,
+        reach: Reach {
+            columns: 60,
+            behind_images: true,
+        },
         status: &status,
         view: &mut view,
         map,

@@ -115,6 +115,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # from `testing::sampled_documents()` are on SAMPLED_TESTS, not here.
 SLOW_TESTS = \
 	typeset::reading::engine::tests::a_long_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
+	pager::tests::copy_budget::at_the_largest_zoom_few_copies_are_held \
 	pager::tests::copy_budget::whatever_is_done_the_copies_stay_few_and_the_layouts_too \
 	pager::tests::files::a_jump_that_waited_ends_as_the_laid_out_one \
 	pager::tests::pdf_search::a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row \

@@ -28,6 +28,10 @@ kiri stays at 0.x until its command line settles.
   Base16 Ocean and InspiredGitHub.
 - A code block without a background colour, such as under `NO_COLOR` or in
   piped output, has a frame that shows its language.
+- Long documents open faster in text mode.
+- Reading mode uses less memory.
+- With `--fa`, a change is highlighted behind the text in reading mode too, not
+  only beside it.
 
 ### Fixed
 
@@ -42,6 +46,15 @@ kiri stays at 0.x until its command line settles.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+- A page of a PDF that crashes its drawing no longer holds kiri up while the
+  system saves a crash report.
+- Follow reloads a file also while it keeps being written.
+- The same animation twice in a document plays at one place at a time.
+- A very long list, table or paragraph is no longer cut off in reading mode.
+- The message about changed settings also shows in a file opened after the
+  change.
+- The percent no longer drops to 0 at the footnotes while a long document is
+  still being laid out.
 - Jumping around many files with large pictures is faster in reading mode.
 
 ### Security

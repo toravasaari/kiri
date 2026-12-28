@@ -54,7 +54,7 @@ use crate::typeset::driver::{Basis, Pen, Piece, Saved, Shape, Stack};
 use crate::typeset::grid::{Grid, table_part};
 use crate::typeset::images::page_links::LinkMarks;
 use crate::typeset::images::size::{self, Placement, Shows};
-use crate::typeset::images::{ImageError, ImageKey, Images};
+use crate::typeset::images::{ImageError, ImageKey, Images, Source};
 use crate::typeset::images::{Looks, diagram_look_for};
 use crate::typeset::inputs::{
     FrontMatterStyle, Headings, Inputs, NearPages, RenderErrors, TableRows,
@@ -856,7 +856,7 @@ impl Layout<'_> {
             true => Align::Centre,
             false => Align::Left,
         };
-        self.placed(key, size::Wanted::default(), width, align)
+        self.placed((key, 0), size::Wanted::default(), width, align)
     }
 
     /// Why the code block `code` in `language` could not be drawn as a
@@ -918,7 +918,7 @@ impl Layout<'_> {
     /// it is loading.
     fn placed(
         &self,
-        key: ImageKey,
+        (key, place): (ImageKey, u16),
         wanted: size::Wanted,
         width: usize,
         align: Align,
@@ -926,8 +926,14 @@ impl Layout<'_> {
         if !rendition::shows(RenditionKind::Picture, self.caps) {
             return None;
         }
+        let mut copy = 0;
         let (natural, shows) = match rendition::picture_state(self.images, &key) {
-            PictureState::Loaded(source) => (source.size(), Shows::Image),
+            PictureState::Loaded(source) => {
+                if matches!(source, Source::Animated(_)) {
+                    copy = place;
+                }
+                (source.size(), Shows::Image)
+            }
             PictureState::Old(old) => (old.size(), Shows::Placeholder),
             PictureState::Evicted(natural) => (natural, Shows::Placeholder),
             PictureState::Rows(rows) => {
@@ -955,7 +961,11 @@ impl Layout<'_> {
             max_cells,
         )?;
         let columns = usize::from(size.columns);
-        let mut lines = image_rows(Placement::block(key.clone(), size, shows));
+        let placement = Placement {
+            copy,
+            ..Placement::block(key.clone(), size, shows)
+        };
+        let mut lines = image_rows(placement);
         if align == Align::Centre {
             centred::pad_picture(&mut lines, columns, width);
         }

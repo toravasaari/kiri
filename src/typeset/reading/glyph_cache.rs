@@ -33,7 +33,8 @@ const STEPS: f32 = 16.0;
 
 /// The font, size and slant a run of glyphs is drawn in, with a hash of the
 /// variation coordinates. The font's blob id is in it, so a change of fonts
-/// finds no glyph of the old ones.
+/// finds no glyph of the old ones. A font that parley has dropped as unused
+/// and reads again has a new id, so its glyphs are drawn again.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Face {
     blob: u64,

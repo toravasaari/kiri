@@ -303,9 +303,12 @@ looked when it was read), and the loop's `Watcher` looks at it through
 turn: a key that comes before the poll's time is over, or a step of a fade,
 does not look at the file again. It reads the document again once a change
 still looks the same a poll's time after it was first seen, so that a file
-caught half written is not shown. The local image files of a followed document
-are watched the same way: the pager's loop lists them beside the session's
-watches (`src/pager/watching.rs`, from the stamps the reload keeps), and a
+caught half written is not shown. A document that does not stop changing, such
+as a log, is read a second after the first change that was not read
+(`LONGEST_WAIT`, `src/session/polls.rs`), but for a PDF, which cannot be opened
+half written, and an empty file. The local image files of a followed document
+are watched the same way, without that second: the pager's loop lists them
+beside the session's watches (`src/pager/watching.rs`, from the stamps the reload keeps), and a
 changed or removed one starts the same reload, which loads that image again.
 The configuration file is watched whether or not anything is followed, once a
 second (`Watched::Settings`, from the path and look that the frontend gives
@@ -624,8 +627,11 @@ draws when a line first shows them, so the pager draws only the parts in view.
 A part is only as wide as what it draws, plus a font size, so a short
 paragraph is a few cells wide and not the whole page (`page/reach.rs`). The
 cells right of a narrower part are the page's background where the theme has
-one, and the terminal's own where it has none. Under a tint, the gap up to the
-page's edge stays plain and only the margin beyond it is tinted. A band keeps
+one, and the terminal's own where it has none. A tint
+colours the page's cells, which shows behind the page without sending it again,
+where the terminal makes images of cells (`shows_cells_behind_images` in
+`src/typeset/caps.rs`) and the page is transparent; otherwise it colours only
+the margins beside the page. A band keeps
 the page's width, and so does a part that a table as wide as the page reaches.
 Where the page is drawn opaque, a part narrows only if the writer paints the
 page's colour exactly, or a seam would show. The rows keep their blocks, so
@@ -797,6 +803,13 @@ together keep their own images, and `src/typeset/images/plan.rs` collects the
 code blocks whose language a renderer draws besides the lone images.
 A placement names an image key or a part of a page of reading mode
 (`ReadingKey`), which never enters `Images`.
+
+An animation that a document shows more than once plays at one place at a
+time. The parser numbers the places of each address (`Image::copy`), a
+placement carries that number, and the animation at a later place goes by a
+key of its own (`ImageKey::Copy`), under which the animator, the encoder and
+the terminal keep its state and its frames. The pixels stay under the image's
+one key.
 Each diagram is a job of its own (`src/load/jobs.rs`) in the queue of `src/load/runner.rs`, drawn by
 its renderer, then `src/typeset/images/drawn.rs` decodes each image it gets
 back by its content, as it decodes an image file, so sizing, the width limit and redrawing

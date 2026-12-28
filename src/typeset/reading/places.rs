@@ -105,6 +105,10 @@ impl Ids {
     }
 }
 
+/// How far above the baseline the tallest letters reach, those with a mark
+/// over a capital, such as `Ä`, in font sizes.
+const LETTERS: f32 = 0.95;
+
 /// Some bytes of a text on a page, or a picture, that show some of the
 /// document: `origin` has the bytes in the text of the item, and says
 /// which text of the block they show.
@@ -390,6 +394,19 @@ impl Parts {
         })
     }
 
+    /// The row of the page that the letters of the bytes `bytes` of the text
+    /// `item` start on: below the top of their line, which has room above them.
+    pub fn letters_row(&self, item: ItemRef, bytes: Range<usize>) -> Option<usize> {
+        let (laid, top) = self.item_with_top(item)?;
+        let Shape::Text { paragraph, y, .. } = &laid.shape else {
+            return None;
+        };
+        let (number, _) = *paragraph.lines_in(&bytes).first()?;
+        let baseline = top + y + paragraph.line(number)?.baseline;
+        let letters = baseline - LETTERS * paragraph.look.size;
+        Some(self.rows_between(letters, baseline).start)
+    }
+
     /// The lines of the text `item`, in order: each the bytes of the text it
     /// shows and the rows of the page it is on, counted from the top of the
     /// page, which are every row it touches, as [`Parts::rows_of`] has them.
@@ -481,9 +498,9 @@ impl Parts {
     /// there. For a cell in a band, `offset` is how far the band is
     /// scrolled. The place is the middle of what the link covers of the
     /// cell. `None` when no link is over the cell.
-    pub fn link_in_cell(&self, column: u16, row: u16, offset: u32) -> Option<Found> {
+    pub fn link_in_cell(&self, column: u16, row: u32, offset: u32) -> Option<Found> {
         let (width, height) = (f32::from(self.cell.0), f32::from(self.cell.1));
-        let (left, top) = (f32::from(column) * width, f32::from(row) * height);
+        let (left, top) = (f32::from(column) * width, row as f32 * height);
         // A cell is in a band by its middle, as `found_at` has it.
         let (middle_x, middle_y) = (left + width / 2.0, top + height / 2.0);
         let in_band = (self.page.bands.iter().enumerate()).find(|(_, band)| {
@@ -611,7 +628,7 @@ fn covered_rows(pixels: &Range<f32>, height: f32) -> (usize, usize) {
 pub(super) struct LinkRows(Vec<Vec<Vec<(usize, usize)>>>);
 
 impl LinkRows {
-    pub(super) fn new(page: &Page, rows: u16, cell_height: f32) -> Self {
+    pub(super) fn new(page: &Page, rows: u32, cell_height: f32) -> Self {
         let mut slots: Vec<Vec<Vec<(usize, usize)>>> = vec![Vec::new(); page.bands.len() + 1];
         for (number, link) in page.links().iter().enumerate() {
             let Some(slot) = slots.get_mut(link.band.map_or(0, |band| band + 1)) else {
@@ -619,7 +636,7 @@ impl LinkRows {
             };
             for (at, piece) in link.pieces.iter().enumerate() {
                 let (first, end) = covered_rows(&(piece.y..piece.y + piece.height), cell_height);
-                let to = end.saturating_add(1).min(usize::from(rows));
+                let to = end.saturating_add(1).min(rows as usize);
                 if slot.len() < to {
                     slot.resize_with(to, Vec::new);
                 }
@@ -664,9 +681,9 @@ impl Parts {
 
     /// The links' pieces that may be over row `row` of the page, or of band
     /// `band`'s rows: the number of the link and of its piece.
-    pub(super) fn link_candidates(&self, band: Option<usize>, row: u16) -> &[(usize, usize)] {
+    pub(super) fn link_candidates(&self, band: Option<usize>, row: u32) -> &[(usize, usize)] {
         let slot = self.link_rows.0.get(band.map_or(0, |band| band + 1));
-        (slot.and_then(|rows| rows.get(usize::from(row)))).map_or(&[], Vec::as_slice)
+        (slot.and_then(|rows| rows.get(row as usize))).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -676,33 +693,30 @@ impl Parts {
 /// no row's middle in it, a line of small text between two middles, is on
 /// the row its own middle is in; a block with no height, such as empty
 /// front matter or an empty block quote, is on none. Linear in rows and blocks.
-pub(super) fn row_blocks(parts: &Parts, ids: &[Ids], rows: u16) -> Vec<Option<usize>> {
+pub(super) fn row_blocks(parts: &Parts, ids: &[Ids], rows: u32) -> Vec<Option<usize>> {
     let cell_height = f32::from(parts.cell.1);
-    let middle = |row: u16| {
-        let (top, bottom) = (
-            f32::from(row) * cell_height,
-            f32::from(row + 1) * cell_height,
-        );
+    let middle = |row: u32| {
+        let (top, bottom) = (row as f32 * cell_height, (row + 1) as f32 * cell_height);
         (top + bottom) / 2.0
     };
-    let mut found: Vec<Option<usize>> = vec![None; usize::from(rows)];
-    let mut own: Vec<Option<usize>> = vec![None; usize::from(rows)];
+    let mut found: Vec<Option<usize>> = vec![None; rows as usize];
+    let mut own: Vec<Option<usize>> = vec![None; rows as usize];
     // Only blocks that have ids, as the scan's zip with them had it.
     for (index, placed) in parts.page.blocks.iter().take(ids.len()).enumerate() {
         let (first, end) = covered_rows(&placed.rows, cell_height);
         // Exact test on the rows around the estimate, as the scan had it.
         let from = first.saturating_sub(1);
-        let to = end.saturating_add(1).min(usize::from(rows));
+        let to = end.saturating_add(1).min(rows as usize);
         for (row, slot) in found.iter_mut().enumerate().take(to).skip(from) {
-            if slot.is_none() && placed.rows.contains(&middle(row as u16)) {
+            if slot.is_none() && placed.rows.contains(&middle(row as u32)) {
                 *slot = Some(index);
             }
         }
         // A block that takes no room, such as empty front matter, is on no
         // row: nothing of it is drawn there, and the row is another's.
         if end <= first && placed.rows.start < placed.rows.end {
-            let row = ((placed.rows.start + placed.rows.end) / 2.0 / cell_height).floor() as u16;
-            if let Some(slot) = own.get_mut(usize::from(row)) {
+            let row = ((placed.rows.start + placed.rows.end) / 2.0 / cell_height).floor() as usize;
+            if let Some(slot) = own.get_mut(row) {
                 slot.get_or_insert(index);
             }
         }
@@ -720,7 +734,7 @@ pub(super) fn row_blocks(parts: &Parts, ids: &[Ids], rows: u16) -> Vec<Option<us
 pub(super) struct Shown {
     pub placement: Rc<Placement>,
     pub row: u16,
-    pub at: (Option<(u32, u32)>, u16),
+    pub at: (Option<(u32, u32)>, u32),
 }
 
 /// The line that shows row `row` of the page `parts`, with `lead` before
@@ -728,7 +742,7 @@ pub(super) struct Shown {
 pub(super) fn line(
     parts: &Rc<Parts>,
     ids: &[Ids],
-    row: u16,
+    row: u32,
     row_blocks: &[Option<usize>],
     lead: &Span,
     Shown {
@@ -738,12 +752,9 @@ pub(super) fn line(
     }: Shown,
 ) -> Line {
     let cell_height = f32::from(parts.cell.1);
-    let (top, bottom) = (
-        f32::from(row) * cell_height,
-        f32::from(row + 1) * cell_height,
-    );
+    let (top, bottom) = (row as f32 * cell_height, (row + 1) as f32 * cell_height);
     let middle = (top + bottom) / 2.0;
-    let block = row_blocks[usize::from(row)].map(|index| (&parts.page.blocks[index], &ids[index]));
+    let block = row_blocks[row as usize].map(|index| (&parts.page.blocks[index], &ids[index]));
     let address = Rc::as_ptr(parts) as usize;
     let placement_columns = placement.size.columns;
     Line {

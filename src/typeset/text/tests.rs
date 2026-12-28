@@ -759,6 +759,7 @@ fn sample_of(kind: &Inline) -> (Inline, &'static str, &'static str, &'static str
         ),
         Inline::Image(_) => (
             Inline::Image(Image {
+                copy: 0,
                 url: "a.png".into(),
                 alt: words("alt"),
                 width: None,
@@ -803,6 +804,7 @@ fn kinds() -> Vec<Inline> {
             content: vec![],
         },
         Inline::Image(Image {
+            copy: 0,
             url: String::new(),
             alt: vec![],
             width: None,
@@ -827,6 +829,7 @@ fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_byte
     cases.extend([
         (
             Inline::Image(Image {
+                copy: 0,
                 url: "a.png".into(),
                 alt: vec![text("alt ä€😀")],
                 width: None,

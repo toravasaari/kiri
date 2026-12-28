@@ -90,7 +90,8 @@ pub struct Parts {
     pub(super) page: Page,
     pub(super) cell: (u16, u16),
     pub(super) columns: u16,
-    pub(super) rows: u16,
+    /// The rows of the page: a single block can be far more than 65,535.
+    pub(super) rows: u32,
     /// The columns each part is drawn at and covers, up to `columns`.
     pub(super) part_columns: Vec<u16>,
     /// The blocks of the page in the layout's table.
@@ -136,7 +137,7 @@ impl Parts {
     /// over, and at least the cell at the middle of its text; where two
     /// links want a cell, the one over its centre has it, and then the
     /// earlier one.
-    pub fn row_links(&self, address: usize, band: Option<(u32, u32)>, row: u16) -> Vec<RowLink> {
+    pub fn row_links(&self, address: usize, band: Option<(u32, u32)>, row: u32) -> Vec<RowLink> {
         let (cell_width, cell_height) = (f32::from(self.cell.0), f32::from(self.cell.1));
         let shown = band.and_then(|(number, offset)| {
             let band = self.page.bands.get(number as usize)?;
@@ -144,7 +145,7 @@ impl Parts {
         });
         let columns = match band {
             Some(_) => self.columns,
-            None => self.columns_of(u32::from(row / PART_ROWS)),
+            None => self.columns_of(row / u32::from(PART_ROWS)),
         };
         let mut claims = Vec::new();
         for &(number, at) in self.link_candidates(shown.map(|(band, ..)| band), row) {
@@ -174,8 +175,14 @@ impl Parts {
             .collect()
     }
 
+    /// Whether the page is drawn on a background of its own, which hides
+    /// that of its cells.
+    pub fn is_opaque(&self) -> bool {
+        self.page.look().opaque
+    }
+
     /// The page's size in cells and the size of a cell, in pixels.
-    pub fn cells(&self) -> ((u16, u16), (u16, u16)) {
+    pub fn cells(&self) -> ((u16, u32), (u16, u16)) {
         ((self.columns, self.rows), self.cell)
     }
 
@@ -381,7 +388,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     let open = page.open.take();
     let (blocks, ids) = (&blocks[..taken], &ids[..taken.min(ids.len())]);
     super::animated::show_first_frames(&mut page, images);
-    let rows = ((page.height / cell_height).ceil() as u16).max(1);
+    let rows = ((page.height / cell_height).ceil() as u32).max(1);
     let shared = hashes::Shared::of(reading, setting, open.as_ref());
     let id = hashes::page_id(blocks, &shared, &page);
     let loading = page.loading.clone();
@@ -407,12 +414,12 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     super::animated::note_stills(&parts, images);
     let named = hashes::Named::of(&parts, blocks, &shared, images);
     let lead = Span::new(&" ".repeat(usize::from(left)), Style::default());
-    let mut lines = Vec::with_capacity(usize::from(rows));
+    let mut lines = Vec::with_capacity(rows as usize);
     // The rows each band covers, from the first, which it starts on.
-    let bands: Vec<(u32, std::ops::Range<u16>)> = (parts.page.bands.iter().enumerate())
+    let bands: Vec<(u32, std::ops::Range<u32>)> = (parts.page.bands.iter().enumerate())
         .map(|(band, placed)| {
-            let first = (placed.top / cell_height).round() as u16;
-            let count = ((placed.height / cell_height).round() as u16).max(1);
+            let first = (placed.top / cell_height).round() as u32;
+            let count = ((placed.height / cell_height).round() as u32).max(1);
             (band as u32, first..first + count)
         })
         .collect();
@@ -429,15 +436,17 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
             // and not selected, until the pager scrolls or selects it, in
             // slices of at most 30 rows as pages are.
             Some((band, band_rows)) => {
-                let (into, count) = (row - band_rows.start, band_rows.len() as u16);
-                let slice = into / PART_ROWS;
-                let slice_rows = (count - slice * PART_ROWS).min(PART_ROWS);
+                let (into, count) = (row - band_rows.start, band_rows.len() as u32);
+                let part_rows = u32::from(PART_ROWS);
+                let slice = into / part_rows;
+                // At most `PART_ROWS`, so it fits.
+                let slice_rows = (count - slice * part_rows).min(part_rows) as u16;
                 let key = ReadingKey::Band {
                     document,
                     page: parts.id,
                     band: *band,
-                    slice: u32::from(slice),
-                    part: named.band(*band, u32::from(slice)),
+                    slice,
+                    part: named.band(*band, slice),
                     offset: 0,
                     selected: false,
                     overlay: 0,
@@ -445,22 +454,24 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
                 (
                     key,
                     size(columns, slice_rows),
-                    into % PART_ROWS,
+                    (into % part_rows) as u16,
                     (Some((*band, 0)), into),
                 )
             }
             None => {
-                let part = row / PART_ROWS;
-                let part_rows = (rows - part * PART_ROWS).min(PART_ROWS);
+                let part = row / u32::from(PART_ROWS);
+                let part_rows =
+                    (rows - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS)) as u16;
                 let key = ReadingKey::Page {
                     document,
                     page: parts.id,
-                    slice: u32::from(part),
-                    part: named.part(u32::from(part)),
+                    slice: part,
+                    part: named.part(part),
                     overlay: 0,
                 };
-                let wide = parts.columns_of(u32::from(part));
-                (key, size(wide, part_rows), row % PART_ROWS, (None, row))
+                let wide = parts.columns_of(part);
+                let image_row = (row % u32::from(PART_ROWS)) as u16;
+                (key, size(wide, part_rows), image_row, (None, row))
             }
         };
         let placement = Rc::new(Placement::block(key, size, Shows::Image));
@@ -579,7 +590,7 @@ pub fn set_band(lines: &mut [Line], offset: u32, selected: bool) {
         if let Some(parts) = &image.page {
             let row = slice * u32::from(PART_ROWS) + u32::from(image.row);
             let address = Rc::as_ptr(parts) as usize;
-            image.links = parts.row_links(address, Some((band, offset)), row as u16);
+            image.links = parts.row_links(address, Some((band, offset)), row);
         }
     }
 }

@@ -15,8 +15,8 @@ use std::rc::Rc;
 
 use crate::typeset::diagrams::renderer;
 use crate::typeset::diagrams::request::INLINE_FORMULA;
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{self, Fit, Placement, Shows, Size, Wanted};
+use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::layout::Layout;
 use crate::typeset::model::{Image, Inline};
 use crate::typeset::size::{TextSize, VerticalAlign};
@@ -75,7 +75,18 @@ pub(super) fn image(layout: &Layout, image: &Image, style: &Style) -> Option<Spa
         return None;
     }
     let alt = crate::typeset::text::plain(&image.alt);
-    Some(span(key, fit, &alt, style, false))
+    let copy = copy_of(source, image);
+    Some(span((key, copy), fit, &alt, style, false))
+}
+
+/// The number of the place among those of its image that `image` is shown
+/// at, when `source` is an animation; 0 for a still picture, which looks the
+/// same wherever it is.
+fn copy_of(source: &Source, image: &Image) -> u16 {
+    match source {
+        Source::Animated(_) => image.copy,
+        _ => 0,
+    }
 }
 
 /// The span that draws the formula `source` in the cells of a line of
@@ -127,7 +138,7 @@ pub(super) fn formula(
         scale == 1,
     );
     Some(span(
-        key,
+        (key, 0),
         fit,
         &crate::typeset::text::plain(written),
         style,
@@ -137,14 +148,17 @@ pub(super) fn formula(
 
 /// The span of an image fitted as `fit` says, which `text` stands for in a
 /// search; shaped into its line by [`lines`].
-fn span(key: ImageKey, fit: Fit, text: &str, style: &Style, formula: bool) -> Span {
+fn span((key, copy): (ImageKey, u16), fit: Fit, text: &str, style: &Style, formula: bool) -> Span {
     let size = Size {
         width: fit.width,
         height: fit.height,
         columns: fit.columns,
         rows: fit.rows,
     };
-    let placement = Placement::block(key, size, Shows::Image);
+    let placement = Placement {
+        copy,
+        ..Placement::block(key, size, Shows::Image)
+    };
     let mut embed = Embed::new(Rc::new(placement), 0, fit.rows);
     embed.fit = fit;
     embed.formula = formula;
@@ -399,7 +413,13 @@ mod tests {
     fn formula() -> Span {
         let fit = size::fit_formula((30, 40), 0.0..1.0, 0.0, CELL, 100, true);
         assert_eq!(fit.rows, 2);
-        span(ImageKey::from("f.png"), fit, "f", &Style::default(), true)
+        span(
+            (ImageKey::from("f.png"), 0),
+            fit,
+            "f",
+            &Style::default(),
+            true,
+        )
     }
 
     fn text(lines: &[Line]) -> String {
@@ -454,8 +474,20 @@ mod tests {
         let tall = size::fit_image((40, 90), 0.0..1.0, CELL, 100, 30, true);
         let icon = size::fit_image((16, 16), 0.0..1.0, CELL, 100, 30, true);
         let spans = vec![
-            span(ImageKey::from("t.png"), tall, "t", &Style::default(), false),
-            span(ImageKey::from("i.png"), icon, "i", &Style::default(), false),
+            span(
+                (ImageKey::from("t.png"), 0),
+                tall,
+                "t",
+                &Style::default(),
+                false,
+            ),
+            span(
+                (ImageKey::from("i.png"), 0),
+                icon,
+                "i",
+                &Style::default(),
+                false,
+            ),
         ];
         let lines = shape(vec![spans.clone()], &spans, 40, CELL, true, 1);
         assert_eq!(lines.len(), 5);

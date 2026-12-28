@@ -109,9 +109,9 @@ fn each_page(
 /// The block of a row as a plain scan of every block says it: the block
 /// the row's middle is in, else the block with no row's middle in it
 /// whose own middle is in the row. What `row_blocks` does in one pass.
-fn block_of_row_by_scanning(parts: &Parts, ids: &[Ids], row: u16) -> Option<usize> {
+fn block_of_row_by_scanning(parts: &Parts, ids: &[Ids], row: u32) -> Option<usize> {
     let height = f32::from(parts.cell.1);
-    let middle = (f32::from(row) * height + f32::from(row + 1) * height) / 2.0;
+    let middle = (row as f32 * height + (row + 1) as f32 * height) / 2.0;
     let blocks = || parts.page.blocks.iter().zip(ids).enumerate();
     let by_middle = blocks().find(|(_, (placed, _))| placed.rows.contains(&middle));
     let own = || {
@@ -119,7 +119,7 @@ fn block_of_row_by_scanning(parts: &Parts, ids: &[Ids], row: u16) -> Option<usiz
             let (first, end) = covered_rows(&placed.rows, height);
             end <= first
                 && placed.rows.start < placed.rows.end
-                && ((placed.rows.start + placed.rows.end) / 2.0 / height).floor() as u16 == row
+                && ((placed.rows.start + placed.rows.end) / 2.0 / height).floor() as u32 == row
         })
     };
     by_middle.or_else(own).map(|(index, _)| index)
@@ -131,18 +131,18 @@ fn row_links_by_scanning(
     parts: &Parts,
     address: usize,
     band: Option<(u32, u32)>,
-    row: u16,
+    row: u32,
 ) -> Vec<crate::typeset::reading::engine::RowLink> {
     use crate::typeset::reading::engine::RowLink;
     let (cell_width, cell_height) = (f32::from(parts.cell.0), f32::from(parts.cell.1));
-    let middle = (f32::from(row) + 0.5) * cell_height;
+    let middle = (row as f32 + 0.5) * cell_height;
     let shown = band.and_then(|(number, offset)| {
         let band = parts.page.bands.get(number as usize)?;
         Some((number as usize, band.x, band.visible, offset as f32))
     });
     let columns = match band {
         Some(_) => parts.columns,
-        None => parts.columns_of(u32::from(row / crate::typeset::reading::engine::PART_ROWS)),
+        None => parts.columns_of(row / u32::from(crate::typeset::reading::engine::PART_ROWS)),
     };
     let mut claims: Vec<(u16, bool, usize)> = Vec::new();
     for (number, link) in parts.page.links().iter().enumerate() {
@@ -197,7 +197,7 @@ fn row_links_by_scanning(
 /// Checks the first `limit` rows of `parts`, in the page and in each
 /// band and one number past them, which is none, against the scan; how
 /// many of the answers had links.
-fn the_index_gives_what_the_scan_gives(parts: &Parts, name: &str, limit: u16) -> usize {
+fn the_index_gives_what_the_scan_gives(parts: &Parts, name: &str, limit: u32) -> usize {
     // `row_links` uses the address only as a name.
     let address = parts as *const Parts as usize;
     let mut with_links = 0;
@@ -307,12 +307,12 @@ fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds() {
                 .iter()
                 .filter_map(|line| line.image.as_ref()?.page.as_ref())
                 .filter(|page| Rc::ptr_eq(page, &parts))
-                .count() as u16;
+                .count() as u32;
             let found = row_blocks(&parts, &parts.ids, rows);
-            assert_eq!(found.len(), usize::from(rows), "{name}");
+            assert_eq!(found.len(), rows as usize, "{name}");
             for row in 0..rows {
                 let scanned = block_of_row_by_scanning(&parts, &parts.ids, row);
-                assert_eq!(found[usize::from(row)], scanned, "{name}: row {row}");
+                assert_eq!(found[row as usize], scanned, "{name}: row {row}");
                 rows_seen += 1;
                 between += usize::from(scanned.is_none());
                 small += usize::from(scanned.is_some_and(|index| {
