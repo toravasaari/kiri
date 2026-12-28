@@ -5,6 +5,8 @@
 """
 
 import importlib.util
+import itertools
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,16 +76,6 @@ class History(unittest.TestCase):
 
 
 class Update(unittest.TestCase):
-    def test_a_sampled_test_in_a_full_run_is_neither_remembered_nor_moved(self):
-        history, moved = st.update({}, {"s::one": 7.5}, 5.0, left_out={"s::one"})
-        self.assertEqual(history, {})
-        self.assertEqual(moved, [])
-
-    def test_a_full_run_does_not_count_towards_two_runs_in_a_row(self):
-        history, _ = st.update({}, {"s::one": 7.5}, 5.0, left_out={"s::one"})
-        _, moved = st.update(history, {"s::one": 7.5}, 5.0)
-        self.assertEqual(moved, [])
-
     def test_slow_once_is_remembered_but_not_moved(self):
         history, moved = st.update({}, {"a::slow": 7.5, "a::fast": 0.2}, 5.0)
         self.assertEqual(history, {"a::slow": True, "a::fast": False})
@@ -140,24 +132,33 @@ class Makefile(unittest.TestCase):
         self.assertEqual(st.listed(text, "SLOW_TESTS"), {"b::one", "b::two"})
 
 
-class Record(unittest.TestCase):
-    def report(self, directory, name, seconds):
-        junit = Path(directory) / "junit.xml"
-        junit.write_text(
-            f'<testsuites><testsuite name="k">'
-            f'<testcase name="{name}" time="{seconds}"/>'
-            f"</testsuite></testsuites>"
-        )
-        return junit
+LIMIT = {"SLOW_TEST_LIMIT": "5"}
+RUNS = {
+    "full-slow": (60.0, {}),
+    "sample-slow": (60.0, {"KIRI_DOCS": "4:abc"}),
+    "sample-fast": (1.0, {"KIRI_DOCS": "4:abc"}),
+}
 
+
+def report(directory, name, seconds):
+    junit = Path(directory) / "junit.xml"
+    junit.write_text(
+        f'<testsuites><testsuite name="k">'
+        f'<testcase name="{name}" time="{seconds}"/>'
+        f"</testsuite></testsuites>"
+    )
+    return junit
+
+
+class Record(unittest.TestCase):
     def test_a_sampled_test_over_the_limit_twice_in_a_sample_goes_to_slow(self):
         with tempfile.TemporaryDirectory() as directory:
             makefile = Path(directory) / "Makefile"
             makefile.write_text(MAKEFILE)
             history = Path(directory) / "slow-tests.json"
-            sample = {"KIRI_DOCS": "4:abc"}
+            sample = {"KIRI_DOCS": "4:abc", **LIMIT}
             for _ in range(2):
-                st.record(self.report(directory, "s::one", 60.0), history, sample, makefile)
+                st.record(report(directory, "s::one", 60.0), history, sample, makefile)
             self.assertEqual(st.listed(makefile.read_text(), "SLOW_TESTS"), {"b::one", "b::two", "s::one"})
 
     def test_a_sampled_test_over_the_limit_in_full_runs_stays_off_the_list(self):
@@ -166,8 +167,37 @@ class Record(unittest.TestCase):
             makefile.write_text(MAKEFILE)
             history = Path(directory) / "slow-tests.json"
             for _ in range(2):
-                st.record(self.report(directory, "s::one", 60.0), history, {}, makefile)
+                st.record(report(directory, "s::one", 60.0), history, dict(LIMIT), makefile)
             self.assertEqual(makefile.read_text(), MAKEFILE)
+
+    def test_a_leftover_entry_and_one_slow_sample_run_do_not_move_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            makefile = Path(directory) / "Makefile"
+            makefile.write_text(MAKEFILE)
+            history = Path(directory) / "slow-tests.json"
+            history.write_text(json.dumps({"s::one": True}))
+            st.record(report(directory, "s::one", 60.0), history, {"KIRI_DOCS": "4:abc", **LIMIT}, makefile)
+            self.assertEqual(st.listed(makefile.read_text(), "SLOW_TESTS"), {"b::one", "b::two"})
+
+    def test_every_order_of_events_moves_it_only_on_two_slow_sample_runs_in_a_row(self):
+        # Full runs and entries from before sampling do not count: only two
+        # sample runs in a row that both measured the test over the limit.
+        for leftover, length in itertools.product((False, True), range(1, 5)):
+            for events in itertools.product(RUNS, repeat=length):
+                with self.subTest(leftover=leftover, events=events):
+                    samples = [e for e in events if e.startswith("sample")]
+                    expected = any(a == b == "sample-slow" for a, b in zip(samples, samples[1:]))
+                    with tempfile.TemporaryDirectory() as directory:
+                        makefile = Path(directory) / "Makefile"
+                        makefile.write_text(MAKEFILE)
+                        history = Path(directory) / "slow-tests.json"
+                        if leftover:
+                            history.write_text(json.dumps({"s::one": True}))
+                        for event in events:
+                            seconds, env = RUNS[event]
+                            st.record(report(directory, "s::one", seconds), history, {**env, **LIMIT}, makefile)
+                        moved = "s::one" in st.listed(makefile.read_text(), "SLOW_TESTS")
+                        self.assertEqual(moved, expected)
 
 
 if __name__ == "__main__":

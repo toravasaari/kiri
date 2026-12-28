@@ -17,8 +17,10 @@ and flags nothing.
 
 The tests on SAMPLED_TESTS go through every document, which is slow by
 nature in a full run (KIRI_DOCS unset or empty): such a run neither records
-their times nor moves them. In a run with a sample (KIRI_DOCS set) they are
-treated as any other test. The script only ever adds names to SLOW_TESTS.
+their times nor moves them. In a run with a sample (KIRI_DOCS set) their
+times are kept under a key of their own, "sample:" and the name, so that
+only sample runs count towards two runs in a row, and an entry from before
+this was kept does not. The script only ever adds names to SLOW_TESTS.
 Its own tests: `python3 scripts/test_slow_tests.py`.
 """
 
@@ -58,12 +60,10 @@ def load_history(path):
     return history if isinstance(history, dict) else {}
 
 
-def update(history, times, limit, left_out=()):
+def update(history, times, limit):
     """The history after a run, and the tests over the limit in this run and
     in the one before that measured them, sorted. History maps a test name
-    to whether its last measured run was over the limit. The names in
-    left_out are neither remembered nor moved."""
-    times = {name: time for name, time in times.items() if name not in left_out}
+    to whether its last measured run was over the limit."""
     moved = sorted(name for name, time in times.items() if time > limit and history.get(name))
     after = dict(history)
     after.update({name: time > limit for name, time in times.items()})
@@ -102,9 +102,12 @@ def flagging(environ):
     return "KIRI_NO_TIMING" not in environ
 
 
-def limit():
-    if "SLOW_TEST_LIMIT" in os.environ:
-        return float(os.environ["SLOW_TEST_LIMIT"])
+SAMPLE_KEY = "sample:"
+
+
+def limit(environ):
+    if "SLOW_TEST_LIMIT" in environ:
+        return float(environ["SLOW_TEST_LIMIT"])
     try:
         detect = ["systemd-detect-virt", "--container", "--quiet"]
         in_container = subprocess.run(detect).returncode == 0
@@ -135,10 +138,17 @@ def record(junit, history_file, environ, makefile_path=ROOT / "Makefile"):
     junit.unlink()
     if not flagging(environ):
         return
-    seconds = limit()
+    seconds = limit(environ)
     makefile = makefile_path.read_text(encoding="utf-8")
-    left_out = listed(makefile, "SAMPLED_TESTS") if full_run(environ) else set()
-    history, slow = update(load_history(history_file), times, seconds, left_out)
+    sampled = listed(makefile, "SAMPLED_TESTS")
+    keyed = {}
+    for name, time in times.items():
+        if name not in sampled:
+            keyed[name] = time
+        elif not full_run(environ):
+            keyed[SAMPLE_KEY + name] = time
+    history, moved = update(load_history(history_file), keyed, seconds)
+    slow = [name.removeprefix(SAMPLE_KEY) for name in moved]
     temporary = history_file.with_suffix(".tmp")
     temporary.write_text(json.dumps(history, indent=0, sort_keys=True))
     temporary.replace(history_file)
