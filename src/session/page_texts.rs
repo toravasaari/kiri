@@ -452,6 +452,10 @@ impl State {
             return None;
         }
         let search = self.base.search.as_mut()?;
+        // A file read again may have the term that the version before had not.
+        if search.total() > 0 {
+            self.nowhere = false;
+        }
         let effects = match search.go_on(&goes_from(search, layout)) {
             Some(Moved::To { around }) => self.jump(now, around, layout),
             Some(Moved::Nowhere) => {

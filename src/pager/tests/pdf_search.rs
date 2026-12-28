@@ -476,6 +476,22 @@ fn a_pdf_read_again_after_its_texts_were_lost_is_not_told_at_the_end() {
 }
 
 #[test]
+fn a_term_that_a_new_version_of_a_pdf_has_is_no_longer_told_not_found() {
+    let files = named(vec![text("a", 3), pages_of(&[POINTS; 2])]);
+    let worker = Worker::new(vec![vec![], vec![needles(&[]); 2]], (0, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(line.contains("not found: needle"), "{line}");
+    worker.0.borrow_mut().files[1] = vec![needles(&[]), needles(&[30])];
+    harness.replace(vec![replaced(1, pages_of(&[POINTS; 2]))]);
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(line.contains("/needle –/1 "), "{line}");
+}
+
+#[test]
 fn a_search_waits_for_a_pdf_that_still_opens_and_goes_to_its_match() {
     let mut opening = note();
     opening.opening = true;
