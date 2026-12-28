@@ -364,7 +364,7 @@ fn a_jump_past_the_laid_lines_is_made_also_when_the_outline_grows_in_the_same_po
         });
         let texts = far(30, &[(20, &[150])]).into_iter().map(needles);
         let worker = Worker::new(vec![vec![], texts.collect()], (0, 1000, 0));
-        let files = named(vec![text("a", 20_000), pdf]);
+        let files = named(vec![text("a", 3_000), pdf]);
         let mut harness = on(
             Harness::new("", WINDOW).stream(files).reading(reading()),
             &worker,
