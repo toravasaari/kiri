@@ -242,7 +242,7 @@ SLOW_TESTS = \
 
 # The tests that go through every example and fixture, which take more than
 # 5 s with every document. `check-fast` and the checks and tests of one part
-# run them on a sample of four documents (see SAMPLE_SIZE); `check` and
+# run them on a sample of four documents (see SAMPLE_SIZE and KIRI_DOCS); `check` and
 # `test-slow` run them on all. In a full run they are not timed: a sample run
 # moves one that is over the limit in two runs in a row to SLOW_TESTS.
 SAMPLED_TESTS = \
@@ -282,13 +282,16 @@ SAMPLED_FILTER = $(call list_filter,SAMPLED_TESTS)
 SLOW_SKIPS = $(foreach test,$(SLOW_TESTS),--skip $(test))
 
 # The tests on SAMPLED_TESTS run on a sample in the targets that leave out the
-# slow tests: SAMPLE_SIZE documents, chosen by the short id of the last commit,
-# or by `none` without git, so that the documents change with the commits. The
-# full run clears KIRI_DOCS, also when the shell has set it: `test` and
-# `test-slow`, and so `check`, run every document.
+# slow tests: SAMPLE_SIZE documents, chosen by the short id of the last commit
+# (`--short=8`, so a host and a container pick the same ones), or by `none`
+# without git, so that the documents change with the commits. A non-empty
+# KIRI_DOCS, from the shell or the make command line, takes the place of that
+# sample, to run a failure again: `make test-typeset KIRI_DOCS=S09-reading-mode.md`.
+# The full run clears KIRI_DOCS, also when the shell or the command line has set
+# it: `test` and `test-slow`, and so `check`, run every document.
 SAMPLE_SIZE = 4
-SAMPLE_WORD := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
-SAMPLED_RUN = KIRI_DOCS=$(SAMPLE_SIZE):$(SAMPLE_WORD)
+SAMPLE_WORD := $(shell git rev-parse --short=8 HEAD 2>/dev/null || echo none)
+SAMPLED_RUN = KIRI_DOCS=$(or $(KIRI_DOCS),$(SAMPLE_SIZE):$(SAMPLE_WORD))
 FULL_RUN = KIRI_DOCS=
 
 NO_NEXTEST = echo "$@: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"
