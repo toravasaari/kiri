@@ -75,8 +75,9 @@ fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     }
     let mut checked = 0;
     for (place, name, document) in &documents {
-        // Each document is laid out at one of two widths, as the next is in
-        // the list of all documents, so a document has the same width alone.
+        // The width, one of two, goes by the document's place in the list of
+        // all of them, so a document tested alone has the same width as in the
+        // full run.
         let width = if place % 2 == 0 { 60 } else { 100 };
         let made = |_: usize| inputs(kitty(width));
         let each: Vec<Inputs> = (0..4).map(made).collect();
