@@ -457,6 +457,25 @@ fn a_pdf_whose_texts_cannot_be_read_ends_the_search_with_what_was_found() {
 }
 
 #[test]
+fn a_pdf_read_again_after_its_texts_were_lost_is_not_told_at_the_end() {
+    let texts = || vec![needles(&[30]); 4];
+    let files = named(vec![pages_of(&[POINTS; 4]), pages_of(&[POINTS; 4])]);
+    let worker = Worker::new(vec![texts(), texts()], (0, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    worker.0.borrow_mut().fails = Some("the file changed");
+    harness.keys(b"/needle\r").idle();
+    worker.0.borrow_mut().fails = None;
+    assert!(search(&mut harness).is_reading(), "the other file is read");
+    harness.replace(vec![replaced(0, pages_of(&[POINTS; 4]))]);
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(
+        line.contains("/8 ") && !line.contains("could not"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_search_waits_for_a_pdf_that_still_opens_and_goes_to_its_match() {
     let mut opening = note();
     opening.opening = true;

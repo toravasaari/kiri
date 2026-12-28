@@ -138,8 +138,9 @@ pub(crate) struct PageTexts {
     came: bool,
     /// Whether the end of the reading is still to be shown.
     ends: bool,
-    /// Why the pages of a PDF could not be read, until that is shown.
-    lost: Option<String>,
+    /// Why the pages of each file that is lost could not be read, until that is
+    /// shown.
+    lost: BTreeMap<usize, String>,
     /// Whether the last search looked in a PDF alone that has no text at all.
     wordless: bool,
 }
@@ -284,6 +285,7 @@ impl DocumentState {
             if !changed.get(file).is_some_and(|&changed| changed) {
                 continue;
             }
+            self.texts.lost.remove(&file);
             let pages = pages(document);
             let known = pages.flatten().unwrap_or(0);
             if known > 0 || self.texts.files.contains_key(&file) {
@@ -371,7 +373,7 @@ impl State {
         doc.expect_pdfs(&mut search, layout.shown.content);
         doc.texts.ends = search.has_pdfs();
         doc.search = Some(search);
-        doc.texts.lost = None;
+        doc.texts.lost.clear();
         doc.look_in_kept(layout);
     }
 
@@ -419,7 +421,7 @@ impl State {
             Err(Unread::Lost(why)) => {
                 if let Some(search) = &mut doc.search {
                     search.give_up(file);
-                    doc.texts.lost = Some(why);
+                    doc.texts.lost.insert(file, why);
                     doc.texts.came = true;
                 }
             }
@@ -478,7 +480,8 @@ impl State {
         let alone = matches!(layout.shown.content, Content::Document(_));
         doc.texts.wordless = alone && search.has_pdfs() && doc.texts.is_blank();
         let nowhere = ended && search.total() == 0;
-        let told = match doc.texts.lost.take() {
+        // One reason is enough: that of the first file.
+        let told = match std::mem::take(&mut doc.texts.lost).into_values().next() {
             Some(why) => Some(format!("{UNREAD}: {why}")),
             None => (ended && doc.texts.is_unreadable()).then(|| UNREAD.to_owned()),
         };
