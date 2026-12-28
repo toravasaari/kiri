@@ -16,11 +16,23 @@ use signal_hook::consts::SIGCONT;
 /// would stop kiri for good. Whether kiri was stopped shows from the SIGCONT
 /// that continued it.
 pub fn stop() -> bool {
+    stop_by(Signal::TSTP)
+}
+
+/// As [`stop`], by SIGTTOU: the stop of a program that writes to its
+/// terminal from the background.
+pub(super) fn stop_for_output() -> bool {
+    stop_by(Signal::TTOU)
+}
+
+/// Stops the process group by `signal`, which stops a process by default,
+/// and returns whether kiri was stopped.
+fn stop_by(signal: Signal) -> bool {
     let continued = Arc::new(AtomicBool::new(false));
     let Ok(handler) = signal_hook::flag::register(SIGCONT, Arc::clone(&continued)) else {
         return false;
     };
-    let sent = kill_current_process_group(Signal::TSTP);
+    let sent = kill_current_process_group(signal);
     // The signal may reach another thread a moment after the call returns,
     // and so may the SIGCONT. The turns are counted instead of the time, as
     // the clock also runs while kiri is stopped: a stop in the middle of the

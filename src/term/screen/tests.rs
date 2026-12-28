@@ -313,6 +313,152 @@ const PTY: &str = "KIRI_TEST_PTY";
 /// in.
 const MARK: &str = "KIRI_TEST_MARK";
 
+#[test]
+fn a_lent_screen_is_left_for_the_work_and_entered_again() {
+    let (mut screen, _terminal, tty) = screen();
+    let original = tcgetattr(&tty).unwrap();
+    screen.leave.run(&mut screen.out);
+    let cooked = all_modes(&tcgetattr(&tty).unwrap());
+    screen.leave.enter(&mut screen.out).unwrap();
+    assert_ne!(local_settings(&original), cooked.0);
+    screen.out.clear();
+    screen.write_all(b"[deletions]").unwrap();
+    let during = screen.lend(|| all_modes(&tcgetattr(&tty).unwrap()));
+    assert_eq!(during.unwrap(), cooked);
+    // What was written before goes out before the screen is left.
+    let written = [b"[deletions]", LEAVE_SCREEN, ENTER_SCREEN].concat();
+    assert_eq!(
+        String::from_utf8_lossy(&screen.out),
+        String::from_utf8_lossy(&written)
+    );
+    assert_eq!(
+        local_settings(&tcgetattr(&tty).unwrap()),
+        local_settings(&original)
+    );
+}
+
+#[test]
+fn nothing_is_flushed_while_the_screen_is_away() {
+    let (mut screen, _terminal, _tty) = screen();
+    screen.leave.run(&mut screen.out);
+    screen.out.clear();
+    screen.write_all(b"[part of a frame]").unwrap();
+    screen.flush().unwrap();
+    screen.leave.enter(&mut screen.out).unwrap();
+    screen.flush().unwrap();
+    assert_eq!(screen.out, ENTER_SCREEN);
+}
+
+#[test]
+fn a_lend_that_cannot_take_the_terminal_back_leaves_the_screen_away() {
+    let (mut screen, terminal, _tty) = screen();
+    screen.out.clear();
+    let lent = screen.lend(|| drop(terminal));
+    assert!(lent.is_err(), "the terminal has gone away");
+    assert!(screen.leave.is_away());
+    assert_eq!(screen.out, LEAVE_SCREEN);
+}
+
+/// Run on its own by [`in_child`]: gets SIGINT and SIGQUIT while the screen
+/// is lent, as Ctrl+C and Ctrl+\ in an editor send them, and closes it.
+#[test]
+#[ignore = "run by in_child"]
+fn ctrl_c_while_the_screen_is_lent() {
+    let tty = tty_given();
+    let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
+    screen
+        .lend(|| {
+            signal_hook::low_level::raise(SIGINT).unwrap();
+            signal_hook::low_level::raise(SIGQUIT).unwrap();
+        })
+        .unwrap();
+    assert!(screen.read(Duration::ZERO).is_ok());
+    screen.close();
+}
+
+/// Run on its own by [`in_child`]: gets SIGINT, as from `kill`, and only
+/// then lends the screen.
+#[test]
+#[ignore = "run by in_child"]
+fn sigint_before_the_screen_is_lent() {
+    let tty = tty_given();
+    let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
+    signal_hook::low_level::raise(SIGINT).unwrap();
+    let lent = screen.lend(|| add_to_mark("the work ran"));
+    add_to_mark(&format!("lent {}", lent.is_ok()));
+    screen.close();
+}
+
+/// Run on its own by [`in_child`]: gets SIGTERM while the screen is lent.
+#[test]
+#[ignore = "run by in_child"]
+fn sigterm_while_the_screen_is_lent() {
+    let tty = tty_given();
+    let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
+    let lent = screen.lend(|| signal_hook::low_level::raise(SIGTERM).unwrap());
+    let left = screen.out.ends_with(LEAVE_SCREEN);
+    add_to_mark(&format!("lent {}, left {left}", lent.is_ok()));
+    screen.close();
+}
+
+#[test]
+fn ctrl_c_while_the_screen_is_lent_does_not_end_kiri() {
+    let (status, _) = in_child("ctrl_c_while_the_screen_is_lent");
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn a_signal_that_ends_kiri_is_not_dropped_by_a_lend() {
+    let scratch = crate::testing::Scratch::new("screen-lend-signal");
+    for (name, ends, seen) in [
+        // Nothing is started for a kiri that is to end.
+        ("sigint_before_the_screen_is_lent", SIGINT, "lent false\n"),
+        (
+            "sigterm_while_the_screen_is_lent",
+            SIGTERM,
+            "lent false, left true\n",
+        ),
+    ] {
+        let mark = scratch.join(name);
+        let (status, _) = in_child_marking(name, &mark);
+        assert_eq!(
+            std::fs::read_to_string(&mark).unwrap_or_default(),
+            seen,
+            "{name}"
+        );
+        assert_eq!(status.signal(), Some(ends), "{name}: {status}");
+    }
+}
+
+/// Run on its own by [`in_session_marking`], as the leader of its session,
+/// whose process group is then an orphaned one: no shell can continue it.
+/// The work gives the terminal's foreground to another group.
+#[test]
+#[ignore = "run by in_session_marking"]
+fn a_lend_that_ends_in_an_orphaned_background() {
+    let tty = tty_given();
+    let probe = tty.try_clone().unwrap();
+    let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
+    let lent = screen.lend(|| {
+        let sleeper = Command::new("sleep").arg("20").process_group(0).spawn();
+        let sleeper = sleeper.unwrap();
+        tcsetpgrp(&probe, Pid::from_child(&sleeper)).unwrap();
+        sleeper
+    });
+    let wrote_nothing = screen.out.ends_with(LEAVE_SCREEN);
+    add_to_mark(&format!("lent {}, left {wrote_nothing}", lent.is_ok()));
+}
+
+#[test]
+fn a_lend_in_an_orphaned_background_fails_and_does_not_spin() {
+    let scratch = crate::testing::Scratch::new("screen-lend-orphan");
+    let mark = scratch.join("mark");
+    let status = in_session_marking("a_lend_that_ends_in_an_orphaned_background", &mark);
+    let marked = std::fs::read_to_string(&mark).unwrap_or_default();
+    assert_eq!(marked, "lent false, left true\n", "{status}");
+    assert!(status.success(), "{status}");
+}
+
 /// Run on its own by [`in_child`]: opens a screen on the terminal
 /// `KIRI_TEST_PTY` names, gets SIGTERM while it opens, and closes it.
 #[test]
@@ -598,8 +744,8 @@ fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
 }
 
 /// Run on its own by [`in_session_marking`], or by a shell that
-/// [`act_as_shell`] plays: leaves the screen on the terminal `KIRI_TEST_PTY`
-/// names, stops, enters the screen again, and closes it.
+/// [`act_as_shell`] plays: lends the screen on the terminal `KIRI_TEST_PTY`
+/// names for a stop, and closes it.
 #[test]
 #[ignore = "run by in_session_marking"]
 fn a_stop_between_two_screens() {
@@ -608,22 +754,38 @@ fn a_stop_between_two_screens() {
     let original = all_modes(&tcgetattr(&probe).unwrap());
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     let raw = all_modes(&tcgetattr(&probe).unwrap());
-    screen.leave.run(&mut screen.out);
-    let stopped = crate::term::stop();
-    screen.leave.enter(&mut screen.out).unwrap();
-    let raw_again = all_modes(&tcgetattr(&probe).unwrap()) == raw;
-    add_to_mark(&format!("kiri: stopped {stopped}, raw again {raw_again}"));
+    match screen.lend(crate::term::stop) {
+        Ok(stopped) => {
+            let raw_again = all_modes(&tcgetattr(&probe).unwrap()) == raw;
+            add_to_mark(&format!("kiri: stopped {stopped}, raw again {raw_again}"));
+        }
+        Err(_) => {
+            let left = screen.out.ends_with(LEAVE_SCREEN);
+            add_to_mark(&format!("kiri: ends, wrote nothing more {left}"));
+        }
+    }
+    // By a signal that came, if one did.
     screen.close();
     assert_eq!(all_modes(&tcgetattr(&probe).unwrap()), original);
+}
+
+/// What [`act_as_shell`] does after the first stop.
+enum Then {
+    /// Continues them in the foreground, as `fg` does.
+    Fg,
+    /// Continues them in the background, as `bg` does, and after the next
+    /// stop in the foreground.
+    BgThenFg,
+    /// Kills them, as `kill %1` does.
+    Kill,
 }
 
 /// Runs [`a_stop_between_two_screens`] as an interactive shell runs
 /// `cat | kiri`: in a process group of its own in the foreground of the
 /// terminal `KIRI_TEST_PTY` names. Each time both have stopped, it takes the
-/// terminal, changes its modes as a shell's line editor does, and continues
-/// them: in the background after the first stop if `bg`, and else in the
-/// foreground.
-fn act_as_shell(mut bg: bool) {
+/// terminal, changes its modes as a shell's line editor does, and goes on as
+/// `then` says.
+fn act_as_shell(mut then: Then) {
     let tty = tty_given();
     let original = tcgetattr(&tty).unwrap();
     // As a shell does, so that it can take the terminal from the background.
@@ -648,15 +810,22 @@ fn act_as_shell(mut bg: bool) {
         &mut child_test("a_stop_between_two_screens"),
         job.as_raw_nonzero().get(),
     );
+    let mut killed = None;
     let status = loop {
         let status = next_change(&mut kiri);
         let Some(signal) = status.stopped_signal() else {
             break status;
         };
+        let name = signal_hook::low_level::signal_name(signal).unwrap();
+        if killed.is_some() {
+            // Nothing would continue it.
+            add_to_mark(&format!("shell: stopped again by {name}"));
+            kill_process_group(job, Signal::KILL).unwrap();
+            continue;
+        }
         assert_eq!(next_change(&mut cat).stopped_signal(), Some(signal));
         tcsetpgrp(&tty, getpgrp()).unwrap();
         let mut modes = tcgetattr(&tty).unwrap();
-        let name = signal_hook::low_level::signal_name(signal).unwrap();
         if signal == libc::SIGTSTP {
             let restored = all_modes(&modes) == all_modes(&original);
             add_to_mark(&format!("shell: {name}, modes restored {restored}"));
@@ -665,14 +834,33 @@ fn act_as_shell(mut bg: bool) {
         } else {
             add_to_mark(&format!("shell: {name}"));
         }
-        if !std::mem::take(&mut bg) {
-            tcsetpgrp(&tty, job).unwrap();
+        match std::mem::replace(&mut then, Then::Fg) {
+            Then::Fg => tcsetpgrp(&tty, job).unwrap(),
+            Then::BgThenFg => {}
+            // As `kill %1` does: the signal, and then the job goes on where
+            // it is, in the background.
+            Then::Kill => {
+                killed = Some(all_modes(&tcgetattr(&tty).unwrap()));
+                kill_process_group(job, Signal::TERM).unwrap();
+            }
         }
         kill_process_group(job, Signal::CONT).unwrap();
     };
-    assert!(status.success(), "kiri: {status}");
     drop(cat.stdin.take());
-    assert!(cat.wait().unwrap().success());
+    let cat = cat.wait().unwrap();
+    match killed {
+        Some(modes) => {
+            let kept = all_modes(&tcgetattr(&tty).unwrap()) == modes;
+            let ended = status.signal() == Some(SIGTERM);
+            add_to_mark(&format!(
+                "shell: kiri ended by SIGTERM {ended}, modes kept {kept}"
+            ));
+        }
+        None => {
+            assert!(status.success(), "kiri: {status}");
+            assert!(cat.success());
+        }
+    }
 }
 
 /// Run on its own by [`in_session_marking`]: a shell where `fg` follows the
@@ -680,7 +868,7 @@ fn act_as_shell(mut bg: bool) {
 #[test]
 #[ignore = "run by in_session_marking"]
 fn a_shell_that_continues_kiri() {
-    act_as_shell(false);
+    act_as_shell(Then::Fg);
 }
 
 /// Run on its own by [`in_session_marking`]: a shell where `bg` and then `fg`
@@ -688,7 +876,15 @@ fn a_shell_that_continues_kiri() {
 #[test]
 #[ignore = "run by in_session_marking"]
 fn a_shell_that_continues_kiri_in_the_background_first() {
-    act_as_shell(true);
+    act_as_shell(Then::BgThenFg);
+}
+
+/// Run on its own by [`in_session_marking`]: a shell where `kill %1` follows
+/// the stop.
+#[test]
+#[ignore = "run by in_session_marking"]
+fn a_shell_that_kills_the_stopped_kiri() {
+    act_as_shell(Then::Kill);
 }
 
 #[test]
@@ -706,6 +902,13 @@ fn kiri_stops_only_when_a_shell_can_continue_it() {
             "shell: SIGTSTP, modes restored true\n\
              shell: SIGTTOU\n\
              kiri: stopped true, raw again true\n",
+        ),
+        (
+            // Nothing is written to a terminal that is the shell's.
+            "a_shell_that_kills_the_stopped_kiri",
+            "shell: SIGTSTP, modes restored true\n\
+             kiri: ends, wrote nothing more true\n\
+             shell: kiri ended by SIGTERM true, modes kept true\n",
         ),
         (
             "a_stop_between_two_screens",
