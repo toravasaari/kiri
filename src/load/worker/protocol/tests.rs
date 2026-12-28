@@ -3,6 +3,7 @@ use crate::typeset::fonts::Region;
 use crate::typeset::images::page_links::{
     LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, Piece,
 };
+use crate::typeset::images::page_text::testing::page_of;
 
 /// `answer` as the worker writes it.
 fn written(answer: &Answer) -> Vec<u8> {
@@ -751,25 +752,15 @@ fn a_request_for_the_outline_reads_back() {
     }
 }
 
-/// The text of a page of the line `line`, each character 6 points wide.
-fn page_of_text(line: &str) -> PageText {
-    let text = format!("{line}\n");
-    PageText {
-        edges: (0..text.chars().count()).map(|n| 6.5 * n as f32).collect(),
-        lines: vec![(10.0, 20.25)],
-        text,
-    }
-}
-
 const TEXTS: Expect = Expect::Text { most: 3 };
 
 #[test]
 fn the_texts_of_pages_go_round() {
-    let pages = vec![Some(page_of_text("é")), None, Some(PageText::default())];
+    let pages = vec![Some(page_of(&[("é", 10)])), None, Some(PageText::default())];
     let answer = Answer::Text(pages);
     let bytes = written(&answer);
     let mut expected = b"TEXT 29 3\n3 1\n\xc3\xa9\n".to_vec();
-    for number in [0.0_f32, 6.5, 10.0, 20.25] {
+    for number in [60.0_f32, 66.0, 10.0, 22.0] {
         expected.extend(number.to_le_bytes());
     }
     expected.extend(b"-\n0 0\n");

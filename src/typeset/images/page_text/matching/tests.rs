@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::typeset::images::page_text::testing::page_of;
 use crate::typeset::text::{places, same};
 
 const NONE: [Range<usize>; 0] = [];
@@ -9,12 +10,9 @@ fn range((start, end): (usize, usize)) -> Range<usize> {
     start..end
 }
 
-/// A page with the text `lines`, each ended by a line break.
+/// A page with the text `lines`, all of them in one place.
 fn page(lines: &[&str]) -> PageText {
-    PageText {
-        text: lines.iter().map(|line| format!("{line}\n")).collect(),
-        ..PageText::default()
-    }
+    page_of(&lines.iter().map(|&line| (line, 0)).collect::<Vec<_>>())
 }
 
 /// The parts of the text of the lines `lines` that `term` finds, with case
