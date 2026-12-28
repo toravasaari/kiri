@@ -14,7 +14,7 @@
 //! ([`Search::page_read`]). What it has not handed in is unread, and that is
 //! what the count's `+` and the moves that wait (`moves.rs`) go by.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::{At, Search, small};
@@ -96,6 +96,7 @@ impl Page {
     }
 
     /// The boxes of match `nth`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no mark is drawn yet"))]
     fn boxes(&self, nth: usize) -> &[Piece] {
         let first = |nth: usize| self.matches.get(nth).map(|found| found.first_box as usize);
         let end = first(nth + 1).unwrap_or(self.boxes.len());
@@ -157,6 +158,8 @@ pub(super) struct Pages {
     kept: usize,
     /// Whether the unread pages are not going to be read, for now.
     stopped: bool,
+    /// The files whose unread pages cannot be read.
+    lost: BTreeSet<usize>,
 }
 
 impl Pages {
@@ -180,7 +183,7 @@ impl Pages {
 
     /// Whether what is read or kept is not all.
     fn more(&self) -> bool {
-        self.cut.is_some() || self.is_unread(|_| true)
+        self.cut.is_some() || !self.lost.is_empty() || self.is_unread(|_| true)
     }
 
     /// Whether there are unread pages that are going to be read.
@@ -203,14 +206,34 @@ impl Pages {
         !self.stopped && self.cut.is_none()
     }
 
-    /// Whether `is` holds for an unread page, or for the file, with no page, of
-    /// a PDF that still opens.
+    /// Whether `is` holds for an unread page that may be read, or for the file,
+    /// with no page, of a PDF that still opens.
     fn is_unread(&self, is: impl Fn(Place) -> bool) -> bool {
-        self.files.iter().any(|(&file, pdf)| match pdf {
+        self.unlost().any(|(file, pdf)| match pdf {
             Pdf::Opening => is((file, None)),
             Pdf::Open(pages) => (pages.iter().enumerate())
                 .any(|(number, page)| page.is_none() && is((file, Some(number)))),
         })
+    }
+
+    /// The files whose unread pages may be read.
+    fn unlost(&self) -> impl Iterator<Item = (usize, &Pdf)> {
+        (self.files.iter())
+            .filter(|(file, _)| !self.lost.contains(file))
+            .map(|(&file, pdf)| (file, pdf))
+    }
+
+    /// The unread pages that are going to be read, in order.
+    pub(super) fn to_read(&self) -> Vec<PageAt> {
+        if !self.goes_on() {
+            return Vec::new();
+        }
+        let unread = self.unlost().flat_map(|(file, pdf)| {
+            (pdf.pages().iter().enumerate())
+                .filter(|(_, page)| page.is_none())
+                .map(move |(page, _)| PageAt { file, page })
+        });
+        unread.collect()
     }
 
     /// Takes all pages for unread.
@@ -218,6 +241,7 @@ impl Pages {
         for pdf in self.files.values_mut() {
             pdf.pages_mut().fill(None);
         }
+        self.lost.clear();
         self.cut = None;
         self.kept = 0;
     }
@@ -345,6 +369,7 @@ impl Pages {
     fn expect(&mut self, file: usize, pages: Option<usize>) {
         let pdf = pages.map_or(Pdf::Opening, |pages| Pdf::Open(vec![None; pages]));
         let before = self.files.insert(file, pdf);
+        self.lost.remove(&file);
         // With matches of the file gone there is room again for those that did
         // not fit, and with none gone the page that was cut stays as it is.
         let room = before.is_some_and(|before| before.count() > 0);
@@ -438,9 +463,37 @@ impl Search {
     }
 
     /// Whether page `at` of a PDF is still to be read for this search.
+    #[cfg(test)]
     pub(crate) fn wants(&self, at: PageAt) -> bool {
         let pages = self.pages.files.get(&at.file).map_or(&[][..], Pdf::pages);
-        self.pages.cut.is_none() && pages.get(at.page).is_some_and(Option::is_none)
+        let unread = pages.get(at.page).is_some_and(Option::is_none);
+        unread && self.pages.cut.is_none() && !self.pages.lost.contains(&at.file)
+    }
+
+    /// Gives up the pages of file `file` that are not read: none of them can be
+    /// read. They are not waited for any more, and may have matches.
+    pub(crate) fn give_up(&mut self, file: usize) {
+        let pages = self.pages.files.get(&file).map_or(&[][..], Pdf::pages);
+        if pages.iter().any(Option::is_none) {
+            self.pages.lost.insert(file);
+        }
+    }
+
+    /// Whether file `file` was given as a PDF.
+    pub(crate) fn has_pdf(&self, file: usize) -> bool {
+        self.pages.files.contains_key(&file)
+    }
+
+    /// Whether any of the files is a PDF.
+    pub(crate) fn has_pdfs(&self) -> bool {
+        !self.pages.is_empty()
+    }
+
+    /// How many pages were read, and how many there are, of the PDFs that are
+    /// open.
+    pub(crate) fn progress(&self) -> (usize, usize) {
+        let pages = || self.pages.files.values().flat_map(Pdf::pages);
+        (pages().flatten().count(), pages().count())
     }
 
     /// Goes on or stops reading: the pages that are not read are not waited
@@ -464,6 +517,7 @@ impl Search {
     /// The matches on page `at`, in order: the boxes of each in points, one for
     /// each line it is on and none where it has no width, and whether it is the
     /// current match.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no mark is drawn yet"))]
     pub(crate) fn page_marks(&self, at: PageAt) -> impl Iterator<Item = (&[Piece], bool)> {
         (self.pages.page(at).into_iter()).flat_map(move |page| {
             (0..page.matches.len())

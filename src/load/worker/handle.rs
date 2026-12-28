@@ -1027,6 +1027,7 @@ impl Shared {
 }
 
 mod text;
+pub(crate) use text::Texts;
 
 #[cfg(test)]
 mod tests;

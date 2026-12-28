@@ -21,6 +21,7 @@ use crate::session::frame::{Layout, Shown};
 use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
+use crate::session::page_texts::PageTexts;
 use crate::session::pages::PagePlace;
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
@@ -53,6 +54,8 @@ pub(crate) struct DocumentState {
     pub(crate) edition: Option<Edition>,
     /// The last search.
     pub(crate) search: Option<Search>,
+    /// The texts of the pages of its PDFs, for the search.
+    pub(crate) texts: PageTexts,
     /// The selected link.
     pub(crate) links: Links,
     /// Whether a jump to a match scrolled or selected a band, which is
@@ -495,6 +498,7 @@ impl DocumentState {
             view,
             edition: None,
             search: None,
+            texts: PageTexts::default(),
             links: Links::default(),
             bands_moved: false,
             shown: false,

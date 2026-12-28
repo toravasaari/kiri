@@ -373,6 +373,12 @@ impl View {
         }
     }
 
+    /// Whether a sticky row may be over the top line, there or elsewhere in the
+    /// document.
+    pub(crate) fn may_cover(&self) -> bool {
+        !self.covers.is_empty()
+    }
+
     /// The lines of [`View::visible`] that can be seen: without the top
     /// line when the sticky row covers it.
     pub fn uncovered(&self) -> Range<usize> {

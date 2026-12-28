@@ -25,6 +25,7 @@ use std::time::Instant;
 
 use crate::images::{Images, Loads};
 use crate::session::look::Look;
+use crate::session::page_texts::{Texts, TextsCame};
 use crate::session::sources::{Looked, Reread, Watch, Watched};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::bookmarks::Bookmarks;
@@ -100,6 +101,21 @@ pub trait SourceFiles {
     /// The slice of an outline that came since the last call, if one did, with
     /// the number of its document: `None` inside when it could not be read.
     fn outline_came(&mut self, loads: &mut Loads) -> Option<(usize, Option<Bookmarks>)> {
+        let _ = loads;
+        None
+    }
+
+    /// Asks for `texts`, the file named by the number of its document. The pager
+    /// asks at each poll of the loads while a search wants some: nothing is asked
+    /// while other texts are on their way. Files with no pages of a PDF do
+    /// nothing.
+    fn read_texts(&mut self, texts: Texts, loads: &mut Loads) {
+        let _ = (texts, loads);
+    }
+
+    /// What came of the texts asked for since the last call, if it did, with
+    /// the number of their document.
+    fn texts_came(&mut self, loads: &mut Loads) -> Option<(usize, TextsCame)> {
         let _ = loads;
         None
     }

@@ -183,6 +183,20 @@ pub(super) fn is_outline(key: &ImageKey) -> bool {
     matches!(key, ImageKey::Answer { name, .. } if name == "outline")
 }
 
+/// The key of the work that reads the texts of pages of the document numbered
+/// `document`.
+pub(super) fn text_key(document: usize) -> ImageKey {
+    ImageKey::Answer {
+        document,
+        name: "text".to_owned(),
+    }
+}
+
+/// Whether `key` is that of the work that reads the texts of pages.
+pub(super) fn is_text(key: &ImageKey) -> bool {
+    matches!(key, ImageKey::Answer { name, .. } if name == "text")
+}
+
 /// What is told of a worker that could not open the document: its own
 /// words when it gave an error, and otherwise how it failed.
 pub(super) fn open_failure(failure: &WorkerFailure) -> String {

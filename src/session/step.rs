@@ -30,6 +30,7 @@ use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
 use crate::session::polls::Polled;
 use crate::session::replaced::Replaced;
+use crate::session::search::Search;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
@@ -415,11 +416,16 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             if !commands.is_empty() {
                 effects.push(Effect::Animate(commands));
             }
+            let followed = follow_search(pager);
             let grew = std::mem::take(&mut pager.state.outline_grew);
-            effects.extend(match (came, grew) {
-                (true, _) => loaded(pager),
-                (false, true) => outline_grew(pager),
-                (false, false) => vec![Effect::PollWindow],
+            effects.extend(match (came, grew, followed) {
+                (true, ..) => loaded(pager),
+                (false, true, _) => outline_grew(pager),
+                (false, false, Some(lines)) => {
+                    pager.state.document_mut().next.keep_top = true;
+                    finish(pager, vec![Effect::Relayout { lines }])
+                }
+                (false, false, None) => vec![Effect::PollWindow],
             });
             effects
         }
@@ -445,6 +451,27 @@ fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
     pager.state.settle_bar(pager.layout);
     pager.pending.again = true;
     vec![Effect::PollWindow]
+}
+
+/// Texts of pages came: the search makes the move that waited for them, and
+/// its count grows. Gives the lines of the layout that the move needs, if it
+/// needs another.
+fn follow_search(pager: &mut Pager) -> Option<Lines> {
+    let top = pager.layout.view.top();
+    let effects = pager.state.follow_search(pager.now, pager.layout)?;
+    pager.state.document_mut().moved(pager.layout.view);
+    pager.state.settle_bar(pager.layout);
+    if pager.layout.view.top() != top {
+        pager.state.rest_from(pager.now);
+    }
+    pager.pending.again = true;
+    // The same lines, with the band of the match shown anew.
+    let bands = std::mem::take(&mut pager.state.document_mut().bands_moved);
+    let lines = effects.iter().find_map(|effect| match effect {
+        Effect::Relayout { lines } => Some(*lines),
+        _ => None,
+    });
+    lines.or(bands.then_some(Lines::Same))
 }
 
 /// The first turn of a layout: the frame is drawn.
@@ -500,9 +527,9 @@ fn view_stamp(pager: &Pager) -> u64 {
     )
         .hash(&mut hasher);
     let search = state.document().search.as_ref();
-    search
-        .map(|search| (search.term(), search.count()))
-        .hash(&mut hasher);
+    search.map(|search| search.term()).hash(&mut hasher);
+    // Not how many there are: pages are read while an animation plays.
+    search.map(Search::stand).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -556,6 +583,10 @@ impl Pager<'_, '_> {
             true => FRAME,
             false => POLL,
         };
+        // Texts of pages that come are not left waiting for a poll.
+        if let Some(texts) = self.state.texts_wait() {
+            wait = shorter(wait, texts);
+        }
         // The wait ends when the reader has rested long enough to check.
         if let Some(rest) = self.state.rest {
             wait = shorter(wait, rest.saturating_duration_since(self.now));
@@ -909,7 +940,15 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
     while let Some(key) = keys.next() {
         let reported = report(pager, key, &mut effects);
         if !reported {
+            let waited = pager.state.place_of_wait(pager.layout);
             let pressed = (pager.state).press(key, now, pager.layout, &pager.run);
+            // A move that waits is not made once the reader has gone elsewhere.
+            if waited.is_some()
+                && (pager.state.place_of_wait(pager.layout) != waited
+                    || (pressed.iter()).any(|effect| matches!(effect, Effect::Turn(_))))
+            {
+                pager.state.stays();
+            }
             if std::mem::take(&mut pager.state.document_mut().bands_moved) {
                 pager.pending.bands = true;
             }

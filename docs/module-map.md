@@ -99,7 +99,7 @@ The pure parts of loading images, with the store of what was loaded.
 | [`marks.rs`](../src/typeset/images/marks.rs) | The marks drawn into an animated picture: a play button over its first frame when stopped, and a replay icon in the corner of its last frame once it has played. Tests: `tests.rs`. |
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
 | [`page_links.rs`](../src/typeset/images/page_links.rs) | The links of a PDF's page: where each is on the page, where it goes, and the frame the PDF asks for around it. Tests: `props.rs`. |
-| [`page_text.rs`](../src/typeset/images/page_text.rs) | The text of a PDF's page: its lines, and where each character of them is on the page, so that a part of the text can be boxed. Tests: `tests.rs`. |
+| [`page_text.rs`](../src/typeset/images/page_text.rs) | The text of a PDF's page: its lines, and where each character of them is on the page, so that a part of the text can be boxed. Tests: `testing.rs`, `tests.rs`. |
 | [`pdf.rs`](../src/typeset/images/pdf.rs) | PDF pages: a document opened from its bytes, the size of each page, and a page drawn at the width it is shown, by hayro. Tests: `tests.rs`. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |
 | [`size.rs`](../src/typeset/images/size.rs) | How large an image is shown, in pixels and in terminal cells. Tests: `props.rs`, `tests.rs`. |
@@ -368,6 +368,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |
+| [`page_texts.rs`](../src/session/page_texts.rs) | Reading on in the texts of the pages of PDFs while a search looks in them: which pages are wanted next, what is kept of those that came, and what they do to the search. Tests: `tests.rs`. |
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |

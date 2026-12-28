@@ -348,6 +348,7 @@ pub(super) fn page_files(
         opening: Default::default(),
         opened: Default::default(),
         outline: Default::default(),
+        texts: Default::default(),
     });
     let content = match one {
         true => Content::Document(&files[0].document),

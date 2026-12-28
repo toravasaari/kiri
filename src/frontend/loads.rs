@@ -41,6 +41,7 @@ use crate::load::watch::{Reloaded, SourceFiles};
 use crate::load::worker::workers::PdfWorkers;
 use crate::session::loading::Need;
 use crate::session::look::Look;
+use crate::session::page_texts::{Texts, TextsCame, Unread};
 use crate::session::plan;
 use crate::session::settings::Paging;
 use crate::session::sources::Reread;
@@ -629,6 +630,8 @@ pub(crate) struct PlatformFiles<'a> {
     /// Where the slice of an outline that the pager asked for is: `None` for
     /// one that could not be read.
     pub(crate) outline: UnderWay<Option<Bookmarks>>,
+    /// Where the texts of pages that the pager asked for are.
+    pub(crate) texts: UnderWay<TextsCame>,
 }
 
 impl SourceFiles for PlatformFiles<'_> {
@@ -676,6 +679,28 @@ impl SourceFiles for PlatformFiles<'_> {
     fn outline_came(&mut self, loads: &mut Loads) -> Option<(usize, Option<Bookmarks>)> {
         self.sort_answers(loads);
         self.outline.take()
+    }
+
+    fn read_texts(&mut self, texts: Texts, loads: &mut Loads) {
+        // A slice at a time, of one document.
+        if !self.texts.is_free() {
+            return;
+        }
+        let document = texts.file;
+        self.texts = UnderWay::Asked(document);
+        let Some(worker) = self.pdfs.workers().get(document).cloned() else {
+            let why = "no worker to read them".to_owned();
+            let (from, read) = (texts.from, Err(Unread::Lost(why)));
+            self.texts.came(document, TextsCame { from, read });
+            return;
+        };
+        let ask = slices::reading_texts(worker, texts);
+        self.ask_worker(pdf::text_key(document), ask, loads);
+    }
+
+    fn texts_came(&mut self, loads: &mut Loads) -> Option<(usize, TextsCame)> {
+        self.sort_answers(loads);
+        self.texts.take()
     }
 
     fn answered(
@@ -740,8 +765,8 @@ impl PlatformFiles<'_> {
     }
 
     /// Takes what the worker of a PDF answered since the last look at it: the
-    /// open of a reread, or a slice of the outline, each of which waits for
-    /// the pager to ask for it.
+    /// open of a reread, a slice of the outline or the texts of pages, each of
+    /// which waits for the pager to ask for it.
     fn sort_answers(&mut self, loads: &mut Loads) {
         for answered in loads.poll_answers() {
             let document = answered.key.document();
@@ -760,6 +785,17 @@ impl PlatformFiles<'_> {
                 let read = answered.answer.ok();
                 let read = read.and_then(|answer| answer.get::<Bookmarks>().cloned());
                 self.outline.came(document, read);
+            } else if pdf::is_text(&answered.key) {
+                // Work that was stopped before it ran gives an error.
+                let read = answered.answer.ok();
+                let read = read.and_then(|answer| answer.get::<TextsCame>().cloned());
+                self.texts.came(
+                    document,
+                    read.unwrap_or(TextsCame {
+                        from: 0,
+                        read: Err(Unread::Stopped),
+                    }),
+                );
             }
         }
     }
@@ -784,9 +820,12 @@ impl PlatformFiles<'_> {
         // The pages asked before are the owner's to stop, before the reload,
         // so that the worker's handle starts none of them ahead of the open.
         crate::images::stop_pages(job.document, loads);
-        // A slice of the version before is no part of the new outline.
+        // A slice of the version before is no part of the new outline, and its
+        // texts are of other pages.
         loads.forget(&pdf::outline_key(job.document));
         self.outline.forget(job.document);
+        loads.forget(&pdf::text_key(job.document));
+        self.texts.forget(job.document);
         if !worker.reload() {
             let why = "a PDF from standard input cannot be read again";
             return (read, Reloaded::Failed(why.to_owned()));

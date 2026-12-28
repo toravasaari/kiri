@@ -4,18 +4,21 @@
 //!
 //! One slice of a kind is under way at a time, whichever PDF it is of
 //! ([`UnderWay`]). Which one is wanted next is the pager's choice
-//! (`src/session/outline.rs` for the outline).
+//! (`src/session/outline.rs` for the outline, `src/session/page_texts.rs` for
+//! the texts of the pages).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
-use super::{heard, outline_key};
+use super::{heard, outline_key, text_key};
 use crate::images::ImageError;
 use crate::load::jobs::{Answer, Ask};
-use crate::load::worker::handle::Slice;
+use crate::load::worker::failure::Failure;
+use crate::load::worker::handle::{Slice, Texts as Pages};
 use crate::load::worker::share::Share;
+use crate::session::page_texts::{ReadText, Texts, TextsCame, Unread};
 
 /// Where the slice of one kind that the pager asked for last is, with the
 /// number of the document it is of.
@@ -101,5 +104,31 @@ pub(crate) fn reading_outline(worker: Share, document: usize, from: usize) -> As
             Some(Err(why)) => Err(ImageError::Corrupt(why.to_string())),
             None => Err(ImageError::Corrupt("the outline was stopped".to_owned())),
         }
+    })
+}
+
+/// The work that reads `texts` of a PDF, which the answer holds as
+/// [`TextsCame`], also when none could be read. They are folded here, off the
+/// pager's loop. It ends early when `stop` is set.
+pub(crate) fn reading_texts(worker: Share, texts: Texts) -> Ask {
+    let Texts { file, from, most } = texts;
+    Ask::new(move |stop| {
+        let read = replied(stop, |given_up, sender| {
+            let pages = Pages {
+                from: from + 1,
+                most,
+            };
+            worker.text(text_key(file), pages, given_up, move |read| {
+                drop(sender.send(read));
+            });
+        });
+        let read = match read {
+            Some(Ok(texts)) => Ok((texts.into_iter())
+                .map(|text| Some(Arc::new(ReadText::new(text?))))
+                .collect()),
+            Some(Err(Failure::Stopped)) | None => Err(Unread::Stopped),
+            Some(Err(why)) => Err(Unread::Lost(why.to_string())),
+        };
+        Ok(Answer::new(TextsCame { from, read }))
     })
 }

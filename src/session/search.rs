@@ -18,6 +18,7 @@
 //! from match to match.
 
 use std::cmp::Ordering;
+use std::hash::Hash;
 use std::ops::Range;
 
 use crate::session::pages::PageAt;
@@ -31,14 +32,15 @@ use crate::typeset::text::DocumentText;
 #[cfg(test)]
 use crate::testing::Counter;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no page is read yet"))]
 mod moves;
-#[cfg_attr(not(test), expect(dead_code, reason = "no page is read yet"))]
 mod pages;
 
 use moves::Waiting;
 pub(crate) use moves::{InView, Moved};
+pub(crate) use pages::PageRead;
 use pages::Pages;
+#[cfg(test)]
+pub(crate) use pages::page_finds;
 
 /// Where a search term is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +57,7 @@ pub struct Match {
 }
 
 /// Which match of a search, however many others are found before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum At {
     /// The one of this index among those of the text.
     Text(usize),
@@ -403,6 +405,12 @@ impl Search {
     /// and how many there are; `None` when there is none.
     pub fn count(&self) -> Option<(usize, usize)> {
         Some((self.number(self.current?) + 1, self.total()))
+    }
+
+    /// Where the reader is among the matches: the same however many are found
+    /// meanwhile, and another once a move goes to another match.
+    pub(crate) fn stand(&self) -> impl Hash + use<> {
+        self.current
     }
 
     /// How many matches there are, as far as is known.

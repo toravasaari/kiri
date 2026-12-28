@@ -8,6 +8,7 @@ use crate::testing::props_config;
 use crate::typeset::block::BlockInfo;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, content};
+use crate::typeset::images::page_text::testing::page_of;
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::{Block, Document, File, PdfPage};
@@ -36,20 +37,6 @@ enum Source {
 struct World {
     files: Vec<File>,
     texts: Vec<(PageAt, PageText)>,
-}
-
-/// A page whose lines are `lines`, each with its top in points, 12 points
-/// tall and with characters 6 points wide.
-fn page_of(lines: &[(&str, u16)]) -> PageText {
-    let mut page = PageText::default();
-    for &(line, top) in lines {
-        page.lines.push((f32::from(top), f32::from(top) + 12.0));
-        for (column, c) in line.chars().chain(['\n']).enumerate() {
-            page.text.push(c);
-            page.edges.push(60.0 + 6.0 * column as f32);
-        }
-    }
-    page
 }
 
 fn inputs(near: Option<NearPages>) -> Inputs {

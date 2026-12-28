@@ -27,6 +27,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
+use crate::session::page_texts::{NO_TEXT, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
@@ -666,8 +667,7 @@ impl State {
             Routed::Find(term) => {
                 // The reader chose the document by searching it.
                 self.key_area = Role::Document;
-                self.find(&term, now, layout);
-                return Vec::new();
+                return self.find(&term, now, layout);
             }
             Routed::Act(card_action) if colon && !several => {
                 action = card_action
@@ -707,8 +707,8 @@ impl State {
             }
             Some(Action::Search) => self.deck.open(Card::Prompt(Prompt::default())),
             Some(Action::GoTo(number)) => return self.go_to_number(number, layout, now),
-            Some(Action::Next) => self.step(Search::forward, now, layout),
-            Some(Action::Previous) => self.step(Search::backward, now, layout),
+            Some(Action::Next) => return self.step(Search::forward, now, layout),
+            Some(Action::Previous) => return self.step(Search::backward, now, layout),
             Some(Action::NextFile) => self.step_file(true, layout),
             Some(Action::PreviousFile) => self.step_file(false, layout),
             Some(Action::Reload) => return self.reload(layout, run, now),
@@ -1553,6 +1553,9 @@ impl State {
         // The marks and the selection go first; with neither there to
         // go, the pill goes off the status line.
         let marked = std::mem::take(&mut doc!(self).shown);
+        if marked {
+            self.stop_search();
+        }
         let selected = doc!(self).links.clear();
         if !marked && !selected {
             doc!(self).animation.hide_pill();
@@ -1807,42 +1810,70 @@ impl State {
     }
 
     /// Searches for `term` from the top of the view at `now`, and shows
-    /// the first match.
-    pub(crate) fn find(&mut self, term: &str, now: Instant, layout: &mut Layout) {
+    /// the first match, once the pages before it are read.
+    pub(crate) fn find(&mut self, term: &str, now: Instant, layout: &mut Layout) -> Vec<Effect> {
         let top = layout.view.top();
         let text = doc!(self).text(&layout.shown);
         let shown = (layout.map, layout.lines);
         let search = Search::new(shown, &text, term, (self.case, top), layout.shown.pages);
+        drop(text);
         doc!(self).jumped = None;
-        let found = search.current().is_some();
-        doc!(self).search = Some(search);
-        match found {
-            true => self.jump(now, false, layout),
-            false => self.nowhere = true,
-        }
+        self.search_pdfs(search, layout);
+        // The top line counts also where the sticky row is over it.
+        let view = InView {
+            map: layout.map,
+            lines: layout.view.visible(),
+        };
+        self.make_move(|search| search.start(&view), now, layout)
+    }
+
+    /// Moves in the last search by `step` at `now`, shows the match it goes to,
+    /// and has the search shown.
+    fn make_move(
+        &mut self,
+        step: impl FnOnce(&mut Search) -> Moved,
+        now: Instant,
+        layout: &mut Layout,
+    ) -> Vec<Effect> {
+        let Some(search) = &mut doc!(self).search else {
+            return Vec::new();
+        };
+        let effects = match step(search) {
+            Moved::To { around } => self.jump(now, around, layout),
+            Moved::Waits => Vec::new(),
+            Moved::Nowhere => {
+                self.nowhere = true;
+                Vec::new()
+            }
+        };
         doc!(self).shown = true;
+        self.end_reading(now, layout);
+        effects
     }
 
     /// Shows the current match, jumped to at `now`, `around` an end of the
     /// document or not: a match in a band scrolls the band to it and selects
-    /// it.
-    pub(crate) fn jump(&mut self, now: Instant, around: bool, layout: &mut Layout) {
+    /// it, and one on a page of a PDF brings its row into view.
+    pub(crate) fn jump(&mut self, now: Instant, around: bool, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
         doc.jumped = Some(Jump { at: now, around });
-        let Some(range) = (doc.search.as_ref().and_then(Search::current)).map(|f| f.range.clone())
-        else {
-            return;
+        let Some(found) = doc.search.as_ref().and_then(Search::current) else {
+            return Vec::new();
         };
+        if let Some(row) = found.row {
+            return doc.show_page_row((&found.range.start, row), found.line, layout);
+        }
         let Some(edition) = &doc.edition else {
-            return;
+            return Vec::new();
         };
         let seen = Seen {
             map: layout.map,
             lines: layout.lines,
         };
         let bands = (&mut doc.bands, edition);
-        let shown = reveal(&range, Show::Line, seen, layout.view, bands);
+        let shown = reveal(&found.range, Show::Line, seen, layout.view, bands);
         doc.bands_moved |= shown == Ok(true);
+        Vec::new()
     }
 
     /// Finds the last search again in `lines`, laid out anew, from the
@@ -1944,7 +1975,12 @@ impl State {
             self.realign(&moves, &new);
         }
         self.sidebar.folds.follow(&new.names, &new.contents);
-        doc!(self).edition = Some(new);
+        let doc = doc!(self);
+        let old = (doc.edition.as_ref()).map_or(&[][..], Edition::versions);
+        let is_new = |(file, version)| old.get(file) != Some(version);
+        let changed: Vec<bool> = new.versions().iter().enumerate().map(is_new).collect();
+        doc.edition = Some(new);
+        doc.renew_pdfs(content, &changed);
     }
 
     /// The columns the contents bar takes in a window of `columns`: none
@@ -2003,20 +2039,14 @@ impl State {
         step: fn(&mut Search, &InView) -> Moved,
         now: Instant,
         layout: &mut Layout,
-    ) {
-        let Some(search) = &mut doc!(self).search else {
-            return;
+    ) -> Vec<Effect> {
+        let view = in_view(layout);
+        let step = |search: &mut Search| {
+            // Escape stopped the reading, which goes on now.
+            search.set_reading(true);
+            step(search, &view)
         };
-        let view = InView {
-            map: layout.map,
-            lines: layout.view.uncovered(),
-        };
-        match step(search, &view) {
-            Moved::To { around } => self.jump(now, around, layout),
-            Moved::Waits => {}
-            Moved::Nowhere => self.nowhere = true,
-        }
-        doc!(self).shown = true;
+        self.make_move(step, now, layout)
     }
 
     /// Ends a fade that is over at `now`, and a message that has faded
@@ -2073,16 +2103,32 @@ impl State {
         }
         let search = self.document().search.as_ref()?;
         if self.nowhere {
-            return Some(status::Found::Nowhere(search.term()));
+            return Some(match self.is_wordless() {
+                true => status::Found::Told {
+                    message: NO_TEXT,
+                    fading: None,
+                },
+                false => status::Found::Nowhere(search.term()),
+            });
         }
         if !self.document().shown {
             return None;
         }
-        let (current, total) = search.count()?;
+        let total = search.total();
+        if search.waits().is_some() || (total == 0 && search.is_reading()) {
+            let (read, pages) = search.progress();
+            return Some(status::Found::Searching { read, pages });
+        }
+        let current = search.count().map(|(current, _)| current);
+        // In a document the reader is at none only until the next move.
+        if current.is_none() && (total == 0 || !search.has_pdfs()) {
+            return None;
+        }
         Some(status::Found::At {
             term: search.term(),
             current,
             total,
+            more: search.has_more(),
             flash,
         })
     }

@@ -66,10 +66,6 @@ impl Handle {
     /// - Any other failure is not of a page, and the next pages would meet it
     ///   too: no worker starts, the file changed, or the workers ended too many
     ///   times ([`Failure::NotTried`]).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the search of the pager is to ask for them")
-    )]
     pub(crate) fn text(
         &self,
         key: ImageKey,

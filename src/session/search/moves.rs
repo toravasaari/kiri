@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use super::pages::Place;
 use super::{At, Search};
+use crate::session::pages::PageAt;
 use crate::typeset::locate::Map;
 
 /// Which match a move goes to.
@@ -114,6 +115,28 @@ impl Search {
     /// Lets go of the move that waits, as when the reader has moved since.
     pub(crate) fn stay(&mut self) {
         self.waits = None;
+    }
+
+    /// The pages that are still to be read, in the order they are best read in:
+    /// from where the move that waits starts, or else from the top of the view,
+    /// to the end of the documents and then from their start; and the other way,
+    /// which the second value tells, for a move to the previous match.
+    pub(crate) fn to_read(&self, view: &InView) -> (Vec<PageAt>, bool) {
+        let mut pages = self.pages.to_read();
+        let from_current = self.waits.is_some_and(|waits| waits.from_current);
+        let current = self.current.filter(|_| from_current);
+        let from = current.map_or_else(|| top_place(view), |at| self.place(at));
+        let back = self.waits() == Some(Move::Previous);
+        let place = |at: &PageAt| (at.file, Some(at.page));
+        let split = match back {
+            true => pages.partition_point(|at| place(at) <= from),
+            false => pages.partition_point(|at| place(at) < from),
+        };
+        pages.rotate_left(split);
+        if back {
+            pages.reverse();
+        }
+        (pages, back)
     }
 
     fn go(&mut self, asked: Waiting, view: &InView) -> Moved {
