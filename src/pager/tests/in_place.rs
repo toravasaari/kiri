@@ -187,8 +187,8 @@ fn begun_with(budget: usize, come: &[usize], moves: Moves) -> usize {
 }
 
 /// The rule of [`crate::session::eviction::drops_layout`] in the pager: past a
-/// budget that letting go of the layout does not get the pictures within, the
-/// files are not laid out anew round after round.
+/// budget that the pictures in view alone are over, the files are not laid out
+/// anew round after round.
 #[test]
 fn a_budget_that_stays_passed_does_not_have_the_files_laid_out_anew_each_round() {
     let orders: [(&[usize], Moves); 3] = [

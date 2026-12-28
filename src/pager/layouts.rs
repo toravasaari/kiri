@@ -101,6 +101,11 @@ struct Aside {
 pub(crate) struct Layouts {
     kept: HashMap<Sheet, Kept>,
     panels: HashMap<Sheet, Aside>,
+    /// The bytes of the copies held when the layout of each sheet was last
+    /// made new ([`eviction::drops_layout`]).
+    fresh: HashMap<Sheet, u64>,
+    /// The sheet whose layout was just made new and is not weighed yet.
+    unweighed: Option<Sheet>,
 }
 
 /// Whether a layout made for `kept` is good for `now`: the same caps, but
@@ -174,6 +179,9 @@ impl Layouts {
             },
             None => None,
         };
+        if kept.is_none() {
+            self.unweighed = Some(sheet);
+        }
         let mut laid = kept.unwrap_or_else(|| driver::begun_measured(content, first, inputs));
         let top = extend::first_frame(&mut laid, (content, inputs), (top, rows), anchor);
         // The stretches of a large block near the view get their lines;
@@ -183,6 +191,24 @@ impl Layouts {
         let all = 0..laid.len();
         ready::to_window(&mut laid, all, &inputs.caps, rows);
         laid
+    }
+
+    /// The terminal holds the images of the new `laid` of `sheet`, and no
+    /// more those of the lines that went: the images the new lines do not place
+    /// go with their first frame, and those of the views under this one stay as
+    /// they are. The copies held then are noted for a layout made new.
+    pub(super) fn hold_new<T>(
+        &mut self,
+        sheet: Sheet,
+        laid: &Laid,
+        tools: &mut Tools<'_, '_, '_, T>,
+    ) {
+        let below = self.below(sheet);
+        (tools.encoder).keep_views(laid.lines(), &below, &tools.inputs.caps);
+        if self.unweighed.take() == Some(sheet) {
+            let held = eviction::in_use_bytes(&tools.source.copied.weigh());
+            self.fresh.insert(sheet, held);
+        }
     }
 
     /// Keeps the layout of the document of `sheet`, with its map, for the
@@ -302,6 +328,7 @@ impl Layouts {
         views.retain(&listed);
         self.kept.retain(|sheet, _| listed.contains(sheet));
         self.panels.retain(|sheet, _| listed.contains(sheet));
+        self.fresh.retain(|sheet, _| listed.contains(sheet));
         for sheet in listed {
             if (self.panels.get(&sheet))
                 .is_some_and(|aside| lays_out_alike(&aside.caps, &inputs.caps))
@@ -570,7 +597,6 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     copied,
                     budget: image_budget as u64,
                     prepared: 0,
-                    dropped: false,
                     return_screen: Vec::new(),
                     seen: Default::default(),
                     lets_go: false,
@@ -680,16 +706,18 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         // that its copies can.
         let top = self.top().0;
         let can = self.tools.inputs.reading.is_some() && self.layouts.has_again(top);
+        let fresh = self.layouts.fresh.get(&top).copied().unwrap_or(0);
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
         let note = notes.last().copied().flatten();
         let unplanned = eviction::unplanned_pictures(&self.tools.inputs.images, planned, note);
-        let source = &mut self.tools.source;
-        let drops = eviction::drops_layout(
-            (&mut source.dropped, can),
-            (&self.tools.inputs.images, &copies, source.prepared),
-            source.budget,
-            (&notes, &unplanned),
-        );
+        let source = &self.tools.source;
+        let drops = can
+            && eviction::drops_layout(
+                fresh,
+                (&self.tools.inputs.images, &copies, source.prepared),
+                source.budget,
+                (&notes, &unplanned),
+            );
         let copies = match drops {
             true => {
                 self.layouts.drop_layout(top);
