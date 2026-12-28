@@ -393,9 +393,21 @@ fn sigint_before_the_screen_is_lent() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigterm_while_the_screen_is_lent() {
+    end_while_lent(SIGTERM);
+}
+
+/// As [`sigterm_while_the_screen_is_lent`], with SIGHUP.
+#[test]
+#[ignore = "run by in_child"]
+fn sighup_while_the_screen_is_lent() {
+    end_while_lent(SIGHUP);
+}
+
+/// Gets `signal` while the screen is lent, and closes it.
+fn end_while_lent(signal: i32) {
     let tty = tty_given();
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
-    let lent = screen.lend(|| signal_hook::low_level::raise(SIGTERM).unwrap());
+    let lent = screen.lend(|| signal_hook::low_level::raise(signal).unwrap());
     let left = screen.out.ends_with(LEAVE_SCREEN);
     add_to_mark(&format!("lent {}, left {left}", lent.is_ok()));
     screen.close();
@@ -418,6 +430,11 @@ fn a_signal_that_ends_kiri_is_not_dropped_by_a_lend() {
             SIGTERM,
             "lent false, left true\n",
         ),
+        (
+            "sighup_while_the_screen_is_lent",
+            SIGHUP,
+            "lent false, left true\n",
+        ),
     ] {
         let mark = scratch.join(name);
         let (status, _) = in_child_marking(name, &mark);
@@ -432,14 +449,30 @@ fn a_signal_that_ends_kiri_is_not_dropped_by_a_lend() {
 
 /// Run on its own by [`in_session_marking`], as the leader of its session,
 /// whose process group is then an orphaned one: no shell can continue it.
-/// The work gives the terminal's foreground to another group.
 #[test]
 #[ignore = "run by in_session_marking"]
 fn a_lend_that_ends_in_an_orphaned_background() {
+    lend_into_the_background();
+}
+
+/// As [`a_lend_that_ends_in_an_orphaned_background`], with SIGTTOU ignored,
+/// which lets a program in the background set the terminal's modes.
+#[test]
+#[ignore = "run by in_session_marking"]
+fn a_lend_that_ends_in_the_background_with_sigttou_ignored() {
+    // SAFETY: setting a signal to be ignored needs no handler.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
+    lend_into_the_background();
+}
+
+/// Lends a screen for work that gives the terminal's foreground to another
+/// group and gets SIGINT, and closes it.
+fn lend_into_the_background() {
     let tty = tty_given();
     let probe = tty.try_clone().unwrap();
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     let lent = screen.lend(|| {
+        signal_hook::low_level::raise(SIGINT).unwrap();
         let sleeper = Command::new("sleep").arg("20").process_group(0).spawn();
         let sleeper = sleeper.unwrap();
         tcsetpgrp(&probe, Pid::from_child(&sleeper)).unwrap();
@@ -447,16 +480,23 @@ fn a_lend_that_ends_in_an_orphaned_background() {
     });
     let wrote_nothing = screen.out.ends_with(LEAVE_SCREEN);
     add_to_mark(&format!("lent {}, left {wrote_nothing}", lent.is_ok()));
+    // Not by the SIGINT, which came while the screen was lent.
+    screen.close();
 }
 
 #[test]
-fn a_lend_in_an_orphaned_background_fails_and_does_not_spin() {
-    let scratch = crate::testing::Scratch::new("screen-lend-orphan");
-    let mark = scratch.join("mark");
-    let status = in_session_marking("a_lend_that_ends_in_an_orphaned_background", &mark);
-    let marked = std::fs::read_to_string(&mark).unwrap_or_default();
-    assert_eq!(marked, "lent false, left true\n", "{status}");
-    assert!(status.success(), "{status}");
+fn a_lend_that_ends_in_the_background_fails_and_drops_a_ctrl_c() {
+    let scratch = crate::testing::Scratch::new("screen-lend-background");
+    for name in [
+        "a_lend_that_ends_in_an_orphaned_background",
+        "a_lend_that_ends_in_the_background_with_sigttou_ignored",
+    ] {
+        let mark = scratch.join(name);
+        let status = in_session_marking(name, &mark);
+        let marked = std::fs::read_to_string(&mark).unwrap_or_default();
+        assert_eq!(marked, "lent false, left true\n", "{name}: {status}");
+        assert!(status.success(), "{name}: {status}");
+    }
 }
 
 /// Run on its own by [`in_child`]: opens a screen on the terminal

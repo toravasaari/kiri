@@ -386,25 +386,31 @@ impl<W: Write> Screen<W> {
         self.flush()?;
         self.leave.run(&mut self.out);
         let done = work();
-        self.await_foreground()?;
-        self.leave.enter(&mut self.out)?;
+        let back = (self.await_foreground()).and_then(|()| self.leave.enter(&mut self.out));
+        // Also after an error, or the Ctrl+\ of an editor would end kiri as
+        // its own, with a core dump.
         self.signals.typed.store(0, Ordering::SeqCst);
-        Ok(done)
+        back.map(|()| done)
     }
 
     /// Waits, stopped, until kiri is in the foreground, where the screen can
-    /// be entered; an error when a SIGTERM or SIGHUP came, as from `kill %1`,
-    /// which continues a stopped kiri where it is, in the background. There
-    /// SIGTTOU would stop it for good once it touches the terminal.
+    /// be entered. An error when it stays in the background without being
+    /// stopped, and when a SIGTERM or SIGHUP came, as from `kill %1`, which
+    /// continues a stopped kiri where it is, in the background: there SIGTTOU
+    /// would stop it for good once it touches the terminal.
     fn await_foreground(&self) -> io::Result<()> {
         loop {
             if interrupt::came(&self.signals.ended).is_some() {
                 return Err(ended_by_signal());
             }
-            // Where nothing can continue kiri, the system ignores the stop,
-            // and entering the screen then fails.
-            if !probe::runs_in_background(&self.tty) || !stop::stop_for_output() {
+            if !probe::runs_in_background(&self.tty) {
                 return Ok(());
+            }
+            // Kiri does not stop where nothing can continue it, or with
+            // SIGTTOU ignored or blocked, which would also let it write to
+            // the shell's terminal.
+            if !stop::stop_for_output() && probe::runs_in_background(&self.tty) {
+                return Err(io::Error::other("kiri is in the background"));
             }
         }
     }
