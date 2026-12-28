@@ -89,6 +89,10 @@ fn a_break_between_two_chinese_or_japanese_characters_may_be_left_out() {
     assert_eq!(found(&["中", "文"], "中文"), ["中\n文"]);
     assert_eq!(found(&["中", "文"], "中 文"), ["中\n文"]);
     assert_eq!(found(&["ひら", "カナ"], "らカ"), ["ら\nカ"]);
+    // A break beside a Latin letter is a space, also after or before a Chinese
+    // character.
+    assert_eq!(found(&["a", "中"], "a 中"), ["a\n中"]);
+    assert_eq!(found(&["中", "a"], "中 a"), ["中\na"]);
     // Korean has spaces between words, and Latin letters too.
     assert_eq!(found(&["한", "글"], "한글"), [""; 0]);
     assert_eq!(found(&["中", "a"], "中a"), [""; 0]);
@@ -237,11 +241,19 @@ proptest! {
         let characters: Vec<char> = one.chars().collect();
         let from = from.index(characters.len());
         let mut term: String = characters.iter().skip(from).take(length).collect();
-        // With Chinese lines, a space of the term may be a break that is not in
-        // the one line, or be missing between two characters, neither of which
-        // one line shows: the term then has none, and examples have both.
+        // A space beside a Chinese character may be a break that is not in the
+        // one line, or be missing between two of them, neither of which one
+        // line shows: the term then has none there, and examples have both.
         if lines.iter().any(|(line, _)| chinese(line.chars().next())) {
-            term.retain(|c| c != ' ');
+            let was: Vec<char> = term.chars().collect();
+            term = (0..was.len())
+                .filter(|&at| {
+                    let beside = chinese(at.checked_sub(1).map(|before| was[before]))
+                        || chinese(was.get(at + 1).copied());
+                    was[at] != ' ' || !beside && was.len() > 1
+                })
+                .map(|at| was[at])
+                .collect();
             if term.is_empty() {
                 term.push('中');
             }
