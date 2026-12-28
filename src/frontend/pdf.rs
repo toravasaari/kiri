@@ -169,18 +169,24 @@ fn first_of(read: Result<Bookmarks, WorkerFailure>) -> Bookmarks {
     })
 }
 
+/// The names of the work that a PDF's worker is asked for, in its
+/// [`ImageKey::Answer`].
+const OPEN: &str = "open";
+const OUTLINE: &str = "outline";
+const TEXT: &str = "text";
+
 /// The key of the work that reads a slice of the outline of the PDF of the
 /// document numbered `document`.
 pub(super) fn outline_key(document: usize) -> ImageKey {
     ImageKey::Answer {
         document,
-        name: "outline".to_owned(),
+        name: OUTLINE.to_owned(),
     }
 }
 
 /// Whether `key` is that of the work that reads a slice of an outline.
 pub(super) fn is_outline(key: &ImageKey) -> bool {
-    matches!(key, ImageKey::Answer { name, .. } if name == "outline")
+    matches!(key, ImageKey::Answer { name, .. } if name == OUTLINE)
 }
 
 /// The key of the work that reads the texts of pages of the document numbered
@@ -188,13 +194,13 @@ pub(super) fn is_outline(key: &ImageKey) -> bool {
 pub(super) fn text_key(document: usize) -> ImageKey {
     ImageKey::Answer {
         document,
-        name: "text".to_owned(),
+        name: TEXT.to_owned(),
     }
 }
 
 /// Whether `key` is that of the work that reads the texts of pages.
 pub(super) fn is_text(key: &ImageKey) -> bool {
-    matches!(key, ImageKey::Answer { name, .. } if name == "text")
+    matches!(key, ImageKey::Answer { name, .. } if name == TEXT)
 }
 
 /// What is told of a worker that could not open the document: its own
@@ -267,11 +273,11 @@ fn heard<T>(receiver: &Receiver<T>, stop: &AtomicBool) -> Option<T> {
 pub(super) fn open_key(document: usize) -> ImageKey {
     ImageKey::Answer {
         document,
-        name: "open".to_owned(),
+        name: OPEN.to_owned(),
     }
 }
 
 /// Whether `key` is that of the work that opens a PDF again.
 pub(super) fn is_open(key: &ImageKey) -> bool {
-    matches!(key, ImageKey::Answer { name, .. } if name == "open")
+    matches!(key, ImageKey::Answer { name, .. } if name == OPEN)
 }
