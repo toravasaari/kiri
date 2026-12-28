@@ -1639,6 +1639,39 @@ fn the_share_never_goes_down_along_a_document() {
 }
 
 #[test]
+fn the_share_stays_up_at_the_footnotes_after_a_long_block() {
+    let lines = |line: &str| format!("{line}\n").repeat(200);
+    let last = [
+        format!("```\n{}```", lines("code")),
+        lines("a paragraph"),
+        format!("| head |\n|---|\n{}", lines("| cell |")),
+        lines("- item"),
+    ];
+    for block in last {
+        let source = format!("x[^1]\n\n[^1]: note\n\n{block}\n");
+        let document = parse(&source);
+        let content = Content::Document(&document);
+        let mut last = 0;
+        for (path, _) in document.blocks() {
+            // A block's start, and its end where nothing inside it comes after.
+            let inner = document
+                .blocks()
+                .iter()
+                .any(|(other, _)| other.len() > path.len() && other.starts_with(&path));
+            let mut asked = vec![Pos::block(0, &path)];
+            if !inner {
+                asked.push(Pos::end(0, &path));
+            }
+            for pos in asked {
+                let share = content.share_at(&pos).unwrap();
+                assert!(share >= last, "{:.9} {pos:?}: {share} after {last}", block);
+                last = share;
+            }
+        }
+    }
+}
+
+#[test]
 fn the_share_of_the_end_of_a_block_is_the_end_of_its_bytes() {
     let source = "0123456789\n0123456789\n";
     let code = crate::typeset::parse::file(source, None);

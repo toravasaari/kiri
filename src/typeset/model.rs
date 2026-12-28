@@ -205,9 +205,10 @@ impl SourceMap {
     /// `offset` bytes further in, but not past where the place ends. The
     /// start of the source for a path with none, such as a file's header.
     ///
-    /// Never before where a block up to this one in the document starts, so
-    /// that a place further down is never further up in the source: the
-    /// footnotes come last in the document but may be written at its top.
+    /// Never before where an earlier block ends, as the footnotes come last
+    /// in the document but may be written at its top. An earlier block that
+    /// holds this one, or was read from the same piece of source, counts by
+    /// where it starts.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
         let place = (1..=path.len())
             .rev()
@@ -216,7 +217,12 @@ impl SourceMap {
             Some(place) => {
                 let up_to = (Bound::Unbounded, Bound::Included(path));
                 let reached = (self.places.range::<[usize], _>(up_to))
-                    .map(|(_, place)| place.bytes.start)
+                    .map(
+                        |(at, other)| match path.starts_with(at) || other.bytes == place.bytes {
+                            true => other.bytes.start,
+                            false => other.bytes.end,
+                        },
+                    )
                     .max();
                 let byte = place.bytes.start.saturating_add(offset);
                 Some(byte.min(place.bytes.end).max(reached.unwrap_or(0)))
