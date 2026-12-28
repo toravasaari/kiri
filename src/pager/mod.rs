@@ -219,13 +219,8 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
             (laid.lines(), numbers.clone()),
         );
         ready::banded((&mut self.state, &self.session), content, &mut laid);
+        self.layouts.hold_new(sheet, &laid, &mut self.tools);
         let inputs = &mut *self.tools.inputs;
-        // The images the new lines do not place go with their first frame,
-        // and those of the views under this one stay as they are.
-        let below = self.layouts.below(sheet);
-        self.tools
-            .encoder
-            .keep_views(laid.lines(), &below, &inputs.caps);
         let page = Page::of(&inputs.theme);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, page, &mut self.tools.encoder);
         let (source, terminal) = (&mut self.tools.source, &mut *self.tools.terminal);

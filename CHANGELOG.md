@@ -14,6 +14,7 @@ kiri stays at 0.x until its command line settles.
   are marked.
 - The bookmarks of a PDF in the contents bar.
 - A PDF can be opened together with other files.
+- Search in the text of a PDF.
 - Options that list what a value can be: `--list-code-themes` for the code
   block themes, `--list-formats` for `--format` and `--list-languages` for the
   languages of code blocks.
@@ -48,6 +49,7 @@ kiri stays at 0.x until its command line settles.
   change.
 - The percent no longer drops to 0 at the footnotes while a long document is
   still being laid out.
+- Jumping around many files with large pictures is faster in reading mode.
 
 ### Security
 

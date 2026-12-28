@@ -260,6 +260,7 @@ Needs G5.3 and G6.12.2.
 - Animated GIF, WebP and APNG (done): started by hand, one plays at a
   time, with a play button, a replay icon and a pill on the status line.
 - Video (WebM, MP4, AVI and others) through ffmpeg when it is installed.
+  Needs G2.11 and G7.10.
 - asciinema recordings (`.cast`).
 
 #### 4.4.1 Animations inside a line of text
@@ -325,7 +326,7 @@ own and leaves the shell's scrollback as it was, as `bat` does through
 #### 4.6.3 Search (done)
 
 - Search with `/`, `n` and `N`; the status line shows the search term.
-- Later: search with regular expressions, beside the plain text search.
+- Search with regular expressions is 4.6.19.
 
 #### 4.6.4 Reload
 
@@ -352,7 +353,7 @@ Its open items need G7.3.1.
   kitty may treat the marks as more than places to jump to.
 - More `:` commands in the pager, as `less` and vim have them: `:x` for
   the first file, `:q` to quit, `:` and a number for a line or a file,
-  and a jump to a heading, such as `:§3.2`.
+  and a jump to a heading, such as `:§3.2` or a part of its name.
 
 #### 4.6.6 Link selection
 
@@ -396,8 +397,7 @@ Its open items need G7.3.1.
   The change it went to shows in a lighter background that fades out. (done)
 - Following can be switched from the menu (4.14) too, where the value
   can be set more finely.
-- Following standard input, such as `tail -f log | kiri`, as well as a
-  file.
+- Following standard input is 4.6.18.
 - Ctrl-C stops a reload that draws a slow diagram: replaced by loading
   in the background, where the pager stays responsive and `q` stops the
   programs. (replaced)
@@ -471,6 +471,15 @@ Its open items need G7.3.1.
 - A document opens where the reader left it.
 
 #### 4.6.17 Going to a page or a line by its number (done)
+
+#### 4.6.18 A document that streams in
+
+- Standard input shown as it comes, such as a language model's answer or
+  `tail -f log | kiri`.
+
+#### 4.6.19 Regular expressions in search
+
+- Beside the plain text search.
 
 ### 4.7 Other input formats
 
@@ -666,6 +675,12 @@ alike:
   when they are longer than the window, as documents are. (done)
 - An error opening a file comes after the settings warnings, alone as
   among several; alone it now comes before them.
+- Several files are read again with `r` and followed with `F`, as one is.
+
+#### 4.9.4 kiri as a previewer
+
+- Recipes for yazi, fzf and lesspipe, each tried. To be split into a part
+  for each program.
 
 ### 4.10 More Markdown
 
@@ -873,6 +888,8 @@ Needs G6.12.2.
 
 ##### 4.12.2.6 The text of a PDF
 
+Needs 4.12.2.13.
+
 - The page's text as the last resort, when no image can be shown.
 
 ##### 4.12.2.7 A PDF in a document
@@ -912,6 +929,10 @@ Needs 4.12.2.1.
 Needs 4.12.2.1 and 4.9.2.
 
 - A PDF opens with other files, each PDF's pages at its place among them.
+
+##### 4.12.2.13 Search in the text of a PDF (done)
+
+Needs 4.12.2.1.
 
 #### 4.12.3 Several images
 
@@ -995,7 +1016,7 @@ split once it is worked on.
 
 ### 4.14 Menu
 
-Needs G7.2.2 and G7.2.4; the help comes with G7.2.3, and the theme among the options needs G1.8.1 and G2.5.1 too. A panel besides the help needs G7.8.2.
+Needs G7.2.2 and G7.2.4; the help comes with G7.2.3, and the theme among the options needs G1.8.1 and G2.5.1 too. A panel besides the help needs G7.8.2. The settings need G5.5, and the menu G7.11.
 
 A menu in the pager, from which its keys and settings can be found.
 
@@ -1023,6 +1044,8 @@ Shares the command line with the `:` commands of 4.6.5.
 
 - `:` and a command's name, such as `:go-forward` and `:go-back`.
 - Keys bound to names in the configuration file.
+- The names come with the menu, so that the menu, the help and the
+  configuration file share one list.
 - `:zoom` with an optional factor (4.15.8).
 
 #### 4.14.5 Language of a code block
@@ -1191,12 +1214,11 @@ Needs G3.6.
   with the layout's width, not the window's, so a slice ending at the
   layout's last column may lose the row's trailing fill.
 
-#### 5.1.3 iTerm2's protocol
+#### 5.1.3 iTerm2
 
-Needs G3.6.
-
-- Images through iTerm2's protocol, in iTerm2 and the terminals that
-  follow it.
+- iTerm2 through kitty's protocol, if that holds on a Mac; otherwise through
+  its own (needs G3.6), which WezTerm draws too, so that it can be tried
+  without a Mac.
 
 #### 5.1.4 Block characters like chafa
 
@@ -1374,10 +1396,11 @@ Needs G1.10.1, G6.3.2, G7.3.1 and G7.3.2.
 
 ### 5.6 Editing support
 
-Needs G1.10.1 for byte ranges and G7.3.1 for handing the terminal over.
+Needs G1.10.1 for byte ranges and G7.12.
 
 - An editor and kiri side by side in kitty with live reload, and a key to
   open the editor at the current position.
+- Ctrl+Z puts kiri in the background, and `fg` brings it back.
 
 ### 5.7 Plugins
 
@@ -1535,11 +1558,6 @@ A part that needs one names it, such as "needs G1.3".
   extends it, and the wrapper keeps one for the last span of its line.
   The first letter of text at a fraction may flex, as the indent hides it.
 
-#### G1.14 A faster first `M` on text
-
-- Reading mode's layout made ready in the background while a document
-  opened as text is shown.
-
 #### G1.15 Block types and formats defined in one place
 
 - G1.15.1 (done) One function gives the text of each block type, used by both
@@ -1582,15 +1600,6 @@ A part that needs one names it, such as "needs G1.3".
   build on it.
 
 #### G2.3 Images the terminal drops (done)
-
-#### G2.4 One send for images with the same pixels
-
-Needs G2.6.2.
-
-- Two images with the same pixels share an id, yet each is sent, so that
-  print mode writes what it always has. Sending a shared id once saves
-  the bytes, also when a reload changes both, but it changes the print
-  snapshots where pixels repeat.
 
 #### G2.5 Image keys
 
@@ -1676,6 +1685,10 @@ apart from it, so that scrolling does not wait for them.
   lever for when a change slows daily use, or for reading mode over ssh,
   which still stutters a little.
 
+#### G2.11 A live picture
+
+- An image with an id of its own and content that changes.
+
 ### G3 Terminal
 
 #### G3.1 One query for the window size (done)
@@ -1746,6 +1759,10 @@ apart from it, so that scrolling does not wait for them.
 - A `clippy.toml` with `unwrap_used`, `undocumented_unsafe_blocks`,
   `allow_attributes_without_reason` and a few small lints; about 50 fixes.
 
+#### G4.4 Hostile files tried regularly
+
+- Broken and hostile files, made at random too, tried on a schedule.
+
 ### G5 Settings
 
 #### G5.1 config.rs split (done)
@@ -1782,6 +1799,11 @@ apart from it, so that scrolling does not wait for them.
 - G5.4.2 Owners build their values from the settings: the pager's
   settings as one value that the state takes, instead of the frontend and
   the loop copying them field by field.
+
+#### G5.5 A setting that changes while kiri runs
+
+- One value for each setting, whether a key, the configuration file or the
+  menu changes it.
 
 ### G6 Code
 
@@ -1866,8 +1888,7 @@ apart from it, so that scrolling does not wait for them.
   the file.
 - Also `src/typeset/driver.rs` (the colouring of large code blocks),
   `src/present/output.rs` (the images' lifecycle, which the writer only
-  passes on to the encoder) and `page_files` in `src/frontend/pager.rs`
-  (by its stages).
+  passes on to the encoder).
 
 #### G6.8 Cells and pixels named
 
@@ -1906,6 +1927,8 @@ apart from it, so that scrolling does not wait for them.
 - G6.12.2 Programs and the network: a limit for each kind of resource
   (programs, the network). Done at the start of its first user: 4.3.3,
   4.7.1, 4.12.2.2 or 4.12.8.
+
+#### G6.13 `page_files` by its stages
 
 ### G7 Pager
 
@@ -2000,6 +2023,16 @@ that needs it, not on its own.
 Text keeps the place the reader came to through each new layout, as PDF
 pages do.
 
+#### G7.10 Contracts of the loop and of prepared pictures
+
+- Written down before video (4.4): what the pager's loop takes in and in what
+  order, and who holds a prepared picture or work in the background, and
+  until when.
+
+#### G7.11 A panel whose rows can be chosen
+
+#### G7.12 The terminal lent to a program and taken back
+
 ## Uncategorized (extras)
 
 Ideas not yet placed in a part, from small polish to features; a line or
@@ -2047,7 +2080,11 @@ go.
   no hit test for, would want one. The pill could also show that a started
   animation is waiting for its frames, as the mark over the picture does. Now
   it shows such an animation as stopped. Key hints that can be clicked, and a
-  layout given as a template in the configuration, are ideas.
+  layout given as a template in the configuration, are ideas. Seen in a
+  comparison with other readers, as possibilities, since another layout may
+  remove them: the help does not show that Enter opens a link, a selected
+  link is harder to read than the others, and text mode does not show the
+  way back to reading mode.
 - Zoom with Ctrl and `+` or `-`; needs kitty's keyboard protocol.
 - kiri as the renderer of a Claude Code pane. A prototype mod shows the
   files Claude touched in a pane beside the chat, the chosen one drawn as
@@ -2115,6 +2152,10 @@ go.
   and a setting for how deep they open.
 - Going forward after a jump within a document, as Backspace goes back; today
   only a file left by going back opens again.
+- SVG images drawn in a process of their own, as PDF pages are, so that one
+  that crashes the drawing or never ends does not take kiri with it. How much
+  this is worth depends on what resvg and tiny-skia fix. To be looked at again
+  before remote images (4.12.8).
 
 ## Bugs
 

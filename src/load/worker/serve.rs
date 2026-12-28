@@ -6,15 +6,17 @@
 //! the limits again, through a closure the caller gives.
 
 use std::io::{BufRead, Write};
+use std::ops::Range;
 use std::time::Duration;
 
 use super::protocol::{
     Answer, Drawn, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
 };
 use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::page_text::PageText;
 
 /// What the worker does for its requests: opens a document, draws its pages
-/// and reads its outline.
+/// and reads its outline and the texts of its pages.
 pub trait Work {
     /// Opens the document in `from`, in place of any open before, or says
     /// why it cannot be opened.
@@ -29,6 +31,13 @@ pub trait Work {
     /// `from`, the first being 0, as many as come in `most`, or why they
     /// cannot be read. The loop asks only when a document is open.
     fn outline(&mut self, from: usize, most: Duration) -> Result<Bookmarks, String>;
+
+    /// The texts of the pages `pages` of the open document, the first being 0,
+    /// from the first of them on, at least one and as many as come in the time
+    /// and the bytes of an answer; `None` for a page whose text cannot be
+    /// read. An error says why there are none. The loop asks only for pages the
+    /// document has.
+    fn text(&mut self, pages: Range<usize>) -> Result<Vec<Option<PageText>>, String>;
 }
 
 /// A document opened.
@@ -79,8 +88,8 @@ pub fn serve(
                 return Err(why);
             }
         };
-        let answer = match request {
-            Request::Open(source) => match work.open(source) {
+        let answer = match (request, pages) {
+            (Request::Open(source), _) => match work.open(source) {
                 Ok(Opened { sizes, file }) => {
                     pages = Some(sizes.len());
                     Answer::Pages { sizes, file }
@@ -90,20 +99,25 @@ pub fn serve(
                     Answer::Error(why)
                 }
             },
-            Request::Page { .. } | Request::Outline { .. } if pages.is_none() => {
-                Answer::Error("no document is open".into())
+            (_, None) => Answer::Error("no document is open".into()),
+            (Request::Page { page, .. } | Request::Text { from: page, .. }, Some(count))
+                if page > count =>
+            {
+                Answer::Error(format!(
+                    "there is no page {page}: the document has {count} pages"
+                ))
             }
-            Request::Outline { from, most } => {
+            (Request::Page { page, width }, Some(_)) => work
+                .page(page - 1, width)
+                .map_or_else(Answer::Error, Answer::Page),
+            (Request::Outline { from, most }, Some(_)) => {
                 (work.outline(from, most)).map_or_else(Answer::Error, Answer::Outline)
             }
-            Request::Page { page, width } => match pages {
-                Some(count) if page > count => Answer::Error(format!(
-                    "there is no page {page}: the document has {count} pages"
-                )),
-                _ => work
-                    .page(page - 1, width)
-                    .map_or_else(Answer::Error, Answer::Page),
-            },
+            (Request::Text { from, most }, Some(count)) => {
+                let first = from - 1;
+                let end = first.saturating_add(most).min(count);
+                (work.text(first..end)).map_or_else(Answer::Error, Answer::Text)
+            }
         };
         write_answer(to, &answer).map_err(|error| format!("cannot answer: {error}"))?;
     }

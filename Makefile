@@ -112,6 +112,14 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::copy_budget::whatever_is_done_the_copies_stay_few_and_the_layouts_too \
+	pager::tests::files::a_jump_that_waited_ends_as_the_laid_out_one \
+	pager::tests::pdf_search::a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row \
+	pager::tests::pdf_stream_props::what_is_at_the_top_of_a_stream_stays_there_until_the_reader_moves \
+	pager::tests::replaced_props::the_readers_places_stay_whichever_files_are_replaced \
+	pager::tests::replaced_props::the_readers_places_stay_while_pdfs_come_among_far_pages \
+	pager::tests::waited_jumps::a_jump_that_waits_ends_where_it_would_on_a_whole_layout \
+	typeset::in_place::props::files_laid_out_again_in_place_are_as_laid_out_anew_in_reading_mode \
 	pager::tests::restored_props::a_restored_place_lands_where_it_does_in_the_whole_layout \
 	load::worker::handle::tests::pool::props::every_request_of_ten_documents_is_told_with_four_workers_alive_at_most \
 	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \

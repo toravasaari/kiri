@@ -21,6 +21,7 @@ use crate::session::frame::{Layout, Shown};
 use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
+use crate::session::page_texts::PageTexts;
 use crate::session::pages::PagePlace;
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
@@ -53,6 +54,8 @@ pub(crate) struct DocumentState {
     pub(crate) edition: Option<Edition>,
     /// The last search.
     pub(crate) search: Option<Search>,
+    /// The texts of the pages of its PDFs, for the search.
+    pub(crate) texts: PageTexts,
     /// The selected link.
     pub(crate) links: Links,
     /// Whether a jump to a match scrolled or selected a band, which is
@@ -495,6 +498,7 @@ impl DocumentState {
             view,
             edition: None,
             search: None,
+            texts: PageTexts::default(),
             links: Links::default(),
             bands_moved: false,
             shown: false,
@@ -694,6 +698,11 @@ impl DocumentState {
         })
     }
 
+    /// The last search while its matches are shown.
+    pub(crate) fn shown_search(&self) -> Option<&Search> {
+        self.search.as_ref().filter(|_| self.shown)
+    }
+
     /// The lines `window` of `layout` with the highlights over them: the
     /// matches of the last search while it is shown, the current one faded
     /// by `fade`, the range of the change tinted at `now`, and the range of
@@ -707,7 +716,7 @@ impl DocumentState {
     ) -> Vec<Line> {
         let highlights = Highlights {
             tint: layout.rgb.and_then(|_| self.tint(now)),
-            search: self.search.as_ref().filter(|_| self.shown),
+            search: self.shown_search(),
             fade,
             selected,
         };

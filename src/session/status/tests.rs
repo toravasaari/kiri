@@ -424,8 +424,9 @@ fn wide_characters_in_the_name_take_two_cells() {
 
 const AT: Option<Found> = Some(Found::At {
     term: "kiri",
-    current: 3,
+    current: Some(3),
     total: 12,
+    more: false,
     flash: None,
 });
 
@@ -619,8 +620,9 @@ fn a_long_selected_piece_is_cut_beside_a_search_to_the_exact_width() {
 fn a_flash_shows_the_current_match_number_apart() {
     let flash = Some(Found::At {
         term: "kiri",
-        current: 1,
+        current: Some(1),
         total: 12,
+        more: false,
         flash: Some(styles().inverse),
     });
     let spans = spans("notes.md", None, at(42), Follow::Off, flash, 60, &styles());
@@ -1005,8 +1007,9 @@ const ORDER: [&str; 6] = [
 fn search_for_needle() -> Option<Found<'static>> {
     Some(Found::At {
         term: "needle",
-        current: 3,
+        current: Some(3),
         total: 12,
+        more: false,
         flash: None,
     })
 }
@@ -1263,8 +1266,9 @@ fn the_search_stays_when_the_pill_and_a_selected_link_take_room() {
     let found = || {
         Some(Found::At {
             term: "needle",
-            current: 3,
+            current: Some(3),
             total: 12,
+            more: false,
             flash: None,
         })
     };
@@ -1807,8 +1811,9 @@ fn a_message_on_the_focused_line_takes_the_room_of_the_keys_and_is_cut_at_its_en
 fn a_search_count_is_kept_before_the_position_on_the_focused_line() {
     let found = Some(Found::At {
         term: "foo",
-        current: 2,
+        current: Some(2),
         total: 5,
+        more: false,
         flash: None,
     });
     let line = contents(at(42), found, 100, &styles());
@@ -1841,4 +1846,28 @@ fn names_and_terms_show_no_direction_control_or_tag_character() {
     assert!(shown.contains("not found: a\u{fffd}b"), "{shown:?}");
     assert_eq!(width(&line), 60);
     assert!(!text(&prompt('/', "x\u{2066}", 40, &styles())).contains('\u{2066}'));
+}
+
+/// What the status line shows of `found`.
+fn search_words(found: Found) -> String {
+    style::text(&search(found, &styles()))
+}
+
+#[test]
+fn a_search_whose_pages_are_not_all_read_shows_that_there_may_be_more() {
+    let at = |current, more| {
+        search_words(Found::At {
+            term: "needle",
+            current,
+            total: 12,
+            more,
+            flash: None,
+        })
+    };
+    assert_eq!(at(Some(3), true), "/needle 3/12+");
+    assert_eq!(at(Some(3), false), "/needle 3/12");
+    assert_eq!(at(None, true), "/needle –/12+");
+    let searching = |read, pages| search_words(Found::Searching { read, pages });
+    assert_eq!(searching(120, 1000), "searching… 120/1000");
+    assert_eq!(searching(0, 0), "searching…");
 }

@@ -200,12 +200,18 @@ pub enum Found<'a> {
     /// The reader is at match `current`, counted from 1, of the `total`
     /// matches of `term`; `flash` is a style that shows `current` apart
     /// for a moment, after the search went around an end of the document.
+    /// `current` is `None` while the reader is at none of them. There may be
+    /// `more` than were found: pages of a PDF are not read yet.
     At {
         term: &'a str,
-        current: usize,
+        current: Option<usize>,
         total: usize,
+        more: bool,
         flash: Option<Style>,
     },
+    /// The match that the reader waits for may be on pages of a PDF that are
+    /// not read yet: `read` of the `pages` are.
+    Searching { read: usize, pages: usize },
     /// `term` is nowhere in the document.
     Nowhere(&'a str),
     /// Not about a search: a message about the last key, such as that
@@ -600,9 +606,12 @@ fn beside_the_path(mut spans: Vec<Span>, selected: Option<Selected>, styles: &St
 /// The text of the search `found` tells on the line, if it tells one.
 fn searched_text(found: Option<&Found>, styles: &Styles) -> Option<String> {
     match found {
-        Some(found @ (Found::At { .. } | Found::Nowhere(_) | Found::Told { .. })) => {
-            Some(style::text(&search(found.clone(), styles)))
-        }
+        Some(
+            found @ (Found::At { .. }
+            | Found::Searching { .. }
+            | Found::Nowhere(_)
+            | Found::Told { .. }),
+        ) => Some(style::text(&search(found.clone(), styles))),
         _ => None,
     }
 }
@@ -1068,15 +1077,23 @@ fn search(found: Found, styles: &Styles) -> Vec<Span> {
             term,
             current,
             total,
+            more,
             flash,
-        } => vec![
-            span(&format!("/{} ", printable(term))),
-            match flash {
-                Some(style) => Span::new(&current.to_string(), style),
-                None => span(&current.to_string()),
-            },
-            span(&format!("/{total}")),
-        ],
+        } => {
+            let current = current.map_or("–".to_owned(), |current| current.to_string());
+            let more = if more { "+" } else { "" };
+            vec![
+                span(&format!("/{} ", printable(term))),
+                match flash {
+                    Some(style) => Span::new(&current, style),
+                    None => span(&current),
+                },
+                span(&format!("/{total}{more}")),
+            ]
+        }
+        // No PDF is open yet.
+        Found::Searching { pages: 0, .. } => vec![span("searching…")],
+        Found::Searching { read, pages } => vec![span(&format!("searching… {read}/{pages}"))],
         Found::Nowhere(term) => vec![span(&format!("not found: {}", printable(term)))],
         Found::Told { message, fading } => vec![match fading {
             Some(style) => Span::new(message, style),

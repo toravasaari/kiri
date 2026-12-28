@@ -9,8 +9,8 @@ script only remakes them. It has no clock and no randomness. Unlike the other
 scripts here it needs Pillow, for JPEG, JPEG 2000 and CCITT G4; another Pillow
 or zlib may give other bytes.
 
-- S11a-pdf.pdf: twelve pages of compressions, colours, fonts, page sizes,
-  heavy drawing and a broken page. Each page says what one should see.
+- S11a-pdf.pdf: thirteen pages of compressions, colours, fonts, page sizes,
+  heavy drawing, a broken page and text to search. Each page says what one should see.
 - S11b-long.pdf: 1000 light A4 pages with a big page number, its objects in
   compressed object streams with a cross-reference stream (PDF 1.5).
 
@@ -876,6 +876,56 @@ def broken_page(document, number):
     document.page(number, (0, 0), b"")
 
 
+# The lines of the two columns of the page to search.
+LEFT = [
+    "A library is only as good as the way",
+    "back to its books. For that it needs a",
+    "classification: each book has one",
+    "place, and its neighbours are about",
+    "the same thing. Whoever finds one",
+    "book has found the others too.",
+    "",
+    "The oldest lists went by the size of",
+    "the books, or by who had given them.",
+    "A list by subject came later, and its",
+    "makers soon argued over the classi-",
+    "fication of books about two things at",
+    "once. Some bought two copies.",
+]
+RIGHT = [
+    "This column is drawn after the left",
+    "one, so a search comes here last,",
+    "also for a line that is higher up on",
+    "the page than the match before it.",
+    "",
+    "Today a machine can suggest the",
+    "classification of a book it has read.",
+    "Asked why, it may show its chain-of-",
+    "thought, and a librarian in the reading",
+    "room can still say no.",
+]
+
+
+def search_page(document, number):
+    """Text in two columns, drawn one after the other, with a word broken over
+    two lines."""
+    content = heading(
+        A4[1],
+        "Text to search",
+        [
+            "Type /classification and Enter: 4 matches, with this one. One is broken over two",
+            "lines, and both its parts are marked. The one you are at has a frame, and n goes",
+            "down the left column first and then the right.",
+            "Broken over a line too, each found once below: /chain-of-thought and /reading room",
+        ],
+    )
+    for x, lines in [(MARGIN, LEFT), (310, RIGHT)]:
+        for at, line in enumerate(lines):
+            if line:
+                content += text(x, 670 - 18 * at, 13, line)
+    document.page(number, A4, content)
+
+
 ROWS = 300
 
 
@@ -909,7 +959,7 @@ def title_page(document, number, pages):
         A4[1],
         "kiri's example PDF",
         [
-            "Twelve pages that try the limits of PDF pages. Each says what one should see,",
+            "Thirteen pages that try the limits of PDF pages. Each says what one should see,",
             "but for the broken one; anything else is a bug.",
         ],
     )
@@ -937,14 +987,15 @@ def title_page(document, number, pages):
         ("", "than the window goes a window at a time."),
         ("PgDn, PgUp", "A window down or up."),
         ("G, End", "The end of the document."),
-        ("The status line", "Shows the page most in view, such as 1/12."),
+        ("/", "Search the text; page %d says what for." % place_of(search_page)),
+        ("The status line", "Shows the page most in view, such as 1/13."),
         ("A narrower window", "Drag the edge in and back: no page turns paler, and each"),
         ("", "is sharp a moment after you let go."),
         ("Another file", "Copy another PDF over a copy of this one while it is open,"),
         ("", "then press r: the pager shows the new pages."),
     ]
     for at, (what, how) in enumerate(tries):
-        y = 485 - 16 * at
+        y = 486 - 15 * at
         content += text(MARGIN, y, 11, what, b"B")
         content += text(175, y, 11, how)
     # Commands and paths are in Courier, whose letters are 6.6 points wide here.
@@ -1010,6 +1061,7 @@ PAGES = [
         "A broken page",
         "Limits",
     ),
+    Page(search_page, "Text to search, in two columns", "Text to search", "Drawing"),
     Page(receipt_page, "A long receipt", "Receipt", "Page sizes"),
 ]
 

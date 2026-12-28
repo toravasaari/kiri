@@ -537,6 +537,59 @@ pub fn evictions(
     order.gone
 }
 
+/// The share of the budget, as a divisor, that the copies may grow by before
+/// a layout is let go of for them.
+const GROWTH: u64 = 4;
+
+/// Whether the layout on top, which is to have files laid out again, is to be
+/// let go of, so that a new one holds only the copies it draws.
+///
+/// The rule: past the budget, the copies the layouts hold are at most a quarter
+/// of the budget more than what the last new layout held, or than the copies of
+/// the protected pictures when those weigh more. A layout laid out again goes on
+/// holding the copies of every file it drew, so without this they would grow
+/// with each file the reader goes to. And each layout let go of takes at least
+/// that quarter of new copies first, so a budget that stays passed does not have
+/// the files laid out over and over. `fresh` is the bytes of the copies held
+/// when the layout was last made new.
+pub fn drops_layout(
+    fresh: u64,
+    (images, copies, prepared): (&Images, &Copies, u64),
+    budget: u64,
+    (deck, unplanned): (&[Option<&Note>], &HashSet<ImageKey>),
+) -> bool {
+    let held = (images, copies, prepared);
+    let gone = evictions(held, budget, (deck, unplanned));
+    let bytes = |gone: &Gone| match gone {
+        Gone::Pixels(key) => images.bytes_of(key),
+        Gone::Copy(key) => (copies.weights.iter())
+            .find(|weight| weight.key == *key)
+            .map_or(0, |weight| weight.bytes),
+    };
+    let gone: u64 = gone.iter().map(bytes).sum();
+    let Some((top, below)) = deck.split_last() else {
+        return false;
+    };
+    if total(images, copies, prepared).saturating_sub(gone) <= budget {
+        return false;
+    }
+    let under = below.last().copied().flatten();
+    let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
+    let room = room(budget, prepared);
+    let protected = protected((images, copies), room, *top, &return_screen);
+    let needed: u64 = (copies.weights.iter())
+        .filter(|copy| copy.in_use && protected.contains(&copy.key.0))
+        .map(|copy| copy.bytes)
+        .sum();
+    in_use_bytes(copies) > fresh.max(needed).saturating_add(budget / GROWTH)
+}
+
+/// The bytes of the copies that a layout holds.
+pub fn in_use_bytes(copies: &Copies) -> u64 {
+    let held = copies.weights.iter().filter(|copy| copy.in_use);
+    held.map(|copy| copy.bytes).sum()
+}
+
 /// A candidate of [`evictions`], with `near` false: what must go later goes
 /// in a later call of [`Order::take`] (a covered view's pictures before the
 /// top's, the spare copies that are left last), and [`protected`] pictures are

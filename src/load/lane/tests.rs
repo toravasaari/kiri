@@ -63,6 +63,34 @@ fn work_that_goes_ahead_is_done_before_what_the_loads_prefer_and_as_it_came() {
 }
 
 #[test]
+fn work_that_goes_behind_is_done_after_all_else_and_as_it_came() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    // Its place in the order is nothing to it.
+    lane.order.set(first(&["text", "near"]));
+    for name in ["text", "more"] {
+        lane.add(noting(name, 1, &noted).0.behind());
+    }
+    for name in ["far", "near"] {
+        lane.add(noting(name, 1, &noted).0);
+    }
+    lane.add(noting("open", 1, &noted).0.ahead());
+    lane.work_here();
+    assert_eq!(log(&noted), ["open", "near", "far", "text", "more"]);
+}
+
+#[test]
+fn work_that_waits_is_pressing_only_when_it_was_said_and_until_it_is_stopped() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    lane.add(noting("adopt", 1, &noted).0.ahead());
+    assert!(lane.waits().any() && !lane.waits().pressing());
+    let (page, stop) = noting("page", 1, &noted);
+    lane.add(page.pressing());
+    assert!(lane.waits().pressing());
+    stop.store(true, Ordering::SeqCst);
+    assert!(!lane.waits().pressing());
+}
+
+#[test]
 fn a_long_build_does_not_hold_a_nearer_one_for_more_than_a_piece() {
     let (lane, noted) = (Arc::new(Lane::new(0, Order::default())), Log::default());
     lane.order.set(first(&["near", "long"]));

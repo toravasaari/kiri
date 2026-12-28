@@ -22,8 +22,8 @@
 //!
 //! The same poll takes the documents that came late for files of the stream to
 //! the state (`session/arrivals.rs`), and asks the files for the rest of a
-//! PDF's outline, a slice at a time, and gives the state what came
-//! (`session/outline.rs`).
+//! PDF's outline and for the texts of its pages, a slice at a time, and gives
+//! the state what came (`session/outline.rs`, `session/page_texts.rs`).
 
 use std::collections::HashMap;
 use std::io;
@@ -43,7 +43,7 @@ use crate::typeset::images::{ImageKey, Placeholder};
 impl Origin<'_, '_> {
     /// Asks the files whether the answer of the reread that waits came, if
     /// one waits, for the files of the stream that came late, and for the
-    /// outline of a PDF: called at each poll of the loads.
+    /// outline of a PDF and the texts of its pages: called at each poll of the loads.
     pub(super) fn poll_answer(&mut self, pager: &mut Pager) {
         let state = &mut *pager.state;
         let Some(files) = self.files.as_deref_mut() else {
@@ -66,6 +66,13 @@ impl Origin<'_, '_> {
         let top = layout.status.files.at(layout.view.top()).unwrap_or(0);
         if let Some((file, from)) = state.outline_wanted(layout.status.width, top) {
             files.read_outline(file, from, self.loads);
+        }
+        // And so are the texts of their pages, for a search.
+        if let Some((file, came)) = files.texts_came(self.loads) {
+            state.texts_came(file, came);
+        }
+        if let Some(texts) = state.read_on(layout) {
+            files.read_texts(texts, self.loads);
         }
     }
 }

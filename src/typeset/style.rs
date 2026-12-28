@@ -13,7 +13,7 @@ use crate::typeset::color::{Color, Underline};
 use crate::typeset::hidden::Base;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_links::LinkTarget;
-use crate::typeset::images::size::{Fit, LinkPlace, Placement};
+use crate::typeset::images::size::{Fit, LinkPlace, PageBoxes, Placement};
 use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
@@ -452,9 +452,9 @@ pub struct ImageRow {
     pub overlay: Option<Rc<Overlay>>,
     /// The hyperlinks over the cells of the row, as the page has them.
     pub links: Vec<RowLink>,
-    /// For a page of a PDF, the place of its selected link, when the row has
-    /// some of the box round it. The state engine puts it in, never a layout.
-    pub selected: Option<Rc<LinkPlace>>,
+    /// For a page of a PDF, the boxes that the row has some of, such as that
+    /// round the selected link. The state engine puts them in, never a layout.
+    pub boxes: Option<Rc<PageBoxes>>,
 }
 
 /// What a line says about a block's image that is loading: which image,
@@ -723,7 +723,7 @@ impl Line {
                 page: None,
                 overlay: None,
                 links: Vec::new(),
-                selected: None,
+                boxes: None,
             })),
             ..Self::blank()
         }

@@ -20,6 +20,7 @@ use crate::session::links::{self, Kind};
 use crate::session::pages::{PageAt, has_drawn_pages, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
+use crate::session::search::Search;
 use crate::session::sidebar;
 use crate::session::state::State;
 use crate::session::status::path::Named;
@@ -28,9 +29,10 @@ use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
 use crate::typeset::images::page_links::MOST_PIECES;
-use crate::typeset::images::size::{PageRoom, Shows};
+use crate::typeset::images::size::{LinkPlace, PageRoom, Placement, Shows};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
+use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
 use crate::typeset::model::PdfPage;
 use crate::typeset::position::Within;
@@ -631,20 +633,18 @@ fn painted_range(lines: &[Line], visible: std::ops::Range<usize>) -> std::ops::R
     visible.start.saturating_sub(rows)..(visible.end + rows).min(lines.len())
 }
 
-/// Puts the place of the selected stop `at`, when it is a link of a PDF's page
-/// in the layout `lines`, on the rows of the page among `painted` that its box
-/// touches. They are more than those that carry the link: the box reaches past
-/// it. A page whose picture is not there has no box.
-fn box_page_link(lines: &[Line], at: &links::Placed, painted: &mut [Line]) {
+/// The page whose picture shows the selected stop `at`, when that is a link of a
+/// PDF's page in the layout `lines`, and where on it the link is. `None` for a
+/// page whose picture is not there.
+fn place_of_link<'a>(
+    lines: &'a [Line],
+    at: &links::Placed,
+) -> Option<(&'a Rc<Placement>, LinkPlace)> {
     let Within::Link { number, .. } = at.stop.range.start.within else {
-        return;
+        return None;
     };
-    let shown = at.lines.clone().and_then(|shown| lines.get(shown));
-    let shown = shown.unwrap_or_default();
-    let page = shown.iter().find_map(|line| line.image.as_ref());
-    let Some(page) = page.filter(|page| page.placement.shows == Shows::Image) else {
-        return;
-    };
+    let shown = lines.get(at.lines.clone()?)?;
+    let page = shown.iter().find_map(|line| line.image.as_ref())?;
     // The links that are one stop carry one number, and each has its claims on
     // several rows: a link is taken once.
     let mut links: Vec<&Rc<DrawnLink>> = Vec::new();
@@ -654,22 +654,72 @@ fn box_page_link(lines: &[Line], at: &links::Placed, painted: &mut [Line]) {
             links.push(&claim.link);
         }
     }
-    let Some((first, rest)) = links.split_first() else {
-        return;
-    };
+    let (first, rest) = links.split_first()?;
     let mut place = first.place.clone();
     for link in rest {
         place.join(&link.place);
     }
-    let place = Rc::new(place);
-    for image in painted.iter_mut().filter_map(|line| line.image.as_mut()) {
-        if image.placement == page.placement && place.rows.contains(&image.row) {
-            image.selected = Some(Rc::clone(&place));
-        }
-    }
+    Some((&page.placement, place))
 }
 
 impl Layout<'_> {
+    /// Puts the boxes of the matches of `search` and of the selected link `at`
+    /// on the rows of the pages of PDFs among `painted`, the lines of the
+    /// layout from line `first` on. A page whose picture is not there has
+    /// none.
+    fn box_pages(
+        &self,
+        painted: &mut [Line],
+        first: usize,
+        search: Option<&Search>,
+        at: Option<&links::Placed>,
+    ) {
+        let Some(room) = self.shown.pages else {
+            return;
+        };
+        let link = at.and_then(|at| place_of_link(self.lines, at));
+        if search.is_none() && link.is_none() {
+            return;
+        }
+        let placement = |line: &Line| line.image.as_ref().map(|image| Rc::clone(&image.placement));
+        let mut line = first;
+        for rows in painted.chunk_by_mut(|a, b| placement(a) == placement(b)) {
+            let start = line;
+            line += rows.len();
+            let Some(shown) = placement(&rows[0]).filter(|shown| shown.shows == Shows::Image)
+            else {
+                continue;
+            };
+            let Some(at) = page_on(self.shown.content, self.map, start) else {
+                continue;
+            };
+            let Some(page) = page_of(self.shown.content, &page_start(at)) else {
+                continue;
+            };
+            let page = ShownPage {
+                points: page.points(),
+                size: shown.size,
+                cell: room.cell,
+            };
+            let marks = search.into_iter().flat_map(|search| search.page_marks(at));
+            let link = (link.as_ref())
+                .filter(|(placement, _)| **placement == shown)
+                .map(|(_, place)| place);
+            // The rows of a page are one under the other.
+            let row_of = |line: Option<&Line>| line?.image.as_ref().map(|image| image.row);
+            let on_screen = (row_of(rows.first()).zip(row_of(rows.last())))
+                .map_or(0..0, |(first, last)| first..last + 1);
+            for band in bands(marks, link, page, on_screen, &self.marks.boxes) {
+                let band = Rc::new(band);
+                for image in rows.iter_mut().filter_map(|line| line.image.as_mut()) {
+                    if band.rows.contains(&image.row) {
+                        image.boxes = Some(Rc::clone(&band));
+                    }
+                }
+            }
+        }
+    }
+
     /// The window in cells: the status line's width, and the view's rows
     /// with the status line's.
     pub(crate) fn window(&self) -> (u16, u16) {
@@ -738,10 +788,9 @@ impl Layout<'_> {
                     state
                         .document()
                         .marked(self, wide.clone(), (now, fade), selected);
-                // One of a PDF's page has a box, which the encoder draws.
-                if let Some(at) = &link {
-                    box_page_link(self.lines, at, &mut painted);
-                }
+                // On the pages of PDFs they have boxes, which the encoder draws.
+                let search = state.document().shown_search();
+                self.box_pages(&mut painted, wide.start, search, link.as_ref());
                 // A selected animation has a frame round it.
                 if let Some(Kind::Picture { key, .. }) = link.as_ref().map(|at| &at.stop.kind) {
                     let color = selected_frame(self.marks);

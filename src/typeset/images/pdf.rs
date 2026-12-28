@@ -34,6 +34,7 @@ use skrifa::Font;
 
 use super::bookmarks::Bookmarks;
 use super::page_links::PageLink;
+use super::page_text::{MOST_CHARS, PageText};
 use super::size::drawn_height;
 use crate::base::lock::lock;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
@@ -41,6 +42,7 @@ use crate::typeset::fonts::{FaceData, Fonts, Region};
 mod destinations;
 mod links;
 mod outline;
+mod page_text;
 mod text;
 
 use destinations::Destinations;
@@ -167,6 +169,18 @@ impl Pdf {
         links::links(&self.pdf, &self.pdf.pages()[index], &self.destinations)
     }
 
+    /// The text of page `index`, the first being 0, with where on the page
+    /// as [`Pdf::draw`] draws it each character is. A page whose box
+    /// [`Pdf::size`] refuses has none. There must be such a page. hayro may
+    /// panic.
+    pub(crate) fn text(&self, index: usize) -> PageText {
+        let page = &self.pdf.pages()[index];
+        match page_size(page, index) {
+            Ok(_) => page_text::read(page, &self.settings, MOST_CHARS),
+            Err(_) => PageText::default(),
+        }
+    }
+
     /// Reads entries of the outline into `read`, from the one numbered
     /// `from`, the first being 0, for `most` or a little longer: an entry
     /// begun is read to its end, and the first that goes to a page by a name
@@ -221,6 +235,17 @@ fn shown_of_missed(
     settings: &InterpreterSettings,
     missed: &Missed,
 ) -> BTreeSet<Region> {
+    let mut look = Look {
+        missed,
+        seen: BTreeSet::new(),
+    };
+    walk(page, settings, &mut look);
+    look.seen
+}
+
+/// Gives `page` to `device` as it is drawn, in points from the top left corner
+/// of the page as it is shown, without drawing it.
+fn walk<'a>(page: &Page<'a>, settings: &InterpreterSettings, device: &mut impl Device<'a>) {
     let (width, height) = page.render_dimensions();
     let cache = InterpreterCache::new();
     let mut context = Context::new(
@@ -230,12 +255,7 @@ fn shown_of_missed(
         page.xref(),
         settings.clone(),
     );
-    let mut look = Look {
-        missed,
-        seen: BTreeSet::new(),
-    };
-    interpret_page(page, &mut context, &mut look);
-    look.seen
+    interpret_page(page, &mut context, device);
 }
 
 /// A device that draws nothing and notes the regions of the glyphs that are

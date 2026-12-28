@@ -30,6 +30,7 @@ mod pdf_print;
 mod pdf_reload;
 mod pdf_resize;
 mod pdf_resize_props;
+mod pdf_search;
 mod reading;
 mod reload;
 mod route;

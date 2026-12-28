@@ -13,14 +13,14 @@ use std::io;
 use std::process::ExitCode;
 use std::thread::JoinHandle;
 #[cfg(not(feature = "pdf"))]
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use limits::Limits;
 use protocol::{Answer, PROTOCOL, write_answer};
 use serve::serve;
 
 #[cfg(not(feature = "pdf"))]
-use crate::typeset::images::bookmarks::Bookmarks;
+use crate::typeset::images::{bookmarks::Bookmarks, page_text::PageText};
 
 pub mod client;
 pub(crate) mod failure;
@@ -189,6 +189,10 @@ impl serve::Work for Unbuilt {
     }
 
     fn outline(&mut self, _: usize, _: Duration) -> Result<Bookmarks, String> {
+        Err("no document is open".into())
+    }
+
+    fn text(&mut self, _: Range<usize>) -> Result<Vec<Option<PageText>>, String> {
         Err("no document is open".into())
     }
 }

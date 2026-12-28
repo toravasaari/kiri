@@ -18,6 +18,7 @@ use crate::frontend::{Asked, Screen, show_document, show_files};
 use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
+use crate::load::worker::protocol::{Answer, write_answer};
 use crate::pager::{Options, run};
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, FollowJump, PagerSettings, SearchCase};
@@ -25,6 +26,7 @@ use crate::session::sources::{Session, SourceFile};
 use crate::term::testing::Recorded;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
+use crate::typeset::images::page_text::PageText;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::reading::Fonts;
@@ -576,6 +578,7 @@ impl Sim {
             opening: Default::default(),
             opened: Default::default(),
             outline: Default::default(),
+            texts: Default::default(),
         };
         with(&mut files, &self.caps)
     }
@@ -910,14 +913,21 @@ pub(crate) const NO_OUTLINE: &str = "printf 'OUTLINE 0 0 whole\\n'";
 /// The shell loop that takes a fake worker's requests, after the answer to
 /// its open, until its input ends: it does `outline` for a slice of the
 /// outline, from the entry `$number`, and `page` for the page `$number`,
-/// `$width` pixels wide.
+/// `$width` pixels wide. No page has a text.
 pub(crate) fn requests(outline: &str, page: &str) -> String {
+    requests_and_texts(outline, page, &text_answer(&[Some(PageText::default())]))
+}
+
+/// [`requests`] that do `text` for the texts of the pages from `$number` on, at
+/// most `$width` of them.
+pub(crate) fn requests_and_texts(outline: &str, page: &str, text: &str) -> String {
     format!(
         r#"while read -r request number width; do
              case $request in
                open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
                outline) {outline} ;;
                page) {page} ;;
+               text) {text} ;;
              esac
            done"#
     )
@@ -933,6 +943,30 @@ pub(crate) fn outline_answer(entries: &[&str], rest: &str) -> String {
         "printf 'OUTLINE {length} {} {rest}\\n{lines}'",
         entries.len()
     )
+}
+
+/// The shell command that answers a request for texts with those of `pages`,
+/// `None` for a page whose text cannot be read.
+pub(crate) fn text_answer(pages: &[Option<PageText>]) -> String {
+    let mut bytes = Vec::new();
+    write_answer(&mut bytes, &Answer::Text(pages.to_vec())).expect("a write to memory");
+    let octal: String = bytes.iter().map(|byte| format!("\\{byte:03o}")).collect();
+    format!("printf '{octal}'")
+}
+
+/// The shell command that answers a request for texts with that of the page
+/// `$number` alone, of the texts of all pages, `pages`.
+pub(crate) fn text_by_page(pages: &[Option<PageText>]) -> String {
+    let arms: String = (pages.iter().enumerate())
+        .map(|(at, page)| {
+            format!(
+                "{}) {} ;; ",
+                at + 1,
+                text_answer(std::slice::from_ref(page))
+            )
+        })
+        .collect();
+    format!("case $number in {arms}esac")
 }
 
 /// The shell command that writes the answer to an open of pages of `sizes`.

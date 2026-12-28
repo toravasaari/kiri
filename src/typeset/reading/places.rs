@@ -743,7 +743,7 @@ pub(super) fn line(
     Line {
         lead: vec![lead.clone()],
         image: Some(Box::new(ImageRow {
-            selected: None,
+            boxes: None,
             placement,
             row: image_row,
             background: None,
