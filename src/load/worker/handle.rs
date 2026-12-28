@@ -681,6 +681,15 @@ fn is_set(stop: Option<&AtomicBool>) -> bool {
     stop.is_some_and(|stop| stop.load(Ordering::SeqCst))
 }
 
+/// Whether a request that failed with `why` is made once more, in a new worker,
+/// whose failure is final (`retried`): when the worker had drawn or read pages
+/// before (`drew`). What they left in the heap may be what passed its limit, and
+/// a kill may have come while it was idle, after [`Shared::worker`] found it
+/// alive.
+fn tries_again(why: &Failure, drew: bool, retried: bool) -> bool {
+    drew && !retried && matches!(why, Failure::Heap | Failure::Killed(_))
+}
+
 impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
@@ -813,11 +822,7 @@ impl Shared {
                 Ok((_, Answer::Pages { .. } | Answer::Outline(_) | Answer::Text(_))) => {
                     return Err(failure(How::Refused("no page in answer to a page".into())).into());
                 }
-                // Once more, in a new worker, whose failure is final, when
-                // the worker had drawn pages before: what they left in the
-                // heap may be what passed its limit, and a kill may have
-                // come while it was idle, after `worker` found it alive.
-                Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
+                Err(why) if tries_again(&why, drew, retried) => retried = true,
                 Err(why) => return Err(why.into()),
             }
         }

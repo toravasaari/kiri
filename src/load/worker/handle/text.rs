@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use super::{Failed, Failure, For, Handle, Shared, is_set};
+use super::{Failed, Failure, For, Handle, Shared, is_set, tries_again};
 use crate::base::lock::lock;
 use crate::load::worker::failure::{How, failure};
 use crate::load::worker::protocol::{Answer, MOST_TEXTS, Request, TEXT_SLICE};
@@ -125,13 +125,8 @@ impl Shared {
                 Err(failed) => failed,
             };
             let ended = !failed.lived && !matches!(failed.why, Failure::Stopped | Failure::Changed);
-            // Once more, as a page that is drawn: what was read before may have
-            // taken the memory.
-            let again = most == 1
-                && read_before
-                && !retried
-                && matches!(failed.why, Failure::Heap | Failure::Killed(_));
-            if again {
+            // Of several pages it is not known which one ended the worker.
+            if most == 1 && tries_again(&failed.why, read_before, retried) {
                 retried = true;
                 continue;
             }
