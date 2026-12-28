@@ -943,7 +943,11 @@ fn the_tint_of_a_line_with_a_narrow_part_pads_as_with_a_page_wide_one() {
     let row = lines[0].image.as_ref().expect("a page's row");
     let page = usize::from(page_columns(row));
     assert!(row.columns.len() < page);
-    let tinted = crate::typeset::layers::tint(&lines[0], &rgb, 0.15, 160);
+    let reach = crate::typeset::layers::Reach {
+        columns: 160,
+        behind_images: true,
+    };
+    let tinted = crate::typeset::layers::tint(&lines[0], &rgb, 0.15, reach);
     let lead = crate::typeset::wrap::width(&tinted.lead);
     let part = row.columns.len();
     // After the part come the cells up to the page's edge, plain, as

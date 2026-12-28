@@ -31,6 +31,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::page_links::MOST_PIECES;
 use crate::typeset::images::size::{LinkPlace, PageRoom, Placement, Shows};
 use crate::typeset::inputs::Inputs;
+use crate::typeset::layers::Reach;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
@@ -372,8 +373,8 @@ pub(crate) struct Layout<'a> {
     pub(crate) marks: &'a Marks,
     /// The colours a fade mixes, where they are known.
     pub(crate) rgb: Option<&'a Rgb>,
-    /// The cells of the text area, which a tint spans.
-    pub(crate) columns: usize,
+    /// How far a tint reaches on the lines.
+    pub(crate) reach: Reach,
     pub(crate) status: &'a Status<'a>,
     pub(crate) view: &'a mut View,
     /// Where the places of the lines are.
@@ -384,12 +385,12 @@ pub(crate) struct Layout<'a> {
 
 impl<'a> Layout<'a> {
     /// The layout of `lines`, of which `map` is the map and `shown` says
-    /// what they show; `marks`, the colours a fade mixes and the cells of
-    /// the text area are `looks`; `status` below it and `view` of it.
+    /// what they show; `marks`, the colours a fade mixes and how far a tint
+    /// reaches are `looks`; `status` below it and `view` of it.
     pub(crate) fn new(
         (lines, map): (&'a [Line], &'a Map),
         shown: Shown<'a>,
-        (marks, rgb, columns): (&'a Marks, Option<&'a Rgb>, usize),
+        (marks, rgb, reach): (&'a Marks, Option<&'a Rgb>, Reach),
         status: &'a Status<'a>,
         view: &'a mut View,
     ) -> Self {
@@ -398,7 +399,7 @@ impl<'a> Layout<'a> {
             shown,
             marks,
             rgb,
-            columns,
+            reach,
             status,
             view,
             map,

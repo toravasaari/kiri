@@ -627,8 +627,11 @@ draws when a line first shows them, so the pager draws only the parts in view.
 A part is only as wide as what it draws, plus a font size, so a short
 paragraph is a few cells wide and not the whole page (`page/reach.rs`). The
 cells right of a narrower part are the page's background where the theme has
-one, and the terminal's own where it has none. Under a tint, the gap up to the
-page's edge stays plain and only the margin beyond it is tinted. A band keeps
+one, and the terminal's own where it has none. A tint
+colours the page's cells, which shows behind the page without sending it again,
+where the terminal makes images of cells (`shows_cells_behind_images` in
+`src/typeset/caps.rs`) and the page is transparent; otherwise it colours only
+the margins beside the page. A band keeps
 the page's width, and so does a part that a table as wide as the page reaches.
 Where the page is drawn opaque, a part narrows only if the writer paints the
 page's colour exactly, or a seam would show. The rows keep their blocks, so

@@ -30,6 +30,8 @@ kiri stays at 0.x until its command line settles.
   piped output, has a frame that shows its language.
 - Long documents open faster in text mode.
 - Reading mode uses less memory.
+- With `--fa`, a change is highlighted behind the text in reading mode too, not
+  only beside it.
 
 ### Fixed
 

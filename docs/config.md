@@ -594,6 +594,11 @@ nor does an image that comes after the reload, and a new reload replaces
 it. On a terminal where the page colours are
 not known as RGB, or without 24-bit colour, there is no highlight.
 
+In reading mode the text is a picture, and the highlight shows behind it in
+kitty and Ghostty, unless the page has a background of its own, as with
+`--light` and `--dark` or after `B`. There, and in other terminals, only the
+margins beside the page get it.
+
 ## Initial load
 
 When the pager surely opens, the first of these that is given decides

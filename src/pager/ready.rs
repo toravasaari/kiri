@@ -40,6 +40,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::ImageKey;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
+use crate::typeset::layers::Reach;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
@@ -226,8 +227,8 @@ fn tintable(inputs: &Inputs) -> bool {
 pub(crate) struct Ready<'a> {
     marks: Marks,
     rgb: Option<Rgb>,
-    /// The cells of the text area.
-    columns: usize,
+    /// How far a tint reaches.
+    reach: Reach,
     shown: Shown<'a>,
     /// What a lone document is called.
     name: &'a str,
@@ -286,7 +287,10 @@ impl<'a> Ready<'a> {
         Ready {
             marks: Marks::new(&inputs.theme, caps),
             rgb: Rgb::new(&inputs.theme, caps),
-            columns: usize::from(caps.width),
+            reach: Reach {
+                columns: usize::from(caps.width),
+                behind_images: caps.shows_cells_behind_images(),
+            },
             shown: Shown::new(content, links).with_pages(inputs),
             name,
             sources,
@@ -324,7 +328,7 @@ impl<'a> Ready<'a> {
         status: &'s Status<'s>,
         view: &'s mut View,
     ) -> Layout<'s> {
-        let looks = (&self.marks, self.rgb.as_ref(), self.columns);
+        let looks = (&self.marks, self.rgb.as_ref(), self.reach);
         Layout::new((laid.lines(), laid.map()), self.shown, looks, status, view)
     }
 }
