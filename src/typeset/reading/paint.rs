@@ -42,6 +42,9 @@ pub const LINK_RADIUS: f32 = 0.25;
 /// each side, and up and down.
 pub const LINK_BOX_REACH: (f32, f32) = (2.0, 1.0);
 
+/// How opaque the box of a match on a picture is, of 255.
+const MATCH_ALPHA: u8 = 96;
+
 /// A place in a text drawn over: a box in `background`, if it has one,
 /// with the text in it drawn again in `foreground`, or in its own colours
 /// when there is none.
@@ -476,6 +479,19 @@ impl<'a> Canvas<'a> {
         let (width, height) = (size.0 + 2.0 * across, size.1 + 2.0 * down);
         self.round_rect_alpha(x, y, width, height, radius, color, 64);
         self.frame(x, y, width, height, 2.0, color);
+    }
+
+    /// Lays `color` over the match of a search at `at` and of `size` on a
+    /// picture, see-through, so that the text of the picture stays legible.
+    /// That of the `current` match has a frame, as large as that of a link.
+    pub fn match_box(&mut self, at: (f32, f32), size: (f32, f32), color: Brush, current: bool) {
+        let ((x, y), (width, height)) = (at, size);
+        self.round_rect_alpha(x, y, width, height, 0.0, color, MATCH_ALPHA);
+        if current {
+            let (across, down) = LINK_BOX_REACH;
+            let size = (width + 2.0 * across, height + 2.0 * down);
+            self.frame(x - across, y - down, size.0, size.1, 2.0, color);
+        }
     }
 
     /// Fills a rectangle.

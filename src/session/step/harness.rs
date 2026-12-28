@@ -72,7 +72,7 @@ use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::bookmarks::Bookmarks;
-use crate::typeset::images::{ImageKey, PlacedKey};
+use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -173,6 +173,11 @@ impl Harness {
     /// is shown without it.
     pub(crate) fn reading_on_m(self, reading: Reading) -> Self {
         self.set_up(|setup| setup.other = Some(reading))
+    }
+
+    /// As `self`, with the pictures `images`.
+    pub(crate) fn images(self, images: Images) -> Self {
+        self.set_up(|setup| setup.inputs.images = images)
     }
 
     /// As `self`, with a file `path` that a `Turn` may open, holding

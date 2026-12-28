@@ -819,3 +819,88 @@ proptest! {
         prop_assert_eq!(page_finds() - before, pages.len());
     }
 }
+
+/// A PDF alone with the needles of `pages`, whose pages are drawn, but for
+/// those of `failed`, which failed.
+fn lone_drawn(pages: &[&[u16]], failed: &[usize]) -> Harness {
+    let document = pages_of(&vec![POINTS; pages.len()]);
+    let caps = Capabilities::kitty_with_cells(WINDOW.0);
+    let room = crate::typeset::images::size::PageRoom::of(&caps);
+    let mut images = crate::images::Images::new();
+    for (number, block) in document.blocks.iter().enumerate() {
+        let crate::typeset::model::Block::PdfPage(page) = block else {
+            unreachable!("only pages");
+        };
+        let picture = match failed.contains(&number) {
+            true => Err(ImageError::Page("no box".to_owned())),
+            false => Ok(image::RgbaImage::new(800, 400).into()),
+        };
+        images.insert(
+            ImageKey::page(page, room),
+            picture.map(crate::images::Source::Raster),
+        );
+    }
+    let texts = pages.iter().map(|tops| needles(tops)).collect();
+    let worker = Worker::new(vec![texts], (0, 1, 0));
+    let harness = Harness::new("", WINDOW).document(document).images(images);
+    on(harness, &worker)
+}
+
+/// The rows of the screen, from 0, whose cells have the ground of a match, each
+/// with the columns, and whether it is the current one.
+fn marked(harness: &mut Harness) -> Vec<(usize, std::ops::Range<usize>, bool)> {
+    let shown = harness.seen().last().expect("a frame");
+    let rows = shown.rows.iter().enumerate();
+    rows.filter_map(|(row, shown)| {
+        let on = |at: &usize| shown.text().contains('⟦') && shown.cells[*at].style.bg.is_some();
+        let columns: Vec<usize> = (0..shown.cells.len()).filter(on).collect();
+        let (first, last) = (*columns.first()?, *columns.last()?);
+        Some((row, first..last + 1, shown.cells[first].style.bold))
+    })
+    .collect()
+}
+
+#[test]
+fn the_matches_have_boxes_on_the_page_and_n_moves_the_current_one() {
+    // Rows 2 and 10, 40 and 200 pixels down and 16 high; the needle is 72 to
+    // 108 points across, 96 to 144 pixels.
+    let mut harness = lone_drawn(&[&[30, 150]], &[]);
+    assert_eq!(marked(&mut harness), []);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let at = |row, current| (row, 9..15, current);
+    // The frame of the current one reaches a pixel up, into the row above.
+    let first = [at(1, true), at(2, true), at(10, false)];
+    assert_eq!(marked(&mut harness), first);
+    harness.keys(b"n");
+    let second = [at(2, false), at(9, true), at(10, true)];
+    assert_eq!(marked(&mut harness), second);
+    // Esc takes them away, and `n` brings them back.
+    harness.keys(b"\x1b").idle();
+    assert_eq!(marked(&mut harness), []);
+    harness.keys(b"n");
+    assert_eq!(marked(&mut harness), first);
+}
+
+#[test]
+fn the_boxes_stay_on_their_rows_when_the_page_scrolls() {
+    let mut harness = lone_drawn(&[&[30, 150], &[60]], &[]);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    // From row 5 of the first page: its second match, and on row 4 of the
+    // second page, 16 rows further down, the third.
+    harness.keys(b"jjjjj");
+    let rows: Vec<usize> = marked(&mut harness).iter().map(|at| at.0).collect();
+    assert_eq!(rows, [5, 20]);
+}
+
+#[test]
+fn a_match_on_a_page_that_failed_has_no_box() {
+    let mut harness = lone_drawn(&[&[30], &[30]], &[0]);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(line.contains("/needle 1/2 "), "{line}");
+    let marks = marked(&mut harness);
+    assert_eq!(marks.len(), 1, "{marks:?}");
+}

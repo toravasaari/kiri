@@ -235,6 +235,10 @@ badge_foreground = "auto"
 # the text's own colour, and a colour set here is used in both modes.
 # Without colours, as with NO_COLOR, matches are in reverse video in both
 # whatever the theme sets.
+# On a page of a PDF, which is a picture, the background of a match, or
+# else its foreground, is laid over the text see-through, and the current
+# match has a frame of its colour. Where the theme gives neither, and
+# without colours, those are the browser's.
 [search]
 match_foreground = "auto"
 match_background = "auto"

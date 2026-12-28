@@ -150,6 +150,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
 | [`marking.rs`](../src/typeset/layout/marking.rs) | The marks of hidden characters in the cell layout: their colours in code and in running text, and the message below a code block that has some. Tests: `tests.rs`. |
+| [`page_boxes.rs`](../src/typeset/layout/page_boxes.rs) | The boxes over the picture of a page of a PDF: those of the matches of a search and of the selected link, in pixels, cut into bands of a few rows. Tests: `tests.rs`. |
 | [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF, at its natural size at the run's zoom. Tests: `tests.rs`. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
@@ -298,7 +299,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 
 | File | What it does |
 |---|---|
-| [`boxes.rs`](../src/present/encoder/boxes.rs) | The boxes over a page of a PDF, such as that round the selected link: an inset over the cells of the page's picture that they touch. Tests: `tests.rs`. |
+| [`boxes.rs`](../src/present/encoder/boxes.rs) | The boxes over a page of a PDF, of the matches of a search and of the selected link: an inset for each band of the page's rows that has some. Tests: `tests.rs`. |
 | [`frames.rs`](../src/present/encoder/frames.rs) | The frames of an animation that an encoder sends, for an animated image and for a picture that plays in a part of a page of reading mode. |
 | [`held.rs`](../src/present/encoder/held.rs) | The encoder's side of a terminal that holds its images: what is deleted when no longer shown, sent again when lost, and answered. |
 | [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. Tests: `tests.rs`. |

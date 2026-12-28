@@ -177,6 +177,9 @@ pub struct Encoder {
     /// identity: a row is written after others were asked, and a frame
     /// drawn on the loop is in no other place.
     drawn_frames: HashMap<Identity, Rc<RgbaImage>>,
+    /// The page of a PDF that the boxes over it are cut from, while a frame is
+    /// drawn (`boxes.rs`).
+    boxed_page: Option<boxes::BoxedPage>,
     /// The most bytes of images the terminal is to hold, if any.
     budget: Option<usize>,
     /// The images of the frame about to be drawn and those near it.
@@ -239,6 +242,7 @@ impl Encoder {
             waits: stills::Waits::default(),
             last_scaled: None,
             drawn_frames: HashMap::new(),
+            boxed_page: None,
             budget: adapter.facts().stores_at_most,
             kept: Kept::default(),
             adapter,
@@ -700,6 +704,7 @@ impl Encoder {
         self.ledger.tick();
         self.waits.start_frame();
         self.drawn_frames.clear();
+        self.boxed_page = None;
         let drawn = std::mem::take(&mut self.drawn);
         self.overlays.retain(|hash, _| drawn.contains(hash));
     }

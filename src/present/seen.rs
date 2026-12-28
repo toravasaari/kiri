@@ -12,8 +12,10 @@
 use unicode_width::UnicodeWidthChar;
 
 use crate::present::scene::{Scene, Surface, flatten};
-use crate::typeset::images::size::{Placement, Shows};
+use crate::typeset::color::Color;
+use crate::typeset::images::size::{BoxKind, PageBoxes, Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
+use crate::typeset::layout::page_boxes::reach;
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, Line, Span, Style};
 use crate::typeset::wrap::width;
@@ -198,6 +200,37 @@ impl Seen {
     }
 }
 
+/// Gives `style`, that of the cell `at` of the picture of `size` of a page of a
+/// PDF, what `boxes` lay over the cell: the ground of a match, bold too for the
+/// current one, and reverse for the selected link.
+fn box_cell(style: &mut Style, boxes: &PageBoxes, size: Size, at: (u16, u16)) {
+    // As large as the cells the picture fills, up to those it ends in.
+    let cell = (
+        size.width.div_ceil(u32::from(size.columns)),
+        size.height.div_ceil(u32::from(size.rows)),
+    );
+    let over = |from: u32, long: u32, reach: u32, cell: u32, at: u16| {
+        let cells = from.saturating_sub(reach) / cell..(from + long + reach).div_ceil(cell);
+        cells.contains(&u32::from(at))
+    };
+    for one in &boxes.boxes {
+        let (across, down) = reach(one.kind);
+        if !over(one.at.0, one.size.0, across, cell.0, at.0)
+            || !over(one.at.1, one.size.1, down, cell.1, at.1)
+        {
+            continue;
+        }
+        let [red, green, blue] = one.colour;
+        match one.kind {
+            BoxKind::Link => style.reverse = true,
+            kind => {
+                style.bg = Some(Color::Rgb(red, green, blue));
+                style.bold = kind == BoxKind::Current;
+            }
+        }
+    }
+}
+
 /// The cells of row `at` of `line`, laid as the writer lays them:
 /// the lead on every row, the spans and the image on the first, the images
 /// of the spans below it, and the trail on every row. `tall` tells that the
@@ -231,9 +264,10 @@ fn line_cells(line: &Line, at: u8, tall: bool) -> Vec<Cell> {
                 if let Some(link) = image.links.iter().find(|l| l.columns.contains(&column)) {
                     cell.style.link = Some(link.url.clone());
                 }
-                // The cells under the boxes on a page of a PDF are reversed.
-                cell.style.reverse = (image.boxes.as_ref())
-                    .is_some_and(|at| at.rows.contains(&image.row) && at.columns.contains(&column));
+                if let Some(boxes) = &image.boxes {
+                    let at = (column, image.row);
+                    box_cell(&mut cell.style, boxes, image.placement.size, at);
+                }
             }
         }
     } else {

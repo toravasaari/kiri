@@ -686,30 +686,28 @@ pub struct LinkFrameBox {
 }
 
 /// Where a link is on the picture of a page of a PDF, for the box round it
-/// when it is selected, which reaches a little past the link.
+/// when it is selected.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LinkPlace {
     /// Its pieces in pixels of the placement's canvas: the top left corner and
     /// the size of each.
     pub pieces: Vec<((u32, u32), (u32, u32))>,
-    /// The columns and rows of the picture that the box touches, those between
-    /// two pieces too.
-    pub columns: Range<u16>,
-    pub rows: Range<u16>,
 }
 
-/// Boxes over some cells of the picture of a page of a PDF, such as that round
-/// the selected link: those cells are drawn as an image of their own, with the
-/// boxes on them, in the place of the page's.
+/// The boxes over a band of a few rows of the picture of a page of a PDF: those
+/// of the matches of a search and of the selected link. The cells they touch
+/// are drawn as an image of their own, with the boxes on them, in the place of
+/// the page's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PageBoxes {
-    /// Which of those of the page they are: they take the place of the ones of
-    /// the same number before them.
-    pub number: u16,
+    /// Which band of the page it is, from 0 at the top: its boxes take the
+    /// place of those it had before.
+    pub band: u16,
     /// The columns and rows of the picture that the image covers.
     pub columns: Range<u16>,
     pub rows: Range<u16>,
-    /// The boxes, each drawn over those before it.
+    /// The boxes, each drawn over those before it. One that goes on over the
+    /// edge of the band is among those of the next one too.
     pub boxes: Vec<PageBox>,
 }
 
@@ -721,6 +719,18 @@ pub struct PageBox {
     pub size: (u32, u32),
     /// Red, green and blue.
     pub colour: [u8; 3],
+    pub kind: BoxKind,
+}
+
+/// What a [`PageBox`] is of, by which it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BoxKind {
+    /// A match of a search.
+    Match,
+    /// The match the reader is at.
+    Current,
+    /// The selected link.
+    Link,
 }
 
 impl LinkPlace {
@@ -733,9 +743,6 @@ impl LinkPlace {
                 self.pieces.push(*piece);
             }
         }
-        let over = |a: &Range<u16>, b: &Range<u16>| a.start.min(b.start)..a.end.max(b.end);
-        self.columns = over(&self.columns, &other.columns);
-        self.rows = over(&self.rows, &other.rows);
     }
 }
 

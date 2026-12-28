@@ -96,7 +96,6 @@ impl Page {
     }
 
     /// The boxes of match `nth`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no mark is drawn yet"))]
     fn boxes(&self, nth: usize) -> &[Piece] {
         let first = |nth: usize| self.matches.get(nth).map(|found| found.first_box as usize);
         let end = first(nth + 1).unwrap_or(self.boxes.len());
@@ -529,7 +528,6 @@ impl Search {
     /// The matches on page `at`, in order: the boxes of each in points, one for
     /// each line it is on and none where it has no width, and whether it is the
     /// current match.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no mark is drawn yet"))]
     pub(crate) fn page_marks(&self, at: PageAt) -> impl Iterator<Item = (&[Piece], bool)> {
         (self.pages.page(at).into_iter()).flat_map(move |page| {
             (0..page.matches.len())

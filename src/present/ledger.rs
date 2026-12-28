@@ -99,7 +99,7 @@ pub(crate) struct Ledger {
     /// a page they are its inset, and the part itself is a still.
     frames: HashMap<(Placement, ImageKey, usize), Held>,
     /// The insets of the boxes over the pages of PDFs, by the placement of the
-    /// page and their number there: for each number the last one shown.
+    /// page and the band there: for each band the last one shown.
     boxes: HashMap<(Placement, u16), Held>,
     /// Images the terminal holds that no placement has any more, to be
     /// deleted once the frame being drawn has taken back those it shows.
@@ -338,7 +338,7 @@ impl Ledger {
         self.frames.insert(at, held)
     }
 
-    /// The inset held for the boxes numbered as in `at` on its placement.
+    /// The inset held for the boxes of a placement and a band of it.
     pub(crate) fn boxes(&self, at: &(Placement, u16)) -> Option<&Held> {
         self.boxes.get(at)
     }

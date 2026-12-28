@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
-use crate::typeset::cells::{cells_over, columns_of_piece, owned_runs, piece_on_row};
+use crate::typeset::cells::{columns_of_piece, owned_runs, piece_on_row};
 use crate::typeset::images::build::line_width;
 use crate::typeset::images::page_links::{
     LINK_BLUE, LinkMarks, LinkTarget, MOST_LINKS, PageLink, Piece, joined,
@@ -32,7 +32,6 @@ use crate::typeset::images::size::{
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::reading::engine::RowLink;
-use crate::typeset::reading::paint::LINK_BOX_REACH;
 use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Aside, DrawnLink, Line, LineLink, Style};
 
@@ -137,7 +136,7 @@ fn claims(links: &[PageLink], points: (f64, f64), size: Size, cell: (u16, u16)) 
         .flat_map(|(link, number)| {
             let drawn = Rc::new(DrawnLink {
                 target: link.target.clone(),
-                place: place(&link.pieces, points, size, cell),
+                place: place(&link.pieces, points, size),
             });
             (link.pieces.iter())
                 .flat_map(move |piece| piece_claims(piece, points, size, cell))
@@ -196,41 +195,23 @@ fn link_frames(
         .collect()
 }
 
-/// Where `pieces` are on the picture of `size` of a page of `points`, on cells
-/// of `cell` pixels, with the cells that the box round them touches.
-fn place(pieces: &[Piece], points: (f64, f64), size: Size, cell: (u16, u16)) -> LinkPlace {
-    let pieces: Vec<_> = (pieces.iter())
-        .map(|piece| whole_pixels(piece, points, size))
-        .collect();
-    let (across, down) = LINK_BOX_REACH;
-    let columns = pieces.iter().map(|(at, size)| (at.0, at.0 + size.0));
-    let rows = pieces.iter().map(|(at, size)| (at.1, at.1 + size.1));
+/// Where `pieces` are on the picture of `size` of a page of `points`.
+fn place(pieces: &[Piece], points: (f64, f64), size: Size) -> LinkPlace {
+    let pieces = pieces.iter();
     LinkPlace {
-        columns: cells_touched(columns, across, cell.0, size.columns),
-        rows: cells_touched(rows, down, cell.1, size.rows),
-        pieces,
+        pieces: pieces
+            .map(|piece| whole_pixels(piece, points, size))
+            .collect(),
     }
-}
-
-/// The cells, of `most`, from the first that one of `stretches` in pixels
-/// touches to the last, when each reaches `reach` pixels past its ends and a
-/// cell has `cell` pixels.
-fn cells_touched(
-    stretches: impl Iterator<Item = (u32, u32)>,
-    reach: f32,
-    cell: u16,
-    most: u16,
-) -> Range<u16> {
-    let (reach, cell) = (reach as u32, u32::from(cell));
-    let (first, last) = stretches.fold((u32::MAX, 0), |(first, last), (from, to)| {
-        (first.min(from), last.max(to))
-    });
-    cells_over(first.saturating_sub(reach)..last + reach, cell, most)
 }
 
 /// [`pixels`] as whole ones, at least one each way: the top left corner and
 /// the size.
-fn whole_pixels(piece: &Piece, points: (f64, f64), size: Size) -> ((u32, u32), (u32, u32)) {
+pub(super) fn whole_pixels(
+    piece: &Piece,
+    points: (f64, f64),
+    size: Size,
+) -> ((u32, u32), (u32, u32)) {
     let [left, top, right, bottom] = pixels(piece, points, size).map(|at| at.round() as u32);
     ((left, top), ((right - left).max(1), (bottom - top).max(1)))
 }

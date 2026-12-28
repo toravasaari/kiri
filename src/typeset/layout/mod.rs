@@ -31,6 +31,7 @@ mod image_file;
 mod inlines;
 mod list;
 mod marking;
+pub(crate) mod page_boxes;
 mod pdf_page;
 mod quote;
 pub(crate) mod rows;

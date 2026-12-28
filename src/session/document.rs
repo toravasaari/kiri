@@ -698,6 +698,11 @@ impl DocumentState {
         })
     }
 
+    /// The last search while its matches are shown.
+    pub(crate) fn shown_search(&self) -> Option<&Search> {
+        self.search.as_ref().filter(|_| self.shown)
+    }
+
     /// The lines `window` of `layout` with the highlights over them: the
     /// matches of the last search while it is shown, the current one faded
     /// by `fade`, the range of the change tinted at `now`, and the range of
@@ -711,7 +716,7 @@ impl DocumentState {
     ) -> Vec<Line> {
         let highlights = Highlights {
             tint: layout.rgb.and_then(|_| self.tint(now)),
-            search: self.search.as_ref().filter(|_| self.shown),
+            search: self.shown_search(),
             fade,
             selected,
         };

@@ -23,6 +23,7 @@ impl Encoder {
         // through tmux: they are not on the screen, so there is no cell to
         // wait for.
         let kept = std::mem::take(&mut self.kept);
+        self.boxed_page = None;
         if let Some(budget) = self.budget {
             let over = self.ledger.over(budget, 0, &kept);
             self.ledger.let_go(&over);

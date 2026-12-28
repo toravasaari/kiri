@@ -9,7 +9,7 @@ use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::scene::{Area, Scene, Surface};
 use crate::typeset::images::page_links::LINK_BLUE;
-use crate::typeset::images::size::{LinkFrameBox, PageBox, Size};
+use crate::typeset::images::size::{BoxKind, LinkFrameBox, PageBox, Size};
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::style::Line;
 
@@ -40,13 +40,20 @@ fn two_lines(x: u32) -> PageBoxes {
         at,
         size,
         colour: LINK_BLUE,
+        kind: BoxKind::Link,
     };
     PageBoxes {
-        number: 0,
+        band: 0,
         boxes: vec![one((x, 23), (24, 14)), one((22, 43), (14, 14))],
         columns: first.min(2)..(x + 26).div_ceil(10) as u16,
         rows: 1..3,
     }
+}
+
+/// The pixels of `boxes` on `placement`, in cells of 10 × 20 pixels.
+fn cut(placement: &Placement, boxes: &PageBoxes, images: &Images) -> RgbaImage {
+    let page = BoxedPage::new(placement, images, (10, 20)).unwrap();
+    page.cut(boxes)
 }
 
 /// Each second pixel across and each third down of `pixels`, as a letter for
@@ -79,7 +86,7 @@ fn the_box_is_drawn_at_the_pieces_over_the_frames_of_the_page() {
         colour: [200, 0, 0],
     };
     let (images, placement) = page(&[frame]);
-    let pixels = boxed(&placement, &two_lines(44), &images, (10, 20)).unwrap();
+    let pixels = cut(&placement, &two_lines(44), &images);
     assert_eq!(pixels.dimensions(), (50, 40), "five columns, two rows");
     insta::assert_snapshot!(drawn(&pixels));
 }
@@ -184,7 +191,7 @@ fn a_page_whose_picture_is_not_there_has_no_box() {
 fn a_terminal_that_holds_no_images_is_offered_the_pixels_in_each_frame() {
     let (images, placement) = page(&[]);
     let link = two_lines(44);
-    let expected = boxed(&placement, &link, &images, (10, 20)).unwrap();
+    let expected = cut(&placement, &link, &images);
     let caps = Capabilities {
         cell_pixels: Some((10, 20)),
         ..Capabilities::sixel(40)
@@ -258,4 +265,68 @@ fn the_box_is_on_the_page_beside_the_contents_bar_too() {
         let out = beside_a_bar(bar, &sixel);
         assert_eq!(out.matches("\x1bP").count(), 8, "{bar} {out:?}");
     }
+}
+
+/// The boxes of a match of 24 × 14 pixels at `x` on row `band`, the band being
+/// one row, the current one or not.
+fn found(x: u32, band: u16, current: bool) -> PageBoxes {
+    let kind = match current {
+        true => BoxKind::Current,
+        false => BoxKind::Match,
+    };
+    PageBoxes {
+        band,
+        columns: (x / 10) as u16..(x + 24).div_ceil(10) as u16,
+        rows: band..band + 1,
+        boxes: vec![PageBox {
+            at: (x, u32::from(band) * 20 + 3),
+            size: (24, 14),
+            colour: [255, 255, 0],
+            kind,
+        }],
+    }
+}
+
+#[test]
+fn a_match_is_seen_through_and_the_current_one_has_a_frame() {
+    let (images, placement) = page(&[]);
+    let at = |current, x, y| {
+        let pixels = cut(&placement, &found(42, 1, current), &images);
+        assert_eq!(pixels.dimensions(), (30, 20));
+        pixels.get_pixel(x, y).0
+    };
+    // The page is 200 grey: 96 of 255 of yellow over it.
+    let (page, ground) = ([200, 200, 200, 255], [220, 220, 124, 255]);
+    let frame = [255, 255, 0, 255];
+    for current in [false, true] {
+        assert_eq!(at(current, 14, 10), ground);
+    }
+    // The left edge of the match is at 2, and its frame at 0 and 1.
+    assert_eq!((at(false, 1, 10), at(true, 1, 10)), (page, frame));
+    assert_eq!((at(false, 2, 10), at(true, 2, 10)), (ground, ground));
+}
+
+#[test]
+fn the_bands_of_a_page_are_held_side_by_side_and_only_those_that_change_are_sent() {
+    let (images, placement) = page(&[]);
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut frame = |current: u16| {
+        encoder.start_frame();
+        let before = SCALED.with(Counter::get);
+        let mut out = Vec::new();
+        for band in 0..4 {
+            let boxes = found(12 + 2 * u32::from(band), band, band == current);
+            let inset = encoder.boxed_inset(&placement, &boxes, &images, &caps, &mut out);
+            assert_eq!(inset.unwrap().unwrap().rows, band..band + 1);
+        }
+        let held = encoder.ledger.ids_of(&placement).count();
+        let scaled = SCALED.with(Counter::get) - before;
+        (deletes_and_sends(&out), held, scaled)
+    };
+    // The page is scaled once for all four.
+    assert_eq!(frame(0), ((0, 4), 4, 1));
+    // `n`: the bands of the two matches.
+    assert_eq!(frame(1), ((2, 2), 4, 1));
+    assert_eq!(frame(1), ((0, 0), 4, 0));
 }

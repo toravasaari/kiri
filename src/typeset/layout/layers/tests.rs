@@ -6,6 +6,10 @@ use crate::typeset::theme::{Paper, SearchTheme};
 #[test]
 fn matches_are_in_reverse_video_and_the_current_one_bold_by_default() {
     let marks = Marks::new(&Theme::default(), &Capabilities::kitty(80));
+    let yellow_and_orange = BoxColors {
+        found: [0xff, 0xff, 0x00],
+        current: [0xff, 0x96, 0x32],
+    };
     let current = Style {
         reverse: true,
         bold: true,
@@ -19,6 +23,7 @@ fn matches_are_in_reverse_video_and_the_current_one_bold_by_default() {
                 ..Style::default()
             },
             current,
+            boxes: yellow_and_orange,
         }
     );
     // Without colours, the paper themes' greys give way too.
@@ -108,6 +113,7 @@ fn marks() -> Marks {
             bg: Some(Color::Palette(3)),
             ..Style::default()
         },
+        boxes: BoxColors::new(&SearchTheme::default(), &Capabilities::kitty(80)),
     }
 }
 
@@ -174,6 +180,7 @@ fn the_selected_link_is_reversed_except_where_a_match_marks_it() {
             ..Style::default()
         },
         current: Style::default(),
+        ..marks()
     };
     let marked = mark(&source, &[(2..6, false)], &marks, None, Some(1..2));
     let found = laid_over(&link, &marks.found);

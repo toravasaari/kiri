@@ -1,9 +1,10 @@
-//! The boxes over a page of a PDF, such as that round the selected link: an
-//! inset over the cells of the page's picture that they touch.
+//! The boxes over a page of a PDF, of the matches of a search and of the
+//! selected link: an inset for each band of the page's rows that has some.
 //!
-//! It is cut from the picture as the page is sent, with the frames of its
-//! links, so that only those cells are sent when the boxes change. A page may
-//! have several, each with a number, and the ledger holds one for each number.
+//! An inset is cut from the picture as the page is sent, with the frames of its
+//! links, and only the cells that the boxes touch are. When the boxes change,
+//! those of the bands they are on are sent. The ledger holds one for each
+//! band. The page is scaled once for all that a frame asks for.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
@@ -13,11 +14,19 @@ use image::{RgbaImage, imageops};
 use super::{Encoder, Scaled, as_sent, fit, inset_at};
 use crate::present::adapter::{Adapter as _, Cells, Inset};
 use crate::present::ledger::Held;
+#[cfg(test)]
+use crate::testing::Counter;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::Images;
-use crate::typeset::images::size::{PageBoxes, Placement, Shows, cell_size};
+use crate::typeset::images::size::{BoxKind, PageBoxes, Placement, Shows, cell_size};
 use crate::typeset::reading::glyph_cache::GlyphCache;
 use crate::typeset::reading::paint::{Canvas, LINK_RADIUS};
+
+#[cfg(test)]
+thread_local! {
+    /// How many times a page was scaled for its insets on this thread.
+    static SCALED: Counter = const { Counter::new() };
+}
 
 impl Encoder {
     /// The inset of `boxes` on the page of a PDF that `placement` shows: its
@@ -37,7 +46,7 @@ impl Encoder {
         let inset = |image| inset_at(image, boxes.columns.clone(), boxes.rows.clone());
         // Each row of the page asks, so the ledger is asked before the page
         // is scaled.
-        let at = (placement.clone(), boxes.number);
+        let at = (placement.clone(), boxes.band);
         let held = self.ledger.boxes(&at);
         if !self.adapter.holds_images() {
             if let Some(id) = self.inset_offered(held, cell, states) {
@@ -48,9 +57,15 @@ impl Encoder {
             self.ledger.touch(id);
             return Ok(Some(inset(id)));
         }
-        let Some(pixels) = boxed(placement, boxes, images, cell) else {
+        if placement.shows != Shows::Image || boxes.columns.is_empty() || boxes.rows.is_empty() {
+            return Ok(None);
+        }
+        let kept = (self.boxed_page.take()).filter(|page| page.is_of(placement, cell));
+        let Some(page) = kept.or_else(|| BoxedPage::new(placement, images, cell)) else {
             return Ok(None);
         };
+        let pixels = page.cut(boxes);
+        self.boxed_page = Some(page);
         let cells = Cells {
             columns: boxes.columns.end - boxes.columns.start,
             rows: boxes.rows.end - boxes.rows.start,
@@ -76,45 +91,65 @@ fn hash_of(boxes: &PageBoxes) -> u64 {
     hasher.finish()
 }
 
-/// The pixels of the cells of `boxes` on the page `placement` shows, in cells
-/// of `cell` pixels, with the boxes drawn on them. `None` when the page's
-/// picture is not shown or not in `images`, or `boxes` has no cells.
-fn boxed(
-    placement: &Placement,
-    boxes: &PageBoxes,
-    images: &Images,
+/// The picture of a page as it is sent, which the insets of a frame are cut
+/// from: scaled once for all of them.
+#[derive(Debug)]
+pub(super) struct BoxedPage {
+    placement: Placement,
     cell: (u16, u16),
-) -> Option<RgbaImage> {
-    if placement.shows != Shows::Image || boxes.columns.is_empty() || boxes.rows.is_empty() {
-        return None;
+    pixels: RgbaImage,
+}
+
+impl BoxedPage {
+    /// The page `placement` shows, in cells of `cell` pixels. `None` when its
+    /// picture is not in `images`.
+    fn new(placement: &Placement, images: &Images, cell: (u16, u16)) -> Option<Self> {
+        let source = images.get(placement.key.image()?)?.as_ref().ok()?;
+        #[cfg(test)]
+        SCALED.with(Counter::bump);
+        let whole = fit(source, placement.size, placement.at, cell);
+        Some(Self {
+            placement: placement.clone(),
+            cell,
+            pixels: as_sent(whole, cell.1, &placement.link_frames, None),
+        })
     }
-    let source = images.get(placement.key.image()?)?.as_ref().ok()?;
-    let whole = fit(source, placement.size, placement.at, cell);
-    let whole = as_sent(whole, cell.1, &placement.link_frames, None);
-    let (across, down) = (u32::from(cell.0), u32::from(cell.1));
-    let (left, top) = (
-        u32::from(boxes.columns.start) * across,
-        u32::from(boxes.rows.start) * down,
-    );
-    let (width, height) = (
-        boxes.columns.len() as u32 * across,
-        boxes.rows.len() as u32 * down,
-    );
-    let mut pixels = imageops::crop_imm(&whole, left, top, width, height).to_image();
-    let mut glyphs = GlyphCache::default();
-    let mut canvas = Canvas::new(width, height, &mut glyphs);
-    for one in &boxes.boxes {
-        let from = |at: u32, start: u32| at as f32 - start as f32;
-        let size = (one.size.0 as f32, one.size.1 as f32);
-        // Reading mode rounds the corners to a quarter of its text's size,
-        // which a line of a page is about as high as. A linked picture is
-        // higher.
-        let radius = LINK_RADIUS * size.1.min(down as f32);
-        let at = (from(one.at.0, left), from(one.at.1, top));
-        canvas.link_box(at, size, radius, one.colour);
+
+    fn is_of(&self, placement: &Placement, cell: (u16, u16)) -> bool {
+        self.placement == *placement && self.cell == cell
     }
-    imageops::overlay(&mut pixels, &canvas.into_image(), 0, 0);
-    Some(pixels)
+
+    /// The pixels of the cells of `boxes`, with the boxes drawn on them.
+    fn cut(&self, boxes: &PageBoxes) -> RgbaImage {
+        let (across, down) = (u32::from(self.cell.0), u32::from(self.cell.1));
+        let (left, top) = (
+            u32::from(boxes.columns.start) * across,
+            u32::from(boxes.rows.start) * down,
+        );
+        let (width, height) = (
+            boxes.columns.len() as u32 * across,
+            boxes.rows.len() as u32 * down,
+        );
+        let mut pixels = imageops::crop_imm(&self.pixels, left, top, width, height).to_image();
+        let mut glyphs = GlyphCache::default();
+        let mut canvas = Canvas::new(width, height, &mut glyphs);
+        for one in &boxes.boxes {
+            let from = |at: u32, start: u32| at as f32 - start as f32;
+            let size = (one.size.0 as f32, one.size.1 as f32);
+            // Reading mode rounds the corners to a quarter of its text's size,
+            // which a line of a page is about as high as. A linked picture is
+            // higher.
+            let radius = LINK_RADIUS * size.1.min(down as f32);
+            let at = (from(one.at.0, left), from(one.at.1, top));
+            match one.kind {
+                BoxKind::Match => canvas.match_box(at, size, one.colour, false),
+                BoxKind::Current => canvas.match_box(at, size, one.colour, true),
+                BoxKind::Link => canvas.link_box(at, size, radius, one.colour),
+            }
+        }
+        imageops::overlay(&mut pixels, &canvas.into_image(), 0, 0);
+        pixels
+    }
 }
 
 #[cfg(test)]
