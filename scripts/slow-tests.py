@@ -11,9 +11,15 @@ which .config/nextest.toml has nextest write, and remembers in
 target/slow-tests.json which tests took longer than the limit: 5 s, or 10 s
 in a container, which has fewer CPUs for the same tests; SLOW_TEST_LIMIT
 sets another number of seconds. A test over the limit in this run and in the
-last run that measured it goes on the list, and the script says so: commit
+last run that measured it goes on SLOW_TESTS, and the script says so: commit
 the Makefile. With KIRI_NO_TIMING set, as in agents' containers, it records
-and flags nothing. Its own tests: `python3 scripts/test_slow_tests.py`.
+and flags nothing.
+
+The tests on SAMPLED_TESTS go through every document, which is slow by
+nature in a full run (KIRI_DOCS unset or empty): such a run neither records
+their times nor moves them. In a run with a sample (KIRI_DOCS set) they are
+treated as any other test. The script only ever adds names to SLOW_TESTS.
+Its own tests: `python3 scripts/test_slow_tests.py`.
 """
 
 import json
@@ -24,7 +30,10 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIST_START = "SLOW_TESTS = \\\n"
+
+def list_start(list_name):
+    """The text that starts the list of a Makefile's variable named list_name."""
+    return f"{list_name} = \\\n"
 
 
 def durations(junit):
@@ -49,19 +58,21 @@ def load_history(path):
     return history if isinstance(history, dict) else {}
 
 
-def update(history, times, limit):
+def update(history, times, limit, left_out=()):
     """The history after a run, and the tests over the limit in this run and
     in the one before that measured them, sorted. History maps a test name
-    to whether its last measured run was over the limit."""
+    to whether its last measured run was over the limit. The names in
+    left_out are neither remembered nor moved."""
+    times = {name: time for name, time in times.items() if name not in left_out}
     moved = sorted(name for name, time in times.items() if time > limit and history.get(name))
     after = dict(history)
     after.update({name: time > limit for name, time in times.items()})
     return after, moved
 
 
-def listed(makefile):
-    """The test names on the SLOW_TESTS list of a Makefile's text."""
-    start = makefile.index(LIST_START) + len(LIST_START)
+def listed(makefile, list_name):
+    """The test names on the list named list_name in a Makefile's text."""
+    start = makefile.index(list_start(list_name)) + len(list_start(list_name))
     names = set()
     for line in makefile[start:].splitlines():
         name = line.strip().rstrip("\\").strip()
@@ -72,11 +83,16 @@ def listed(makefile):
     return names
 
 
-def add_to_list(makefile, names):
-    """The Makefile's text with names put first on its SLOW_TESTS list."""
-    at = makefile.index(LIST_START) + len(LIST_START)
+def add_to_list(makefile, names, list_name):
+    """The Makefile's text with names put first on the list named list_name."""
+    at = makefile.index(list_start(list_name)) + len(list_start(list_name))
     lines = "".join(f"\t{name} \\\n" for name in names)
     return makefile[:at] + lines + makefile[at:]
+
+
+def full_run(environ):
+    """Whether the run covers every document: no KIRI_DOCS sample is set."""
+    return not environ.get("KIRI_DOCS")
 
 
 def flagging(environ):
@@ -104,31 +120,31 @@ def main():
     junit.unlink(missing_ok=True)
     status = subprocess.run(["cargo", "nextest", "run", *sys.argv[1:]]).returncode
     try:
-        record(junit, target / "slow-tests.json")
+        record(junit, target / "slow-tests.json", os.environ)
     except Exception as error:  # the bookkeeping never changes the run's result
         print(f"slow-tests: could not record the times: {error}", file=sys.stderr)
     return status
 
 
-def record(junit, history_file):
+def record(junit, history_file, environ, makefile_path=ROOT / "Makefile"):
     """Reads the run's report into the history, and puts the tests slow in
     two runs in a row on SLOW_TESTS."""
     if not junit.exists():
         return
     times = durations(junit.read_text(encoding="utf-8"))
     junit.unlink()
-    if not flagging(os.environ):
+    if not flagging(environ):
         return
     seconds = limit()
-    history, slow = update(load_history(history_file), times, seconds)
+    makefile = makefile_path.read_text(encoding="utf-8")
+    left_out = listed(makefile, "SAMPLED_TESTS") if full_run(environ) else set()
+    history, slow = update(load_history(history_file), times, seconds, left_out)
     temporary = history_file.with_suffix(".tmp")
     temporary.write_text(json.dumps(history, indent=0, sort_keys=True))
     temporary.replace(history_file)
-    makefile_path = ROOT / "Makefile"
-    makefile = makefile_path.read_text(encoding="utf-8")
-    new = [name for name in slow if name not in listed(makefile)]
+    new = [name for name in slow if name not in listed(makefile, "SLOW_TESTS")]
     if new:
-        makefile_path.write_text(add_to_list(makefile, new), encoding="utf-8")
+        makefile_path.write_text(add_to_list(makefile, new, "SLOW_TESTS"), encoding="utf-8")
         print(
             f"slow-tests: over {seconds:g} s in two runs in a row, now on SLOW_TESTS "
             "in the Makefile (commit it):",
@@ -136,6 +152,7 @@ def record(junit, history_file):
             sep="\n  ",
             file=sys.stderr,
         )
+
 
 if __name__ == "__main__":
     sys.exit(main())
