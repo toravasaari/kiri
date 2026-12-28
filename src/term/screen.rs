@@ -20,8 +20,12 @@ use crate::present::tmux::Wrapping;
 /// open unless they are ignored: one that comes sets a flag instead.
 /// Dropping it takes the handlers away.
 struct Signals {
-    /// The signal that came, 0 before one did.
-    came: Arc<AtomicUsize>,
+    /// The SIGTERM or SIGHUP that came, 0 before one did.
+    ended: Arc<AtomicUsize>,
+    /// The SIGINT or SIGQUIT that came, 0 before one did. The keyboard sends
+    /// these to every program in the foreground, and a flag of their own
+    /// keeps one from hiding a SIGTERM that came before it.
+    typed: Arc<AtomicUsize>,
     /// The signals caught.
     caught: Vec<i32>,
     handlers: Vec<SigId>,
@@ -34,7 +38,8 @@ impl Signals {
     /// None caught.
     fn none() -> Self {
         Signals {
-            came: Arc::new(AtomicUsize::new(0)),
+            ended: Arc::new(AtomicUsize::new(0)),
+            typed: Arc::new(AtomicUsize::new(0)),
             caught: Vec::new(),
             handlers: Vec::new(),
             moved: Arc::new(AtomicBool::new(false)),
@@ -52,13 +57,22 @@ impl Signals {
             if interrupt::ignored(signal) {
                 continue;
             }
-            let flag = Arc::clone(&signals.came);
+            let flag = match signal {
+                SIGINT | SIGQUIT => Arc::clone(&signals.typed),
+                _ => Arc::clone(&signals.ended),
+            };
             if let Ok(id) = signal_hook::flag::register_usize(signal, flag, signal as usize) {
                 signals.caught.push(signal);
                 signals.handlers.push(id);
             }
         }
         signals
+    }
+
+    /// The signal that kiri is to end by, if one came: a SIGTERM or SIGHUP
+    /// before a SIGINT or SIGQUIT, whichever came first.
+    fn came(&self) -> Option<i32> {
+        interrupt::came(&self.ended).or_else(|| interrupt::came(&self.typed))
     }
 
     /// Makes the signals end kiri again, as they do by default, for a
@@ -72,7 +86,7 @@ impl Signals {
         for &signal in &self.caught {
             let _ = signal_hook::flag::register_conditional_default(signal, Arc::clone(&ends));
         }
-        if let Some(signal) = interrupt::came(&self.came) {
+        if let Some(signal) = self.came() {
             interrupt::end_by(signal);
         }
     }
@@ -290,7 +304,7 @@ impl<W: Write> Screen<W> {
 
     /// The signal that asked kiri to end, if one came.
     fn signal(&self) -> Option<i32> {
-        interrupt::came(&self.signals.came)
+        self.signals.came()
     }
 
     /// Restores the terminal, and then ends kiri with the signal that
@@ -310,7 +324,7 @@ impl<W: Write> Screen<W> {
         // The hooks go with the screen, before `after` waits for programs.
         drop(self);
         after();
-        if let Some(signal) = interrupt::came(&signals.came) {
+        if let Some(signal) = signals.came() {
             interrupt::end_by(signal);
         }
     }
