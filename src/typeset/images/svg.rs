@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use image::RgbaImage;
 use resvg::tiny_skia;
@@ -15,6 +15,7 @@ use resvg::usvg;
 
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::ImageError;
+use crate::typeset::images::decode::measure_raster;
 use crate::typeset::images::url::read_at_most;
 
 /// A parsed SVG document.
@@ -190,15 +191,27 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
     let text = std::str::from_utf8(text)
         .map_err(|_| ImageError::Corrupt(usvg::Error::NotAnUtf8Str.to_string()))?;
     let embedded = usvg::ImageHrefResolver::default_data_resolver();
+    // The first embedded image that is too large.
+    let too_large = OnceLock::new();
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
-            // either.
-            resolve_data: Box::new(move |mime, data, options, resolvers| {
-                (!data.starts_with(GZIP))
-                    .then(|| embedded(mime, data, options, resolvers))
-                    .flatten()
+            // either. The limit on the pixels of an image is that of one on
+            // its own; what cannot be measured cannot be drawn.
+            resolve_data: Box::new(|mime, data, options, resolvers| {
+                if data.starts_with(GZIP) {
+                    return None;
+                }
+                if !looks_like_svg(&data)
+                    && let Err(error) = measure_raster(&data, None)
+                {
+                    if let ImageError::TooLarge { .. } = error {
+                        too_large.get_or_init(|| error);
+                    }
+                    return None;
+                }
+                embedded(mime, data, options, resolvers)
             }),
             // Like an image in a browser, an SVG loads no files of its own.
             resolve_string: Box::new(|_, _, _| None),
@@ -208,7 +221,11 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
     // From text, so usvg never decompresses anything itself.
     let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers)
         .map_err(|error| ImageError::Corrupt(error.to_string()))?;
-    Ok(Svg::new(tree, bytes))
+    drop(resolvers);
+    match too_large.into_inner() {
+        Some(error) => Err(error),
+        None => Ok(Svg::new(tree, bytes)),
+    }
 }
 
 /// `bytes` decompressed with gzip, if that gives at most `limit` bytes.
@@ -387,6 +404,59 @@ mod tests {
         };
         assert_eq!(rgba(&nested(red), 2, 2), [255, 0, 0, 255]);
         assert_eq!(rgba(&nested(&gzip(red)), 2, 2)[3], 0);
+    }
+
+    /// A PNG whose header gives `width` × `height` pixels, with none in it.
+    fn png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        for (kind, data) in [
+            (
+                b"IHDR",
+                [
+                    &width.to_be_bytes()[..],
+                    &height.to_be_bytes(),
+                    &[1, 0, 0, 0, 0],
+                ]
+                .concat(),
+            ),
+            (b"IDAT", Vec::new()),
+            (b"IEND", Vec::new()),
+        ] {
+            let body = [&kind[..], &data].concat();
+            png.extend((data.len() as u32).to_be_bytes());
+            png.extend(&body);
+            let mut crc = flate2::Crc::new();
+            crc.update(&body);
+            png.extend(crc.sum().to_be_bytes());
+        }
+        png
+    }
+
+    #[test]
+    fn refuses_an_svg_with_an_image_in_it_that_is_too_large() {
+        let holding = |mime: &str, bytes: &[u8]| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+                <image width="4" height="4" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(bytes)
+            )
+            .into_bytes()
+        };
+        let read = |bytes: &[u8]| {
+            decode(bytes, DEFAULT_MAX_FILE_SIZE, &Fonts::none()).map(|source| source.size())
+        };
+        let refused = Err(ImageError::TooLarge {
+            width: 30_000,
+            height: 20_000,
+        });
+        let large = png_header(30_000, 20_000);
+        let outer = holding("image/png", &large);
+        assert_eq!(read(&outer), refused);
+        assert_eq!(read(&holding("text/plain", &large)), refused);
+        assert_eq!(read(&holding("image/svg+xml", &outer)), refused);
+        // As an image of its own is.
+        assert_eq!(read(&large), refused);
+        assert_eq!(read(&holding("image/png", &png_header(30, 20))), Ok((4, 4)));
     }
 
     #[test]
