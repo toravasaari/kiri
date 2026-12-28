@@ -985,6 +985,10 @@ impl Shared {
         if let Err(asked) = tell(running.living(), request, limit) {
             return Err(self.failed(running, asked));
         }
+        // The send counts whole, as the clock did: a request that is sent
+        // slowly, a whole PDF through standard input, is not cut short.
+        ran += mark.elapsed();
+        mark = Instant::now();
         loop {
             let heard = hear(running.living(), expect, SLICE);
             // Each turn of the loop counts the time since the last count, as

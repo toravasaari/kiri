@@ -308,11 +308,42 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
 
 #[test]
 fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
+    // The stop is a SIGSTOP of the whole process, which would freeze the
+    // other tests of a `cargo test` run, so the test runs in a process of
+    // its own, as `in_child` does in `term::screen::tests`. A test that
+    // runs nothing would pass, so the child's output must name one that passed.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late",
+            "--ignored",
+            "--test-threads",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "run by a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late"]
+fn the_page_that_comes_while_kiri_is_stopped_is_not_late() {
+    if timing_off() {
+        return;
+    }
     // The worker sleeps, then writes 400,000 bytes into a pipe of 64 KiB, so
-    // it waits for kiri to read. kiri is stopped from 0.2 s to 1.7 s, longer
-    // than the page's limit of one second: the time it was stopped is not the
-    // time the page took, so the page still comes. The stop is a SIGSTOP of
-    // this process, so the test runs alone in its process, as nextest runs it.
+    // it waits for kiri to read. kiri is stopped from 0.2 s after the worker
+    // has the page's request, to 1.7 s: longer than the page's limit of one
+    // second. The time it was stopped is not the time the page took, so the
+    // page still comes.
     let page = "sleep 0.5; n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero";
     let rules = Rules {
         page: Duration::from_secs(1),
@@ -320,11 +351,16 @@ fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
     };
     let fake = Fake::with(page, rules, Order::default());
     assert!(fake.open().is_ok());
+    // The stop waits for the worker to log the request of page 1, so that a
+    // slow start of `sh` cannot move it before the page.
     let pid = std::process::id();
+    let log = fake.dir.join("log");
     let mut stop = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!(
-            "sleep 0.2; kill -STOP {pid}; sleep 1.5; kill -CONT {pid}"
+            "i=0; until grep -qx 'page 1' '{}' || [ $i -ge 500 ]; do sleep 0.02; i=$((i+1)); done; \
+             sleep 0.2; kill -STOP {pid}; sleep 1.5; kill -CONT {pid}",
+            log.display()
         ))
         .spawn()
         .unwrap();
