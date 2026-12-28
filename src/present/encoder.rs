@@ -21,6 +21,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use image::RgbaImage;
 #[cfg(test)]
@@ -589,7 +590,7 @@ impl Encoder {
             .collect()
     }
 
-    /// Asks the terminal whether it still holds the images shown by the
+    /// Asks the terminal at `now` whether it still holds the images shown by the
     /// `lines` that are on the screen, each once: those the ledger has as
     /// sent, which the terminal answers as [`Held::read_answer`] reads.
     /// One not sent is skipped: the next draw sends it.
@@ -600,6 +601,7 @@ impl Encoder {
         lines: &[Line],
         images: &Images,
         caps: &Capabilities,
+        now: Instant,
         out: &mut impl Write,
     ) -> io::Result<()> {
         let mut asked: Vec<Identity> = Vec::new();
@@ -608,10 +610,7 @@ impl Encoder {
                 continue;
             };
             asked.push(id);
-            let cells = Cells::of(seen.placement.size);
-            if held_of(&mut self.adapter)?.check(id, cells, out)? {
-                self.ledger.checking_again(id);
-            }
+            self.check(id, Cells::of(seen.placement.size), now, out)?;
         }
         Ok(())
     }

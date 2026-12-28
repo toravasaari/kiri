@@ -9,7 +9,7 @@ use crate::typeset::images::size::Frame;
 use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::loading::Ink;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const INK: Ink = Ink {
     rgb: [200, 200, 200],
@@ -1993,9 +1993,11 @@ fn a_check_of_the_view_owes_an_answer_only_where_the_terminal_is_asked() {
         let mut out = Vec::new();
         encoder.id(&placement, &images, &caps, &mut out).unwrap();
         out.clear();
-        (encoder.check_view(&[embedding(&placement)], &images, &caps, &mut out)).unwrap();
+        let now = Instant::now();
+        let lines = [embedding(&placement)];
+        (encoder.check_view(&lines, &images, &caps, now, &mut out)).unwrap();
         assert_eq!(!out.is_empty(), asks);
-        assert_eq!(encoder.owes_answers(), asks);
+        assert_eq!(encoder.owes_answers(now), asks);
     }
 }
 

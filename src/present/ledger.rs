@@ -6,7 +6,8 @@
 //! placement and frame was sent under, at which cells, whether it is checked
 //! and sent, the ids to delete, the ids sent through tmux that wait for a
 //! check, those checked that kitty has not answered for, which are lost when
-//! tmux shows the pane again after hiding it, the stills replaced through tmux that wait for the check of the
+//! tmux shows the pane again after hiding it, the answers to checks that may
+//! still arrive, the stills replaced through tmux that wait for the check of the
 //! image that replaced them, the tries to send a lost image again, the bytes
 //! each image counts and when it was last asked for, which the budget reads,
 //! and the bands that tell an image is loading.
@@ -18,9 +19,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::time::Instant;
 
 use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
+use crate::present::keys::LOST;
 use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, PlacedKey};
 
@@ -128,10 +131,10 @@ pub(crate) struct Ledger {
     /// for: the focus may go while they are being written, and tmux then
     /// drops the rest of them without a word.
     unconfirmed: Vec<Identity>,
-    /// The images checked again with the reader at rest that the terminal
-    /// has not yet answered for. It held them before, so the pane coming
-    /// back does not take them for lost: only the answers are owed.
-    checked_again: Vec<Identity>,
+    /// The checks whose answers may still arrive, with when each was asked,
+    /// the oldest first: an image checked twice is here twice. What is taken
+    /// for lost does not change them ([`Ledger::owes_answers`]).
+    owed: Vec<(Identity, Instant)>,
     /// How many times each image has been sent again for being lost.
     again: HashMap<Identity, u8>,
     /// What the terminal holds for each id, as sent, and when it was last
@@ -298,7 +301,11 @@ impl Ledger {
     /// send again: one it does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
         self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
-        self.checked_again.retain(|&checked| checked != id);
+        // One answer to a query: another check of `id` still has its own to
+        // come. The oldest, as the terminal answers in order.
+        if let Some(at) = self.owed.iter().position(|&(asked, _)| asked == id) {
+            self.owed.remove(at);
+        }
         let mut due = Vec::new();
         self.replaced.retain(|&(old, by)| {
             if by == id && !due.contains(&old) {
@@ -579,8 +586,6 @@ impl Ledger {
     /// waited for; they are noted anew when they are sent again. Whether
     /// any was lost; nothing changes when none was.
     pub(crate) fn lose_away(&mut self) -> bool {
-        // tmux dropped the answers that had not come, too.
-        self.checked_again.clear();
         let lost = std::mem::take(&mut self.unconfirmed);
         if lost.is_empty() {
             return false;
@@ -595,17 +600,19 @@ impl Ledger {
         &self.unconfirmed
     }
 
-    /// Notes that the terminal was asked again whether it holds `id`, with
-    /// the reader at rest.
-    pub(crate) fn checking_again(&mut self, id: Identity) {
-        if !self.checked_again.contains(&id) {
-            self.checked_again.push(id);
-        }
+    /// Notes that a query whether the terminal holds `id` was written at
+    /// `now`: its answer is owed.
+    pub(crate) fn asked(&mut self, id: Identity, now: Instant) {
+        self.owed.retain(|&(_, asked)| may_arrive(asked, now));
+        self.owed.push((id, now));
     }
 
-    /// Whether an answer to a check of an image has yet to come.
-    pub(crate) fn owes_answers(&self) -> bool {
-        !self.unconfirmed.is_empty() || !self.checked_again.is_empty()
+    /// Whether an answer to a check may still arrive at `now`. The rule: an
+    /// answer is owed from its query until it is read or [`LOST`] has gone
+    /// by, one for each query. Images taken for lost change nothing, as
+    /// the pane can come back before the answers do.
+    pub(crate) fn owes_answers(&self, now: Instant) -> bool {
+        (self.owed.iter()).any(|&(_, asked)| may_arrive(asked, now))
     }
 
     /// The terminal answered that it holds `id`: its tries start anew.
@@ -652,6 +659,11 @@ impl Ledger {
     pub(crate) fn has_bands(&self) -> bool {
         !self.shown.is_empty()
     }
+}
+
+/// Whether the answer to a query written at `asked` may still arrive at `now`.
+fn may_arrive(asked: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(asked) <= LOST
 }
 
 /// The placements of a layout, and those of its parts of pages by the part

@@ -325,7 +325,7 @@ pub(super) fn draw(
 /// came, ends the wait: the caller meets it again.
 pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut impl Terminal) {
     let end = terminal.now() + ANSWER_WAIT;
-    while pager.state.decoder.owed_at(terminal.now()) > 0 || encoder.owes_answers() {
+    while pager.state.decoder.owed_at(terminal.now()) > 0 || encoder.owes_answers(terminal.now()) {
         let left = end.saturating_duration_since(terminal.now());
         if left.is_zero() {
             break;

@@ -786,18 +786,18 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            writer.check(terminal)?;
+            writer.check(terminal.now(), terminal)?;
             terminal.flush()?;
             let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
             source.moved(writer.images(), lines, visible);
         }
         Effect::Check => {
-            writer.check(terminal)?;
+            writer.check(terminal.now(), terminal)?;
             terminal.flush()?;
         }
         Effect::CheckView(frame) => {
             // The lines as drawn: a part with a highlight is another image.
-            writer.check_view(&frame.lines, terminal)?;
+            writer.check_view(&frame.lines, terminal.now(), terminal)?;
             terminal.flush()?;
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
