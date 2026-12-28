@@ -66,16 +66,18 @@ fn shown(lines: &[Line]) -> Vec<String> {
 fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     use crate::steps::{Inputses, assert_in_steps};
     use crate::typeset::driver::Content;
-    let mut documents: Vec<(String, crate::typeset::model::Document)> = Vec::new();
+    let mut documents: Vec<(usize, String, crate::typeset::model::Document)> = Vec::new();
     let (paths, complete) = crate::testing::sampled_documents();
     for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
-        documents.push((path.display().to_string(), parse(&source)));
+        let place = crate::testing::place_in_documents(&path);
+        documents.push((place, path.display().to_string(), parse(&source)));
     }
     let mut checked = 0;
-    for (at, (name, document)) in documents.iter().enumerate() {
-        // Each document is laid out at one of two widths, as the next is.
-        let width = if at % 2 == 0 { 60 } else { 100 };
+    for (place, name, document) in &documents {
+        // Each document is laid out at one of two widths, as the next is in
+        // the list of all documents, so a document has the same width alone.
+        let width = if place % 2 == 0 { 60 } else { 100 };
         let made = |_: usize| inputs(kitty(width));
         let each: Vec<Inputs> = (0..4).map(made).collect();
         let refs: Inputses = std::array::from_fn(|at| &each[at]);

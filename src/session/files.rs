@@ -291,6 +291,12 @@ mod tests {
             std::sync::Arc::new(parse(&std::fs::read_to_string(path).unwrap()))
         };
         let documents: Vec<_> = paths.iter().map(read).collect();
+        // The next document in the list of all of them, so that a sample of
+        // one tests the same pair as the full run does.
+        let next: Vec<_> = paths
+            .iter()
+            .map(|path| read(&crate::testing::next_in_documents(path)))
+            .collect();
         let reading = Inputs {
             reading: Some(Reading {
                 pictures: Default::default(),
@@ -306,8 +312,7 @@ mod tests {
         };
         for inputs in [Inputs::new(Capabilities::kitty(60)), reading] {
             for (index, document) in documents.iter().enumerate() {
-                let next = &documents[(index + 1) % documents.len()];
-                let files = [document, next, document].map(|document| File {
+                let files = [document, &next[index], document].map(|document| File {
                     name: "a.md".to_owned(),
                     document: document.clone(),
                 });

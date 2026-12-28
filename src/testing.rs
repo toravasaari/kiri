@@ -104,6 +104,25 @@ pub(crate) fn documents() -> Vec<PathBuf> {
     found
 }
 
+/// The place of `path` in [`documents`], the list of all of them. A sample
+/// keeps each document's place, so a test that depends on a place takes it
+/// from here, and one document run alone is tested as in the full run.
+pub(crate) fn place_in_documents(path: &Path) -> usize {
+    position_in(&documents(), path)
+}
+
+/// The document after `path` in [`documents`], going round at the end.
+pub(crate) fn next_in_documents(path: &Path) -> PathBuf {
+    let all = documents();
+    all[(position_in(&all, path) + 1) % all.len()].clone()
+}
+
+fn position_in(all: &[PathBuf], path: &Path) -> usize {
+    all.iter()
+        .position(|one| one == path)
+        .unwrap_or_else(|| panic!("{}: not one of the documents", path.display()))
+}
+
 /// The documents the tests that take a sample read: every one when
 /// `KIRI_DOCS` is unset or empty, and the sample it names otherwise (see
 /// [`select`]). Whether they are all of them comes with them. A sample is
