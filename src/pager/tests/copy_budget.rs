@@ -22,10 +22,12 @@ const PICTURE: u64 = 400 * 300 * 4;
 /// The pictures the budget holds.
 const BUDGET: u64 = 4;
 
-/// The most copies that layouts may hold at once: far fewer than the files, as
-/// the budget, its quarter of growth and what a new layout holds. They are
-/// counted, not weighed, as zoom makes a copy larger than its picture.
-const HELD: usize = 20;
+/// The most copies that layouts may hold at once, in pictures: far fewer than
+/// the files, as the budget, its quarter of growth and what a new layout holds.
+/// Zoom makes the copies larger than their pictures, and then a picture is as
+/// large as the largest copy; it also makes them smaller, and then more of them
+/// fit in the budget and each is a part of a picture.
+const HELD: u64 = 20;
 
 fn files() -> Vec<File> {
     (0..FILES)
@@ -50,9 +52,9 @@ enum Event {
     Visit,
 }
 
-/// The most copies that layouts held at once in a run of `events`, and how
-/// many layouts it began after its first.
-fn ran(events: &[Event]) -> (usize, usize) {
+/// The most copies that layouts held at once in a run of `events`, in pictures
+/// as [`HELD`] has them, and how many layouts it began after its first.
+fn ran(events: &[Event]) -> (u64, usize) {
     let files = files();
     let base = Content::Files(&files);
     let mut inputs = super::reading::reading_on(screen_caps(80));
@@ -135,8 +137,12 @@ fn ran(events: &[Event]) -> (usize, usize) {
     while rig.round().unwrap() {}
     drop(rig);
     loads.halt();
-    let held = (terminal.copied.iter())
-        .map(|copies| copies.weights.iter().filter(|copy| copy.in_use).count());
+    let held = terminal.copied.iter().map(|copies| {
+        let held = copies.weights.iter().filter(|copy| copy.in_use);
+        let held: Vec<u64> = held.map(|copy| copy.bytes).collect();
+        let picture = held.iter().copied().fold(PICTURE, u64::max);
+        held.iter().sum::<u64>().div_ceil(picture)
+    });
     (held.max().unwrap_or(0), layouts_begun() - first.get())
 }
 
@@ -144,7 +150,10 @@ fn ran(events: &[Event]) -> (usize, usize) {
 /// at most one for each third move, and one for each event that lays out anew.
 fn assert_bounded(events: &[Event]) {
     let (held, begun) = ran(events);
-    assert!(held <= HELD, "{held} copies held, at most {HELD}");
+    assert!(
+        held <= HELD,
+        "{held} pictures of copies held, at most {HELD}"
+    );
     let anew = (events.iter())
         .filter(|event| !matches!(event, Event::Keys(b":n" | b":p" | b"j" | b" ")))
         .count();
@@ -155,6 +164,15 @@ fn assert_bounded(events: &[Event]) {
 #[test]
 fn going_through_many_files_holds_few_copies_and_lays_out_few_times() {
     assert_bounded(&[Event::Keys(b":n"); FILES - 1]);
+}
+
+#[test]
+fn at_the_smallest_and_the_largest_zoom_few_copies_are_held() {
+    for zoom in [&b"Z"[..], b"z"] {
+        let mut events = vec![Event::Keys(zoom); 7];
+        events.extend([Event::Keys(b":n"); FILES - 1]);
+        assert_bounded(&events);
+    }
 }
 
 #[test]
