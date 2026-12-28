@@ -11,7 +11,9 @@ use comrak::Node;
 use comrak::nodes::NodeValue;
 
 /// How many blocks may be in one another: quotes, lists, alerts, the
-/// elements of HTML that nest, and the others that hold blocks.
+/// elements of HTML that nest, and the others that hold blocks. The lists
+/// and maps of YAML front matter nest as deep as they are written; aliases in
+/// one another may make a value some 2,000 deep, which their own limit ends.
 pub(super) const MAX_DEPTH: usize = 256;
 
 /// How many inlines may be in one another: emphasis, links and the tags of
