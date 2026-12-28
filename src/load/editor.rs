@@ -1,6 +1,8 @@
-//! Starting the reader's editor: the table of editors, which says how each one
-//! is told a line, and the run of the editor's command in kiri's own process
-//! group, with the terminal as its input.
+//! Starting the reader's editor: the table of editors and how each one is told
+//! a line, and the run of the editor's command.
+//!
+//! The run stays in kiri's own process group, and the editor's input is the
+//! terminal.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
