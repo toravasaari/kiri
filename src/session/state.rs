@@ -36,6 +36,7 @@ use crate::session::reveal::{Seen, Show, land, reveal};
 use crate::session::search::{InView, Moved, Search};
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
+use crate::session::settings_change;
 use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Lines, Run};
@@ -432,8 +433,9 @@ impl State {
 
     /// A view is opened over the document on top: the animations under it
     /// stop, and the builds of frames it waits for are given up, and its
-    /// state, with `warnings` told at `now`, goes on the deck. Gives the
-    /// commands that stop the animations, for the loop to send.
+    /// state, with `warnings` told at `now` after what is told of the
+    /// settings, goes on the deck. Gives the commands that stop the
+    /// animations, for the loop to send.
     pub(crate) fn push_view(
         &mut self,
         view: ViewId,
@@ -445,7 +447,14 @@ impl State {
         commands.extend(below.animation.pending());
         below.deferred.clear();
         let mut document = DocumentState::new(view, self.animator());
-        document.warn(warnings, now);
+        // What is told of the settings is true of every view; the base has
+        // it, as `warn_everywhere` tells it there.
+        let mut told: Vec<Diagnostic> = (self.base.warnings.iter())
+            .filter(|warning| settings_change::is_told(warning))
+            .cloned()
+            .collect();
+        told.extend(warnings);
+        document.warn(told, now);
         // The view has a bar of its own, and starts with the focus in the document.
         self.key_area = Role::Document;
         self.deck.push_document(Box::new(document));
@@ -2324,6 +2333,35 @@ mod tests {
         let gone = state.back_to(ViewId::BASE);
         assert_eq!(gone, [views[0]]);
         assert_eq!(state.document().warnings[0].message, "base");
+    }
+
+    #[test]
+    fn a_view_opened_after_a_change_of_the_settings_tells_it_too() {
+        use crate::session::settings::{Checked, SettingChange, SettingEffect};
+        let changes = vec![SettingChange {
+            key: "toc",
+            effect: SettingEffect::Restart,
+        }];
+        let told = crate::session::settings_change::told(&Checked::Changes(changes)).unwrap();
+        let (mut state, views) = state_over_a_base();
+        let now = Instant::now();
+        state.document_mut().warn(vec![warning("base")], now);
+        state.warn_everywhere(&told, now);
+
+        state.push_view(views[0], vec![warning("view")], now);
+        let top = state.document();
+        assert_eq!(top.all_warnings(), [told.clone(), warning("view")]);
+        // A view with nothing of its own to warn of shows it just the same.
+        state.push_view(views[1], Vec::new(), now);
+        let top = state.document();
+        assert_eq!(top.all_warnings(), [told]);
+        assert_eq!(top.noticed, Some(now));
+
+        // A file put back as it was takes it from the opened views as well.
+        state.take_back_everywhere(Code::Config, crate::session::settings_change::SUBJECT, now);
+        assert!(state.document().all_warnings().is_empty());
+        state.back_to(views[0]);
+        assert_eq!(state.document().all_warnings(), [warning("view")]);
     }
 
     #[test]

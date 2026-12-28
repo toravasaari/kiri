@@ -44,7 +44,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`loading.rs`](../src/typeset/loading.rs) | The pixels of what stands in for an image while it loads: the image the block showed before, dimmed, and a thin moving band below it. |
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
 | [`marking.rs`](../src/typeset/marking.rs) | The marks of hidden characters put into styled text: where a text is cut, what becomes of each part, and the settings that decide it. Tests: `paths.rs`, `tests.rs`. |
-| [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
+| [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. Tests: `props.rs`. |
 | [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
 | [`placements.rs`](../src/typeset/placements.rs) | The walk over laid lines that gives each image placed once, in view first and then by distance. Tests: `tests.rs`. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |

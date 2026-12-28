@@ -419,6 +419,7 @@ fn heading_words_split_on_whitespace() {
 fn the_characters_mark_gives_are_the_plain_text_of_the_inlines() {
     let text = |s: &str| Inline::Text(s.into());
     let image = Image {
+        copy: 0,
         url: "a.png".into(),
         alt: vec![text("alt ä€😀")],
         width: None,

@@ -31,7 +31,7 @@ impl Layout<'_> {
                 } else {
                     Align::Left
                 };
-                self.placed(key, wanted, width, align)
+                self.placed((key, lone.copy), wanted, width, align)
             }
             // Alt text is the paragraph's own text, laid out when this is None.
             RenditionKind::AltText => None,
@@ -64,7 +64,7 @@ mod tests {
                 ..Inputs::new(caps.clone())
             };
             let placed = with_layout(&inputs, 0, |layout, _, _| {
-                layout.placed(key.clone(), size::Wanted::default(), 60, Align::Left)
+                layout.placed((key.clone(), 0), size::Wanted::default(), 60, Align::Left)
             });
             let ready = picture_readiness(&inputs.images, &key) != Readiness::Missing;
             assert_eq!(placed.is_some(), ready, "{name}");

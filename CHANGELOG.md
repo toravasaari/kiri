@@ -44,6 +44,13 @@ kiri stays at 0.x until its command line settles.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+- Follow reloads a file also while it keeps being written.
+- The same animation twice in a document plays at one place at a time.
+- A very long list, table or paragraph is no longer cut off in reading mode.
+- The message about changed settings also shows in a file opened after the
+  change.
+- The percent no longer drops to 0 at the footnotes while a long document is
+  still being laid out.
 - Jumping around many files with large pictures is faster in reading mode.
 
 ### Security

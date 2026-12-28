@@ -2624,6 +2624,7 @@ fn a_centred_wrapper_centres_a_picture_a_linked_one_and_a_diagram() {
     };
     let image = |link: bool| {
         let image = Inline::Image(crate::typeset::model::Image {
+            copy: 0,
             url: "x.png".into(),
             alt: vec![Inline::Text("alt".into())],
             width: None,

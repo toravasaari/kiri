@@ -18,7 +18,7 @@
 //! can keep the table beside it.
 
 use std::borrow::Cow;
-use std::ops::Range;
+use std::ops::{Bound, Range};
 use std::sync::Arc;
 
 use crate::typeset::images::bookmarks::Bookmarks;
@@ -62,6 +62,12 @@ impl Document {
     /// Whether it is that of a PDF: its blocks are its pages.
     pub fn is_pages(&self) -> bool {
         matches!(self.blocks.first(), Some(Block::PdfPage(_)))
+    }
+
+    /// Numbers the images of the document by the places that show each, in
+    /// the order of the document.
+    pub(crate) fn number_images(&mut self) {
+        number_blocks(&mut self.blocks, &mut Default::default());
     }
 
     /// Every block with its path, each before the blocks inside it.
@@ -108,6 +114,10 @@ pub struct SourceMap {
     places: std::collections::BTreeMap<Vec<usize>, Place>,
     /// The number of lines of the source.
     lines: usize,
+    /// The number of the first top-level block of the footnotes, when
+    /// there are any: the blocks from there on come after the text, but
+    /// may be written anywhere in it.
+    footnotes: Option<usize>,
 }
 
 /// Where one block was written in the source.
@@ -171,6 +181,12 @@ impl SourceMap {
         self.places.insert(path, place);
     }
 
+    /// Records that the top-level blocks from number `first` on are the
+    /// footnotes.
+    pub(crate) fn footnotes_from(&mut self, first: usize) {
+        self.footnotes = Some(first);
+    }
+
     /// Every block that has a place, with its path, in the order of the
     /// paths.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Vec<usize>, &Place)> {
@@ -198,18 +214,36 @@ impl SourceMap {
     /// the nearest block above it does when it has no place of its own;
     /// `offset` bytes further in, but not past where the place ends. The
     /// start of the source for a path with none, such as a file's header.
+    ///
+    /// The rule it holds: going down a document, the start of a block is
+    /// never further up than the start of an earlier one; and the
+    /// footnotes, which come last in the document but may be written at its
+    /// top, are never further up than the end of a block before them.
+    ///
+    /// For that it is never before where an earlier block starts, and in
+    /// the footnotes never before where a block of the text ends.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
         let place = (1..=path.len())
             .rev()
             .find_map(|steps| self.places.get(&path[..steps]));
         match place {
-            Some(place) => Some(
-                place
-                    .bytes
-                    .start
-                    .saturating_add(offset)
-                    .min(place.bytes.end),
-            ),
+            Some(place) => {
+                let up_to = (Bound::Unbounded, Bound::Included(path));
+                let earlier = self.places.range::<[usize], _>(up_to);
+                let started = earlier.map(|(_, place)| place.bytes.start).max();
+                let text_end = match self.footnotes {
+                    Some(first) if path[0] >= first => (self.places)
+                        .range::<[usize], _>((
+                            Bound::Unbounded,
+                            Bound::Excluded([first].as_slice()),
+                        ))
+                        .map(|(_, place)| place.bytes.end)
+                        .max(),
+                    _ => None,
+                };
+                let byte = place.bytes.start.saturating_add(offset);
+                Some((byte.min(place.bytes.end)).max(started.max(text_end).unwrap_or(0)))
+            }
             None => (!self.places.is_empty()).then_some(0),
         }
     }
@@ -1099,7 +1133,7 @@ pub enum Inline {
     Anchor(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Image {
     pub url: String,
     pub alt: Vec<Inline>,
@@ -1107,6 +1141,101 @@ pub struct Image {
     /// give it. `None` leaves it to the image.
     pub width: Option<Length>,
     pub height: Option<Length>,
+    /// Which of the places that show `url` this is, counting from 0, as
+    /// [`Document::number_images`] gives it. It takes no part in comparing
+    /// or hashing: an image is the same image wherever it is.
+    pub copy: u16,
+}
+
+impl Image {
+    /// What the image is, without which of its places this one is.
+    fn what(&self) -> (&str, &[Inline], Option<Length>, Option<Length>) {
+        (&self.url, &self.alt, self.width, self.height)
+    }
+}
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        self.what() == other.what()
+    }
+}
+
+impl Eq for Image {}
+
+impl std::hash::Hash for Image {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.what().hash(state);
+    }
+}
+
+/// The images of `blocks`, each numbered by how many places before it, as
+/// `seen` counts them by address, show the same one.
+fn number_blocks(blocks: &mut [Block], seen: &mut std::collections::HashMap<String, u16>) {
+    for block in blocks {
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) | Block::Term(content) => {
+                number_inlines(content, seen)
+            }
+            Block::BlockQuote(blocks) | Block::Alert { blocks, .. } | Block::Centered(blocks) => {
+                number_blocks(blocks, seen)
+            }
+            Block::Details { summary, blocks } => {
+                number_inlines(summary, seen);
+                number_blocks(blocks, seen);
+            }
+            Block::List(List { items, .. })
+            | Block::DefinitionList(DefinitionList { items, .. }) => {
+                for item in items {
+                    number_blocks(&mut item.blocks, seen);
+                }
+            }
+            Block::Table(table) => {
+                // The rows of a CSV have no images.
+                if let Cells::Parsed { header, rows } = &mut table.cells {
+                    for cell in header.iter_mut().chain(rows).flatten() {
+                        number_blocks(&mut cell.blocks, seen);
+                    }
+                }
+            }
+            Block::FrontMatter(_)
+            | Block::CodeBlock { .. }
+            | Block::ThematicBreak
+            | Block::Html(_)
+            | Block::Note(_)
+            | Block::Error(_)
+            | Block::ImageFile(_)
+            | Block::PdfPage(_) => {}
+        }
+    }
+}
+
+/// [`number_blocks`] for the images of `inlines`.
+fn number_inlines(inlines: &mut [Inline], seen: &mut std::collections::HashMap<String, u16>) {
+    for inline in inlines {
+        match inline {
+            Inline::Image(image) => {
+                let places = seen.entry(image.url.clone()).or_default();
+                image.copy = *places;
+                *places = places.saturating_add(1);
+            }
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Kbd(content)
+            | Inline::Mark(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Underline(content)
+            | Inline::Link { content, .. } => number_inlines(content, seen),
+            Inline::Text(_)
+            | Inline::Code(_)
+            | Inline::Formula { .. }
+            | Inline::SoftBreak
+            | Inline::LineBreak
+            | Inline::Html(_)
+            | Inline::Anchor(_) => {}
+        }
+    }
 }
 
 /// A length as HTML gives it.
@@ -1273,6 +1402,9 @@ fn write_scalar(value: &Value, indent: usize, out: &mut String) {
         out.push_str(&format!(" {}\n", text.trim_end_matches('\n')));
     }
 }
+
+#[cfg(test)]
+mod props;
 
 #[cfg(test)]
 mod tests {

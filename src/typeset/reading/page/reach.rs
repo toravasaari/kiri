@@ -22,11 +22,11 @@ impl Page {
     /// terminal's own background on both sides.
     pub(in crate::typeset::reading) fn part_columns(
         &self,
-        (cell, columns, rows): ((u16, u16), u16, u16),
+        (cell, columns, rows): ((u16, u16), u16, u32),
         writer: Option<Color>,
         palette: &[Option<Color>; 16],
     ) -> Vec<u16> {
-        let count = usize::from(rows).div_ceil(usize::from(PART_ROWS));
+        let count = (rows as usize).div_ceil(usize::from(PART_ROWS));
         if !self.narrows(writer, palette) {
             return vec![columns; count];
         }

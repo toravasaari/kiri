@@ -1168,6 +1168,13 @@ fn two_pictures_in_one_part_are_two_animations_on_their_own_rows() {
     assert_ne!(rows[0], rows[1], "each on its own rows");
     // A row of the part is the picture on it, and a row of neither is none.
     let (first, second) = (rows[0].start, rows[1].start);
+    let size = crate::typeset::images::size::Size {
+        width: 1,
+        height: 1,
+        columns: 1,
+        rows: 1,
+    };
+    let part = Placement::block(part, size, Shows::Image);
     assert_eq!(animator.picture_at(&part, first), Some(keys[0].clone()));
     assert_eq!(animator.picture_at(&part, second), Some(keys[1].clone()));
 }

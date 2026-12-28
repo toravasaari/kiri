@@ -125,7 +125,7 @@ impl Scaled {
         if let (Shows::Image, Some(Ok(Source::Animated(animation))), Some(state)) = (
             placement.shows,
             loaded,
-            image.and_then(|key| marks.get(key)),
+            placement.picture().and_then(|picture| marks.get(&picture)),
         ) {
             let (width, height) = (size.width, size.height);
             let big = marks::is_big(width, height);

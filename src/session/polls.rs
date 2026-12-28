@@ -2,19 +2,36 @@
 //! half written is not read.
 //!
 //! A change is read only once a look at least [`POLL`] later finds the file
-//! looking the same. The state engine keeps one entry for each watch
-//! ([`Polls`], keyed by [`Watched`]) and asks it what each look calls for
-//! ([`Polled`]); an entry goes when its watch leaves the list, as the loop's
-//! `Watcher` forgets a watch. A reread of a document forgets the change seen
-//! of its source, not of an image's file, whose change is still to be
-//! read, and not what the status line told.
+//! looking the same. A followed document that does not stop changing, such
+//! as a log, is read after [`LONGEST_WAIT`] all the same. The state engine
+//! keeps one entry for each watch ([`Polls`], keyed by [`Watched`]) and asks
+//! it what each look calls for ([`Polled`]); an entry goes when its watch
+//! leaves the list, as the loop's `Watcher` forgets a watch. A reread of a
+//! document forgets the change seen of its source, not of an image's file,
+//! whose change is still to be read, and not what the status line told.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::session::look::{Change, Look};
 use crate::session::sources::{Watch, Watched};
 use crate::session::state::POLL;
+
+/// The longest a followed document that keeps changing is left unread. A
+/// second is soon enough to watch a log grow, and leaves the pager that long
+/// between the reads to do what the reader asks.
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// A change that is not read yet.
+#[derive(Debug, Clone, Copy)]
+struct Changing {
+    /// How the file looked on the last look.
+    look: Look,
+    /// When it was first seen looking so.
+    since: Instant,
+    /// When the first of the changes that are not read was seen.
+    first: Instant,
+}
 
 /// What a look at a watch calls for.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,9 +48,8 @@ pub(crate) enum Polled {
 /// What the looks at one watch have seen.
 #[derive(Debug, Default)]
 struct Seen {
-    /// How a change looked on the last look, and when it was first seen
-    /// looking so.
-    changed: Option<(Look, Instant)>,
+    /// The change seen on the last look.
+    changed: Option<Changing>,
     /// Whether the file could not be looked at on the last look, which the
     /// status line told.
     gone: bool,
@@ -52,6 +68,9 @@ struct Seen {
 #[derive(Debug, Default)]
 pub(crate) struct Polls {
     seen: HashMap<Watched, Seen>,
+    /// The documents that are of no use half written, as a PDF is: they are
+    /// read only once they stay the same.
+    whole_only: Vec<Watched>,
 }
 
 impl Polls {
@@ -65,18 +84,25 @@ impl Polls {
                 Polled::Nothing
             }
             Change::Changed(look) if entry.taken == Some(look) => Polled::Nothing,
-            Change::Changed(look) => match entry.changed {
-                Some((seen, at)) if seen == look => {
-                    match now.saturating_duration_since(at) >= POLL {
-                        true => Polled::Reload,
-                        false => Polled::Nothing,
-                    }
+            Change::Changed(look) => {
+                let (since, first) = match entry.changed {
+                    Some(seen) if seen.look == look => (seen.since, seen.first),
+                    Some(seen) => (now, seen.first),
+                    None => (now, now),
+                };
+                entry.changed = Some(Changing { look, since, first });
+                let settled = now.saturating_duration_since(since) >= POLL;
+                // An empty file is most likely one that is being written
+                // anew, so it is left until it stays so.
+                let overdue = matches!(what, Watched::Source(_))
+                    && !self.whole_only.contains(what)
+                    && look.length > 0
+                    && now.saturating_duration_since(first) >= LONGEST_WAIT;
+                match settled || overdue {
+                    true => Polled::Reload,
+                    false => Polled::Nothing,
                 }
-                _ => {
-                    entry.changed = Some((look, now));
-                    Polled::Nothing
-                }
-            },
+            }
             Change::Gone(why) => {
                 (entry.changed, entry.taken) = (None, None);
                 entry.gone = true;
@@ -86,6 +112,11 @@ impl Polls {
                 }
             }
         }
+    }
+
+    /// Takes `documents` as the ones that are read only whole.
+    pub(crate) fn read_only_whole(&mut self, documents: Vec<Watched>) {
+        self.whole_only = documents;
     }
 
     /// Forgets what was seen of the watches that are not in `watches`, as
@@ -191,7 +222,8 @@ impl Polls {
     /// What was seen of a change in `what`, for the tests.
     #[cfg(test)]
     pub(crate) fn changed(&self, what: &Watched) -> Option<(Look, Instant)> {
-        self.seen.get(what)?.changed
+        let changing = self.seen.get(what)?.changed?;
+        Some((changing.look, changing.since))
     }
 }
 
@@ -428,6 +460,24 @@ mod tests {
             polls.poll_image(&image, look(3), much_later),
             Polled::Reload
         );
+    }
+
+    #[test]
+    fn a_file_that_never_stops_changing_is_read_now_and_then() {
+        let now = Instant::now();
+        let (_, [a, _]) = two();
+        let mut polls = Polls::default();
+        // A look every 100 ms, each finding the file longer than the last.
+        let mut read = Vec::new();
+        for tick in 0..50_u64 {
+            let at = now + Duration::from_millis(tick * 100);
+            if polls.poll(&a, look(tick + 1), at) == Polled::Reload {
+                read.push(tick * 100);
+                polls.taken_in(&a, None);
+            }
+        }
+        // Each read comes a second after the first change that was not read.
+        assert_eq!(read, [1000, 2100, 3200, 4300]);
     }
 
     #[test]
