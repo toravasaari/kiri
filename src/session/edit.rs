@@ -4,7 +4,7 @@
 #[cfg(test)]
 use crate::typeset::locate::Map;
 #[cfg(test)]
-use crate::typeset::model::Document;
+use crate::typeset::model::{Block, Document};
 #[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 #[cfg(test)]
@@ -21,10 +21,22 @@ pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) 
     if top == 0 {
         return 1;
     }
-    let keep = |pos: &Pos| matches!(pos.within, Within::Text { .. });
+    let keep = |pos: &Pos| matches!(pos.within, Within::Text { .. }) && !is_label(document, pos);
     match map.text_near(top, keep) {
         Some(pos) if pos.file == file => line_of(document, pos),
         _ => 1,
+    }
+}
+
+/// Whether `pos` is a cell of the header of a CSV, which a stacked row shows
+/// as its label.
+#[cfg(test)]
+fn is_label(document: &Document, pos: &Pos) -> bool {
+    match (document.blocks.first(), &pos.within) {
+        (Some(Block::Table(table)), Within::Text { text, .. }) => table
+            .source()
+            .is_some_and(|rows| *text < rows.first_text(1)),
+        _ => false,
     }
 }
 
@@ -37,7 +49,8 @@ mod tests {
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
     use crate::typeset::model::Document;
-    use crate::typeset::parse::file;
+    use crate::typeset::parse::{csv, file};
+    use crate::typeset::source_rows::Separator;
     use crate::typeset::style::text;
     use proptest::prelude::*;
 
@@ -114,6 +127,62 @@ mod tests {
     fn every_top_line_of_a_text_file_gives_the_line_of_its_text() {
         let source = "w1 one\r\n\r\n\r\nw2 two\r\nw5 three\r\n\r\nw3 four\n\n";
         let document = file(source, None);
+        check_every_top(source, &document, 40);
+    }
+
+    #[test]
+    fn every_top_line_of_a_wide_and_a_narrow_csv_gives_its_row() {
+        let rows: String = (0..30).map(|n| format!("w{n},note w{n}\n")).collect();
+        let source = format!("id,name\n{rows}");
+        let document = csv::parse(&source, Separator::Comma).expect("narrow");
+        check_every_top(&source, &document, 60);
+        let shown = check_every_top(&source, &document, 14);
+        assert!(
+            shown.iter().any(|line| line.starts_with("name:")),
+            "the table is not stacked: {shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_stacked_row_far_down_gives_its_own_line_not_the_header() {
+        let rows: String = (0..600).map(|n| format!("w{n},note w{n}\n")).collect();
+        let source = format!("id,name\n{rows}");
+        let document = csv::parse(&source, Separator::Comma).expect("narrow");
+        let (stream, map) = laid(&document, 14);
+        let shown = texts(&stream);
+        // Row 500 is laid as its labels on lines of their own, each above its value.
+        let value = shown
+            .iter()
+            .position(|line| marks(line).contains(&"w500".to_string()))
+            .expect("row 500 is laid");
+        assert_eq!(shown[value - 1], "id:", "{shown:?}");
+        let want = source
+            .lines()
+            .position(|line| line.starts_with("w500,"))
+            .unwrap()
+            + 1;
+        assert_eq!(
+            line_for(&map, value - 1, 0, &document),
+            want,
+            "the label of row 500"
+        );
+        assert_eq!(
+            line_for(&map, value - 2, 0, &document),
+            want,
+            "the line above it"
+        );
+        assert_eq!(line_for(&map, value, 0, &document), want, "its value");
+    }
+
+    #[test]
+    fn a_csv_with_a_byte_order_mark_and_leading_blank_lines_gives_its_row() {
+        let source = "\u{feff}id,name\n\n\nw1,one\nw2,two\n";
+        let document = csv::parse(source, Separator::Comma).expect("narrow");
+        let (stream, map) = laid(&document, 40);
+        let shown = texts(&stream);
+        assert_eq!(line_for(&map, 0, 0, &document), 1, "the header");
+        let top = shown.iter().position(|line| line.contains("w1")).unwrap();
+        assert_eq!(line_for(&map, top - 1, 0, &document), 4, "{shown:?}");
         check_every_top(source, &document, 40);
     }
 
