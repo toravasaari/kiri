@@ -980,11 +980,13 @@ The counterpart of several files (4.9.2) for images.
 
 Needs G5.3 and G6.12.2.
 
-- Images from URLs, as many other viewers show them. `https:` URLs and
-  the local machine, also over `http:`, are fetched by default; the local
-  network, such as a home network or a Docker network, also over `http:`,
-  only when the configuration file allows it, for all of it or for named
-  hosts. A setting and a command-line option choose the sources, or none.
+- Images from URLs, as many other viewers show them. None is fetched before
+  the reader allows it: choosing an image that is not fetched asks whether
+  to load it, all the images, or neither, and a folder can be trusted.
+- `https:` URLs and the local machine, also over `http:`, can be allowed so;
+  the local network, such as a home network or a Docker network, also over
+  `http:`, only when the configuration file allows it, for all of it or for
+  named hosts. A setting and a command-line option choose the sources, or none.
   Browsers draw the same line: a page from the web needs the reader's
   permission to reach the local network.
 - Fetching an image reveals to its server that the document was opened, and an
