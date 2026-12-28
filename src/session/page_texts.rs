@@ -512,12 +512,18 @@ impl State {
     }
 
     /// The reader's own place in the document on top while a move of its search
-    /// waits; `None` when none does.
+    /// waits; `None` when none does. A key that changes it takes the reader
+    /// elsewhere. The rule: the last key that took the reader to a place
+    /// decides, so a jump, a way back and a move to a file count also when the
+    /// view stays on its line, as at the end of the documents: they change the
+    /// places to go back to or the file gone to.
     pub(super) fn place_of_wait(&self, layout: &Layout) -> Option<impl PartialEq + use<>> {
         let doc = self.document();
         doc.search.as_ref()?.waits()?;
         let need = layout.view.need().cloned();
-        Some((doc.view, layout.view.top(), need, doc.next.page.clone()))
+        let there = (doc.view, layout.view.top(), need, doc.next.page.clone());
+        let went = doc.went.map(|went| went.file);
+        Some((there, went, self.history.clone()))
     }
 
     /// The reader took the marks of the search on `document` away: no more of

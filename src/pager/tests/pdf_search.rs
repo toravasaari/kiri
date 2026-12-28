@@ -146,6 +146,50 @@ fn status(harness: &mut Harness) -> String {
     text.lines().last().unwrap_or_default().trim().to_owned()
 }
 
+/// The end of a stream of a PDF, a text with the term and one of `last`
+/// paragraphs, with a search that waits for the PDF, whose texts do not come.
+fn waits_at_the_end(last: usize) -> Harness {
+    let files = named(vec![
+        pages_of(&[POINTS]),
+        text("needle", 30),
+        text("b", last),
+    ]);
+    let worker = Worker::new(vec![vec![needles(&[])], vec![], vec![]], (usize::MAX, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    harness.keys(b"G").idle().keys(b"/needle1z\r");
+    assert!(search(&mut harness).waits().is_some());
+    harness
+}
+
+/// The PDF of the stream cannot be opened: the search waits for nothing more.
+fn pdf_goes(harness: &mut Harness) {
+    let error = crate::typeset::model::Block::Error("it cannot be opened".into());
+    harness.replace(vec![replaced(0, Document::new(vec![error]))]);
+    harness.idle().idle();
+    assert!(!search(harness).is_reading() && search(harness).waits().is_none());
+}
+
+#[test]
+fn a_jump_or_a_way_back_that_ends_on_the_same_line_ends_the_wait_of_a_search() {
+    // The end of the stream holds the view where it is for each of them: the
+    // last file is a window high, or shorter for the move to its start.
+    let cases: [(usize, &[&[u8]]); 3] = [(9, &[b":1\r"]), (9, &[b":1\r", b"\x7f"]), (3, &[b":n"])];
+    for (last, keys) in cases {
+        let mut harness = waits_at_the_end(last);
+        let there = place(&mut harness);
+        for key in keys {
+            harness.keys(key);
+            assert_eq!(place(&mut harness), there, "{keys:?}");
+        }
+        pdf_goes(&mut harness);
+        assert_eq!(place(&mut harness), there, "{keys:?}");
+    }
+    // With no key pressed since, the search goes to its match.
+    let mut harness = waits_at_the_end(9);
+    pdf_goes(&mut harness);
+    assert!(sees_current(&mut harness));
+}
+
 /// Empty reads until nothing is left to read.
 fn read_out(harness: &mut Harness) {
     for _ in 0..2000 {
