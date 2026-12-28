@@ -500,6 +500,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | File | What it does |
 |---|---|
 | [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result or a piece at a time. |
+| [`editor.rs`](../src/load/editor.rs) | Starting the reader's editor: the table of editors, which says how each one is told a line, and the run of the editor's command in kiri's own process group, with the terminal as its input. |
 | [`fonts.rs`](../src/load/fonts.rs) | The system's fonts: the one place that scans them. |
 | [`jobs.rs`](../src/load/jobs.rs) | The kinds of work the loads do: what is fetched, what is computed from it, and how an image is loaded from a job. |
 | [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, such as the frames of an animated picture and the stills prepared ahead. Tests: `tests.rs`. |

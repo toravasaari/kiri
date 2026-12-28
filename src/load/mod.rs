@@ -26,6 +26,7 @@ use crate::typeset::model::Document;
 use url::{file_path, load_path, load_url};
 
 mod builds;
+pub(crate) mod editor;
 pub mod fonts;
 pub(crate) mod jobs;
 mod lane;

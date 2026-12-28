@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+use crate::load::editor;
 use crate::session::eviction::Copies;
 use crate::session::step::{Done, Work};
 use crate::term::{Screen, WindowSize};
@@ -54,8 +55,9 @@ impl<W: Write> Terminal for Screen<W> {
     fn lend(&mut self, work: &Work) -> io::Result<Done> {
         match work {
             Work::Stop => Screen::lend(self, crate::term::stop).map(Done::Stopped),
-            // No editor is started yet: as one that did not start.
-            Work::Edit(_) => Screen::lend(self, || Done::Edited(127)),
+            Work::Edit(edit) => Screen::lend(self, || {
+                Done::Edited(editor::start(&edit.editor, &edit.file, edit.line))
+            }),
         }
     }
 }
