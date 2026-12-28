@@ -506,9 +506,8 @@ impl View {
             return Anchor::End;
         }
         // The first place at or below the top, or else the last above it.
-        let below = (self.top..self.heights.len()).find_map(|line| map.first_on(line));
-        let place =
-            (below.or_else(|| (0..self.top).rev().find_map(|line| map.first_on(line)))).cloned();
+        let above = || (0..self.top).rev().find_map(|line| map.first_on(line));
+        let place = map.first_from(self.top).or_else(above).cloned();
         let Some(pos) = place else {
             return Anchor::Start;
         };
