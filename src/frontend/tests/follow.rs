@@ -269,6 +269,48 @@ fn a_followed_file_that_failed_is_read_when_it_is_written_again() {
     assert!(!last.contains("\u{2502} a \u{2502}"), "{texts:?}");
 }
 
+#[test]
+fn a_followed_file_that_a_pipe_takes_the_place_of_is_not_read() {
+    // To open a pipe that nobody writes to would wait for ever.
+    let ran = Sim::new(60, 5)
+        .file("a.md", "Alpha.\n")
+        .device("pipe", "Piped.\n")
+        .follow(Follow::On, FollowJump::First)
+        .rename(50, "pipe", "a.md")
+        .keys(1500, "q")
+        .kiri(&["a.md"])
+        .quiet();
+    ended_showing(&ran, "not a regular file");
+    let texts = ran.texts();
+    assert!(
+        texts.iter().all(|text| !text.contains("Piped.")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_link_to_a_pipe_is_not_opened() {
+    let ran = Sim::new(60, 5)
+        .caps(crate::typeset::caps::Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..crate::typeset::caps::Capabilities::kitty(60)
+        })
+        .file("a.md", "[Alpha](pipe.md)\n")
+        .device("pipe.md", "Piped.\n")
+        .follow(Follow::On, FollowJump::First)
+        .keys(50, "\t")
+        .keys(100, "\r")
+        .keys(1500, "q")
+        .kiri(&["a.md"])
+        .quiet();
+    ended_showing(&ran, "not a regular file");
+    let texts = ran.texts();
+    assert!(
+        texts.iter().all(|text| !text.contains("Piped.")),
+        "{texts:?}"
+    );
+}
+
 /// A CSV of fruit with `rows` rows below its header.
 fn fruit(rows: usize) -> String {
     let mut table = String::from("fruit,count\n");
