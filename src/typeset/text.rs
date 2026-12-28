@@ -32,7 +32,8 @@
 //! `number` serves the callers that ask about one part (`walk`, the code
 //! stretches in `layout/code.rs`); none counts a text by itself.
 //! `DocumentText` is the text of the shown documents: the texts by path,
-//! every place, `find_each` and `text(range)`. `places` is the character comparison of a search.
+//! every place, `find_each` and `text(range)`. `places` is the search of a text, and `same`
+//! how it compares two characters, which the search of a PDF's page uses too.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -651,7 +652,7 @@ pub fn places(text: &str, term: &[char], ignore_case: bool) -> Vec<Range<usize>>
 
 /// Whether the characters `a` and `b` match: a no-break space matches a
 /// space, and with `ignore_case` an upper-case letter its lower case.
-fn same(a: char, b: char, ignore_case: bool) -> bool {
+pub(crate) fn same(a: char, b: char, ignore_case: bool) -> bool {
     let plain = |c| if c == '\u{a0}' { ' ' } else { c };
     let (a, b) = (plain(a), plain(b));
     a == b || (ignore_case && a.to_lowercase().eq(b.to_lowercase()))

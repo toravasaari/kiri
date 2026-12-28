@@ -10,6 +10,9 @@ use std::ops::Range;
 
 use crate::typeset::images::page_links::Piece;
 
+mod matching;
+pub use matching::Folded;
+
 /// The most characters of the glyphs of a page that are kept. The text of a
 /// page, with the spaces and line breaks it adds, has at most
 /// [`MOST_TEXT`].

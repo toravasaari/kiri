@@ -108,6 +108,12 @@ The pure parts of loading images, with the store of what was loaded.
 | [`url.rs`](../src/typeset/images/url.rs) | What an image URL means: the bytes in a `data:` URL, the local file that a `file:` URL or a path names, and its scheme. |
 | [`warnings.rs`](../src/typeset/images/warnings.rs) | The warnings about images and diagrams that did not load: the `Diagnostic`s made from an `ImageKey` and an `ImageError`. |
 
+### `src/typeset/images/page_text/`
+
+| File | What it does |
+|---|---|
+| [`matching.rs`](../src/typeset/images/page_text/matching.rs) | Where a search term is in the text of a PDF's page, which is cut into lines as the page draws them. Tests: `tests.rs`. |
+
 ### `src/typeset/images/pdf/`
 
 | File | What it does |
