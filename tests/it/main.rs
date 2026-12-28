@@ -26,6 +26,8 @@ mod cli_worker;
 mod cli_worker_pdf;
 mod common;
 mod examples;
+#[cfg(target_os = "linux")]
+mod guard_core_dumps;
 mod guard_direction;
 mod guard_global_state;
 mod guard_laid;

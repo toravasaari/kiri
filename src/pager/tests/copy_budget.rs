@@ -16,7 +16,7 @@ use crate::typeset::driver::layouts_begun;
 /// The files of the stream, one picture each.
 const FILES: usize = 40;
 
-/// The bytes of a picture of 400 x 300 pixels, and of a copy of it at most.
+/// The bytes of a picture of 400 x 300 pixels.
 const PICTURE: u64 = 400 * 300 * 4;
 
 /// The pictures the budget holds.
@@ -24,6 +24,9 @@ const BUDGET: u64 = 4;
 
 /// The most copies that layouts may hold at once, in pictures: far fewer than
 /// the files, as the budget, its quarter of growth and what a new layout holds.
+/// Zoom makes the copies larger than their pictures, and then a picture is as
+/// large as the largest copy; it also makes them smaller, and then more of them
+/// fit in the budget and each is a part of a picture.
 const HELD: u64 = 20;
 
 fn files() -> Vec<File> {
@@ -49,8 +52,8 @@ enum Event {
     Visit,
 }
 
-/// What a run of `events` held at most, in bytes of copies that a layout holds,
-/// and how many layouts it began after its first.
+/// The most copies that layouts held at once in a run of `events`, in pictures
+/// as [`HELD`] has them, and how many layouts it began after its first.
 fn ran(events: &[Event]) -> (u64, usize) {
     let files = files();
     let base = Content::Files(&files);
@@ -136,7 +139,9 @@ fn ran(events: &[Event]) -> (u64, usize) {
     loads.halt();
     let held = terminal.copied.iter().map(|copies| {
         let held = copies.weights.iter().filter(|copy| copy.in_use);
-        held.map(|copy| copy.bytes).sum::<u64>()
+        let held: Vec<u64> = held.map(|copy| copy.bytes).collect();
+        let picture = held.iter().copied().fold(PICTURE, u64::max);
+        held.iter().sum::<u64>().div_ceil(picture)
     });
     (held.max().unwrap_or(0), layouts_begun() - first.get())
 }
@@ -144,11 +149,15 @@ fn ran(events: &[Event]) -> (u64, usize) {
 /// Asserts that a run of `events` keeps the copies few and begins few layouts:
 /// at most one for each third move, and one for each event that lays out anew.
 fn assert_bounded(events: &[Event]) {
+    assert_bounded_by(HELD, events);
+}
+
+/// [`assert_bounded`] with at most `pictures` of copies held.
+fn assert_bounded_by(pictures: u64, events: &[Event]) {
     let (held, begun) = ran(events);
     assert!(
-        held <= HELD * PICTURE,
-        "{} pictures of copies",
-        held / PICTURE
+        held <= pictures,
+        "{held} pictures of copies held, at most {pictures}"
     );
     let anew = (events.iter())
         .filter(|event| !matches!(event, Event::Keys(b":n" | b":p" | b"j" | b" ")))
@@ -160,6 +169,24 @@ fn assert_bounded(events: &[Event]) {
 #[test]
 fn going_through_many_files_holds_few_copies_and_lays_out_few_times() {
     assert_bounded(&[Event::Keys(b":n"); FILES - 1]);
+}
+
+/// `zoom` pressed to its end, and then every file gone to.
+fn zoomed(zoom: &'static [u8]) -> Vec<Event> {
+    let mut events = vec![Event::Keys(zoom); 7];
+    events.extend([Event::Keys(b":n"); FILES - 1]);
+    events
+}
+
+#[test]
+fn at_the_largest_zoom_few_copies_are_held() {
+    assert_bounded(&zoomed(b"z"));
+}
+
+#[test]
+fn at_the_smallest_zoom_few_copies_are_held() {
+    // The copies of all the files are ten pictures there, half of `HELD`.
+    assert_bounded_by(8, &zoomed(b"Z"));
 }
 
 #[test]

@@ -131,7 +131,7 @@ impl Named {
         let cell = f32::from(parts.cell.1);
         let rows = |part: u32| {
             let first = part * u32::from(PART_ROWS);
-            let count = (u32::from(parts.rows) - first).min(u32::from(PART_ROWS));
+            let count = (parts.rows - first).min(u32::from(PART_ROWS));
             first as f32 * cell..(first + count) as f32 * cell
         };
         let animated = parts.animated(images);
@@ -143,7 +143,7 @@ impl Named {
                 hasher.finish()
             })
             .collect();
-        let count = u32::from(parts.rows).div_ceil(u32::from(PART_ROWS));
+        let count = parts.rows.div_ceil(u32::from(PART_ROWS));
         let parts_named = (0..count)
             .map(|part| {
                 let mut hasher = drawn(&blocks, shared, &parts.page, rows(part));

@@ -572,7 +572,8 @@ fn every_word_a_layout_shows_is_in_the_text_of_the_document() {
     use crate::typeset::style;
     let inputs = Inputs::new(Capabilities::kitty(200));
     let mut checked = 0;
-    for path in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for path in documents {
         let document = parse(&std::fs::read_to_string(&path).unwrap());
         let text = DocumentText::new([&document]);
         let languages: Vec<&str> = (document.blocks().into_iter())
@@ -616,7 +617,7 @@ fn every_word_a_layout_shows_is_in_the_text_of_the_document() {
         }
         assert!(missing.is_empty(), "{}: {missing:?}", path.display());
     }
-    assert!(checked > 5000, "{checked}");
+    assert!(!complete || checked > 5000, "{checked}");
 }
 
 #[test]
@@ -758,6 +759,7 @@ fn sample_of(kind: &Inline) -> (Inline, &'static str, &'static str, &'static str
         ),
         Inline::Image(_) => (
             Inline::Image(Image {
+                copy: 0,
                 url: "a.png".into(),
                 alt: words("alt"),
                 width: None,
@@ -802,6 +804,7 @@ fn kinds() -> Vec<Inline> {
             content: vec![],
         },
         Inline::Image(Image {
+            copy: 0,
             url: String::new(),
             alt: vec![],
             width: None,
@@ -826,6 +829,7 @@ fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_byte
     cases.extend([
         (
             Inline::Image(Image {
+                copy: 0,
                 url: "a.png".into(),
                 alt: vec![text("alt ä€😀")],
                 width: None,

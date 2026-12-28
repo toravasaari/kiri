@@ -980,11 +980,13 @@ The counterpart of several files (4.9.2) for images.
 
 Needs G5.3 and G6.12.2.
 
-- Images from URLs, as many other viewers show them. `https:` URLs and
-  the local machine, also over `http:`, are fetched by default; the local
-  network, such as a home network or a Docker network, also over `http:`,
-  only when the configuration file allows it, for all of it or for named
-  hosts. A setting and a command-line option choose the sources, or none.
+- Images from URLs, as many other viewers show them. None is fetched before
+  the reader allows it: choosing an image that is not fetched asks whether
+  to load it, all the images, or neither, and a folder can be trusted.
+- `https:` URLs and the local machine, also over `http:`, can be allowed so;
+  the local network, such as a home network or a Docker network, also over
+  `http:`, only when the configuration file allows it, for all of it or for
+  named hosts. A setting and a command-line option choose the sources, or none.
   Browsers draw the same line: a page from the web needs the reader's
   permission to reach the local network.
 - Fetching an image reveals to its server that the document was opened, and an
@@ -1788,9 +1790,9 @@ apart from it, so that scrolling does not wait for them.
 
 #### G5.3 One policy for what kiri may read and run
 
-- G5.3.1 The policy starts with the ban on remote images, moved out of the
-  image URL code with no visible change. Done at the start of its first user,
-  4.3.3 or 4.12.8.
+- G5.3.1 One place answers yes, no or "ask the reader" before the work
+  starts: for the network, for programs, and for files outside the
+  document's folder. Done at the start of its first user, 4.3.3 or 4.12.8.
 
 #### G5.4 A setting in one entry (done)
 
@@ -1912,10 +1914,9 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.11 `session/state.rs` in parts
 
-- `src/session/state.rs` (1995 lines, one `impl State`) holds two things
-  that each fit a file beside it: the stack of views and going back
-  (`history.rs`, `files.rs` are near); and the pointer and the wheel. Each
-  is a step of its own, pure moves with the tests unchanged. The contents
+- Each part owns its fields, in a file of its own: the terminal's upkeep,
+  the pointer and the wheel, and the stack of views and going back. The
+  settings go with G5.5 and the reader's place with G7.9. The contents
   bar's keys, preview and drag are done (`contents_bar.rs`).
 
 #### G6.12 The work runner for more than images
@@ -2155,7 +2156,8 @@ go.
 - SVG images drawn in a process of their own, as PDF pages are, so that one
   that crashes the drawing or never ends does not take kiri with it. How much
   this is worth depends on what resvg and tiny-skia fix. To be looked at again
-  before remote images (4.12.8).
+  before remote images (4.12.8). Mermaid and external diagrams are SVGs
+  too, and are left out of the first step.
 
 ## Bugs
 
@@ -2504,7 +2506,7 @@ With text sizing, such a cell is narrower than its longest word counts it.
 When its frames pass the budget: 100 % CPU, and `q` is ignored. Counting
 the frames over the budget decodes every one of them.
 
-#### B30 Follow does not reload a file that is written every 100 ms or faster
+#### B30 Follow does not reload a file that is written every 100 ms or faster (fixed)
 
 It reloads only after the writing pauses.
 
@@ -2550,12 +2552,9 @@ the window size it was given.
 Each row of the page asks for the links over it from all the page's links
 (`row_links`), so the work grows with the square of the document.
 
-#### B42 A page of reading mode stops at 65 535 rows
+#### B42 A page of reading mode stops at 65 535 rows (fixed)
 
-Fixed for a document of many blocks; still open for one block of more than
-65 535 rows. The page's row count is a `u16` (`engine.rs`), so a longer document is
-cut off there. A test on branch `fix/b42-page-rows` shows 65 535 rows of
-80 000, and is ignored until a page is split into pages of fewer rows.
+The page's row count was a `u16`, so a longer document was cut off there.
 
 #### B43 Deeply nested quotes and nested task lists are wider than the window
 
@@ -2603,14 +2602,14 @@ In xterm, in text mode (`--no-reading`), Tab does not select a link. Not
 known whether it is kiri or how xterm was started; not seen to come from
 the sixel animation work.
 
-#### B50 The same picture twice in a document plays together
+#### B50 The same picture twice in a document plays together (fixed)
 
 Two places in a document that name the same animated file play together
 when one is started: an `ImageKey` has no place in it, and a frame is looked
 up by the key. In text mode (`--no-reading`) a picture in a line of text
 joins them too; in reading mode it stays on its first frame. Seen with a
 document that has the same file twice, not with two different files that
-look alike. Each place should play on its own.
+look alike.
 
 #### B51 Starting or ending a kiri erases the pictures of another kiri in tmux
 
@@ -2621,14 +2620,14 @@ repaints), so the pictures of a kiri in a neighbour pane are erased until
 Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
 cause is measured with the tmux commands alone, not in a real terminal.
 
-#### B53 A view opened after a configuration change does not show the message about it
+#### B53 A view opened after a configuration change does not show the message about it (fixed)
 
 The messages about a changed configuration file are put on the documents open
 at that moment. A view opened later, such as a link followed, starts with the
 warnings of its own document only, so the messages are not there while that
 view is on top. Read in the code, not seen in a terminal.
 
-#### B54 The share of a document at its footnotes is 0 %
+#### B54 The share of a document at its footnotes is 0 % (fixed)
 
 In reading mode, while the layout is laid only to a place, the percent and
 the `[laying out]` note count the place's bytes of the source. The
@@ -2638,11 +2637,6 @@ The same holds for other blocks read from a larger piece (an HTML block,
 a paragraph that display math splits), by at most one piece. Seen in a
 test of `Content::share_at`, not on the screen.
 
-#### B55 An SVG with a very long line of text takes long to draw
-
-The time grows with the square of the line: 6 s for 100 000 characters and
-23 s for 200 000, in an SVG file and in a Mermaid label alike.
-
 #### B56 Data hides in single variation selectors behind symbols, CJK and emoji (security)
 
 One selector after each such character is not marked.
@@ -2651,6 +2645,13 @@ One selector after each such character is not marked.
 
 Bugs in projects kiri uses. kiri works around most of them until they
 are fixed there; an entry says when it does not.
+
+#### usvg takes long to draw a very long line of text (B55)
+
+The time grows with the square of the line: 6 s for 100 000 characters and
+23 s for 200 000, in an SVG file and in a Mermaid label alike. usvg counts
+characters from the start of the line for every glyph cluster; kiri does not
+work around it.
 
 #### kitty on a virtual display leaves images undrawn
 

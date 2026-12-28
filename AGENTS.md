@@ -93,7 +93,15 @@ Run everything through `make` so local runs match CI:
   the definition of done.
 - `make check-fast` runs the formatting check, the module map check, clippy
   of both builds and the tests of the default build, without the slow tests
-  that the Makefile lists in `SLOW_TESTS`.
+  that the Makefile lists in `SLOW_TESTS`. The tests on `SAMPLED_TESTS`, which
+  go through every example and fixture document, run on a sample of four
+  documents: the ones `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of
+  the last commit, so the sample changes with each commit. `test-<area>`
+  and `check-<area>` use the same sample. `make check` and `make test-slow`
+  run them on every document. To run a failure
+  again on its document, use `KIRI_DOCS=<file name>.md`; the failing test
+  prints the sample's names. The check of a count, and the check that every
+  known difference is seen, run only on every document.
 - `make module-map` writes `docs/module-map.md` from the first sentences of
   the `//!` documents of `src/`, as `make fmt` writes the formatting;
   `make module-map-check` fails when the page is out of date. Run `make
@@ -115,8 +123,8 @@ Run everything through `make` so local runs match CI:
   formatting check and clippy: `make test-typeset` runs the tests of
   `src/typeset`. Type `make test-` or `make check-` and press Tab twice to
   list the parts.
-- `make test-slow` runs only the slow tests, with and without the default
-  features.
+- `make test-slow` runs only the slow tests and the tests on `SAMPLED_TESTS`,
+  on every document, with and without the default features.
 - `make test-scripts` runs the tests of `scripts/` (every `scripts/test_*.py`);
   run it after a change to `scripts/`. It is not part of `make check`.
 - `make test` runs the suite with cargo-nextest when it is installed, and
@@ -211,6 +219,12 @@ work.
   check`, `check-fast` and the targets of one part run nextest through
   `scripts/slow-tests.py`, which says when it changed the Makefile. Commit
   that change on its own.
+- A new test that goes through every document and is slow goes on
+  `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
+  `testing::sampled_documents()`, which returns them and whether they are all
+  of them. A sampled test is never moved to `SLOW_TESTS` by the script: a
+  sample run prints it when it is over the limit, with its name and the
+  sample, and a person decides what to do. A full run prints nothing about it.
 - Tests that compare times (the growth of a parser's time, a Ctrl-C that must
   end a read early) are left out when `KIRI_NO_TIMING` is set, as it is in
   the containers, where many builds share the machine; `scripts/slow-tests.py`

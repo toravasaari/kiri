@@ -337,3 +337,20 @@ fn a_reload_reads_the_html_at_the_level_of_the_settings() {
         "{all:?}"
     );
 }
+
+#[test]
+fn a_followed_file_written_without_a_pause_is_read_again_while_it_is_written() {
+    let mut sim = Sim::new(40, 24)
+        .file("document.md", &paragraphs(3))
+        .follow(Follow::On, FollowJump::First);
+    // A line more every 80 ms for two and a half seconds, and the reader
+    // quits before the writing stops.
+    for at in 1..=30 {
+        sim = sim.write(at * 80, "document.md", &paragraphs(3 + at as usize));
+    }
+    let ran = sim.keys(2300, "q").kiri(&["document.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let opened = ran.opened.iter();
+    let reads = opened.filter(|(path, _)| path == "document.md").count();
+    assert_eq!(reads, 3, "{:?}", ran.opened);
+}

@@ -281,6 +281,7 @@ fn shown_image(source: &str) -> Option<Inline> {
 fn image(img: Option<Img>) -> Option<Inline> {
     let img = img?;
     Some(Inline::Image(crate::typeset::model::Image {
+        copy: 0,
         url: img.src,
         alt: match img.alt.is_empty() {
             true => Vec::new(),

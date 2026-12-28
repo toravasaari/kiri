@@ -562,7 +562,7 @@ fn view_stamp(pager: &Pager) -> u64 {
     use std::hash::{Hash, Hasher};
     let (layout, state) = (&*pager.layout, &*pager.state);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (layout.view.top(), layout.view.rows(), layout.columns).hash(&mut hasher);
+    (layout.view.top(), layout.view.rows(), layout.reach.columns).hash(&mut hasher);
     layout.lines.len().hash(&mut hasher);
     (
         state.deck.panel().map(|open| open.sheet),

@@ -11,9 +11,16 @@ which .config/nextest.toml has nextest write, and remembers in
 target/slow-tests.json which tests took longer than the limit: 5 s, or 10 s
 in a container, which has fewer CPUs for the same tests; SLOW_TEST_LIMIT
 sets another number of seconds. A test over the limit in this run and in the
-last run that measured it goes on the list, and the script says so: commit
+last run that measured it goes on SLOW_TESTS, and the script says so: commit
 the Makefile. With KIRI_NO_TIMING set, as in agents' containers, it records
-and flags nothing. Its own tests: `python3 scripts/test_slow_tests.py`.
+and flags nothing.
+
+The tests on SAMPLED_TESTS go through every document, which is slow by
+nature, so the script never puts one on SLOW_TESTS and does not keep its
+times. In a run with a sample (KIRI_DOCS set) it prints a line for each of
+them that is over the limit, with its name and the sample, and a person
+decides what to do. A full run prints nothing about them.
+Its own tests: `python3 scripts/test_slow_tests.py`.
 """
 
 import json
@@ -24,7 +31,10 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIST_START = "SLOW_TESTS = \\\n"
+
+def list_start(list_name):
+    """The text that starts the list of a Makefile's variable named list_name."""
+    return f"{list_name} = \\\n"
 
 
 def durations(junit):
@@ -59,9 +69,9 @@ def update(history, times, limit):
     return after, moved
 
 
-def listed(makefile):
-    """The test names on the SLOW_TESTS list of a Makefile's text."""
-    start = makefile.index(LIST_START) + len(LIST_START)
+def listed(makefile, list_name):
+    """The test names on the list named list_name in a Makefile's text."""
+    start = makefile.index(list_start(list_name)) + len(list_start(list_name))
     names = set()
     for line in makefile[start:].splitlines():
         name = line.strip().rstrip("\\").strip()
@@ -73,10 +83,15 @@ def listed(makefile):
 
 
 def add_to_list(makefile, names):
-    """The Makefile's text with names put first on its SLOW_TESTS list."""
-    at = makefile.index(LIST_START) + len(LIST_START)
+    """The Makefile's text with names put first on SLOW_TESTS."""
+    at = makefile.index(list_start("SLOW_TESTS")) + len(list_start("SLOW_TESTS"))
     lines = "".join(f"\t{name} \\\n" for name in names)
     return makefile[:at] + lines + makefile[at:]
+
+
+def full_run(environ):
+    """Whether the run covers every document: no KIRI_DOCS sample is set."""
+    return not environ.get("KIRI_DOCS")
 
 
 def flagging(environ):
@@ -86,9 +101,9 @@ def flagging(environ):
     return "KIRI_NO_TIMING" not in environ
 
 
-def limit():
-    if "SLOW_TEST_LIMIT" in os.environ:
-        return float(os.environ["SLOW_TEST_LIMIT"])
+def limit(environ):
+    if "SLOW_TEST_LIMIT" in environ:
+        return float(environ["SLOW_TEST_LIMIT"])
     try:
         detect = ["systemd-detect-virt", "--container", "--quiet"]
         in_container = subprocess.run(detect).returncode == 0
@@ -104,29 +119,39 @@ def main():
     junit.unlink(missing_ok=True)
     status = subprocess.run(["cargo", "nextest", "run", *sys.argv[1:]]).returncode
     try:
-        record(junit, target / "slow-tests.json")
+        record(junit, target / "slow-tests.json", os.environ)
     except Exception as error:  # the bookkeeping never changes the run's result
         print(f"slow-tests: could not record the times: {error}", file=sys.stderr)
     return status
 
 
-def record(junit, history_file):
+def record(junit, history_file, environ, makefile_path=ROOT / "Makefile"):
     """Reads the run's report into the history, and puts the tests slow in
     two runs in a row on SLOW_TESTS."""
     if not junit.exists():
         return
     times = durations(junit.read_text(encoding="utf-8"))
     junit.unlink()
-    if not flagging(os.environ):
+    if not flagging(environ):
         return
-    seconds = limit()
-    history, slow = update(load_history(history_file), times, seconds)
+    seconds = limit(environ)
+    makefile = makefile_path.read_text(encoding="utf-8")
+    sampled = listed(makefile, "SAMPLED_TESTS")
+    if not full_run(environ):
+        for name, time in sorted(times.items()):
+            if name in sampled and time > seconds:
+                print(
+                    f"slow-tests: {name} took {time:.1f} s, over {seconds:g} s, "
+                    f"in the sample KIRI_DOCS={environ['KIRI_DOCS']}; it is on "
+                    "SAMPLED_TESTS, so it is not moved to SLOW_TESTS",
+                    file=sys.stderr,
+                )
+    others = {name: time for name, time in times.items() if name not in sampled}
+    history, moved = update(load_history(history_file), others, seconds)
     temporary = history_file.with_suffix(".tmp")
     temporary.write_text(json.dumps(history, indent=0, sort_keys=True))
     temporary.replace(history_file)
-    makefile_path = ROOT / "Makefile"
-    makefile = makefile_path.read_text(encoding="utf-8")
-    new = [name for name in slow if name not in listed(makefile)]
+    new = [name for name in moved if name not in listed(makefile, "SLOW_TESTS")]
     if new:
         makefile_path.write_text(add_to_list(makefile, new), encoding="utf-8")
         print(
@@ -136,6 +161,7 @@ def record(junit, history_file):
             sep="\n  ",
             file=sys.stderr,
         )
+
 
 if __name__ == "__main__":
     sys.exit(main())

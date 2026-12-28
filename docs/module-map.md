@@ -44,7 +44,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`loading.rs`](../src/typeset/loading.rs) | The pixels of what stands in for an image while it loads: the image the block showed before, dimmed, and a thin moving band below it. |
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
 | [`marking.rs`](../src/typeset/marking.rs) | The marks of hidden characters put into styled text: where a text is cut, what becomes of each part, and the settings that decide it. Tests: `paths.rs`, `tests.rs`. |
-| [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
+| [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. Tests: `props.rs`. |
 | [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
 | [`placements.rs`](../src/typeset/placements.rs) | The walk over laid lines that gives each image placed once, in view first and then by distance. Tests: `tests.rs`. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |
@@ -204,7 +204,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`colr.rs`](../src/typeset/reading/colr.rs) | Colour glyphs, as emoji fonts such as Noto Color Emoji draw them with the COLR table, painted with tiny-skia. |
 | [`copies.rs`](../src/typeset/reading/copies.rs) | Images scaled to the size a layout shows them at, kept between layouts, so that a layout does not scale every picture again. Tests: `tests.rs`. |
 | [`engine.rs`](../src/typeset/reading/engine.rs) | Reading mode's pages shown in the terminal, through kitty's Unicode placeholders. Tests: `tests.rs`. |
-| [`fonts.rs`](../src/typeset/reading/fonts.rs) | The fonts reading mode lays text out in: the shared fontdb database that SVG images use (`typeset::fonts::Fonts`), handed to parley. |
+| [`fonts.rs`](../src/typeset/reading/fonts.rs) | The fonts reading mode lays text out in: the shared fontdb database that SVG images use (`typeset::fonts::Fonts`), handed to parley. Tests: `tests.rs`. |
 | [`gallery.rs`](../src/typeset/reading/gallery.rs) | The pictures of a page in reading mode, found in the images that were loaded for the document. Tests: `tests.rs`. |
 | [`glyph_cache.rs`](../src/typeset/reading/glyph_cache.rs) | Glyphs drawn once, in a cache, since drawing a glyph's outline is most of what drawing text costs and the same glyph comes again and again. Tests: `tests.rs`. |
 | [`hashes.rs`](../src/typeset/reading/hashes.rs) | The hashes that name a reading-mode page's pixels to the terminal: the inputs its parts share, the page's id made from them, and each part's own. Tests: `tests.rs`. |

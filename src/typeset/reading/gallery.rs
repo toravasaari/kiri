@@ -192,7 +192,30 @@ impl Pictures for Gallery<'_> {
             width: shown.width,
             height: shown.height,
         };
-        self.picture(key, wanted, room, None)
+        match self.picture(key.clone(), wanted, room, None) {
+            // An animation at a later place has a hole of its own, so that
+            // the place plays apart from the others.
+            Picture::Ready {
+                pixels,
+                name,
+                key: held,
+                loading,
+                depth,
+                ..
+            } if shown.copy > 0 && pixels.hole().is_some() => {
+                let hole = super::animated::hole(&key.copy(shown.copy), pixels.dimensions());
+                let (pixels, id) = Pixels::with_id(hole);
+                Picture::Ready {
+                    pixels: Rc::new(pixels),
+                    id,
+                    name,
+                    key: held,
+                    loading,
+                    depth,
+                }
+            }
+            other => other,
+        }
     }
 
     fn diagram(&self, language: &str, code: &str, room: (f32, f32)) -> Picture {

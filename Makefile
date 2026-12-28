@@ -90,17 +90,18 @@ clippy:
 	cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
 # Also without the default features, so a build with only some of them
-# keeps working. Runs with cargo-nextest when it is installed, which runs
-# each test in its own process and in one pool, and with cargo test otherwise.
+# keeps working, and on every document (FULL_RUN). Runs with cargo-nextest
+# when it is installed, which runs each test in its own process and in one
+# pool, and with cargo test otherwise.
 .PHONY: test
 test:
 	@if command -v cargo-nextest >/dev/null; then \
-		$(NEXTEST) --workspace \
-			&& $(NEXTEST) --workspace --no-default-features; \
+		$(FULL_RUN) $(NEXTEST) --workspace \
+			&& $(FULL_RUN) $(NEXTEST) --workspace --no-default-features; \
 	else \
 		echo "test: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"; \
-		cargo test --workspace \
-			&& cargo test --workspace --no-default-features; \
+		$(FULL_RUN) cargo test --workspace \
+			&& $(FULL_RUN) cargo test --workspace --no-default-features; \
 	fi
 
 # cargo nextest run, followed by scripts/slow-tests.py's look at how long
@@ -110,8 +111,12 @@ NEXTEST = python3 scripts/slow-tests.py
 # The tests that take more than 5 s. `check` runs them; `check-fast` and the
 # checks and tests of one part leave them out. A test over 5 s (10 s in a
 # container) in two runs in a row goes on this list by itself, first in it,
-# through $(NEXTEST); commit the change.
+# through $(NEXTEST); commit the change. The tests that take their documents
+# from `testing::sampled_documents()` are on SAMPLED_TESTS, not here.
 SLOW_TESTS = \
+	session::page_texts::tests::a_term_goes_over_the_kept_texts_a_slice_at_a_time_and_keys_come_between \
+	typeset::reading::engine::tests::a_long_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
+	pager::tests::copy_budget::at_the_largest_zoom_few_copies_are_held \
 	pager::tests::copy_budget::whatever_is_done_the_copies_stay_few_and_the_layouts_too \
 	pager::tests::files::a_jump_that_waited_ends_as_the_laid_out_one \
 	pager::tests::pdf_search::a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row \
@@ -192,11 +197,9 @@ SLOW_TESTS = \
 	pager::tests::image_budget::a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_between \
 	pager::tests::idle::what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole \
 	pager::tests::reading_parts::m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back \
-	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
 	session::search::tests::a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_it \
 	session::unlaid::a_change_in_a_part_not_laid_out_is_kept_where_the_whole_layout_has_it \
 	typeset::driver::tests::a_highlighted_block_in_stretches_is_the_block_whole \
-	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines \
 	typeset::measured::grown::a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh \
 	typeset::near::tests::a_page_laid_again_is_one_call_to_the_layout_of_pages \
 	typeset::near::tests::a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it \
@@ -204,7 +207,6 @@ SLOW_TESTS = \
 	typeset::parse::html::tests::table::centring_divs_one_in_another_cut_by_blank_lines_are_read_in_linear_time \
 	typeset::reading::page::tests::a_table_of_single_words_over_the_room_by_a_hair_is_no_band \
 	pager::tests::idle::a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early \
-	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
 	typeset::locate::tests::a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back \
 	typeset::measured::tables::props::a_long_csv_is_measured_as_it_is_laid_out \
 	typeset::reading::engine::tests::a_page_of_more_than_65_535_rows_is_not_cut_off \
@@ -212,22 +214,15 @@ SLOW_TESTS = \
 	cli_pager::the_diagram_program_is_wired_in_for_real \
 	typeset::size::tests::groups_of_long_and_joined_texts_are_pinned \
 	typeset::wrap::tests::wrapping_text_at_a_fraction_is_pinned \
-	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says \
 	pager::tests::stretches::the_work_of_a_large_file_draws_no_frame_of_its_own \
 	session::unlaid::a_removal_in_a_part_not_laid_out_leaves_the_view_where_it_is_and_tints_nothing \
 	typeset::driver::tests::a_run_of_many_pages_is_handed_to_the_layout_a_few_times_over \
 	typeset::driver::tests::a_stretch_laid_out_again_from_its_checkpoint_equals_itself \
-	typeset::layout::inlines::tests::every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out \
 	pager::tests::growing::a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh \
-	typeset::locate::tests::the_map_is_the_same_after_every_band_is_scrolled_and_selected \
-	typeset::locate::tests::the_same_range_is_in_the_same_pieces_in_both_engines \
 	guard_sequences::each_protocols_sequences_are_only_in_its_own_place \
 	typeset::driver::tests::a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages \
-	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \
-	typeset::parity::tests::the_layouts_differ_only_where_the_list_says \
 	typeset::measured::tables::a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one \
 	typeset::measured::tables::a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one \
-	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
 	typeset::wrap::tests::wrapping_text_at_a_fraction_never_overflows \
 	examples::a_code_block_longer_than_a_stretch_is_laid_out_in_steps_as_it_is_whole \
 	pager::tests::growing::a_followed_file_that_changed_before_its_end_is_laid_out_afresh \
@@ -235,66 +230,102 @@ SLOW_TESTS = \
 	props_layout::the_generated_documents_reach_images_tables_and_code \
 	session::unlaid::a_search_over_a_layout_with_a_part_not_laid_out_is_the_whole_layouts \
 	session::unlaid::the_stops_of_tab_over_a_layout_with_a_part_not_laid_out_are_the_whole_layouts \
-	typeset::locate::tests::a_piece_starts_at_its_first_line \
-	typeset::locate::tests::the_first_place_on_a_line_and_the_first_line_of_a_place_agree \
 	typeset::measured::grown::a_file_grown_at_random_places_is_laid_out_as_afresh \
 	typeset::measured::two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jumps \
 	typeset::reading::engine::tests::a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty \
 	typeset::reading::page::tests::a_table_of_single_words_over_the_room_by_a_hair_keeps_its_words_whole \
-	typeset::reading::places::tests::every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out \
-	typeset::reading::places::tests::the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds \
-	typeset::reading::places::tests::the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds \
-	typeset::reading::places::tests::what_a_text_on_a_page_shows_is_what_the_text_it_names_says \
-	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document \
-	typeset::locate::tests::what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row \
-	typeset::reading::places::tests::what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows \
 	pager::tests::stretches::paging_through_a_csv_of_a_million_rows_makes_cells_of_the_rows_near_the_view_only \
 	typeset::measured::a_layout_taken_back_into_a_measured_block_keeps_the_colours_of_the_whole_one \
 	typeset::driver::tests::a_page_that_starts_inside_a_details_is_restarted_as_it_is_laid_out_whole \
 	typeset::measured::grown::ten_thousand_lines_appended_lay_out_the_stretches_from_the_old_last_on \
 	typeset::measured::grown::a_line_appended_to_a_log_of_100_000_lines_lays_out_its_last_stretch_alone \
 	examples::the_visual_check_documents_fit_every_mode \
-	typeset::locate::tests::what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line \
+	pager::tests::stretches::a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_them \
+	guard_direction::non_test_code_uses_only_the_parts_above_it
+
+# The tests that go through every example and fixture, which take more than
+# 5 s with every document. `check-fast` and the checks and tests of one part
+# run them on a sample of four documents (see SAMPLE_SIZE and KIRI_DOCS);
+# `check` and `test-slow` run them on all. They are not timed for SLOW_TESTS:
+# a sample run prints one that is over the limit, and a person decides what
+# to do.
+SAMPLED_TESTS = \
+	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
 	session::links::tests::the_stops_tab_visits_in_every_fixture_and_example_are_pinned \
 	session::search::tests::both_engines_find_the_same_number_of_matches_in_every_fixture \
-	typeset::reading::engine::tests::a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
-	pager::tests::stretches::a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_them \
-	guard_direction::non_test_code_uses_only_the_parts_above_it \
+	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines \
+	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \
+	typeset::layout::inlines::tests::every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out \
+	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says \
+	typeset::layout::marking::tests::a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept \
+	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
+	typeset::locate::tests::a_piece_starts_at_its_first_line \
 	typeset::locate::tests::line_of_is_the_smallest_line_of_the_stretches_after_the_place \
-	typeset::layout::marking::tests::a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept
+	typeset::locate::tests::the_first_place_on_a_line_and_the_first_line_of_a_place_agree \
+	typeset::locate::tests::the_map_is_the_same_after_every_band_is_scrolled_and_selected \
+	typeset::locate::tests::the_same_range_is_in_the_same_pieces_in_both_engines \
+	typeset::locate::tests::what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row \
+	typeset::locate::tests::what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line \
+	typeset::parity::tests::the_layouts_differ_only_where_the_list_says \
+	typeset::reading::engine::tests::a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
+	typeset::reading::places::tests::every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out \
+	typeset::reading::places::tests::the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds \
+	typeset::reading::places::tests::the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds \
+	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
+	typeset::reading::places::tests::what_a_text_on_a_page_shows_is_what_the_text_it_names_says \
+	typeset::reading::places::tests::what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows \
+	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document
 
-# The slow tests as a cargo-nextest filter, and as cargo test arguments that
-# skip them.
+# A list of tests as a cargo-nextest filter; the name of the list is the
+# argument.
 empty :=
 space := $(empty) $(empty)
-SLOW_FILTER = $(subst $(space), | ,$(strip $(foreach test,$(SLOW_TESTS),test(=$(test)))))
+list_filter = $(subst $(space), | ,$(strip $(foreach test,$($(1)),test(=$(test)))))
+SLOW_FILTER = $(call list_filter,SLOW_TESTS)
+SAMPLED_FILTER = $(call list_filter,SAMPLED_TESTS)
 SLOW_SKIPS = $(foreach test,$(SLOW_TESTS),--skip $(test))
+
+# The tests on SAMPLED_TESTS run on a sample in the targets that leave out the
+# slow tests: SAMPLE_SIZE documents, chosen by the short id of the last commit
+# (`--short=8`, so a host and a container pick the same ones), or by `none`
+# without git, so that the documents change with the commits. A non-empty
+# KIRI_DOCS, from the shell or the make command line, takes the place of that
+# sample, to run a failure again:
+# `make test-typeset KIRI_DOCS=S09-reading-mode.md`.
+# The full run clears KIRI_DOCS, also when the shell or the command line has set
+# it: `test` and `test-slow`, and so `check`, run every document.
+SAMPLE_SIZE = 4
+SAMPLE_WORD := $(shell git rev-parse --short=8 HEAD 2>/dev/null || echo none)
+SAMPLED_RUN = KIRI_DOCS="$${KIRI_DOCS:-$(SAMPLE_SIZE):$(SAMPLE_WORD)}"
+FULL_RUN = KIRI_DOCS=
+
 NO_NEXTEST = echo "$@: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"
 
 # Before each commit: the formatting, clippy of both builds and the tests of
-# the default build, without the slow tests. `check`, before the merge, also
-# runs the slow tests and the tests of the build without the default
-# features.
+# the default build, without the slow tests; the tests that go through every
+# document run on a sample (SAMPLED_RUN). `check`, before the merge, also
+# runs the slow tests, on every document, and the tests of the build without
+# the default features.
 .PHONY: check-fast
 check-fast: fmt-check module-map-check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 	@if command -v cargo-nextest >/dev/null; then \
-		$(NEXTEST) --workspace -E 'not ($(SLOW_FILTER))'; \
+		$(SAMPLED_RUN) $(NEXTEST) --workspace -E 'not ($(SLOW_FILTER))'; \
 	else \
 		$(NO_NEXTEST); \
-		cargo test --workspace -- $(SLOW_SKIPS); \
+		$(SAMPLED_RUN) cargo test --workspace -- $(SLOW_SKIPS); \
 	fi
 
 # The tests in tests/it, without the slow tests. `test-it` runs only them;
 # `check-it` is `check-fast` for them.
 define test_it
 @if command -v cargo-nextest >/dev/null; then \
-	$(NEXTEST) --workspace \
+	$(SAMPLED_RUN) $(NEXTEST) --workspace \
 		-E 'binary_id(kiri-the-reader::it) and not ($(SLOW_FILTER))'; \
 else \
 	$(NO_NEXTEST); \
-	cargo test --test it -- $(SLOW_SKIPS); \
+	$(SAMPLED_RUN) cargo test --test it -- $(SLOW_SKIPS); \
 fi
 endef
 
@@ -306,8 +337,9 @@ check-it: fmt-check
 	cargo clippy --workspace --all-targets -- -D warnings
 	$(test_it)
 
-# The tests of one part of kiri, without the slow tests: `make test-typeset`
-# runs the tests of src/typeset, `make test-session` those of src/session.
+# The tests of one part of kiri, without the slow tests, and on a sample of
+# the documents: `make test-typeset` runs the tests of src/typeset,
+# `make test-session` those of src/session.
 # `make check-typeset` is `check-fast` for them. Every module at the top of
 # src/ that has tests has its two targets written out below, so that the
 # shell can list them with `make test-<Tab>`. A new module gets its two lines
@@ -315,11 +347,11 @@ check-it: fmt-check
 # test's path, so more tests run, of other parts too.
 define test_area
 @if command -v cargo-nextest >/dev/null; then \
-	$(NEXTEST) --workspace \
+	$(SAMPLED_RUN) $(NEXTEST) --workspace \
 		-E 'package(kiri-the-reader) and kind(lib) and test(/^$(1)::/) and not ($(SLOW_FILTER))'; \
 else \
 	$(NO_NEXTEST); \
-	cargo test --lib -- $(1):: $(SLOW_SKIPS); \
+	$(SAMPLED_RUN) cargo test --lib -- $(1):: $(SLOW_SKIPS); \
 fi
 endef
 
@@ -366,16 +398,17 @@ check-term: fmt-check ; $(call check_area,term)
 check-testing: fmt-check ; $(call check_area,testing)
 check-typeset: fmt-check ; $(call check_area,typeset)
 
-# The slow tests alone, in both builds.
+# The slow tests and the tests on SAMPLED_TESTS alone, in both builds, on
+# every document.
 .PHONY: test-slow
 test-slow:
 	@if command -v cargo-nextest >/dev/null; then \
-		cargo nextest run --workspace -E '$(SLOW_FILTER)' \
-			&& cargo nextest run --workspace --no-default-features -E '$(SLOW_FILTER)'; \
+		$(FULL_RUN) cargo nextest run --workspace -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)' \
+			&& $(FULL_RUN) cargo nextest run --workspace --no-default-features -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)'; \
 	else \
 		$(NO_NEXTEST); \
-		cargo test --workspace -- $(SLOW_TESTS) \
-			&& cargo test --workspace --no-default-features -- $(SLOW_TESTS); \
+		$(FULL_RUN) cargo test --workspace -- $(SLOW_TESTS) $(SAMPLED_TESTS) \
+			&& $(FULL_RUN) cargo test --workspace --no-default-features -- $(SLOW_TESTS) $(SAMPLED_TESTS); \
 	fi
 
 # The property tests alone (the tests of the `props` modules and of

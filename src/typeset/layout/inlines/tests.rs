@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::path::PathBuf;
 
 use crate::typeset::block::Blocks;
 use crate::typeset::caps::Capabilities;
@@ -30,13 +31,16 @@ fn origins(line: &Line) -> Vec<Origin> {
 
 /// The fixtures and examples, and the widths and front matter styles
 /// they are laid out in.
-fn each_layout(mut check: impl FnMut(&str, &Document, &Stream, FrontMatterStyle)) {
+fn each_layout(
+    documents: &[PathBuf],
+    mut check: impl FnMut(&str, &Document, &Stream, FrontMatterStyle),
+) {
     let styles = [
         FrontMatterStyle::Table,
         FrontMatterStyle::Hide,
         FrontMatterStyle::Code,
     ];
-    let mut documents: Vec<(String, Document)> = crate::testing::documents()
+    let mut documents: Vec<(String, Document)> = documents
         .iter()
         .map(|path| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -62,7 +66,8 @@ fn each_layout(mut check: impl FnMut(&str, &Document, &Stream, FrontMatterStyle)
 fn what_a_span_shows_of_the_document_is_what_the_text_it_names_says() {
     let mut exact = 0;
     let mut others = 0;
-    each_layout(|name, document, stream, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_layout(&documents, |name, document, stream, _| {
         let text = DocumentText::new([document]);
         for (number, line) in stream.lines.iter().enumerate() {
             let found = origins(line);
@@ -102,7 +107,10 @@ fn what_a_span_shows_of_the_document_is_what_the_text_it_names_says() {
             }
         }
     });
-    assert!(exact > 5000 && others > 20, "{exact} {others}");
+    assert!(
+        !complete || (exact > 5000 && others > 20),
+        "{exact} {others}"
+    );
 }
 
 /// A highlighted row with a `\r` in it, which a span shows as another
@@ -179,7 +187,8 @@ const LEFT_OUT: &[&str] = &[
 fn every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out() {
     let mut left_out = [0usize; 5];
     let mut shown = 0;
-    each_layout(|name, document, stream, style| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_layout(&documents, |name, document, stream, style| {
         let text = DocumentText::new([document]);
         let blocks: Vec<_> = document.blocks();
         for (path, number, flags) in shown_bytes(stream, &text) {
@@ -213,9 +222,9 @@ fn every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out()
         }
     });
     for (count, what) in left_out.iter().zip(LEFT_OUT) {
-        assert!(*count > 0, "nothing is left out as {what}");
+        assert!(!complete || *count > 0, "nothing is left out as {what}");
     }
-    assert!(shown > 20_000, "{shown}");
+    assert!(!complete || shown > 20_000, "{shown}");
 }
 
 /// The table and the lines of `source` laid out in a kitty window

@@ -27,15 +27,27 @@ pub struct Limits {
     pub heap: usize,
 }
 
-/// Asks the kernel for no core file of this process, its hard limit too,
-/// when a hostile file ends the worker. A system that pipes core dumps to
-/// a program may not honour it.
+/// Turns core files off for this process for good, its hard limit too, so
+/// that a hostile file that ends the worker leaves no copy of its memory.
 pub fn no_core() -> io::Result<()> {
+    let most = Some(core_limit(getrlimit(Resource::Core).maximum));
     let none = Rlimit {
-        current: Some(0),
-        maximum: Some(0),
+        current: most,
+        maximum: most,
     };
     Ok(setrlimit(Resource::Core, none)?)
+}
+
+/// The core file limit in bytes that makes no core dump, at most `hard`,
+/// since a process that is not privileged cannot raise its hard limit.
+///
+/// On Linux it is one byte: a system may pipe core dumps to a program, such
+/// as systemd-coredump, and a crashed process then ends only when the
+/// program has read its memory. A limit of 0 still starts the program; with
+/// one byte the kernel makes no dump, to a program or to a file.
+fn core_limit(hard: Option<u64>) -> u64 {
+    let most = if cfg!(target_os = "linux") { 1 } else { 0 };
+    hard.map_or(most, |hard| hard.min(most))
 }
 
 /// Arms the CPU time limit of this process for a request of `budget`

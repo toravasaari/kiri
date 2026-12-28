@@ -1,0 +1,11 @@
+# On Linux, the programs cargo starts (the tests, also under cargo-nextest,
+# and `cargo run`) make no core dumps when they crash. Some tests crash a
+# program on purpose, and a system that pipes core dumps to a program keeps
+# the crashed one waiting until its memory is read. The limit is one byte:
+# 0 would still start that program, and the shell's `ulimit` cannot set one
+# byte. When the limit cannot be set, the program runs without it.
+#
+# The programs that kiri starts inherit the limit. To get a core dump of kiri
+# or of one of them, start target/debug/kiri directly.
+[target.'cfg(target_os = "linux")']
+runner = ["sh", "-c", 'prlimit --pid $$ --core=1:1 2>/dev/null; exec "$0" "$@"']

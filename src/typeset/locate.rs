@@ -1224,7 +1224,7 @@ impl Map {
     /// For a line `line`, `laid`, that is a row of a reading page: the page's
     /// parts, the row's number in the page and how far its band is scrolled
     /// (0 outside a band). `None` for any other line: it is not a page row.
-    fn page_row<'a>(&self, laid: &'a Line, line: usize) -> Option<(&'a Rc<Parts>, u16, u32)> {
+    fn page_row<'a>(&self, laid: &'a Line, line: usize) -> Option<(&'a Rc<Parts>, u32, u32)> {
         let image = laid.image.as_ref()?;
         let parts = image.page.as_ref()?;
         let page = self.pages.iter().find(|page| page.rows.contains(&line))?;
@@ -1232,7 +1232,7 @@ impl Map {
             PlacedKey::Reading(ReadingKey::Band { offset, .. }) => offset,
             _ => 0,
         };
-        Some((parts, u16::try_from(line - page.rows.start).ok()?, offset))
+        Some((parts, u32::try_from(line - page.rows.start).ok()?, offset))
     }
 
     /// The place of what a page found.
@@ -1257,7 +1257,7 @@ impl Map {
             if let Some((parts, row, offset)) = self.page_row(laid, line) {
                 let (width, height) = parts.cells().1;
                 let x = (columns as f32 + 0.5) * f32::from(width);
-                let y = (f32::from(row) + 0.5) * f32::from(height);
+                let y = (row as f32 + 0.5) * f32::from(height);
                 let found = parts.found_at(x, y, offset)?;
                 return Some(self.found_pos(found));
             }
@@ -1456,12 +1456,12 @@ impl Map {
                         let here = start;
                         start += span.text.len();
                         let embed = span.embed.as_ref().filter(|_| here == *at)?;
-                        embed.placement.key.image().cloned()
+                        embed.placement.picture()
                     })
                 }
                 At::Row(line) => {
                     let row = lines.get(*line)?.image.as_ref();
-                    row.and_then(|row| row.placement.key.image().cloned())
+                    row.and_then(|row| row.placement.picture())
                 }
                 At::Drawn {
                     hole: Some((id, size)),
@@ -1491,7 +1491,7 @@ impl Map {
                 .image
                 .as_ref()
                 .filter(|row| row.page.is_none());
-            row.and_then(|row| row.placement.key.image().cloned())
+            row.and_then(|row| row.placement.picture())
         })
     }
 
@@ -1678,6 +1678,27 @@ impl Map {
     /// near is not on the lines, and one that is may still not be.
     pub fn near(shown: &Range<Pos>, range: &Range<Pos>) -> bool {
         range.end > shown.start && range.start <= shown.end
+    }
+
+    /// The line where the letters of `range` start, when that is above
+    /// `first`, the first line that [`Self::drawn_rows`] has for it, and
+    /// otherwise `first`. On a page of reading mode a row is of the block that
+    /// covers half of it, and letters may start on a row of which their block
+    /// covers less.
+    pub fn letters_from(&self, range: &Range<Pos>, first: usize) -> usize {
+        (self.overlapping(range))
+            .filter(|shown| shown.rows.start < first)
+            .filter_map(|shown| {
+                let At::Item { page, item } = &shown.at else {
+                    return None;
+                };
+                let page = self.page(*page)?;
+                let row = page
+                    .parts
+                    .letters_row(*item, Self::shown_bytes(shown, range))?;
+                Some(page.rows.start + row)
+            })
+            .fold(first, usize::min)
     }
 
     /// The parts of the lines that show `range` as `drawn` has them, and the

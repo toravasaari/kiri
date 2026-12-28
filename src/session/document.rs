@@ -725,7 +725,7 @@ impl DocumentState {
         let look = crate::typeset::layers::Look {
             marks: layout.marks,
             rgb: layout.rgb,
-            columns: layout.columns,
+            reach: layout.reach,
         };
         crate::typeset::layers::paint(layout.lines, window, map, &set, &look)
     }

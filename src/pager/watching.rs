@@ -44,6 +44,12 @@ pub(super) fn poll(pager: &mut Pager, source: &mut Origin, session: &Session) ->
     let themes = source.settings.iter().flat_map(|settings| &settings.themes);
     watches.extend(themes.map(theme));
     pager.state.polls.keep(&watches);
+    // A PDF that is half written cannot be opened, and trying ends the
+    // worker that draws the pages shown.
+    let pdfs = session.sources_of(view).into_iter();
+    let pdfs = pdfs.filter(|source| source.is_pdf());
+    let pdfs = pdfs.map(|source| Watched::Source(source.id()));
+    pager.state.polls.read_only_whole(pdfs.collect());
     let mut files = source.files.as_deref_mut();
     let looks = (source.watcher).due(&watches, pager.now(), |path| match files.as_mut() {
         Some(files) => files.look(path),

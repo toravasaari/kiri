@@ -7,8 +7,6 @@ use std::os::unix::process::CommandExt;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use rustix::process::Resource;
-
 use crate::common::{Scratch, command, fixtures, read_terminal, read_terminal_quiet, text};
 
 /// The alternate screen, which the pager draws on.
@@ -172,17 +170,12 @@ fn in_terminal_seeing(
             false => Stdio::piped(),
         })
         .stdout(Stdio::from(tty));
-    // SAFETY: setsid, ioctl, getrlimit and setrlimit are async-signal-safe
-    // and touch no memory.
+    // SAFETY: setsid and ioctl are async-signal-safe and touch no memory.
     unsafe {
         kiri.pre_exec(|| {
             rustix::process::setsid()?;
             // Standard output is the terminal by now.
             rustix::process::ioctl_tiocsctty(BorrowedFd::borrow_raw(1))?;
-            // No core dump when a test ends kiri with SIGQUIT.
-            let mut core = rustix::process::getrlimit(Resource::Core);
-            core.current = Some(0);
-            rustix::process::setrlimit(Resource::Core, core)?;
             Ok(())
         });
     }

@@ -457,7 +457,8 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
 #[test]
 fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
     let mut seen = 0;
-    for entry in crate::testing::documents() {
+    let (documents, complete) = crate::testing::sampled_documents();
+    for entry in documents {
         let source = std::fs::read_to_string(&entry).unwrap();
         let document = parse(&source);
         let known: Vec<Vec<usize>> = document.blocks().into_iter().map(|(p, _)| p).collect();
@@ -485,7 +486,7 @@ fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
         }
         seen += 1;
     }
-    assert!(seen > 10);
+    assert!(!complete || seen > 10, "{seen}");
 }
 
 #[test]
@@ -1060,11 +1061,12 @@ fn content_from_0_is_content() {
 fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
     use crate::typeset::inputs::FrontMatterStyle;
     let mut seen = 0;
-    let mut documents = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];
-    for entry in crate::testing::documents() {
-        documents.push(std::fs::read_to_string(&entry).unwrap());
+    let mut sources = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];
+    let (documents, complete) = crate::testing::sampled_documents();
+    for entry in documents {
+        sources.push(std::fs::read_to_string(&entry).unwrap());
     }
-    for source in &documents {
+    for source in &sources {
         let document = parse(source);
         let shown = [file_of("a.md", source), file_of("b.md", "Two\n\n- x\n")];
         for mut inputs in [inputs(), reading()] {
@@ -1090,7 +1092,7 @@ fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
             }
         }
     }
-    assert!(seen > 60);
+    assert!(!complete || seen > 60, "{seen}");
 }
 
 /// `laid` extended to its end, with `inputs`.
@@ -1600,6 +1602,117 @@ fn the_size_of_the_source_is_the_whole_source_when_a_note_defined_early_comes_la
     assert!((45..=55).contains(&middle), "the middle: {middle}");
     let near = share(last - 3).unwrap();
     assert!(near > 90, "near the end: {near}");
+}
+
+#[test]
+fn the_share_of_the_footnotes_of_a_note_defined_early_is_not_the_start() {
+    let source = format!("x[^1]\n\n[^1]: note\n\n{}", "a paragraph\n\n".repeat(200));
+    let document = parse(&source);
+    let content = Content::Document(&document);
+    let list = document.blocks.len() - 1;
+    let share = |path: &[usize]| content.share_at(&Pos::block(0, path)).unwrap();
+    let body = share(&[list - 2]);
+    assert!(body > 90, "the last paragraph: {body}");
+    // The rule, the list, and the paragraph of the note inside it, whose
+    // own place in the source is near the top.
+    for path in [vec![list - 1], vec![list], vec![list, 0, 0]] {
+        assert!(share(&path) >= body, "{path:?}: {}", share(&path));
+    }
+    let end = content.share_at(&Pos::end(0, &[list])).unwrap();
+    assert!(end >= body, "the end of the list: {end}");
+}
+
+#[test]
+fn the_share_never_goes_down_along_a_document() {
+    // Notes defined out of the order they are referred to in, inside a
+    // quote and in the middle, blocks read from a larger piece, and lists.
+    let source = "one[^b] two[^a]\n\n[^a]: first note\n\n    more of it\n\n\
+                  <div>\n<p>inside</p>\n<p>a piece</p>\n</div>\n\n\
+                  before $$x$$ after\n\n- item\n\n  > quoted\n\n[^b]: second\n\n\
+                  the last paragraph\n";
+    let document = parse(source);
+    let content = Content::Document(&document);
+    let mut last = 0;
+    for (path, _) in document.blocks() {
+        let share = content.share_at(&Pos::block(0, &path)).unwrap();
+        assert!(share >= last, "{path:?}: {share} after {last}");
+        last = share;
+    }
+}
+
+#[test]
+fn the_share_stays_up_at_the_footnotes_after_a_long_block() {
+    let lines = |line: &str| format!("{line}\n").repeat(200);
+    let last = [
+        format!("```\n{}```", lines("code")),
+        lines("a paragraph"),
+        format!("| head |\n|---|\n{}", lines("| cell |")),
+        lines("- item"),
+    ];
+    for block in last {
+        let source = format!("x[^1]\n\n[^1]: note\n\n{block}\n");
+        let document = parse(&source);
+        let content = Content::Document(&document);
+        let mut last = 0;
+        for (path, _) in document.blocks() {
+            // A block's start, and its end where nothing inside it comes after.
+            let inner = document
+                .blocks()
+                .iter()
+                .any(|(other, _)| other.len() > path.len() && other.starts_with(&path));
+            let mut asked = vec![Pos::block(0, &path)];
+            if !inner {
+                asked.push(Pos::end(0, &path));
+            }
+            for pos in asked {
+                let share = content.share_at(&pos).unwrap();
+                assert!(share >= last, "{:.9} {pos:?}: {share} after {last}", block);
+                last = share;
+            }
+        }
+    }
+}
+
+#[test]
+fn the_share_does_not_jump_at_a_list_or_details_nested_in_html() {
+    let items = "<li>item</li>\n".repeat(300);
+    let list = format!("<ul>\n<li>first<ul><li>nested</li></ul></li>\n{items}</ul>\n");
+    let paragraphs = "<p>text</p>\n".repeat(300);
+    let details = format!(
+        "<details>\n<p>first</p>\n<details><p>nested</p></details>\n{paragraphs}</details>\n"
+    );
+    // What an item holds is placed in the whole HTML block, which starts
+    // above what is before it in the `<div>`.
+    let item = "<p>one</p>\n<p>two</p>\n<div align=\"center\">\ntext\n<ul>\n\
+                <li>item<ul><li>nested</li></ul></li>\n</ul>\n</div>\n";
+    for source in [list, details, item.to_owned()] {
+        let document = parse(&source);
+        let content = Content::Document(&document);
+        let mut last = 0;
+        for (path, _) in document.blocks() {
+            let share = content.share_at(&Pos::block(0, &path)).unwrap();
+            assert!(share >= last, "{path:?}: {share} after {last}");
+            last = share;
+        }
+    }
+}
+
+#[test]
+fn the_share_stays_up_at_footnotes_written_round_an_html_block() {
+    // The footnotes are read from the piece that runs from the first note to
+    // the last, which the HTML block is in.
+    let paragraphs = "<p>text</p>\n".repeat(300);
+    let source = format!("x[^1] y[^2]\n\n[^1]: a\n\n<div>\n{paragraphs}</div>\n\n[^2]: b\n");
+    let document = parse(&source);
+    let content = Content::Document(&document);
+    let notes = document.blocks.len() - 2;
+    let body = content.share_at(&Pos::end(0, &[notes - 1])).unwrap();
+    for (path, _) in document.blocks() {
+        if path[0] >= notes {
+            let share = content.share_at(&Pos::block(0, &path)).unwrap();
+            assert!(share >= body, "{path:?}: {share} after {body}");
+        }
+    }
 }
 
 #[test]

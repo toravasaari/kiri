@@ -39,9 +39,9 @@ pub fn columns_of_piece(left: f32, right: f32, cell_width: f32) -> Vec<(u16, boo
 /// Whether a piece `top..top + height` in pixels is over the middle of row
 /// `row`, in rows `cell_height` high. With `fallback`, a piece over no row's
 /// middle is on the row its own middle is in, and on no other.
-pub fn piece_on_row(top: f32, height: f32, row: u16, cell_height: f32, fallback: bool) -> bool {
-    let within = |row: u16| {
-        let middle = (f32::from(row) + 0.5) * cell_height;
+pub fn piece_on_row(top: f32, height: f32, row: u32, cell_height: f32, fallback: bool) -> bool {
+    let within = |row: u32| {
+        let middle = (row as f32 + 0.5) * cell_height;
         (top..top + height).contains(&middle)
     };
     if within(row) {
@@ -52,12 +52,12 @@ pub fn piece_on_row(top: f32, height: f32, row: u16, cell_height: f32, fallback:
     }
     // The rows whose middles are nearest the piece's top: one of them is the
     // first at or after it, to be sure of the float arithmetic of `within`.
-    let first = ((top / cell_height) - 0.5).ceil().max(0.0) as u16;
+    let first = ((top / cell_height) - 0.5).ceil().max(0.0) as u32;
     let holds_middle = (first.saturating_sub(1)..=first.saturating_add(1)).any(within);
     // Compared as floats: a piece above the picture has a negative row,
-    // which a cast to u16 would turn into row 0.
+    // which a cast to an integer would turn into row 0.
     let own = ((top + height / 2.0) / cell_height).floor();
-    !holds_middle && f32::from(row) == own
+    !holds_middle && row as f32 == own
 }
 
 /// Who gets each of the `columns` cells of a row, of the `claims` on them: the

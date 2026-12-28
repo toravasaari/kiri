@@ -697,6 +697,7 @@ fn a_centred_wrapper_centres_a_picture_and_leaves_a_table_a_list_a_quote_and_cod
     let key = || ImageKey::from("a.png");
     let picture = loaded(key(), pixels(40, 20));
     let image = Block::Paragraph(vec![Inline::Image(crate::typeset::model::Image {
+        copy: 0,
         url: "a.png".into(),
         alt: vec![Inline::Text("a".into())],
         width: None,

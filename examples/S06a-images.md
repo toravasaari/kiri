@@ -140,6 +140,15 @@ once.
 
 ![Beach ball](../tests/fixtures/images/beachball-apng.png)
 
+The same file twice plays at one place at a time: click the first square
+below and the second keeps its play button, and the other way round.
+
+![Animated GIF](../tests/fixtures/images/animated.gif)
+
+between the two
+
+![Animated GIF](../tests/fixtures/images/animated.gif)
+
 An animation in a table that scrolls sideways, or in a line of text, shows
 its first frame in reading mode. Try `kiri --wide scroll
 examples/S06a-images.md`: the puzzle piece sits in a cell of a table too

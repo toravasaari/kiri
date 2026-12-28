@@ -505,5 +505,6 @@ fn image(img: Img) -> Inline {
         alt,
         width: img.width,
         height: img.height,
+        copy: 0,
     })
 }

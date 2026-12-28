@@ -212,12 +212,14 @@ fn compare_document(path: &Path) -> Vec<Found> {
     found
 }
 
-/// What the test says is wrong with the list, or `None`.
-fn judge(found: &[Found], list: &[Difference]) -> Option<String> {
-    judge_refs(found, &list.iter().collect::<Vec<_>>())
+/// What the test says is wrong with the list, or `None`. `whole` is
+/// whether `found` covers every document: only then is an entry that no
+/// block shows wrong, since a sample may not reach the block.
+fn judge(found: &[Found], list: &[Difference], whole: bool) -> Option<String> {
+    judge_refs(found, &list.iter().collect::<Vec<_>>(), whole)
 }
 
-fn judge_refs(found: &[Found], list: &[&Difference]) -> Option<String> {
+fn judge_refs(found: &[Found], list: &[&Difference], whole: bool) -> Option<String> {
     let mut report = String::new();
     let listed = |f: &Found| {
         list.iter().position(|d| {
@@ -255,7 +257,7 @@ fn judge_refs(found: &[Found], list: &[&Difference]) -> Option<String> {
         .unwrap();
     }
     for (index, d) in list.iter().enumerate() {
-        if !seen.contains(&index) {
+        if whole && !seen.contains(&index) {
             writeln!(
                 report,
                 "on the list, but no block shows it: {:?} at {:?}: cell {:?}, pixel {:?} \
@@ -270,9 +272,14 @@ fn judge_refs(found: &[Found], list: &[&Difference]) -> Option<String> {
 
 #[test]
 fn the_layouts_differ_only_where_the_list_says() {
-    let found = compare(&crate::testing::documents());
-    if let Some(report) = judge(&found, DIFFERENCES) {
+    let (documents, complete) = crate::testing::sampled_documents();
+    let found = compare(&documents);
+    if let Some(report) = judge(&found, DIFFERENCES, complete) {
         panic!("the layouts and the list of differences disagree:\n{report}");
+    }
+    // On a sample, an entry may be one that no sampled block shows.
+    if !complete {
+        return;
     }
     // Each entry is what keeps its difference from failing the test:
     // without it the message says what each layout decided.
@@ -281,7 +288,7 @@ fn the_layouts_differ_only_where_the_list_says() {
             .filter(|(other, _)| *other != index)
             .map(|(_, entry)| entry)
             .collect();
-        let report = judge_refs(&found, &rest).expect("a difference without its entry fails");
+        let report = judge_refs(&found, &rest, true).expect("a difference without its entry fails");
         let shown = format!(
             "not on the list: {:?} at {:?}: cell {:?}, pixel {:?}",
             entry.field, entry.at, entry.cell, entry.pixel
