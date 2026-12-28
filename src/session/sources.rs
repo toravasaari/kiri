@@ -156,18 +156,27 @@ pub struct Reread {
     pub document: usize,
 }
 
-/// What the file a source came from is, as `E` needs it: a regular file, a
-/// PDF, which is not text whatever its document holds, or a file that was
-/// not opened.
+/// What the file a source came from is, as `E` needs it. The frontend finds
+/// it as the file is opened, and it does not change when the file then fails
+/// to parse or to be shown.
+///
+/// The rule: `E` opens every text file kiri has a path to, also one that
+/// failed to parse or show; never a PDF, an image (also a corrupt one), a
+/// non-regular file (pipe, FIFO), standard input, or a file that could not
+/// be opened. Standard input has no kind of its own: it has no path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FileKind {
+    /// A regular file of text, or standard input.
     #[default]
     Regular,
     /// A PDF, whether it is still opening, shown, or failed.
     Pdf,
-    /// A file that could not be opened or shown, as the status line says.
+    /// An image file, whether it is shown or cannot be read.
+    Image,
+    /// A file that could not be opened, or holds nothing kiri knows.
     NotOpened,
-    /// A file that is not a regular file, such as a pipe given by its path.
+    /// Text from a file that is not a regular file, such as a pipe given by
+    /// its path.
     NotRegular,
 }
 
@@ -212,8 +221,8 @@ impl Source {
         (self.file.as_ref().map(|file| file.path.as_path())).or(self.origin.as_deref())
     }
 
-    /// What the file the source came from is, as [`Kind`] says. A lone file
-    /// read by path tells its own kind; standard input is a regular one.
+    /// What the file the source came from is, as [`FileKind`] says. A lone file
+    /// read by path tells its own kind.
     pub(crate) fn kind(&self) -> FileKind {
         match &self.file {
             Some(file) if file.input == Input::Pdf => FileKind::Pdf,

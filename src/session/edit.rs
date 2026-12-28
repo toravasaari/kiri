@@ -19,8 +19,9 @@ const NOT_OPENED: &str = "nothing to edit: the file was not opened";
 /// What `E` does at the view's top line `top`, in file `file` of `document`,
 /// laid out as `map`: the work that gives the terminal to `editor` on the file
 /// `path`, at the line of the top, or the message that the status line shows
-/// when nothing can be opened. Standard input has no path, a PDF and an image
-/// file are not text, and without an editor there is nothing to start.
+/// when nothing can be opened. What can be opened is as [`FileKind`] says,
+/// whatever `document` holds, and without an editor there is nothing to
+/// start.
 pub(crate) fn request(
     editor: Option<&OsStr>,
     path: Option<&Path>,
@@ -30,15 +31,12 @@ pub(crate) fn request(
 ) -> Result<Edit, &'static str> {
     match kind {
         FileKind::NotOpened => return Err(NOT_OPENED),
-        FileKind::Pdf | FileKind::NotRegular => return Err(NOT_TEXT),
+        FileKind::Pdf | FileKind::Image | FileKind::NotRegular => return Err(NOT_TEXT),
         FileKind::Regular => {}
     }
     let Some(path) = path else {
         return Err("nothing to edit: the document came from standard input");
     };
-    if document.is_pages() || document.is_image_file() {
-        return Err(NOT_TEXT);
-    }
     let Some(editor) = editor else {
         return Err("set EDITOR to open an editor");
     };
@@ -302,19 +300,6 @@ mod tests {
             stdin,
             Err("nothing to edit: the document came from standard input")
         );
-        let pdf = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
-        let image = Document::new(vec![Block::ImageFile("a.png".to_owned())]);
-        for document in [&pdf, &image] {
-            let (_, map) = laid(document, 40);
-            let got = request(
-                vi,
-                Some(Path::new("a.png")),
-                FileKind::Regular,
-                document,
-                (&map, 0, 0),
-            );
-            assert_eq!(got, Err("nothing to edit: not a text file"));
-        }
         let unset = request(
             None,
             Some(Path::new("notes.md")),
@@ -326,20 +311,26 @@ mod tests {
     }
 
     #[test]
-    fn a_pdf_is_not_text_by_its_source_whatever_its_document_holds() {
+    fn the_kind_of_the_source_decides_whatever_its_document_holds() {
         // The document of a PDF that is still opening, or that failed, holds
-        // a note or an error, and one that is shown holds its pages: the
-        // source decides.
-        let document = parse("a\n");
-        let (_, map) = laid(&document, 40);
-        let got = request(
-            Some(OsStr::new("vi")),
-            Some(Path::new("a.pdf")),
-            FileKind::Pdf,
-            &document,
-            (&map, 0, 0),
-        );
-        assert_eq!(got, Err("nothing to edit: not a text file"));
+        // a note or an error. A diagram file that was drawn is text, shown
+        // as a picture.
+        let text = parse("a\n");
+        let drawn = Document::new(vec![Block::ImageFile("flow.mmd".to_owned())]);
+        let pages = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+        let asked = |kind, document: &Document| {
+            let (_, map) = laid(document, 40);
+            let vi = Some(OsStr::new("vi"));
+            let path = Some(Path::new("a"));
+            request(vi, path, kind, document, (&map, 0, 0)).map(|edit| edit.line)
+        };
+        let not_text = Err("nothing to edit: not a text file");
+        for document in [&text, &drawn, &pages] {
+            for kind in [FileKind::Pdf, FileKind::Image, FileKind::NotRegular] {
+                assert_eq!(asked(kind, document), not_text, "{kind:?}");
+            }
+        }
+        assert_eq!(asked(FileKind::Regular, &drawn), Ok(1));
     }
 
     #[test]

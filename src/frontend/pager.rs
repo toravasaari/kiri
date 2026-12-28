@@ -30,7 +30,7 @@ use crate::present::scene::Scene;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
-use crate::session::sources::{FileKind, Session, SettingsFile, SourceFile};
+use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
@@ -163,16 +163,6 @@ pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
     editor::command(env.visual.as_deref(), env.editor.as_deref()).map(OsStr::to_os_string)
 }
 
-/// What the file of a given file is for `E`: a PDF stays one, however it
-/// was shown, and a file that could not be shown was not opened.
-pub(super) fn origin_kind(shown: &Shown, kind: FileKind) -> FileKind {
-    match (shown, kind) {
-        (Shown::Failed(_), FileKind::Pdf) => FileKind::Pdf,
-        (Shown::Failed(_), _) => FileKind::NotOpened,
-        (_, kind) => kind,
-    }
-}
-
 /// The warnings about `images` of `parts`, documents among `files`, under
 /// each file's name, by the file's number among `files`.
 fn told_files(
@@ -260,7 +250,7 @@ pub(super) fn page_files(
     for (number, given) in given.into_iter().enumerate() {
         drawn.push(given.drawn);
         origins.push(given.file.clone());
-        kinds.push(origin_kind(&given.shown, given.kind));
+        kinds.push(given.kind);
         if let Shown::Document { images: true, .. } | Shown::Pdf(_) = given.shown
             && later
             && settings.images.shown()

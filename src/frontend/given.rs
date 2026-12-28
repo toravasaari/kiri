@@ -103,18 +103,19 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What a file is for `E`: a PDF, or else a file that is not a regular file
-/// when it has a path, such as a pipe given by its path, or else a regular
-/// file. `is_file` tells whether the path is a regular file.
+/// What the file that holds `content` is for `E`, as [`FileKind`] says:
+/// `file` is its path, if it has one, and `is_file` tells whether that is a
+/// regular file.
 pub(super) fn edit_kind(
-    pdf: bool,
+    content: &Content,
     file: Option<&Path>,
     is_file: impl Fn(&Path) -> bool,
 ) -> FileKind {
-    match (pdf, file) {
-        (true, _) => FileKind::Pdf,
-        (false, Some(file)) if !is_file(file) => FileKind::NotRegular,
-        (false, _) => FileKind::Regular,
+    match content {
+        Content::Pdf(_) => FileKind::Pdf,
+        Content::Image { .. } => FileKind::Image,
+        Content::Text(_) if file.is_some_and(|file| !is_file(file)) => FileKind::NotRegular,
+        Content::Text(_) => FileKind::Regular,
     }
 }
 
@@ -131,8 +132,9 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
     let alone = opened.input.shown_alone();
     let platform = run.context.platform;
     let file = (opened.file).filter(|file| alone || !lone || platform.is_file(file));
-    let pdf = matches!(opened.content, Content::Pdf(_));
-    let kind = edit_kind(pdf, file.as_deref(), |path| platform.is_file(path));
+    let kind = edit_kind(&opened.content, file.as_deref(), |path| {
+        platform.is_file(path)
+    });
     let name = opened.path.display().to_string();
     let mut warnings = Vec::new();
     let warn = |warning: Diagnostic| {
@@ -340,9 +342,12 @@ impl Given {
         }
     }
 
-    /// The file at `path`, which cannot be shown for `error`.
+    /// The file at `path`, which could not be opened for `error`.
     pub(super) fn failed(path: PathBuf, error: String) -> Self {
-        Self::new(path.display().to_string(), path, Shown::Failed(error))
+        Given {
+            kind: FileKind::NotOpened,
+            ..Self::new(path.display().to_string(), path, Shown::Failed(error))
+        }
     }
 
     /// Whether the file cannot be shown.
