@@ -191,6 +191,12 @@ impl Pages {
         self.goes_on() && self.is_unread(|_| true)
     }
 
+    /// Whether a page of an open PDF is among those, one to ask for or on its
+    /// way.
+    fn wants_pages(&self) -> bool {
+        self.goes_on() && self.is_unread(|(_, page)| page.is_some())
+    }
+
     /// Whether a page that may still come, or a PDF that still opens, is among
     /// the places from `from` to `to`, with both.
     pub(super) fn unread_between(&self, from: Place, to: Place) -> bool {
@@ -506,6 +512,12 @@ impl Search {
     /// matches are kept as may be.
     pub(crate) fn is_reading(&self) -> bool {
         self.pages.is_reading()
+    }
+
+    /// Whether the texts of pages are to be read now, and not only once a PDF
+    /// has opened.
+    pub(crate) fn wants_pages(&self) -> bool {
+        self.pages.wants_pages()
     }
 
     /// Whether there may be more matches than are known: pages are unread, or

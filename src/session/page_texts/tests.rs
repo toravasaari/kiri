@@ -2,7 +2,7 @@ use super::*;
 use crate::session::step::harness::Harness;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::page_text::testing::page_of;
-use crate::typeset::model::{Block, PdfPage};
+use crate::typeset::model::{Block, File, PdfPage};
 
 fn read(line: &str) -> Arc<ReadText> {
     Arc::new(ReadText::new(page_of(&[(line, 30)])))
@@ -130,4 +130,35 @@ fn a_term_goes_over_the_kept_texts_a_slice_at_a_time_and_keys_come_between() {
     let long = format!("/{}\r", "x".repeat(640));
     harness.keys(long.as_bytes());
     assert_eq!(progress(&mut harness), 2);
+}
+
+#[test]
+fn a_pdf_that_still_opens_does_not_shorten_the_wait() {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 300.0));
+    let mut opening = Document::new(Vec::new());
+    opening.opening = true;
+    let file = |name: &str, document: Document| File {
+        name: name.to_owned(),
+        document: document.into(),
+    };
+    let files = vec![
+        file("a.pdf", Document::new(vec![page(1)])),
+        file("b.pdf", opening),
+    ];
+    let mut harness = Harness::new("", (80, 24))
+        .caps(Capabilities::kitty_with_cells(80))
+        .stream(files)
+        .texts(Box::new(|texts| {
+            Some(TextsCame {
+                from: texts.from,
+                read: Ok(vec![Some(read("a needle"))]),
+            })
+        }));
+    harness.keys(b"/absent\r");
+    // A page of the first file is on its way.
+    assert_eq!(harness.state().texts_wait(), Some(UNDER_WAY));
+    harness.idle();
+    let search = harness.state().base.search.as_ref().expect("a search");
+    assert!(search.is_reading(), "the second file is waited for");
+    assert_eq!(harness.state().texts_wait(), None);
 }

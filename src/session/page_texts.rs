@@ -427,9 +427,10 @@ impl State {
     }
 
     /// How long the pager waits for keys at most while texts are read; `None`
-    /// when none are.
+    /// when none are, as when the search only waits for a PDF to open.
     pub(super) fn texts_wait(&self) -> Option<Duration> {
-        let reads = self.reads_texts();
+        let wants = (self.base.search.as_ref()).is_some_and(Search::wants_pages);
+        let reads = wants && self.reads_texts();
         let wait = match self.base.texts.left {
             true => BETWEEN_SLICES,
             false => UNDER_WAY,
