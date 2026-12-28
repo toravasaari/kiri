@@ -7,7 +7,6 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::typeset::model::{Block, Document, Extent};
 use crate::typeset::position::Pos;
-#[cfg(test)]
 use crate::typeset::position::Within;
 
 /// Where a line of a file's source is in its document.
@@ -83,7 +82,6 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
 /// the line of its byte, a CSV cell on the first line of its row's text, and
 /// a Markdown block on the line the block starts, or the nearest block above
 /// it that has a place, as `SourceMap::byte_at` walks.
-#[cfg(test)]
 pub(crate) fn line_of(document: &Document, place: &Pos) -> usize {
     let whole = whole_file(document);
     let (number, offset) = match place.within {

@@ -1325,7 +1325,6 @@ impl Map {
     /// that does. A line's places are its smallest and the place after its
     /// last one, which is a place of the line too, as a line of a CSV that
     /// starts with a label of its header shows the value after it.
-    #[cfg(test)]
     pub(crate) fn text_near(&self, line: usize, keep: impl Fn(&Pos) -> bool) -> Option<&Pos> {
         let kept = |line: usize| self.kept_on(line, &keep);
         (line..self.rows)
@@ -1335,7 +1334,6 @@ impl Map {
 
     /// The first of the places of line `line` that `keep` takes, the smallest
     /// first and then the place after the last one.
-    #[cfg(test)]
     fn kept_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<&Pos> {
         if line >= self.rows {
             return None;

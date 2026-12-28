@@ -62,6 +62,11 @@ pub(crate) enum Action {
     PreviousFile,
     /// Reads the document again.
     Reload,
+    /// Opens the file the view is on in the reader's editor, at the line of
+    /// the top of the view, or says why it cannot.
+    Edit,
+    /// Stops kiri, as Ctrl+Z stops a program; the shell brings it back.
+    Suspend,
     /// Draws the screen again, with every image on it sent again.
     Redraw,
     /// Follows the document, from off to on to auto and back to off.
@@ -221,9 +226,10 @@ pub const WHEEL: usize = 3;
 /// Every command the pager knows, in the order the help lists them.
 pub const COMMANDS: &[Command] = {
     use Action::{
-        Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, GoTo,
-        Help, Move, Next, NextFile, Pause, PdfLinks, Previous, PreviousFile, Quit, Reading, Redraw,
-        Reload, Search, SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
+        Back, Background, Bar, Edit, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward,
+        GoTo, Help, Move, Next, NextFile, Pause, PdfLinks, Previous, PreviousFile, Quit, Reading,
+        Redraw, Reload, Search, SelectLink, Sideways, Snap, Suspend, ToggleContents, Wide, Widths,
+        Zoom,
     };
     use Key::{Char, Ctrl};
     use Motion::*;
@@ -376,7 +382,21 @@ pub const COMMANDS: &[Command] = {
         Command::new(View, &[Char('p')], "p", "start or stop an animation", Pause)
             .setting(&["animation_plays"]),
         Command::new(View, &[Char('r')], "r", "reload the file", Reload),
+        Command::new(
+            View,
+            &[Char('E')],
+            "E",
+            "open in editor, at this line",
+            Edit,
+        ),
         Command::new(View, &[Ctrl('l')], "Ctrl+L", "redraw the screen", Redraw),
+        Command::new(
+            View,
+            &[Ctrl('z')],
+            "Ctrl+Z",
+            "stop kiri: fg brings it back",
+            Suspend,
+        ),
         Command::new(View, &[Char('F')], "F", "follow: on, auto, off", Follow)
             .setting(&["follow", "follow_jump"]),
         Command::new(View, &[Char('M')], "M", "reading mode: on, off", Reading),
@@ -735,6 +755,7 @@ mod tests {
                     "Shift+PgDn" => Key::ShiftPageDown,
                     "Shift+PgUp" => Key::ShiftPageUp,
                     "Ctrl+L" => Key::Ctrl('l'),
+                    "Ctrl+Z" => Key::Ctrl('z'),
                     name if name.chars().count() == 1 => Key::Char(name.chars().next().unwrap()),
                     name => panic!("unknown key name {name}"),
                 };
@@ -825,9 +846,16 @@ mod tests {
 
     #[test]
     fn other_keys_do_nothing() {
-        for key in [Key::Char('x'), Key::Other, Key::Ctrl('z')] {
+        for key in [Key::Char('x'), Key::Other] {
             assert_eq!(action(key), None, "{key:?}");
         }
+    }
+
+    #[test]
+    fn capital_e_opens_the_editor_and_ctrl_z_stops_kiri() {
+        assert_eq!(action(Key::Char('E')), Some(Action::Edit));
+        assert_eq!(action(Key::Ctrl('z')), Some(Action::Suspend));
+        assert_eq!(action(Key::Char('e')), Some(Action::Move(Motion::Down(1))));
     }
 
     #[test]

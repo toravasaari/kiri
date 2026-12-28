@@ -344,7 +344,6 @@ pub(crate) enum Effect {
     Turn(Turn),
     /// Give the terminal away for this work, between layouts, and take it
     /// back; what came of it is [`Msg::Returned`].
-    #[cfg_attr(not(test), expect(dead_code, reason = "no key asks for a lend yet"))]
     Lend(Work),
 }
 
@@ -1097,11 +1096,6 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         pager.state.rest_from(pager.now);
     }
     match key {
-        // No command asks for these yet: tests of the loop do.
-        #[cfg(test)]
-        Key::Ctrl('z') => effects.push(Effect::Lend(Work::Stop)),
-        #[cfg(test)]
-        Key::Ctrl('x') => effects.push(Effect::Lend(Work::Edit(Edit::default()))),
         // xterm keeps only some of the sixels it drew when it redraws its
         // own window, as after it was minimised, and may report the focus
         // after that: the whole screen is drawn again. Behind tmux this

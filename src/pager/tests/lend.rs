@@ -1,12 +1,14 @@
 //! The terminal given away and taken back: what the pager does before and
 //! after, and what it says of the work.
 
+use super::files::two_files;
 use super::*;
+use crate::session::step::Edit;
 use crate::typeset::images::animation::Plays;
 
-/// Ctrl+Z, which asks for a stop, and Ctrl+X, which asks for the editor.
+/// Ctrl+Z, which asks for a stop, and `E`, which asks for the editor.
 const STOP: &[u8] = b"\x1a";
-const EDIT: &[u8] = b"\x18";
+const EDIT: &[u8] = b"E";
 
 /// A run of 30 lines in a window of 8 rows on a terminal that gives `keys`,
 /// and lends come to `done`.
@@ -14,6 +16,53 @@ fn lent(keys: &[&[u8]], done: Done) -> Fake {
     let mut terminal = Fake::new(60, 8, keys);
     terminal.done = Some(done);
     show(&numbers(30), &mut terminal);
+    terminal
+}
+
+/// The 30 lines of [`lent`], read again from `notes.md` with `editor` as the
+/// reader's editor, on a terminal that gives `keys`; the editor ends with
+/// `done`.
+fn edits(keys: &[&[u8]], editor: Option<&str>, done: Done) -> Fake {
+    let mut reload = Then::new([Reloaded::Document(numbers(30))]);
+    let mut terminal = Fake::new(60, 8, keys);
+    terminal.done = Some(done);
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        files: Some(&mut reload),
+        editor: editor.map(Into::into),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(30), &mut inputs, options, &mut terminal);
+    terminal
+}
+
+/// The files of [`two_files`] shown as several files, with their paths known
+/// but none read again, on a terminal that gives `keys`; the editor is `vi`
+/// and ends with `done`.
+fn several(keys: &[&[u8]], done: Done) -> Fake {
+    let files = two_files();
+    let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
+    let ids: Vec<_> = session.sources().iter().map(|source| source.id()).collect();
+    for (id, name) in ids.into_iter().zip(["a.md", "b.md"]) {
+        session.came_from(id, name.into());
+    }
+    let mut terminal = Fake::new(60, 8, keys);
+    terminal.done = Some(done);
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        editor: Some("vi".into()),
+        ..Options::new(SearchCase::Smart)
+    };
+    run(
+        Content::Files(&files),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut Loads::new(),
+        &mut terminal,
+    )
+    .unwrap();
     terminal
 }
 
@@ -100,6 +149,7 @@ fn edited(status: i32) -> Fake {
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let options = Options {
         files: Some(&mut reload),
+        editor: Some("vi".into()),
         ..Options::new(SearchCase::Smart)
     };
     run_document(&numbers(30), &mut inputs, options, &mut terminal);
@@ -129,12 +179,79 @@ fn an_error_of_the_editor_wins_over_reloaded() {
 
 #[test]
 fn a_document_that_cannot_be_read_again_says_so_after_the_editor() {
-    let terminal = lent(&[EDIT], Done::Edited(0));
+    let terminal = several(&[EDIT], Done::Edited(0));
+    assert_eq!(terminal.lent.len(), 1, "{:?}", status(&terminal));
     let status = status(&terminal);
     assert!(
         status.contains("restart kiri to see the changes"),
         "{status}"
     );
+}
+
+#[test]
+fn e_gives_the_editor_the_file_and_the_line_of_the_top_line() {
+    let keys: [&[u8]; 5] = [b"j", b"j", b"j", b"j", EDIT];
+    let terminal = edits(&keys, Some("vi"), Done::Edited(0));
+    let want = Work::Edit(Edit {
+        editor: "vi".into(),
+        file: "notes.md".into(),
+        line: 5,
+    });
+    assert_eq!(terminal.lent, [want]);
+}
+
+#[test]
+fn e_in_several_files_gives_the_file_under_the_top_and_its_line() {
+    // `:n` goes to the start of b.md, and seven rows down its top is the
+    // blank line before `Line 3`, which is on line 5 of b.md.
+    let mut keys: Vec<&[u8]> = vec![b":n"];
+    keys.extend(std::iter::repeat_n(b"j".as_slice(), 7));
+    keys.push(EDIT);
+    let terminal = several(&keys, Done::Edited(0));
+    let want = Work::Edit(Edit {
+        editor: "vi".into(),
+        file: "b.md".into(),
+        line: 5,
+    });
+    assert_eq!(terminal.lent, [want]);
+}
+
+#[test]
+fn e_without_an_editor_says_so_and_gives_no_work() {
+    let terminal = edits(&[EDIT], None, Done::Edited(0));
+    assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);
+    assert!(status(&terminal).contains("set EDITOR to open an editor"));
+}
+
+#[test]
+fn e_on_standard_input_says_so_and_gives_no_work() {
+    // The document has no path: it came from standard input. The window is
+    // wide enough for the whole message on the status line.
+    let mut terminal = Fake::new(100, 8, &[EDIT]);
+    terminal.done = Some(Done::Edited(0));
+    show(&numbers(30), &mut terminal);
+    assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);
+    let status = status(&terminal);
+    assert!(
+        status.contains("nothing to edit: the document came from standard input"),
+        "{status}"
+    );
+}
+
+#[test]
+fn e_over_the_help_or_the_prompt_is_taken_by_them() {
+    for keys in [[b"?".as_slice(), EDIT], [b"/".as_slice(), EDIT]] {
+        let terminal = edits(&keys, Some("vi"), Done::Edited(0));
+        assert!(terminal.lent.is_empty(), "{keys:?}: {:?}", terminal.lent);
+    }
+}
+
+#[test]
+fn ctrl_z_stops_kiri_over_the_help_and_over_the_prompt() {
+    for keys in [[b"?".as_slice(), STOP], [b"/".as_slice(), STOP]] {
+        let terminal = lent(&keys, Done::Stopped(true));
+        assert_eq!(terminal.lent, [Work::Stop], "{keys:?}");
+    }
 }
 
 #[test]

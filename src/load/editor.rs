@@ -112,9 +112,7 @@ fn assignment(word: &str) -> bool {
 }
 
 /// The command to start: `visual` when it is not blank, else `editor` when that
-/// is not blank, else `None`. A blank value is as if it were not set. Only
-/// tests call it until `E` does.
-#[cfg(test)]
+/// is not blank, else `None`. A blank value is as if it were not set.
 pub fn command<'a>(visual: Option<&'a OsStr>, editor: Option<&'a OsStr>) -> Option<&'a OsStr> {
     [visual, editor]
         .into_iter()

@@ -1,22 +1,48 @@
 //! What `E` opens: the line of the place at the top of the view, in the file
 //! that the status line names, as `:12` takes a line.
 
-#[cfg(test)]
+use std::ffi::OsStr;
+use std::path::Path;
+
+use crate::session::step::Edit;
 use crate::typeset::locate::Map;
-#[cfg(test)]
 use crate::typeset::model::{Block, Document};
-#[cfg(test)]
 use crate::typeset::position::{Pos, Within};
-#[cfg(test)]
 use crate::typeset::source_lines::line_of;
+
+/// What `E` does at the view's top line `top`, in file `file` of `document`,
+/// laid out as `map`: the work that gives the terminal to `editor` on the file
+/// `path`, at the line of the top, or the message that the status line shows
+/// when nothing can be opened. Standard input has no path, a PDF and an image
+/// file are not text, and without an editor there is nothing to start.
+pub(crate) fn request(
+    editor: Option<&OsStr>,
+    path: Option<&Path>,
+    document: &Document,
+    (map, top, file): (&Map, usize, usize),
+) -> Result<Edit, &'static str> {
+    let Some(path) = path else {
+        return Err("nothing to edit: the document came from standard input");
+    };
+    if document.is_pages() || document.is_image_file() {
+        return Err("nothing to edit: not a text file");
+    }
+    let Some(editor) = editor else {
+        return Err("set EDITOR to open an editor");
+    };
+    Ok(Edit {
+        editor: editor.to_os_string(),
+        file: path.to_path_buf(),
+        line: line_for(map, top, file, document),
+    })
+}
 
 /// The line to open file `file` at, counted from 1, when the view's top line
 /// is `top`: the line of the first text that the layout shows at or below it,
 /// or of the nearest above when none is below, and line 1 at the start of the
 /// document. A block with no text of its own is not text of the document's
 /// lines, and nor is a label that a stacked CSV row repeats from its header,
-/// below the first row. Only tests call it until `E` does.
-#[cfg(test)]
+/// below the first row.
 pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) -> usize {
     if top == 0 {
         return 1;
@@ -36,7 +62,6 @@ pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) 
 }
 
 /// Whether `pos` is a cell of the header of a CSV.
-#[cfg(test)]
 fn is_header(document: &Document, pos: &Pos) -> bool {
     match (document.blocks.first(), &pos.within) {
         (Some(Block::Table(table)), Within::Text { text, .. }) => table
@@ -48,15 +73,19 @@ fn is_header(document: &Document, pos: &Pos) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_header, line_for};
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    use super::{is_header, line_for, request};
+    use crate::session::step::Edit;
     use crate::session::view::{Anchor, View};
     use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
     use crate::typeset::driver::{Content, Stream, content};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
-    use crate::typeset::model::Document;
-    use crate::typeset::parse::{csv, file};
+    use crate::typeset::model::{Block, Document, File, PdfPage};
+    use crate::typeset::parse::{csv, file, parse};
     use crate::typeset::position::{Pos, Within};
     use crate::typeset::source_lines::line_of;
     use crate::typeset::source_rows::Separator;
@@ -157,6 +186,99 @@ mod tests {
         assert_eq!(line_for(&map, 1, 0, &document), 4);
         assert_eq!(line_for(&map, 2, 0, &document), 4);
         assert_eq!(line_for(&map, 0, 0, &document), 1, "the start");
+    }
+
+    /// The layout of several `files` in `width` columns, with its map.
+    fn laid_files(files: &[File], width: u16) -> (Stream, Map) {
+        let inputs = Inputs::new(Capabilities::kitty(width));
+        let stream = content(Content::Files(files), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        (stream, map)
+    }
+
+    /// The index of the first laid line of `stream` with `word` in it.
+    fn at(stream: &Stream, word: &str) -> usize {
+        texts(stream)
+            .iter()
+            .position(|line| line.contains(word))
+            .expect("the word is laid")
+    }
+
+    #[test]
+    fn e_gives_the_editor_the_file_and_the_line_of_the_top() {
+        let source = "w1 one\n\nw2 two\n\nw3 three\n";
+        let document = parse(source);
+        let (stream, map) = laid(&document, 40);
+        let top = at(&stream, "w3");
+        let want = Edit {
+            editor: "vi".into(),
+            file: "notes.md".into(),
+            line: 5,
+        };
+        let got = request(
+            Some(OsStr::new("vi")),
+            Some(Path::new("notes.md")),
+            &document,
+            (&map, top, 0),
+        );
+        assert_eq!(got, Ok(want));
+    }
+
+    #[test]
+    fn e_gives_the_line_of_the_file_whose_top_is_shown_when_several_are() {
+        let files = [
+            File::new("a.md".to_owned(), parse("a1\n\na2\n")),
+            File::new("b.md".to_owned(), parse("b1\n\nb2\n\nb3\n")),
+        ];
+        let (stream, map) = laid_files(&files, 40);
+        let top = at(&stream, "b3");
+        let got = request(
+            Some(OsStr::new("code --wait")),
+            Some(Path::new("b.md")),
+            &files[1].document,
+            (&map, top, 1),
+        );
+        let want = Edit {
+            editor: "code --wait".into(),
+            file: "b.md".into(),
+            line: 5,
+        };
+        assert_eq!(got, Ok(want));
+    }
+
+    #[test]
+    fn e_gives_the_first_line_at_the_start_of_the_document() {
+        let document = parse("a\n\nb\n");
+        let (_, map) = laid(&document, 40);
+        let got = request(
+            Some(OsStr::new("vi")),
+            Some(Path::new("notes.md")),
+            &document,
+            (&map, 0, 0),
+        );
+        assert_eq!(got.map(|edit| edit.line), Ok(1));
+    }
+
+    #[test]
+    fn e_says_what_cannot_be_opened_and_gives_no_work_for_it() {
+        let document = parse("a\n");
+        let (_, map) = laid(&document, 40);
+        let at_top = (&map, 0, 0);
+        let vi = Some(OsStr::new("vi"));
+        let stdin = request(vi, None, &document, at_top);
+        assert_eq!(
+            stdin,
+            Err("nothing to edit: the document came from standard input")
+        );
+        let pdf = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+        let image = Document::new(vec![Block::ImageFile("a.png".to_owned())]);
+        for document in [&pdf, &image] {
+            let (_, map) = laid(document, 40);
+            let got = request(vi, Some(Path::new("a.png")), document, (&map, 0, 0));
+            assert_eq!(got, Err("nothing to edit: not a text file"));
+        }
+        let unset = request(None, Some(Path::new("notes.md")), &document, at_top);
+        assert_eq!(unset, Err("set EDITOR to open an editor"));
     }
 
     #[test]

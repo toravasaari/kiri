@@ -64,6 +64,11 @@ impl Document {
         matches!(self.blocks.first(), Some(Block::PdfPage(_)))
     }
 
+    /// Whether it is that of an image file, shown on its own.
+    pub fn is_image_file(&self) -> bool {
+        matches!(self.blocks.as_slice(), [Block::ImageFile(_)])
+    }
+
     /// Every block with its path, each before the blocks inside it.
     pub fn blocks(&self) -> Vec<(Vec<usize>, &Block)> {
         fn walk<'a>(block: &'a Block, path: Vec<usize>, out: &mut Vec<(Vec<usize>, &'a Block)>) {

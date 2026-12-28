@@ -14,12 +14,14 @@
 //! key does (`src/session/`).
 
 use std::cell::Cell;
+use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
+use crate::load::editor;
 use crate::load::watch::SourceFiles;
 use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
@@ -152,12 +154,6 @@ fn image_part<'a>(
         by_line: false,
         inline_images: false,
     }
-}
-
-/// Whether `document` is an image file named on the command line. A PDF is
-/// not: it is a document of one block a page, which its worker draws.
-fn is_image_file(document: &Document) -> bool {
-    matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
 }
 
 /// The warnings about `images` of `parts`, documents among `files`, under
@@ -444,6 +440,12 @@ pub(super) fn page_files(
         image_budget: settings.image_budget.bytes(),
         sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
+        // `E` starts the editor that the variables name, as `VISUAL` first.
+        editor: (editor::command(
+            platform.environment().visual.as_deref(),
+            platform.environment().editor.as_deref(),
+        ))
+        .map(OsStr::to_os_string),
         files: source_files
             .as_mut()
             .map(|files| files as &mut dyn SourceFiles),
@@ -472,7 +474,7 @@ pub(super) fn page_files(
             // line is still read, as it is when it is printed. A PDF is not
             // shown then, so it has no pages.
             if !images_wanted(settings.images, caps) {
-                parts.retain(|part| is_image_file(part.document));
+                parts.retain(|part| part.document.is_image_file());
             }
             let loading = loading(context, settings, adjusted, caps);
             let workers = pdfs.workers().among_files(!one);
@@ -769,12 +771,12 @@ fn page(
         // Its failure is told here, not as a warning of the images. A page of
         // a PDF that failed is a warning of the document's images.
         let named = |key: &ImageKey| {
-            (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
+            (files.get(key.document())).is_some_and(|file| file.document.is_image_file())
         };
         inputs.images.shown.retain(|key| !named(key));
         for (number, file) in files.iter().enumerate() {
             let key = ImageKey::from(file.name.as_str()).in_document(number);
-            if is_image_file(&file.document)
+            if file.document.is_image_file()
                 && let Some(Err(error)) = inputs.images.get(&key)
             {
                 let path = std::path::Path::new(&file.name);
