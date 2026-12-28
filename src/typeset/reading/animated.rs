@@ -217,7 +217,7 @@ impl Parts {
     pub fn in_part(&self, part: u32, pictures: &[Pic]) -> Vec<(Pic, f32)> {
         let cell = f32::from(self.cell.1);
         let top = (part * u32::from(PART_ROWS)) as f32 * cell;
-        let rows = (u32::from(self.rows) - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
+        let rows = (self.rows - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
         let bottom = top + rows as f32 * cell;
         (pictures.iter())
             .filter(|pic| pic.y < bottom && pic.y + pic.height as f32 > top)
@@ -227,7 +227,7 @@ impl Parts {
 
     /// How many parts of the page there are.
     fn part_count(&self) -> u32 {
-        u32::from(self.rows).div_ceil(u32::from(PART_ROWS))
+        self.rows.div_ceil(u32::from(PART_ROWS))
     }
 
     /// The rectangle of picture `pic`, whose top is `top` pixels below the
@@ -237,7 +237,7 @@ impl Parts {
     /// part, as for one whose bottom reaches less than half a pixel into it.
     pub fn rect(&self, part: u32, pic: &Pic, top: f32) -> Option<Rect> {
         let (cell_width, cell_height) = (i64::from(self.cell.0), i64::from(self.cell.1));
-        let rows = (u32::from(self.rows) - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
+        let rows = (self.rows - part * u32::from(PART_ROWS)).min(u32::from(PART_ROWS));
         let (width, height) = (
             i64::from(self.columns_of(part)) * cell_width,
             i64::from(rows) * cell_height,

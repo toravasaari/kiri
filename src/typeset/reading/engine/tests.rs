@@ -996,7 +996,7 @@ fn a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty() {
                 ((columns, rows), (u32::from(cell.0), u32::from(cell.1)))
             };
             let full = u32::from(parts.cells().0.0) * cell_width;
-            for part in 0..u32::from(rows).div_ceil(u32::from(PART_ROWS)) {
+            for part in 0..rows.div_ceil(u32::from(PART_ROWS)) {
                 let narrow = parts.draw(part, None);
                 let (width, height) = narrow.dimensions();
                 let top = part * u32::from(PART_ROWS) * cell_height;
