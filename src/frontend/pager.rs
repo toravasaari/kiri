@@ -28,6 +28,7 @@ use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
 use crate::session::sources::{Session, SettingsFile, SourceFile};
+use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
@@ -85,6 +86,10 @@ impl Terminal for Box<dyn Screen + '_> {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         (**self).drew(scene, rows);
+    }
+
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        (**self).lend(work)
     }
 }
 

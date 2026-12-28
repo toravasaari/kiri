@@ -34,6 +34,9 @@
 //! and the `Watcher` in `Origin` for the looks due, and `Effect::CheckSettings`
 //! with `watching::check_settings`, which resolves the settings again.
 //!
+//! `Effect::Lend` ends one too: the terminal is given away for an editor or
+//! a stop and taken back (`lend.rs`).
+//!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
 //! from the session and `Tools::reread` (`reread.rs`, which also waits for a
 //! reread that answers later) runs it through `SourceFiles`, in the loop and
@@ -346,6 +349,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                             return Ok(closed.waits());
                         };
                         onward = Some(step(pager, Msg::Reloaded(reply, now)));
+                        break;
+                    }
+                    Effect::Lend(work) => {
+                        onward = Some(self.lend(pager, &work)?);
                         break;
                     }
                     effect => {
@@ -788,6 +795,7 @@ mod copies;
 pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
+mod lend;
 mod options;
 pub(crate) mod ready;
 mod reread;

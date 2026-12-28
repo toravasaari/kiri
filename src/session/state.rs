@@ -128,6 +128,9 @@ pub(crate) struct State {
     /// What the status line tells about the last key until the next one,
     /// such as that there is no next file, or until it has faded out.
     pub(crate) told: Option<Told>,
+    /// What the status line tells once the document has been read again, in
+    /// place of `reloaded`: how the editor failed.
+    pub(crate) after_reload: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
     /// The files of the stream that came late and are not taken in yet.
@@ -277,7 +280,7 @@ pub(super) fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mu
 }
 
 /// A message on the status line.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Told {
     pub(crate) message: String,
     /// When it was told, for a message that fades out.
@@ -366,6 +369,7 @@ impl State {
             history: History::default(),
             ahead: Vec::new(),
             told: None,
+            after_reload: None,
             rereading: Waiting::No,
             arrivals: Arrivals::default(),
             outline_grew: false,

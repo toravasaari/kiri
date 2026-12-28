@@ -18,6 +18,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::kitty::query::CELL_SIZE;
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
+use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::style::Line;
@@ -269,6 +270,14 @@ impl Terminal for SimTerminal {
 
     fn now(&self) -> Instant {
         self.world.start + self.world.elapsed.get()
+    }
+
+    /// Starts no editor and stops nothing: the work comes back done at once.
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        Ok(match work {
+            Work::Stop => Done::Stopped(true),
+            Work::Edit(_) => Done::Edited(0),
+        })
     }
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {

@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use crate::session::eviction::Copies;
+use crate::session::step::{Done, Work};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::style::Line;
 
@@ -31,6 +32,10 @@ pub trait Terminal: Write {
     /// what reading mode's copies are, called only when it is wanted; only
     /// tests use it.
     fn holds(&mut self, _: &crate::images::Images, _: &dyn Fn() -> Copies) {}
+    /// Gives the terminal away for `work` and takes it back: what came of
+    /// it. The terminal is to hold nothing of the pager's then. After an
+    /// error it is not the pager's again, which ends without drawing on it.
+    fn lend(&mut self, work: &Work) -> io::Result<Done>;
 }
 
 impl<W: Write> Terminal for Screen<W> {
@@ -44,5 +49,13 @@ impl<W: Write> Terminal for Screen<W> {
 
     fn moved(&mut self) -> bool {
         Screen::moved(self)
+    }
+
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        match work {
+            Work::Stop => Screen::lend(self, crate::term::stop).map(Done::Stopped),
+            // No editor is started yet: as one that did not start.
+            Work::Edit(_) => Screen::lend(self, || Done::Edited(127)),
+        }
     }
 }

@@ -848,10 +848,22 @@ fn the_focus_going_and_coming_back_leaves_the_help_open() {
 }
 
 #[test]
-fn ctrl_l_draws_the_screen_and_sends_its_images_again() {
-    for tmux in [false, true] {
-        let (out, frames) = pictured_with(tmux, &[b"\x0c"]);
-        assert_eq!(frames.len(), 2, "{out:?}");
+fn ctrl_l_and_a_lend_draw_the_screen_and_send_its_images_again() {
+    // Ctrl+L, and Ctrl+Z, which lends the terminal for a stop.
+    for (tmux, key) in [
+        (false, b"\x0c"),
+        (true, b"\x0c"),
+        (false, b"\x1a"),
+        (true, b"\x1a"),
+    ] {
+        let (out, frames) = pictured_with(tmux, &[key]);
+        assert_eq!(frames.len(), 2, "{key:?} {out:?}");
+        assert!(frames[1].contains("\x1b[2J"), "{key:?} {out:?}");
+        // Before a lend the picture is deleted, and after it sent again.
+        if let Some((before, after)) = out.split_once(LENT) {
+            assert_eq!(deleted_ids(before), sent_ids(before), "{out:?}");
+            assert_eq!(sent_ids(after), sent_ids(before), "{out:?}");
+        }
         let sent = sent_ids(&out);
         assert_eq!(sent.len(), 2, "{out:?}");
         assert_eq!(sent[0], sent[1]);

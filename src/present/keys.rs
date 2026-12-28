@@ -217,6 +217,12 @@ impl Decoder {
         keys
     }
 
+    /// Forgets what the last read left cut off, as when the terminal is given
+    /// away: what comes after it is not the rest of it.
+    pub fn discard_cut(&mut self) {
+        self.pending.clear();
+    }
+
     /// What the last read left cut off, taken as it is, when no more came.
     pub fn flush(&mut self) -> Vec<Key> {
         let pending = std::mem::take(&mut self.pending);
