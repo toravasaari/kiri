@@ -110,15 +110,23 @@ pub(crate) struct RawMode {
 
 impl RawMode {
     pub(crate) fn enter(tty: &File) -> Option<Self> {
-        let original = tcgetattr(tty).ok()?;
-        let mut raw = original.clone();
-        raw.make_raw();
-        tcsetattr(tty, OptionalActions::Now, &raw).ok()?;
-        let tty = tty.try_clone().ok()?;
-        Some(Self { tty, original })
+        let mode = Self {
+            original: tcgetattr(tty).ok()?,
+            tty: tty.try_clone().ok()?,
+        };
+        mode.set().ok()?;
+        Some(mode)
     }
 
-    /// Ends raw mode.
+    /// Makes the terminal raw, also again after [`restore`](Self::restore):
+    /// from the modes it had at first, whatever a program has set since.
+    fn set(&self) -> io::Result<()> {
+        let mut raw = self.original.clone();
+        raw.make_raw();
+        Ok(tcsetattr(&self.tty, OptionalActions::Now, &raw)?)
+    }
+
+    /// Ends raw mode, until [`set`](Self::set) again.
     fn restore(&self) {
         // Input that arrived but was not read goes too, such as probe
         // answers after the timeout, so they do not show up at the shell
@@ -135,20 +143,44 @@ impl Drop for RawMode {
     }
 }
 
-/// Leaving the pager's screen: the alternate screen and raw mode end once,
-/// when the screen is dropped or, before that, when a panic hook runs.
+/// Entering and leaving the pager's screen, as many times as needed: the
+/// alternate screen and raw mode end once for each time they began, when the
+/// screen is dropped or, before that, when a panic hook runs.
 struct Leave {
     raw: RawMode,
-    /// Whether the screen turned mouse reporting on.
+    /// Whether the screen turns mouse reporting on.
     mouse: bool,
-    done: AtomicBool,
+    /// Whether the screen is away: not entered yet, or left.
+    away: AtomicBool,
 }
 
 impl Leave {
-    /// Leaves the alternate screen on `out` and ends raw mode, unless that
-    /// has been done.
+    /// Makes the terminal raw and enters the alternate screen on `out`, at
+    /// first and again after [`run`](Self::run). After an error the terminal
+    /// is as `run` leaves it.
+    fn enter(&self, out: &mut impl Write) -> io::Result<()> {
+        // Before the terminal changes, so that a panic on the way restores
+        // it.
+        self.away.store(false, Ordering::SeqCst);
+        let mouse_on: &[u8] = if self.mouse { MOUSE_ON } else { b"" };
+        let entered = self
+            .raw
+            .set()
+            .and_then(|()| out.write_all(&[ENTER_SCREEN, mouse_on].concat()))
+            .and_then(|()| out.flush());
+        // And after, as a panic on another thread may have left the screen
+        // in between, while it was being entered.
+        self.away.store(false, Ordering::SeqCst);
+        if entered.is_err() {
+            self.run(out);
+        }
+        entered
+    }
+
+    /// Leaves the alternate screen on `out` and ends raw mode, unless the
+    /// screen is away.
     fn run(&self, out: &mut impl Write) {
-        if self.done.swap(true, Ordering::SeqCst) {
+        if self.away.swap(true, Ordering::SeqCst) {
             return;
         }
         if self.mouse {
@@ -159,8 +191,8 @@ impl Leave {
         self.raw.restore();
     }
 
-    fn is_done(&self) -> bool {
-        self.done.load(Ordering::SeqCst)
+    fn is_away(&self) -> bool {
+        self.away.load(Ordering::SeqCst)
     }
 }
 
@@ -239,14 +271,14 @@ impl<W: Write> Screen<W> {
             signals.give_back();
             return None;
         };
-        let mouse_on: &[u8] = if mouse { MOUSE_ON } else { b"" };
-        if out
-            .write_all(&[ENTER_SCREEN, mouse_on].concat())
-            .and_then(|()| out.flush())
-            .is_err()
-        {
-            // The terminal restored before a signal that came ends kiri.
-            drop(raw);
+        let leave = Leave {
+            raw,
+            mouse,
+            away: AtomicBool::new(true),
+        };
+        if leave.enter(&mut out).is_err() {
+            // `enter` restored the terminal, before a signal that came ends
+            // kiri.
             signals.give_back();
             return None;
         }
@@ -254,11 +286,7 @@ impl<W: Write> Screen<W> {
             tty,
             out,
             buffer: Vec::new(),
-            leave: Arc::new(Leave {
-                raw,
-                mouse,
-                done: AtomicBool::new(false),
-            }),
+            leave: Arc::new(leave),
             hooked: false,
             hooks: None,
             signals,
@@ -374,7 +402,7 @@ impl<W: Write> Write for Screen<W> {
 
 impl<W: Write> Drop for Screen<W> {
     fn drop(&mut self) {
-        if !self.leave.is_done() {
+        if !self.leave.is_away() {
             let _ = self.flush();
         }
         self.leave.run(&mut self.out);

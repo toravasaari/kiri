@@ -1,12 +1,13 @@
 use std::path::Path;
+use std::sync::Mutex;
+
+use rustix::termios::{LocalModes, OutputModes};
 
 use super::*;
 use crate::term::testing::{local_settings, pty, size};
 
 #[test]
 fn raw_mode_ends_when_a_panic_unwinds() {
-    use rustix::termios::LocalModes;
-
     let (_terminal, tty) = pty();
     let original = tcgetattr(&tty).unwrap();
     let result = std::panic::catch_unwind(|| {
@@ -53,8 +54,6 @@ fn screen() -> (Screen<Vec<u8>>, File, File) {
 
 #[test]
 fn the_screen_is_the_alternate_screen_in_raw_mode() {
-    use rustix::termios::LocalModes;
-
     let (screen, _terminal, tty) = screen();
     // With focus reporting, which tells when a tmux pane comes back.
     assert_eq!(screen.out, b"\x1b[?1049h\x1b[?25l\x1b[?1004h");
@@ -88,8 +87,58 @@ fn the_screen_captures_the_mouse_only_when_asked() {
 }
 
 #[test]
+fn the_screen_is_entered_again_with_the_modes_of_the_start() {
+    let (mut screen, _terminal, tty) = screen();
+    let raw = tcgetattr(&tty).unwrap();
+    screen.leave.run(&mut screen.out);
+    let original = tcgetattr(&tty).unwrap();
+    assert_ne!(local_settings(&original), local_settings(&raw));
+    for _ in 0..2 {
+        // A program that had the terminal leaves it in modes of its own.
+        let mut changed = original.clone();
+        changed.local_modes.toggle(LocalModes::ECHO);
+        changed.output_modes.toggle(OutputModes::OPOST);
+        tcsetattr(&tty, OptionalActions::Now, &changed).unwrap();
+
+        screen.out.clear();
+        screen.leave.enter(&mut screen.out).unwrap();
+        assert_eq!(screen.out, ENTER_SCREEN);
+        let again = tcgetattr(&tty).unwrap();
+        assert_eq!(local_settings(&again), local_settings(&raw));
+        assert_eq!(again.output_modes, raw.output_modes);
+
+        screen.out.clear();
+        screen.leave.run(&mut screen.out);
+        // Left already.
+        screen.leave.run(&mut screen.out);
+        assert_eq!(screen.out, LEAVE_SCREEN);
+        let left = tcgetattr(&tty).unwrap();
+        assert_eq!(local_settings(&left), local_settings(&original));
+        assert_eq!(left.output_modes, original.output_modes);
+    }
+}
+
+#[test]
+fn a_panic_leaves_the_screen_once_for_each_time_it_was_entered() {
+    let once = [ENTER_SCREEN, LEAVE_SCREEN].concat();
+    // While the screen is away.
+    let (written, restored, original) = panic_on_the_screen(false, |screen| {
+        screen.leave.run(&mut screen.out);
+    });
+    assert_eq!(written, once);
+    assert_eq!(local_settings(&restored), local_settings(&original));
+    // After it came back.
+    let (written, restored, original) = panic_on_the_screen(false, |screen| {
+        screen.leave.run(&mut screen.out);
+        screen.leave.enter(&mut screen.out).unwrap();
+    });
+    assert_eq!(written, once.repeat(2));
+    assert_eq!(local_settings(&restored), local_settings(&original));
+}
+
+#[test]
 fn the_screen_ends_when_a_panic_unwinds() {
-    let (written, restored, original) = panic_on_the_screen(false);
+    let (written, restored, original) = panic_on_the_screen(false, |_| {});
     let leave = b"\x1b[?1004l\x1b[?25h\x1b[?1049l";
     assert!(written.ends_with(leave), "{written:?}");
     assert_eq!(local_settings(&restored), local_settings(&original));
@@ -97,7 +146,7 @@ fn the_screen_ends_when_a_panic_unwinds() {
 
 #[test]
 fn a_panic_turns_the_mouse_off_before_leaving_the_screen() {
-    let (written, restored, original) = panic_on_the_screen(true);
+    let (written, restored, original) = panic_on_the_screen(true, |_| {});
     assert!(
         written.ends_with(&[MOUSE_OFF, LEAVE_SCREEN].concat()),
         "{written:?}"
@@ -105,25 +154,28 @@ fn a_panic_turns_the_mouse_off_before_leaving_the_screen() {
     assert_eq!(local_settings(&restored), local_settings(&original));
 }
 
-/// What a screen on a pseudo-terminal, with the mouse on if `mouse`,
-/// writes when a panic unwinds through it, and the terminal's modes after
-/// and before.
-fn panic_on_the_screen(mouse: bool) -> (Vec<u8>, Termios, Termios) {
-    use std::sync::{Arc, Mutex};
+/// Output that outlives the screen.
+#[derive(Clone)]
+struct Shared(Arc<Mutex<Vec<u8>>>);
 
-    /// Output that outlives the screen.
-    #[derive(Clone)]
-    struct Shared(Arc<Mutex<Vec<u8>>>);
-    impl Write for Shared {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+impl Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
     }
 
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a screen on a pseudo-terminal, with the mouse on if `mouse`,
+/// writes when a panic unwinds through it after `before`, and the
+/// terminal's modes after and before.
+fn panic_on_the_screen(
+    mouse: bool,
+    before: impl FnOnce(&mut Screen<Shared>) + std::panic::UnwindSafe,
+) -> (Vec<u8>, Termios, Termios) {
     let (_terminal, tty) = pty();
     let original = tcgetattr(&tty).unwrap();
     let out = Shared(Arc::new(Mutex::new(Vec::new())));
@@ -131,7 +183,9 @@ fn panic_on_the_screen(mouse: bool) -> (Vec<u8>, Termios, Termios) {
         let tty = tty.try_clone().unwrap();
         let out = out.clone();
         move || {
-            let _screen = Screen::on(tty, out, Signals::none(), mouse).expect("the screen opens");
+            let mut screen =
+                Screen::on(tty, out, Signals::none(), mouse).expect("the screen opens");
+            before(&mut screen);
             panic!("the pager fails");
         }
     });
@@ -454,8 +508,6 @@ fn a_signal_during_the_work_after_closing_ends_kiri() {
 fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
     use std::os::unix::process::ExitStatusExt;
 
-    use rustix::termios::LocalModes;
-
     let (status, terminal) = in_child("sigterm_while_the_screen_opens");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
@@ -468,8 +520,6 @@ fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
 fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
     use std::os::unix::process::ExitStatusExt;
 
-    use rustix::termios::LocalModes;
-
     let (status, terminal) = in_child("sigterm_after_drawing_while_the_screen_opens");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
@@ -481,8 +531,6 @@ fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is
 #[test]
 fn ctrl_c_ends_kiri_when_the_screen_fails_to_open() {
     use std::os::unix::process::ExitStatusExt;
-
-    use rustix::termios::LocalModes;
 
     for name in [
         "sigint_after_the_screen_fails_to_open",
@@ -499,8 +547,6 @@ fn ctrl_c_ends_kiri_when_the_screen_fails_to_open() {
 
 #[test]
 fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
-    use rustix::termios::LocalModes;
-
     let (status, terminal) = in_child("ignored_sigterm_on_the_screen");
     assert!(status.success(), "{status}");
     assert!(terminal.local_modes.contains(LocalModes::ICANON));
@@ -621,8 +667,6 @@ fn child_output(test: &str) -> String {
 /// frame are consecutive and the screen writes the frame at once.
 #[test]
 fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
-    use std::sync::{Arc, Mutex};
-
     use crate::present::encoder::Encoder;
     use crate::present::output::{Page, Writer};
     use crate::present::presenter::Presenter;
@@ -632,18 +676,6 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     use crate::typeset::images::size::{Placement, Shows, Size};
     use crate::typeset::images::{ImageKey, Images, Source};
     use crate::typeset::style::{Line, Span, Style};
-
-    #[derive(Clone)]
-    struct Shared(Arc<Mutex<Vec<u8>>>);
-    impl Write for Shared {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
 
     let mut images = Images::new();
     let mut lines = Vec::new();
