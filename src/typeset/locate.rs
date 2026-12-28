@@ -1592,6 +1592,29 @@ impl Map {
         range.end > shown.start && range.start <= shown.end
     }
 
+    /// The line where the letters of `range` start, when that is above
+    /// `first`, the first line that [`Self::drawn_rows`] has for it, and
+    /// otherwise `first`. On a page of reading mode a row is of the block that
+    /// covers half of it, and letters may start on a row of which their block
+    /// covers less.
+    pub fn letters_from(&self, range: &Range<Pos>, first: usize) -> usize {
+        let from = self.texts.partition_point(|shown| shown.hi <= range.start);
+        (self.texts[from..].iter())
+            .take_while(|shown| shown.lo < range.end)
+            .filter(|shown| shown.hi > range.start && shown.rows.start < first)
+            .filter_map(|shown| {
+                let At::Item { page, item } = &shown.at else {
+                    return None;
+                };
+                let page = self.page(*page)?;
+                let row = page
+                    .parts
+                    .letters_row(*item, Self::shown_bytes(shown, range))?;
+                Some(page.rows.start + row)
+            })
+            .fold(first, usize::min)
+    }
+
     /// The parts of the lines that show `range` as `drawn` has them, and the
     /// lines from the first to the last: for a range that has none, such as
     /// a block that is gone, the place between the lines where it would be,

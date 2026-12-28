@@ -54,11 +54,21 @@ pub enum Paint {
 }
 
 /// What a layout needs to paint: how a match looks in text, the colours that
-/// are mixed as RGB and the width of the text area.
+/// are mixed as RGB and how far a tint reaches.
 pub struct Look<'a> {
     pub marks: &'a Marks,
     pub rgb: Option<&'a Rgb>,
+    pub reach: Reach,
+}
+
+/// How far a tint reaches on its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// The cells of the text area, which a tint spans.
     pub columns: usize,
+    /// Whether the background of a picture's cells shows where the picture
+    /// is transparent, and changes without the picture being sent again.
+    pub behind_images: bool,
 }
 
 /// The lines `window` of `lines`, the lines of a layout that `map` is of,
@@ -80,9 +90,10 @@ pub fn paint(
         let Ok((_, rows)) = map.drawn_rows(lines, &highlight.range) else {
             continue;
         };
-        for row in rows.start.max(window.start)..rows.end.min(window.end) {
+        let first = map.letters_from(&highlight.range, rows.start);
+        for row in first.max(window.start)..rows.end.min(window.end) {
             let line = &mut painted[row - window.start];
-            *line = tint(line, rgb, amount, look.columns);
+            *line = tint(line, rgb, amount, look.reach);
         }
     }
     // Matches and the selection are on the window when their range overlaps
@@ -106,9 +117,11 @@ pub fn paint(
 /// `line` with its background mixed `amount` of the way toward the text
 /// colour, across the `width` cells of the text area. The background a span
 /// has of its own, such as a code block's, is the one mixed; a span in
-/// reverse video is left as it is. `line` as it is where the colours are
-/// not known as RGB.
-pub fn tint(line: &Line, rgb: &Rgb, amount: f32, width: usize) -> Line {
+/// reverse video is left as it is. The cells of an image get it too where
+/// they show behind the image, unless the image is of an opaque page, which
+/// would hide it. `line` as it is where the colours are not known as RGB.
+pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
+    let width = reach.columns;
     let Some(page) = rgb.tinted(None, amount) else {
         return line.clone();
     };
@@ -130,11 +143,15 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, width: usize) -> Line {
     // The cells the line fills: what is repeated on every row, the text,
     // as scaled, an image row and the trail. A part of a page may be
     // narrower than the page, whose cells it stands for: the gap up to the
-    // page's edge is left plain, as the part's own cells are, and only the
+    // page's edge looks as the part's own cells do, tinted or plain, and the
     // margin beyond it is tinted.
     let mut image = 0;
-    if let Some(row) = &line.image {
+    if let Some(row) = &mut line.image {
         image = row.columns.len();
+        let hides = row.page.as_ref().is_some_and(|parts| parts.is_opaque());
+        if reach.behind_images && !hides {
+            row.background = rgb.tinted(row.background, amount).or(row.background);
+        }
         if let Some(parts) = &row.page {
             let gap = usize::from(parts.cells().0.0).saturating_sub(image);
             if gap > 0 {
@@ -255,7 +272,10 @@ mod tests {
         let look = Look {
             marks: &marks,
             rgb: Some(&rgb),
-            columns: 20,
+            reach: Reach {
+                columns: 20,
+                behind_images: true,
+            },
         };
         paint(&stream.lines, window, map, set, &look)
     }
@@ -387,6 +407,55 @@ mod tests {
             lines.iter().map(tinted).collect::<Vec<_>>(),
             [true, true, true, false, false]
         );
+    }
+
+    #[test]
+    fn a_tint_on_a_page_starts_on_the_row_where_the_letters_start() {
+        let words = ["Halb", "- Kahl", "## Huld", "Bild", "Dahlk"];
+        for height in 14..=32 {
+            let source = words.map(|word| format!("{word}\n\n")).concat();
+            let document = parse(&source);
+            let mut inputs = inputs(true, 40);
+            inputs.caps.cell_pixels = Some((height / 2, height));
+            let stream = content(Content::Document(&document), &inputs);
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let text = DocumentText::new([&document]);
+            let page = engine::pages(&stream.lines).remove(0);
+            // Each word is a run of pixel rows with something drawn on them.
+            let drawn = page.parts.draw(0, None);
+            let mut tops = Vec::new();
+            let mut above = false;
+            for y in 0..drawn.height() {
+                let inked = (0..drawn.width()).any(|x| drawn.get_pixel(x, y).0[3] > 60);
+                // The rule under the heading is one pixel tall.
+                let tall = (0..drawn.width())
+                    .any(|x| y + 4 < drawn.height() && drawn.get_pixel(x, y + 4).0[3] > 60);
+                if inked && !above && tall {
+                    tops.push(y);
+                }
+                above = inked;
+            }
+            assert_eq!(tops.len(), words.len(), "{tops:?} at {height}");
+            for (word, top) in words.iter().zip(tops) {
+                let word = word.trim_start_matches(['-', '#', ' ']);
+                let tint = Highlight {
+                    range: text.find(word, false).remove(0),
+                    paint: Paint::Tint { amount: 0.15 },
+                    z: 0,
+                };
+                let lines = painted(&stream, &map, 0..stream.lines.len(), &[tint]);
+                let row = (lines.iter())
+                    .position(|line| {
+                        (line.image.as_ref()).is_some_and(|row| row.background.is_some())
+                    })
+                    .expect("a tinted row");
+                assert_eq!(
+                    row - page.lines.start,
+                    (top / u32::from(height)) as usize,
+                    "{word}, whose letters start at pixel {top}, in cells {height} pixels tall"
+                );
+            }
+        }
     }
 
     #[test]

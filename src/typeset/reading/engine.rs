@@ -175,6 +175,12 @@ impl Parts {
             .collect()
     }
 
+    /// Whether the page is drawn on a background of its own, which hides
+    /// that of its cells.
+    pub fn is_opaque(&self) -> bool {
+        self.page.look().opaque
+    }
+
     /// The page's size in cells and the size of a cell, in pixels.
     pub fn cells(&self) -> ((u16, u32), (u16, u16)) {
         ((self.columns, self.rows), self.cell)

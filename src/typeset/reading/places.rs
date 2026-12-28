@@ -105,6 +105,10 @@ impl Ids {
     }
 }
 
+/// How far above the baseline the tall letters reach, such as `b` and `H`, in
+/// font sizes.
+const LETTERS: f32 = 0.8;
+
 /// Some bytes of a text on a page, or a picture, that show some of the
 /// document: `origin` has the bytes in the text of the item, and says
 /// which text of the block they show.
@@ -388,6 +392,19 @@ impl Parts {
             rows: self.rows_between(from, to),
             band: item.band.zip(across),
         })
+    }
+
+    /// The row of the page that the letters of the bytes `bytes` of the text
+    /// `item` start on: below the top of their line, which has room above them.
+    pub fn letters_row(&self, item: ItemRef, bytes: Range<usize>) -> Option<usize> {
+        let (laid, top) = self.item_with_top(item)?;
+        let Shape::Text { paragraph, y, .. } = &laid.shape else {
+            return None;
+        };
+        let (number, _) = *paragraph.lines_in(&bytes).first()?;
+        let baseline = top + y + paragraph.line(number)?.baseline;
+        let letters = baseline - LETTERS * paragraph.look.size;
+        Some(self.rows_between(letters, baseline).start)
     }
 
     /// The lines of the text `item`, in order: each the bytes of the text it

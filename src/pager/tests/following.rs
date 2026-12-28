@@ -1,6 +1,8 @@
 use super::*;
 use crate::session::look::Look;
 use crate::typeset::caps::Depth;
+use crate::typeset::color::Color;
+use crate::typeset::theme::Theme;
 
 /// The look of a version of a document, told apart by `length`.
 fn look(length: u64) -> Change {
@@ -863,14 +865,20 @@ fn drawing_known_colours() -> Capabilities {
     caps
 }
 
-#[test]
-fn a_reload_in_reading_mode_tints_the_margins_round_the_page_and_not_the_page() {
+/// The screens and the frames of a reload in reading mode that changes one
+/// paragraph, on a page of `theme`, in a window of 160 columns, whose page is
+/// the 101 cells from column 29.
+fn reloaded_in_reading_mode(theme: Theme) -> (Vec<Seen>, Vec<String>) {
     let mut then = Then::new([Reloaded::Document(numbers_changed(40, &[3]))]);
-    let reads: &[&[u8]] = &[b"M", b"", b"r", b"", b""];
-    let mut terminal = Fake::new(160, 21, reads);
+    let reads: Vec<&[u8]> = [&b"M"[..], b"", b"r"]
+        .into_iter()
+        .chain(std::iter::repeat_n(&b""[..], 70))
+        .collect();
+    let mut terminal = Fake::new(160, 21, &reads);
     let mut caps = drawing_known_colours();
     caps.width = 160;
     let mut inputs = Inputs::new(caps);
+    inputs.theme = theme;
     let options = Options {
         pager: PagerSettings {
             follow: settings::Follow::Auto,
@@ -881,33 +889,57 @@ fn a_reload_in_reading_mode_tints_the_margins_round_the_page_and_not_the_page() 
         ..Options::new(SearchCase::Smart)
     };
     run_document(&numbers(40), &mut inputs, options, &mut terminal);
-    let seen = terminal.seen();
-    let last = seen.last().expect("a screen");
-    // The rows of the page that are tinted somewhere: the changed line.
-    let tinted: Vec<&crate::present::seen::Row> = (last.rows.iter())
-        .filter(|row| {
-            row.cells
-                .first()
-                .is_some_and(|cell| cell.style.bg.is_some())
-        })
-        .collect();
-    assert!(!tinted.is_empty(), "{:?}", last.text());
-    for row in tinted {
-        let bg: Vec<bool> = row
-            .cells
-            .iter()
-            .map(|cell| cell.style.bg.is_some())
-            .collect();
-        // The page is the 101 cells from column 29 of 160: plain. Both
-        // margins are tinted.
+    (terminal.seen().to_vec(), terminal.frames().to_vec())
+}
+
+/// For each row of `screen` that is tinted in its first cell, which cells
+/// are: grey text of 200 mixed 15 % into a black page is 30.
+fn tinted_cells(screen: &Seen) -> Vec<Vec<bool>> {
+    let tinted = |cell: &crate::present::seen::Cell| cell.style.bg == Some(Color::Rgb(30, 30, 30));
+    (screen.rows.iter())
+        .filter(|row| row.cells.first().is_some_and(tinted))
+        .map(|row| row.cells.iter().map(tinted).collect())
+        .collect()
+}
+
+#[test]
+fn a_reload_in_reading_mode_tints_the_change_behind_the_page_without_sending_it_again() {
+    let (screens, frames) = reloaded_in_reading_mode(Theme::default());
+    let first = (screens.iter())
+        .position(|screen| !tinted_cells(screen).is_empty())
+        .expect("a tinted screen");
+    // From edge to edge, the page's cells too, and not the whole page.
+    let rows = tinted_cells(&screens[first]);
+    assert!(rows.len() < 5, "{rows:?}");
+    for cells in rows {
+        assert_eq!(cells, [true; 160]);
+    }
+    // The tint fades out in many frames, and none of them sends a picture.
+    assert!(
+        !sent_ids(&frames[first]).is_empty(),
+        "the page that changed"
+    );
+    assert!(frames.len() > first + 30, "{} frames", frames.len());
+    for frame in &frames[first + 1..] {
+        assert_eq!(sent_ids(frame), [0; 0]);
+    }
+}
+
+#[test]
+fn a_reload_in_reading_mode_tints_the_margins_round_an_opaque_page() {
+    let black = Theme {
+        background: Some(Color::Rgb(0, 0, 0)),
+        ..Theme::default()
+    };
+    let (screens, _) = reloaded_in_reading_mode(black);
+    let rows = (screens.iter())
+        .map(tinted_cells)
+        .find(|rows| !rows.is_empty())
+        .expect("a tinted screen");
+    for cells in rows {
         let page = 29..130;
-        for at in 0..160 {
-            assert_eq!(
-                bg.get(at).copied(),
-                Some(!page.contains(&at)),
-                "cell {at}, tinted cells: {:?}",
-                (0..bg.len()).filter(|&at| bg[at]).collect::<Vec<_>>()
-            );
+        for (at, tinted) in cells.into_iter().enumerate() {
+            assert_eq!(tinted, !page.contains(&at), "cell {at}");
         }
     }
 }

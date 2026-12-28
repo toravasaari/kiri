@@ -3,7 +3,7 @@ use crate::session::layers::{Highlights, stack};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::inputs::{FrontMatterStyle, Inputs};
-use crate::typeset::layers::{Look, paint};
+use crate::typeset::layers::{Look, Reach, paint};
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, File};
@@ -216,7 +216,10 @@ fn a_term_across_the_wrap_of_a_line_is_found_in_the_text_layout_and_marked_on_bo
     let look = Look {
         marks: &marks,
         rgb: None,
-        columns: 22,
+        reach: Reach {
+            columns: 22,
+            behind_images: false,
+        },
     };
     let painted = paint(&stream.lines, all, &map, &layers, &look);
     for &line in &lines {

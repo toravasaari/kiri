@@ -582,6 +582,21 @@ impl Capabilities {
             )
     }
 
+    /// Whether the background of the cells an image is in shows where the
+    /// image is transparent, and changes without the image being sent or
+    /// placed again: with Unicode placeholders, where an image is made of
+    /// cells.
+    pub fn shows_cells_behind_images(&self) -> bool {
+        self.draws_images()
+            && matches!(
+                &self.graphics,
+                Graphics::Kitty(KittyGraphics {
+                    showing: Showing::Placeholders,
+                    ..
+                })
+            )
+    }
+
     /// Whether a loading band is drawn as an image placed over its line:
     /// only kitty's graphics do that, and not through tmux, where a
     /// placement lands at kitty's cursor rather than tmux's. Where it is
@@ -702,6 +717,18 @@ mod tests {
         };
         assert!(!caps.draws_images());
         assert!(Capabilities::kitty(80).draws_images());
+    }
+
+    #[test]
+    fn cells_show_behind_images_only_with_placeholders() {
+        assert!(Capabilities::kitty(80).shows_cells_behind_images());
+        let placed = Capabilities {
+            graphics: Graphics::kitty_placed(),
+            ..Capabilities::kitty(80)
+        };
+        assert!(!placed.shows_cells_behind_images());
+        assert!(!Capabilities::sixel(80).shows_cells_behind_images());
+        assert!(!Capabilities::ansi(80).shows_cells_behind_images());
     }
 
     #[test]
