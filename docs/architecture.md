@@ -242,7 +242,8 @@ the number, and
 `src/session/search.rs` finds it in the document's text and asks the layout
 which of the matches are shown and on which lines (a match in a part that is
 not laid out yet is kept without a line, and gets it when the layout reaches
-it), and
+it), with the pages of PDFs, whose text `src/session/page_texts.rs` has read a
+slice at a time while the search looks in them, and
 `src/session/layers.rs` lists what is highlighted as ranges of the document
 (the matches, the selected link, the tint of a change), each with a meaning
 and a `z`, which the engines paint: the text layout splits a line where a
