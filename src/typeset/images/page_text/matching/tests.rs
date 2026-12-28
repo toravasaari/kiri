@@ -241,16 +241,18 @@ proptest! {
         let characters: Vec<char> = one.chars().collect();
         let from = from.index(characters.len());
         let mut term: String = characters.iter().skip(from).take(length).collect();
-        // A space beside a Chinese character may be a break that is not in the
-        // one line, or be missing between two of them, neither of which one
-        // line shows: the term then has none there, and examples have both.
+        // A space between Chinese characters may be a break that is not in the
+        // one line, or be missing between them, neither of which one line
+        // shows: the term then has none there, nor between one and an end of
+        // the term, and examples have both.
         if lines.iter().any(|(line, _)| chinese(line.chars().next())) {
             let was: Vec<char> = term.chars().collect();
             term = (0..was.len())
                 .filter(|&at| {
-                    let beside = chinese(at.checked_sub(1).map(|before| was[before]))
-                        || chinese(was.get(at + 1).copied());
-                    was[at] != ' ' || !beside && was.len() > 1
+                    let before = at.checked_sub(1).map(|before| was[before]);
+                    let after = was.get(at + 1).copied();
+                    let open = |c: Option<char>| c.is_none() || chinese(c);
+                    was[at] != ' ' || !(open(before) && open(after))
                 })
                 .map(|at| was[at])
                 .collect();

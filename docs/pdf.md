@@ -80,8 +80,7 @@ meanwhile. Esc stops the search, and `n` goes on with it.
   `n` goes. In a file that draws two columns a row at a time, or has them very
   close to each other, a phrase that is broken over two lines of a column is
   not found. A phrase on one line is.
-- **What is not found:** text that is rotated, words written from top to bottom
-  (upright Chinese or Japanese characters in a column may still be found), text
+- **What is not found:** text that is rotated or runs from top to bottom, text
   read from right to left, such as Arabic and Hebrew, text that is only a
   picture, as on a scanned page without a text layer, and letters for which the
   file does not give the characters.
