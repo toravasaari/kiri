@@ -10,6 +10,7 @@ use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_lines::line_of;
+use crate::typeset::source_rows::SourceRows;
 
 /// What the status line shows for a file that is not text.
 const NOT_TEXT: &str = "nothing to edit: not a text file";
@@ -47,50 +48,47 @@ pub(crate) fn request(
     })
 }
 
-/// The line to open file `file` at, counted from 1, when the view's top line
-/// is `top`: the line of the first text read at or below it, as
-/// [`Map::text_near`] has it, or of the nearest above when none is below, and line 1 at the start of the
-/// document. A block with no text of its own is not text of the document's
-/// lines, and nor is a label that a stacked CSV row repeats from its header,
-/// below the first row.
+/// The line to open file `file` at, counted from 1, when the first line of
+/// the view that can be seen is `top`: the line of the first text of the file
+/// read at or below it, as [`Map::text_near`] has it, or of the nearest above
+/// when none of the file is below. A block with no text of its own is not text
+/// of the document's lines, and nor is a label that a stacked CSV row repeats
+/// from its header, below the first row. Line 1 is given at the start of the
+/// document, and for a file without text.
 ///
 /// In a Markdown document the line never decreases as `top` moves down, but
 /// for footnotes: their definitions are shown at the end of the document,
 /// wherever they were written.
 pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) -> usize {
-    if top == 0 {
+    if top == 0 && file == 0 {
         return 1;
     }
+    // Only text of this file: `document` is its own, and the line between two
+    // files is the first one's, with text of the next one below it.
+    let text = |pos: &Pos| pos.file == file && matches!(pos.within, Within::Text { .. });
     // A stacked CSV repeats its header above each row: the header that comes
     // before the first row of the body is the document's own, and counts.
-    let text = |pos: &Pos| matches!(pos.within, Within::Text { .. });
-    // `is_header` reads `document`, so it is asked about its own file only.
-    let header = |pos: &Pos| pos.file == file && is_header(document, pos);
-    let body = |pos: &Pos| text(pos) && pos.file == file && !header(pos);
+    let rows = csv_rows(document);
+    let header = |pos: &Pos| rows.is_some_and(|rows| is_header(rows, pos));
     // Looked for from row 0, so only in a CSV, whose header it is for.
-    let body_from = (is_csv(document))
-        .then(|| map.text_near(0, body).and_then(|pos| map.line_of(&pos)))
-        .flatten();
+    let body_from = rows
+        .and_then(|_| map.text_near(0, |pos| text(pos) && !header(pos)))
+        .and_then(|pos| map.line_of(&pos));
     let keep = |pos: &Pos| text(pos) && (!header(pos) || body_from.is_none_or(|from| top <= from));
-    match map.text_near(top, keep) {
-        Some(pos) if pos.file == file => line_of(document, &pos),
-        _ => 1,
+    (map.text_near(top, keep)).map_or(1, |pos| line_of(document, &pos))
+}
+
+/// The rows of `document` when it is a CSV shown as a table.
+fn csv_rows(document: &Document) -> Option<&SourceRows> {
+    match document.blocks.first() {
+        Some(Block::Table(table)) => table.source(),
+        _ => None,
     }
 }
 
-/// Whether `document` is a CSV shown as a table.
-fn is_csv(document: &Document) -> bool {
-    matches!(document.blocks.first(), Some(Block::Table(table)) if table.source().is_some())
-}
-
-/// Whether `pos` is a cell of the header of a CSV.
-fn is_header(document: &Document, pos: &Pos) -> bool {
-    match (document.blocks.first(), &pos.within) {
-        (Some(Block::Table(table)), Within::Text { text, .. }) => table
-            .source()
-            .is_some_and(|rows| *text < rows.first_text(1)),
-        _ => false,
-    }
+/// Whether `pos`, a place in the CSV of `rows`, is a cell of its header.
+fn is_header(rows: &SourceRows, pos: &Pos) -> bool {
+    matches!(&pos.within, Within::Text { text, .. } if *text < rows.first_text(1))
 }
 
 #[cfg(test)]
@@ -98,7 +96,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::Path;
 
-    use super::{is_header, line_for, request};
+    use super::{csv_rows, is_header, line_for, request};
     use crate::session::sources::FileKind;
     use crate::session::step::Edit;
     use crate::session::view::{Anchor, View};
@@ -148,7 +146,7 @@ mod tests {
     /// the first line from `top` on with a mark, or else the last above it,
     /// counted from 1 in `source`.
     fn expected(source: &str, shown: &[String], top: usize) -> usize {
-        if top == 0 {
+        if top == 0 && file == 0 {
             return 1;
         }
         // The header above the first row is the document's own text: a top
@@ -187,7 +185,7 @@ mod tests {
             // A stacked row's label below the first row is no place of the
             // lines that E takes, so the anchor is compared only where it is.
             let header_ok = |pos: &Pos| {
-                !is_header(document, pos)
+                !csv_rows(document).is_some_and(|rows| is_header(rows, pos))
                     || shown
                         .iter()
                         .position(|line| !marks(line).is_empty())

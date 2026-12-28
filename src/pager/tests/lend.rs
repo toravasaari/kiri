@@ -5,7 +5,9 @@ use super::files::two_files;
 use super::*;
 use crate::session::sources::FileKind;
 use crate::session::step::Edit;
+use crate::testing::props_config;
 use crate::typeset::images::animation::Plays;
+use proptest::prelude::*;
 
 /// Ctrl+Z, which asks for a stop, and `E`, which asks for the editor.
 const STOP: &[u8] = b"\x1a";
@@ -374,30 +376,29 @@ fn a_late_answer_about_an_image_is_read_before_the_terminal_is_lent() {
     assert_eq!(reads, 2, "{out:?}");
 }
 
-#[test]
-fn e_under_a_sticky_header_gives_the_first_line_that_is_not_covered() {
-    // Two text files of 30 lines: `:12` puts line 12 just under the name of
-    // the file, which covers line 11.
-    let text: String = (1..=30).map(|n| format!("row {n}\n")).collect();
-    let files: Vec<File> = ["a.txt", "b.txt"]
-        .into_iter()
-        .map(|name| File {
-            name: name.to_owned(),
-            document: crate::typeset::parse::file(&text, None).into(),
+/// `texts` shown as several text files, `f0.txt` and so on, in a window of
+/// `rows` rows, with the name of the file sticky or not, on a terminal that
+/// gives `keys`. The editor is `vi` and changes nothing.
+fn edits_texts(texts: &[String], rows: u16, sticky_header: bool, keys: &[&[u8]]) -> Fake {
+    let names: Vec<String> = (0..texts.len()).map(|n| format!("f{n}.txt")).collect();
+    let files: Vec<File> = (names.iter().zip(texts))
+        .map(|(name, text)| File {
+            name: name.clone(),
+            document: crate::typeset::parse::file(text, None).into(),
         })
         .collect();
-    let mut session = Session::new(["a.txt", "b.txt"]);
+    let mut session = Session::new(names.iter().map(String::as_str));
     let ids: Vec<_> = session.sources().iter().map(|source| source.id()).collect();
-    for (id, name) in ids.into_iter().zip(["a.txt", "b.txt"]) {
+    for (id, name) in ids.into_iter().zip(&names) {
         session.came_from(id, Some(name.into()), FileKind::Regular);
     }
-    let mut terminal = Fake::new(60, 8, &[b":12\r", EDIT]);
+    let mut terminal = Fake::new(100, rows, keys);
     terminal.done = Some(Done::Edited(0));
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let options = Options {
         editor: Some("vi".into()),
         pager: PagerSettings {
-            sticky_header: true,
+            sticky_header,
             ..PagerSettings::new(SearchCase::Smart)
         },
         ..Options::new(SearchCase::Smart)
@@ -412,12 +413,137 @@ fn e_under_a_sticky_header_gives_the_first_line_that_is_not_covered() {
         &mut terminal,
     )
     .unwrap();
-    let want = Work::Edit(Edit {
+    terminal
+}
+
+/// The work of an `E` that opens line `line` of `f{file}.txt`.
+fn vi_at(file: usize, line: usize) -> Work {
+    Work::Edit(Edit {
         editor: "vi".into(),
-        file: "a.txt".into(),
-        line: 12,
-    });
-    assert_eq!(terminal.lent, [want]);
+        file: format!("f{file}.txt").into(),
+        line,
+    })
+}
+
+#[test]
+fn e_under_a_sticky_header_gives_the_first_line_that_is_not_covered() {
+    // Two text files of 30 lines: `:12` puts line 12 just under the name of
+    // the file, which covers line 11. `:30` and `j` leave only the blank line
+    // between the files of the first one, whose last line is 30.
+    let text: String = (1..=30).map(|n| format!("row {n}\n")).collect();
+    let texts = [text.clone(), text];
+    for (keys, sticky, line) in [
+        (&[b":12\r".as_slice(), EDIT] as &[&[u8]], true, 12),
+        (&[b":30\r", b"j", EDIT], true, 30),
+        (&[b":30\r", b"j", EDIT], false, 30),
+    ] {
+        let terminal = edits_texts(&texts, 8, sticky, keys);
+        assert_eq!(terminal.lent, [vi_at(0, line)], "{keys:?} {sticky}");
+    }
+}
+
+#[test]
+fn e_on_a_later_file_of_a_view_that_fits_gives_its_first_text_not_line_one() {
+    // `:n` names the second file while the view stays at the top.
+    let texts = ["f0l1\n".to_owned(), "\n\nf1l3\n".to_owned()];
+    let terminal = edits_texts(&texts, 30, false, &[b":n", EDIT]);
+    assert_eq!(terminal.lent, [vi_at(1, 3)]);
+}
+
+/// The file and the line of the mark in `row`, `f1l3` for line 3 of
+/// `f1.txt`.
+fn mark(row: &str) -> Option<(usize, usize)> {
+    row.split_whitespace().find_map(|word| {
+        let (file, line) = word.strip_prefix('f')?.split_once('l')?;
+        Some((file.parse().ok()?, line.parse().ok()?))
+    })
+}
+
+/// The rule of `E`, for each `E` of a run over `files`, each the number of
+/// blank lines before each of its lines of text and after the last one: the
+/// editor gets the file that the status line names, at the line of the first
+/// text of it that the screen shows; when it shows none, the nearest above,
+/// which is the file's last; line 1 at the start of the document, and in a
+/// file without text.
+///
+/// `E` is pressed at every top row on the way down, and then after each of
+/// `moves`.
+fn check_e_at_every_top(files: &[(Vec<usize>, usize)], rows: u16, sticky: bool, moves: &[&[u8]]) {
+    let mut texts = Vec::new();
+    let mut last = Vec::new();
+    for (n, (before, after)) in files.iter().enumerate() {
+        let mut text = String::new();
+        let mut line = 0;
+        for &blanks in before {
+            text.push_str(&"\n".repeat(blanks));
+            line += blanks + 1;
+            text.push_str(&format!("f{n}l{line}\n"));
+        }
+        text.push_str(&"\n".repeat(*after));
+        texts.push(text);
+        last.push(if before.is_empty() { 1 } else { line });
+    }
+    // More `j` than there are rows, so that the last top row is reached.
+    let steps = texts.iter().map(|text| text.lines().count() + 3).sum();
+    let mut keys = vec![EDIT];
+    for key in std::iter::repeat_n(b"j".as_slice(), steps).chain(moves.iter().copied()) {
+        keys.extend([key, EDIT]);
+    }
+    let terminal = edits_texts(&texts, rows, sticky, &keys);
+    let edits: Vec<usize> = (0..keys.len()).filter(|&at| keys[at] == EDIT).collect();
+    assert_eq!(terminal.lent.len(), edits.len());
+    let out = String::from_utf8(terminal.out.clone()).unwrap();
+    let screens = terminal.screens();
+    let mut start = None;
+    for (lent, read) in terminal.lent.iter().zip(edits) {
+        // The screen the reader saw when pressing `E`.
+        let written = &out[..terminal.marks[read].0];
+        let shown = crate::frontend::sim::frames_in(written).len();
+        let screen: Vec<String> = screens[shown - 1].iter().map(|row| unstyled(row)).collect();
+        let (status, body) = screen.split_last().expect("rows");
+        // One file has no name to tell it from others.
+        let named = (0..texts.len())
+            .find(|n| status.contains(&format!("f{n}.txt")))
+            .or((texts.len() == 1).then_some(0))
+            .unwrap_or_else(|| panic!("no file named in {status:?}"));
+        let body = body.to_vec();
+        let at_start = *start.get_or_insert_with(|| body.clone()) == body;
+        let first = (body.iter().filter_map(|row| mark(row)))
+            .find_map(|(file, line)| (file == named).then_some(line));
+        let want = match at_start && named == 0 {
+            true => 1,
+            false => first.unwrap_or(last[named]),
+        };
+        assert_eq!(
+            *lent,
+            vi_at(named, want),
+            "{files:?}, {rows} rows, sticky {sticky}, {body:#?} {status:?}"
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// The rule of `E` ([`check_e_at_every_top`]) with one and several
+    /// files, short ones and empty ones, and blank lines at their ends and
+    /// within. A file's header and the blank lines around it never fill a
+    /// window, so that text below the top is on the screen.
+    #[test]
+    fn e_at_every_top_row_gives_a_line_of_the_file_the_status_line_names(
+        files in prop::collection::vec(
+            (prop::collection::vec(0..3_usize, 0..8), 0..3_usize),
+            1..4,
+        ),
+        rows in prop::sample::select(vec![10_u16, 13]),
+        sticky in any::<bool>(),
+        moves in prop::collection::vec(
+            prop::sample::select(vec![b"k".as_slice(), b":n", b":p", b"g"]),
+            0..8,
+        ),
+    ) {
+        check_e_at_every_top(&files, rows, sticky, &moves);
+    }
 }
 
 #[test]
