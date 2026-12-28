@@ -7,6 +7,8 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::typeset::model::{Block, Document, Extent};
 use crate::typeset::position::Pos;
+#[cfg(test)]
+use crate::typeset::position::Within;
 
 /// Where a line of a file's source is in its document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,9 +36,7 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
         return LineAt::Past(places.lines());
     }
     let before = line.saturating_sub(1);
-    let whole = places
-        .get(&[0])
-        .is_some_and(|place| place.extent == Extent::File);
+    let whole = whole_file(document);
     match document.blocks.first() {
         Some(Block::CodeBlock { code, .. }) if whole => {
             let start = start_of_line(code, before);
@@ -78,6 +78,51 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
     }
 }
 
+/// The line of the source of `document` that `place` is on, counted from 1,
+/// as the inverse of [`find`]: a place in a text file or a code block is on
+/// the line of its byte, a CSV cell on the first line of its row's text, and
+/// a Markdown block on the line the block starts, or the nearest block above
+/// it that has a place, as `SourceMap::byte_at` walks.
+#[cfg(test)]
+pub(crate) fn line_of(document: &Document, place: &Pos) -> usize {
+    let whole = whole_file(document);
+    let (number, offset) = match place.within {
+        Within::Text { text, offset } => (text, offset),
+        _ => (0, 0),
+    };
+    match document.blocks.first() {
+        Some(Block::CodeBlock { code, .. }) if whole => {
+            let offset = offset.min(code.len());
+            1 + line_ends(code).take_while(|&end| end <= offset).count()
+        }
+        Some(Block::Table(table)) if whole && let Some(rows) = table.source() => {
+            let row = (0..rows.len())
+                .rev()
+                .find(|&row| rows.first_text(row) <= number)
+                .unwrap_or(0);
+            let bytes = rows.bytes();
+            let start = rows.row_start(row);
+            // The blank lines before a row are part of its stretch: its line
+            // is the first one that has text.
+            let text = start
+                + bytes[start..]
+                    .bytes()
+                    .take_while(|&b| b == b'\r' || b == b'\n')
+                    .count();
+            1 + line_ends(bytes).take_while(|&end| end <= text).count()
+        }
+        _ => (1..=place.path.len())
+            .rev()
+            .find_map(|steps| document.places.get(&place.path[..steps]))
+            .map_or(1, |block| block.line),
+    }
+}
+
+/// Whether the document is a whole file, as a text file or a CSV is shown.
+fn whole_file(document: &Document) -> bool {
+    (document.places.get(&[0])).is_some_and(|place| place.extent == Extent::File)
+}
+
 /// The byte where the line of `text` that has `before` lines before it
 /// starts: the end of `text` when it has no such line.
 fn start_of_line(text: &str, before: usize) -> usize {
@@ -113,12 +158,14 @@ pub(crate) fn count(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{LineAt, find};
+    use super::{LineAt, draws_nothing, find, line_of};
+    use crate::testing::props_config;
     use crate::typeset::model::{Block, Document, Extent};
     use crate::typeset::parse::{code, csv, file, parse};
     use crate::typeset::position::Pos;
-    use crate::typeset::source_rows::Separator;
+    use crate::typeset::source_rows::{Separator, SourceRows};
     use crate::typeset::text::DocumentText;
+    use proptest::prelude::*;
 
     fn text_of(at: std::ops::Range<usize>) -> LineAt {
         LineAt::Text(Pos::text(0, &[0], 0, at.start)..Pos::text(0, &[0], 0, at.end))
@@ -273,6 +320,157 @@ mod tests {
         let rest = line.trim_start_matches(|c: char| !c.is_alphabetic());
         let word = rest.split(|c: char| !c.is_alphabetic()).next()?;
         (word.len() >= 4).then_some(word)
+    }
+
+    /// Whether `find` of the line `line_of` gives for `place` holds `place`.
+    fn holds(document: &Document, place: &Pos) -> bool {
+        match find(document, 0, line_of(document, place)) {
+            LineAt::Text(range) => range.start <= *place && *place < range.end,
+            LineAt::Block(range) => range.start <= *place && *place <= range.end,
+            _ => false,
+        }
+    }
+
+    /// The rows of a CSV document, which its first block is; `None` for a
+    /// document with no table, as an empty source has.
+    fn rows_of(document: &Document) -> Option<&SourceRows> {
+        match document.blocks.first() {
+            Some(Block::Table(table)) => table.source(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_line_of_a_text_file_counts_a_lone_cr_as_a_line_end() {
+        // "one\r\n" 0..5, "two\r" 5..9, "three\n" 9..15, "\n" 15..16, "five".
+        let document = file("one\r\ntwo\rthree\n\nfive", None);
+        let at = |offset| line_of(&document, &Pos::text(0, &[0], 0, offset));
+        assert_eq!(at(0), 1);
+        assert_eq!(at(3), 1, "the \\r of a \\r\\n");
+        assert_eq!(at(4), 1, "the \\n that ends the line");
+        assert_eq!(at(5), 2);
+        assert_eq!(at(9), 3);
+        assert_eq!(at(15), 4);
+        assert_eq!(at(16), 5);
+    }
+
+    #[test]
+    fn the_line_of_a_csv_row_is_the_first_line_of_its_text() {
+        // Row 1 spans lines 2 and 3; row 2 follows a blank line 4.
+        let document = csv::parse("h,i\n\"a\nb\",2\n\n3,4\n", Separator::Comma).expect("narrow");
+        let rows = rows_of(&document).expect("rows");
+        let cell = |row: usize, column: usize| Pos::text(0, &[0], rows.first_text(row) + column, 0);
+        assert_eq!(line_of(&document, &cell(0, 0)), 1);
+        assert_eq!(line_of(&document, &cell(1, 0)), 2);
+        assert_eq!(
+            line_of(&document, &cell(1, 1)),
+            2,
+            "the second cell of the row"
+        );
+        assert_eq!(
+            line_of(&document, &cell(2, 0)),
+            5,
+            "the blank line before it is skipped"
+        );
+    }
+
+    #[test]
+    fn the_line_of_markdown_is_the_line_of_its_block_or_the_nearest_above() {
+        let source = "- a\n  - b\n    - c\n\n> quoted\n\n";
+        let document = parse(source);
+        let at = |path: &[usize]| line_of(&document, &Pos::text(0, path, 0, 2));
+        assert_eq!(at(&[0, 0, 0]), 1);
+        assert_eq!(at(&[0, 0, 1, 0, 0]), 2);
+        assert_eq!(at(&[0, 0, 1, 0, 1, 0, 0]), 3);
+        assert_eq!(
+            at(&[0, 0, 1, 0, 1, 0, 0, 7]),
+            3,
+            "no place: the block above"
+        );
+        assert_eq!(at(&[1, 0]), 5);
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        /// The rule: for every place of a text file shown as code, and of
+        /// every cell of a CSV, `find` of its `line_of` holds the place. A
+        /// row that draws nothing is skipped: its line holds the place of
+        /// its first cell only.
+        #[test]
+        fn every_place_is_found_from_its_line(source in "[a,\"\r\n\t ]{0,40}") {
+            let text = file(&source, None);
+            let code_document = code(&source, None);
+            for document in [&text, &code_document] {
+                for offset in (0..source.len()).filter(|&at| source.is_char_boundary(at)) {
+                    let place = Pos::text(0, &[0], 0, offset);
+                    prop_assert!(holds(document, &place), "{source:?} {place:?}");
+                }
+            }
+            if let Ok(document) = csv::parse(&source, Separator::Comma)
+                && let Some(rows) = rows_of(&document)
+            {
+                for row in 0..rows.len() {
+                    let mut empty = true;
+                    rows.texts(row..row + 1, |_, _, text| empty &= draws_nothing(text));
+                    if empty {
+                        continue;
+                    }
+                    for column in 0..rows.columns() {
+                        let place = Pos::text(0, &[0], rows.first_text(row) + column, 0);
+                        prop_assert!(holds(&document, &place), "{source:?} {place:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_block_of_the_examples_is_found_from_its_line() {
+        for path in crate::testing::documents() {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let document = parse(&source);
+            let paths: Vec<&Vec<usize>> = document.places.iter().map(|(path, _)| path).collect();
+            let line = |block: &[usize]| document.places.line(block);
+            // `find` gives one block for a line: of those that start on it,
+            // the deepest, and of those the first. A block that another on
+            // its line beats is not found, as the pieces of a display
+            // formula that a paragraph splits share one line.
+            let beaten = |block: &[usize]| {
+                paths.iter().any(|other| {
+                    let other: &[usize] = other;
+                    other != block
+                        && line(other) == line(block)
+                        && (other.len() > block.len()
+                            || (other.len() == block.len() && other < block))
+                })
+            };
+            // A block that holds another is not found: the line of its start
+            // is the start of the block inside it.
+            for block in paths.iter().filter(|block| {
+                !paths
+                    .iter()
+                    .any(|other| other.len() > block.len() && other.starts_with(block))
+            }) {
+                if beaten(block) {
+                    continue;
+                }
+                for place in [
+                    Pos::block(0, block),
+                    Pos::text(0, block, 0, 0),
+                    Pos::end(0, block),
+                ] {
+                    let line = line_of(&document, &place);
+                    assert!(
+                        holds(&document, &place),
+                        "{}: {place:?} line {line} {:?} {:?}",
+                        path.display(),
+                        document.places.get(block),
+                        find(&document, 0, line),
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -319,6 +319,13 @@ impl SourceRows {
         &self.source[..self.starts[self.starts.len() - 1]]
     }
 
+    /// The byte of the source that the stretch of the row `row` starts at,
+    /// the blank lines before it included.
+    #[cfg(test)]
+    pub(crate) fn row_start(&self, row: usize) -> usize {
+        self.starts[row]
+    }
+
     /// How many rows there are, the header's included.
     pub fn len(&self) -> usize {
         self.starts.len() - 1
