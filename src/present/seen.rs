@@ -12,6 +12,7 @@
 use unicode_width::UnicodeWidthChar;
 
 use crate::present::scene::{Scene, Surface, flatten};
+use crate::typeset::cells::cells_over;
 use crate::typeset::color::Color;
 use crate::typeset::images::size::{BoxKind, PageBoxes, Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
@@ -209,14 +210,12 @@ fn box_cell(style: &mut Style, boxes: &PageBoxes, size: Size, at: (u16, u16)) {
         size.width.div_ceil(u32::from(size.columns)),
         size.height.div_ceil(u32::from(size.rows)),
     );
-    let over = |from: u32, long: u32, reach: u32, cell: u32, at: u16| {
-        let cells = from.saturating_sub(reach) / cell..(from + long + reach).div_ceil(cell);
-        cells.contains(&u32::from(at))
-    };
     for one in &boxes.boxes {
         let (across, down) = reach(one.kind);
-        if !over(one.at.0, one.size.0, across, cell.0, at.0)
-            || !over(one.at.1, one.size.1, down, cell.1, at.1)
+        let wide = one.at.0.saturating_sub(across)..one.at.0 + one.size.0 + across;
+        let high = one.at.1.saturating_sub(down)..one.at.1 + one.size.1 + down;
+        if !cells_over(wide, cell.0, size.columns).contains(&at.0)
+            || !cells_over(high, cell.1, size.rows).contains(&at.1)
         {
             continue;
         }
