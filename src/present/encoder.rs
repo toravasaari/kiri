@@ -608,8 +608,10 @@ impl Encoder {
                 continue;
             };
             asked.push(id);
-            held_of(&mut self.adapter)?.check(id, Cells::of(seen.placement.size), out)?;
-            self.ledger.checking_again(id);
+            let cells = Cells::of(seen.placement.size);
+            if held_of(&mut self.adapter)?.check(id, cells, out)? {
+                self.ledger.checking_again(id);
+            }
         }
         Ok(())
     }

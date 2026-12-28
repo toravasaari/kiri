@@ -194,10 +194,10 @@ fn it_checks_nothing_and_reads_no_answer() {
         columns: 2,
         rows: 1,
     };
-    assert!(bytes(|out| placed.check(IMAGE, cells, out)).is_empty());
+    assert!(bytes(|out| placed.check(IMAGE, cells, out).map(drop)).is_empty());
     // Not even kitty's answer to its own check.
     let mut kitty = crate::present::kitty::adapter::Kitty::default();
-    let asked = bytes(|out| kitty.check(IMAGE, cells, out));
+    let asked = bytes(|out| kitty.check(IMAGE, cells, out).map(drop));
     assert!(!asked.is_empty());
     let answer = format!("\x1b_Gi={},p=1263096393;OK\x1b\\", IMAGE.value());
     assert!(kitty.read_answer(answer.as_bytes()).is_some());

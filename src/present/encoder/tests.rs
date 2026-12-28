@@ -1981,6 +1981,25 @@ fn the_images_sent_through_tmux_are_told_once_to_be_checked() {
 }
 
 #[test]
+fn a_check_of_the_view_owes_an_answer_only_where_the_terminal_is_asked() {
+    let caps = caps();
+    let placed = Chosen::Placed(Placed::new(zellij_placed()));
+    for (mut encoder, asks) in [
+        (Encoder::new(), true),
+        // It checks nothing, so no answer ever comes.
+        (Encoder::with_adapter(zellij_placed(), placed), false),
+    ] {
+        let (images, placement) = red();
+        let mut out = Vec::new();
+        encoder.id(&placement, &images, &caps, &mut out).unwrap();
+        out.clear();
+        (encoder.check_view(&[embedding(&placement)], &images, &caps, &mut out)).unwrap();
+        assert_eq!(!out.is_empty(), asks);
+        assert_eq!(encoder.owes_answers(), asks);
+    }
+}
+
+#[test]
 fn a_lost_image_is_sent_again_a_few_times_at_most() {
     let (images, placement) = red();
     let caps = through_tmux();

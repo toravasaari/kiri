@@ -162,8 +162,14 @@ impl Held for Kitty {
         graphics::delete(&mut out, image)
     }
 
-    fn check(&mut self, image: Identity, cells: Cells, mut out: &mut dyn Write) -> io::Result<()> {
-        graphics::check(&mut out, image, cells)
+    fn check(
+        &mut self,
+        image: Identity,
+        cells: Cells,
+        mut out: &mut dyn Write,
+    ) -> io::Result<bool> {
+        graphics::check(&mut out, image, cells)?;
+        Ok(true)
     }
 
     fn read_answer(&self, bytes: &[u8]) -> Option<Answer> {

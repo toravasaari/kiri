@@ -223,9 +223,9 @@ impl Held for Placed {
         Ok(())
     }
 
-    /// Nothing: see the module's comment.
-    fn check(&mut self, _image: Identity, _cells: Cells, _out: &mut dyn Write) -> io::Result<()> {
-        Ok(())
+    /// Nothing is written: see the module's comment.
+    fn check(&mut self, _image: Identity, _cells: Cells, _out: &mut dyn Write) -> io::Result<bool> {
+        Ok(false)
     }
 
     /// Nothing was asked, so nothing is an answer.
