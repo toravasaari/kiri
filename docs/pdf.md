@@ -34,6 +34,7 @@ alone; [among other files](#a-pdf-among-other-files) some differ.
 | Space, `b` | From the top of a page to the top of the next or the previous one. A page taller than the window takes several presses, so nothing of it is skipped |
 | `PgDn`, `PgUp` | A window down or up |
 | `:12` and Enter | Go to the top of page 12. Backspace goes back to where the reader was |
+| `/`, `n`, `N` | [Search the text](#searching), and go to the next or the previous match |
 | `r` | Read the PDF again |
 
 [Zoom](config.md#zoom) tells the steps of the zoom and its setting.
@@ -56,6 +57,38 @@ While the status line shows `reloading…`, a page that is not drawn yet stays a
 empty box. After a reload that failed, such a page is still drawn if the file
 is still the one whose pages are shown; if it is another one, the page shows
 `the file changed, reload`.
+
+### Searching
+
+`/`, a word and Enter goes to the first match from the top of the view on. Each
+match on a page has a see-through box, and the one you are at a frame as well.
+Esc takes the boxes away. Page 12 of the example PDF is made for trying this.
+
+The text is read only when you search, so a long PDF takes a moment. The status
+line shows `searching… 120/1000`, the pages read so far, until there is a match
+to go to, and then `/word 3/12+`: the `+` means that there may be more matches
+than the 12 found, and it goes when all pages are read. You can go on reading
+meanwhile. Esc stops the search, and `n` goes on with it.
+
+- **Case** is treated as [in any document](config.md#search-case).
+- **Words broken over lines** are found: `classification` also where the page
+  has "classi-" and "fication" on two lines, and `reading room` where the line
+  ends between the words. Each line has its own box. A match does not go on
+  from one page to the next.
+- **The order** of the matches on a page is the order in which the file draws
+  its text. Most files draw a column to its end before the next one, and so
+  `n` goes. In a file that draws two columns a row at a time, or has them very
+  close to each other, a phrase that is broken over two lines of a column is
+  not found. A phrase on one line is.
+- **What is not found:** text that is rotated or runs from top to bottom, text
+  that is only a picture, as on a scanned page without a text layer, and
+  letters for which the file does not give the characters.
+- **A page that cannot be drawn** may still have matches. They are counted and
+  `n` goes to them, but there is no page to draw a box on.
+
+kiri keeps at most 100,000 matches, all PDFs together. The `+` then stays, and
+the pages after that are not searched. It keeps 64 MB of the text it has read;
+beyond that, the pages farthest from the view are read again for the next word.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
@@ -135,6 +168,8 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 | `PDF pages are pictures, and images are off` | Images are turned off | [`images`](config.md#images) |
 | `opening the PDF…` | Among several files, at the place of a PDF that has not opened yet | Waiting |
 | `the PDF is still opening` | `:12` on such a PDF | Waiting |
+| `this PDF has no text to search` | No page has text, as in a scan without a text layer. Among several files it is `not found: …` | A program that adds a text layer (OCR) |
+| `some pages could not be read`, also with a reason | A search could not read the text of some pages, so it may have missed matches | `r`, when the file changed |
 | `this kiri was built without PDF` | It is the minimal build | The default build |
 | `the PDF is encrypted` | It needs a password, which kiri cannot ask for yet | |
 | `the PDF is damaged`, `the PDF has no pages` | There is nothing to draw | |
