@@ -4,9 +4,9 @@
 //!
 //! This `Fonts` lays text out with parley in the shared database
 //! (`src/typeset/fonts.rs`), and builds parley's contexts on the first layout.
-//! It memory-maps the font files of the database: `collection()` asks
-//! `typeset::fonts::face_data` for each file, once for all its faces. That is
-//! I/O inside typesetting. The system's fonts are scanned by `src/load/fonts.rs`.
+//! It registers the font files of the database by path, so that parley maps
+//! only the files it draws with, when it draws with them; fonts held in
+//! memory are registered by their bytes. That is I/O inside typesetting. The system's fonts are scanned by `src/load/fonts.rs`.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -90,17 +90,21 @@ fn collection(database: &fontdb::Database) -> Collection {
         shared: false,
         system_fonts: false,
     });
-    // Each file is mapped once and shared by all its faces; the database
-    // itself is shared with SVG images and stays as it is.
+    // Each file is registered once, with all its faces; the database itself
+    // is shared with SVG images and stays as it is.
     let mut database = database.clone();
     let mut files = HashSet::new();
     let faces: Vec<_> = (database.faces())
         .map(|face| (face.id, face.source.clone()))
         .collect();
     for (id, source) in faces {
-        if let fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) = source
-            && !files.insert(path)
-        {
+        // A font file is registered by its path: parley reads it when it
+        // first draws with one of its faces, and maps it then. Registering
+        // its bytes would keep every file mapped as long as kiri runs.
+        if let fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) = source {
+            if files.insert(path.clone()) {
+                collection.load_fonts_from_paths([&path]);
+            }
             continue;
         }
         if let Some((data, _)) = fonts::face_data(&mut database, id) {
@@ -131,3 +135,6 @@ fn collection(database: &fontdb::Database) -> Collection {
     }
     collection
 }
+
+#[cfg(test)]
+mod tests;
