@@ -21,6 +21,7 @@ use std::time::Duration;
 
 pub(super) mod late;
 pub(super) mod opens;
+pub(super) mod slices;
 
 use crate::images::{ImageError, ImageKey};
 use crate::load::jobs::{Answer, Ask};
@@ -232,36 +233,6 @@ pub(super) fn reopening(worker: Share) -> Ask {
         let reopened: Reopened =
             (opened.map_err(|why| open_failure(&why))).map(|pages| (pages, first_of(read)));
         Ok(Answer::new(reopened))
-    })
-}
-
-/// How long the worker reads a later slice of the outline, about: the pages
-/// that the view wants wait for no more than this.
-const LATER_SLICE: Duration = Duration::from_millis(500);
-
-/// The work that reads a slice of the outline of the document numbered
-/// `document` from its entry `from`, which the answer holds, as
-/// [`Bookmarks`]. It ends early when `stop` is set.
-pub(super) fn reading_outline(worker: Share, document: usize, from: usize) -> Ask {
-    Ask::new(move |stop| {
-        let (sender, receiver) = mpsc::channel();
-        let slice = Slice {
-            from,
-            most: LATER_SLICE,
-        };
-        let given_up = Arc::new(AtomicBool::new(false));
-        let stops = Arc::clone(&given_up);
-        worker.outline(outline_key(document), slice, stops, move |read| {
-            drop(sender.send(read));
-        });
-        let read = heard(&receiver, stop);
-        // The worker is not asked for it any more, if it has not been yet.
-        given_up.store(true, Ordering::SeqCst);
-        match read {
-            Some(Ok(read)) => Ok(Answer::new(read)),
-            Some(Err(why)) => Err(ImageError::Corrupt(why.to_string())),
-            None => Err(ImageError::Corrupt("the outline was stopped".to_owned())),
-        }
     })
 }
 
