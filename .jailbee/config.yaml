@@ -202,7 +202,7 @@ golden:
 # A Rust build fits comfortably in 8GiB; the default 16GiB is more than needed.
 defaults:
   memory: 8GiB
-  cpu: 8
+  cpu: 4
 
 # Autostart steps run as the dev user inside the container.
 #   on_create: once after `jailbee new` provisions the container (initial setup).
