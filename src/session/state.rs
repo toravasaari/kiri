@@ -27,7 +27,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
-use crate::session::page_texts::{NO_TEXT, in_view};
+use crate::session::page_texts::{NO_TEXT, from_top, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
@@ -1819,11 +1819,7 @@ impl State {
         drop(text);
         doc!(self).jumped = None;
         self.search_pdfs(search, layout);
-        // The top line counts also where the sticky row is over it.
-        let view = InView {
-            map: layout.map,
-            lines: layout.view.visible(),
-        };
+        let view = from_top(layout);
         self.make_move(|search| search.start(&view), now, layout)
     }
 

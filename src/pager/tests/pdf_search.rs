@@ -317,6 +317,32 @@ fn a_match_is_shown_below_the_sticky_row_and_the_move_back_goes_past_it() {
 }
 
 #[test]
+fn a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row() {
+    let tops: Vec<Tops> = vec![vec![30], vec![], vec![150], vec![]];
+    let at_line = |line: usize, kept: bool| {
+        let (mut harness, _) = run_of((&tops, Some(&tops)), (0, 1, 0), true);
+        if kept {
+            harness.keys(b"/absent\r");
+            read_out(&mut harness);
+        }
+        for _ in 0..line {
+            harness.keys(b"j");
+        }
+        harness.idle().keys(b"/needle\r");
+        moved_out(&mut harness);
+        harness.idle();
+        (current(&mut harness), place(&mut harness))
+    };
+    for line in 0..70 {
+        assert_eq!(
+            at_line(line, false),
+            at_line(line, true),
+            "from line {line}"
+        );
+    }
+}
+
+#[test]
 fn a_pdf_with_no_text_says_so_once_all_is_read() {
     let blank = Some(PageText::default());
     let (mut harness, _) = lone_of(vec![blank.clone(), blank.clone(), blank]);
@@ -552,14 +578,18 @@ impl Version {
 }
 
 /// A run on the pages with the needles of `pages`, alone, or with `other` for
-/// another version of them as the second file of three.
+/// another version of them as the second file of three, with a sticky row or not.
 fn run_of(
     (pages, other): (&[Tops], Option<&[Tops]>),
     slice: (usize, usize, usize),
+    sticky_header: bool,
 ) -> (Harness, Version) {
     let texts = |pages: &[Tops]| pages.iter().map(|tops| needles(tops)).collect::<Vec<_>>();
     let document = |pages: &[Tops]| pages_of(&vec![POINTS; pages.len()]);
-    let harness = Harness::new("", WINDOW);
+    let harness = Harness::new("", WINDOW).settings(PagerSettings {
+        sticky_header,
+        ..PagerSettings::new(SearchCase::Smart)
+    });
     let (harness, files) = match other {
         None => (harness.document(document(pages)), vec![texts(pages)]),
         Some(_) => {
@@ -668,9 +698,10 @@ proptest! {
     fn the_view_moves_only_for_a_key_and_the_matches_end_as_with_all_read(
         (pages, other) in (tops(), prop::option::of(tops())),
         slice in slice(),
+        sticky in any::<bool>(),
         events in prop::collection::vec(event(), 1..12),
     ) {
-        let (mut harness, mut version) = run_of((&pages, other.as_deref()), slice);
+        let (mut harness, mut version) = run_of((&pages, other.as_deref()), slice, sticky);
         let found = moves_alone(&mut harness, &mut version, &events);
         prop_assert!(found.is_none(), "{found:?}");
         // The last search, read to its end, and one made then.
@@ -680,6 +711,7 @@ proptest! {
         let (mut whole, _) = run_of(
             (&version.now, other.as_deref()),
             (0, 1000, 0),
+            sticky,
         );
         whole.keys(b"/needle\r");
         read_out(&mut whole);
@@ -690,10 +722,11 @@ proptest! {
     fn each_move_ends_where_it_does_with_all_the_pages_read(
         (pages, other) in (tops(), prop::option::of(tops())),
         slice in slice(),
+        sticky in any::<bool>(),
         events in prop::collection::vec(event(), 1..12),
     ) {
-        let (mut slow, mut version) = run_of((&pages, other.as_deref()), slice);
-        let (mut whole, mut all) = run_of((&pages, other.as_deref()), (0, 1000, 0));
+        let (mut slow, mut version) = run_of((&pages, other.as_deref()), slice, sticky);
+        let (mut whole, mut all) = run_of((&pages, other.as_deref()), (0, 1000, 0), sticky);
         for (at, &event) in events.iter().enumerate() {
             // One move waits at a time: the second of two takes the place of the
             // first where that waits.
@@ -724,9 +757,10 @@ proptest! {
     fn a_page_is_searched_once_for_a_term_whatever_lays_it_out(
         (pages, other) in (tops(), prop::option::of(tops())),
         slice in slice(),
+        sticky in any::<bool>(),
         events in prop::collection::vec(event(), 1..12),
     ) {
-        let (mut harness, mut version) = run_of((&pages, other.as_deref()), slice);
+        let (mut harness, mut version) = run_of((&pages, other.as_deref()), slice, sticky);
         let before = page_finds();
         harness.keys(b"/needle\r");
         for event in &events {

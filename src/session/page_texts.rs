@@ -28,7 +28,7 @@ use crate::session::edition::documents;
 use crate::session::far_pages::page_on;
 use crate::session::frame::Layout;
 use crate::session::pages::{PageAt, page_of, page_start};
-use crate::session::search::{InView, Moved, PageRead, Search};
+use crate::session::search::{InView, Move, Moved, PageRead, Search};
 use crate::session::state::{State, Told, Waiting};
 use crate::session::step::Effect;
 use crate::typeset::driver::Content;
@@ -248,6 +248,24 @@ pub(super) fn in_view<'a>(layout: &Layout<'a>) -> InView<'a> {
     }
 }
 
+/// The lines of `layout` that a first jump starts from: the top line counts
+/// also where the sticky row is over it.
+pub(super) fn from_top<'a>(layout: &Layout<'a>) -> InView<'a> {
+    InView {
+        map: layout.map,
+        lines: layout.view.visible(),
+    }
+}
+
+/// The lines of `layout` that `search` reads on and goes on from: those that
+/// the move that waits started from, as they are now.
+fn goes_from<'a>(search: &Search, layout: &Layout<'a>) -> InView<'a> {
+    match search.waits() {
+        Some(Move::First) => from_top(layout),
+        Some(Move::Next | Move::Previous) | None => in_view(layout),
+    }
+}
+
 impl DocumentState {
     /// Gives `search`, a new one, the files of `content` that are PDFs.
     fn expect_pdfs(&self, search: &mut Search, content: Content) {
@@ -294,7 +312,7 @@ impl DocumentState {
         let content = layout.shown.content;
         let work = 1 + search.term().len() / 64;
         let mut room = SLICE;
-        for at in search.to_read(&in_view(layout)).0 {
+        for at in search.to_read(&goes_from(search, layout)).0 {
             let kept = match texts.known(at) {
                 Known::Nothing => continue,
                 Known::Unreadable | Known::Blank => None,
@@ -381,7 +399,8 @@ impl State {
         let file = layout.status.files.at(layout.view.top()).unwrap_or(0);
         let top = top.unwrap_or(PageAt { file, page: 0 });
         doc.texts.trim(top, MOST_KEPT);
-        let (to_read, back) = doc.search.as_ref()?.to_read(&in_view(layout));
+        let search = doc.search.as_ref()?;
+        let (to_read, back) = search.to_read(&goes_from(search, layout));
         next_texts(&to_read, back)
     }
 
@@ -430,7 +449,7 @@ impl State {
             return None;
         }
         let search = self.base.search.as_mut()?;
-        let effects = match search.go_on(&in_view(layout)) {
+        let effects = match search.go_on(&goes_from(search, layout)) {
             Some(Moved::To { around }) => self.jump(now, around, layout),
             Some(Moved::Nowhere) => {
                 self.nowhere = true;

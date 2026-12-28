@@ -36,7 +36,7 @@ mod moves;
 mod pages;
 
 use moves::Waiting;
-pub(crate) use moves::{InView, Moved};
+pub(crate) use moves::{InView, Move, Moved};
 pub(crate) use pages::PageRead;
 use pages::Pages;
 #[cfg(test)]
