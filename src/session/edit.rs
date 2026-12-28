@@ -17,8 +17,8 @@ const NOT_TEXT: &str = "nothing to edit: not a text file";
 /// What the status line shows for a file that could not be opened.
 const NOT_OPENED: &str = "nothing to edit: the file was not opened";
 
-/// What `E` does at the view's top line `top`, in file `file` of `document`,
-/// laid out as `map`: the work that gives the terminal to `editor` on the file
+/// What `E` does at `top`, the first line of the view that can be seen, in file
+/// `file` of `document`, laid out as `map`: the work that gives the terminal to `editor` on the file
 /// `path`, at the line of the top, or the message that the status line shows
 /// when nothing can be opened. What can be opened is as [`FileKind`] says,
 /// whatever `document` holds, and without an editor there is nothing to

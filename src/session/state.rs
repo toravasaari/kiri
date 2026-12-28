@@ -1408,8 +1408,8 @@ impl State {
         }
     }
 
-    /// Answers `E`: gives the terminal to the editor at the top line of the
-    /// view, in the file the status line names, or tells why that cannot be
+    /// Answers `E`: gives the terminal to the editor at the first line of the
+    /// view that can be seen, in the file the status line names, or tells why that cannot be
     /// done, with nothing else.
     fn edit(&mut self, layout: &Layout) -> Vec<Effect> {
         let file = (self.document()).file_or_first(&layout.status.files, layout.view.top());
