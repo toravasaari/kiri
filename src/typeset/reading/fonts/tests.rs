@@ -34,13 +34,51 @@ fn by_bytes(database: &fontdb::Database) -> Collection {
         system_fonts: false,
     });
     let mut database = database.clone();
-    let faces: Vec<_> = database.faces().map(|face| face.id).collect();
-    for id in faces {
+    let mut files = std::collections::HashSet::new();
+    let faces: Vec<_> = database
+        .faces()
+        .map(|face| (face.id, face.source.clone()))
+        .collect();
+    for (id, source) in faces {
+        if let fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) = source
+            && !files.insert(path)
+        {
+            continue;
+        }
         if let Some((data, _)) = fonts::face_data(&mut database, id) {
             collection.register_fonts(parley::fontique::Blob::new(data), None);
         }
     }
     collection
+}
+
+/// A TrueType collection of the fonts `faces`: its header and their table
+/// directories with each table's offset moved past what comes before its
+/// font.
+fn collection_file(faces: &[&[u8]]) -> Vec<u8> {
+    let header = 12 + 4 * faces.len();
+    let mut offsets = Vec::new();
+    let mut body = Vec::new();
+    for face in faces {
+        let start = header + body.len();
+        offsets.push(start as u32);
+        let mut face = face.to_vec();
+        let tables = usize::from(u16::from_be_bytes([face[4], face[5]]));
+        for table in 0..tables {
+            let at = 12 + 16 * table + 8;
+            let offset = u32::from_be_bytes(face[at..at + 4].try_into().unwrap());
+            face[at..at + 4].copy_from_slice(&(offset + start as u32).to_be_bytes());
+        }
+        body.extend(face);
+        body.resize(body.len().next_multiple_of(4), 0);
+    }
+    let mut file = b"ttcf\0\x01\0\0".to_vec();
+    file.extend((faces.len() as u32).to_be_bytes());
+    for offset in offsets {
+        file.extend(offset.to_be_bytes());
+    }
+    file.extend(body);
+    file
 }
 
 /// Whether the process maps the file at `path`, as `/proc/self/maps` lists it.
@@ -127,4 +165,25 @@ fn a_font_file_removed_after_the_collection_is_built_does_not_panic() {
     let mut built = builder.build(text);
     built.break_all_lines(None);
     assert!(built.height() > 0.0, "the text is laid out");
+}
+
+#[test]
+fn the_faces_of_a_collection_file_alike_in_style_are_in_the_same_order_as_by_bytes() {
+    // Two faces of one file with one family, weight, style and width: the
+    // first of them in the list wins the query.
+    let dir = Scratch::new("fonts-twins");
+    let regular = std::fs::read(Path::new(FIXTURES).join("DejaVuSans.ttf")).expect("read");
+    let path = dir.join("twins.ttc");
+    std::fs::write(&path, collection_file(&[&regular, &regular])).expect("written");
+    let mut database = fontdb::Database::new();
+    database
+        .load_font_file(&path)
+        .expect("the collection loads");
+    assert_eq!(database.len(), 2, "both faces");
+    let indices = |mut collection: Collection| -> Vec<u32> {
+        let id = collection.family_id("DejaVu Sans").expect("the family");
+        let family = collection.family(id).expect("the family");
+        family.fonts().iter().map(|font| font.index()).collect()
+    };
+    assert_eq!(indices(collection(&database)), indices(by_bytes(&database)));
 }

@@ -9,8 +9,9 @@
 //! memory are registered by their bytes. That is I/O inside typesetting. The system's fonts are scanned by `src/load/fonts.rs`.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Script, SourceCache};
@@ -93,19 +94,24 @@ fn collection(database: &fontdb::Database) -> Collection {
     // Each file is registered once, with all its faces; the database itself
     // is shared with SVG images and stays as it is.
     let mut database = database.clone();
+    let twins = twin_files(&database);
     let mut files = HashSet::new();
     let faces: Vec<_> = (database.faces())
         .map(|face| (face.id, face.source.clone()))
         .collect();
     for (id, source) in faces {
         // A font file is registered by its path: parley reads it when it
-        // first draws with one of its faces, and maps it then. Registering
-        // its bytes would keep every file mapped as long as kiri runs.
+        // first tries one of its faces, and maps it then. Registering its
+        // bytes would keep every file mapped as long as kiri runs. Only a
+        // file of twins is registered by its bytes.
         if let fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) = source {
-            if files.insert(path.clone()) {
-                collection.load_fonts_from_paths([&path]);
+            if !files.insert(path.clone()) {
+                continue;
             }
-            continue;
+            if !twins.contains(&path) {
+                collection.load_fonts_from_paths([&path]);
+                continue;
+            }
         }
         if let Some((data, _)) = fonts::face_data(&mut database, id) {
             collection.register_fonts(Blob::new(data), None);
@@ -134,6 +140,28 @@ fn collection(database: &fontdb::Database) -> Collection {
         collection.set_fallbacks(Script::from_bytes(code), fonts.into_iter());
     }
     collection
+}
+
+/// The files of `database` with two faces of one family, weight, style and
+/// width, as a collection file may have. Parley lists such faces in the
+/// other order when it reads the file by its path than by its bytes, and the
+/// first of them is the one drawn with.
+fn twin_files(database: &fontdb::Database) -> HashSet<PathBuf> {
+    let mut seen = HashMap::new();
+    let mut twins = HashSet::new();
+    for face in database.faces() {
+        let (fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _)) = &face.source
+        else {
+            continue;
+        };
+        for (family, _) in &face.families {
+            let alike = (path, family, face.weight.0, face.style, face.stretch);
+            if *seen.entry(alike).or_insert(face.index) != face.index {
+                twins.insert(path.clone());
+            }
+        }
+    }
+    twins
 }
 
 #[cfg(test)]
