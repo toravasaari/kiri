@@ -1995,6 +1995,11 @@ that needs it, not on its own.
 - G7.8.4 The status line as an area of the map, so that a click on it
   is found as a click on the bar is.
 
+#### G7.9 The reader's place in one place
+
+Text keeps the place the reader came to through each new layout, as PDF
+pages do.
+
 ## Uncategorized (extras)
 
 Ideas not yet placed in a part, from small polish to features; a line or
