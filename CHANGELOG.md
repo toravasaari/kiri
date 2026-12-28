@@ -46,6 +46,8 @@ kiri stays at 0.x until its command line settles.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+- A page of a PDF that crashes its drawing no longer holds kiri up while the
+  system saves a crash report.
 - Follow reloads a file also while it keeps being written.
 - The same animation twice in a document plays at one place at a time.
 - A very long list, table or paragraph is no longer cut off in reading mode.
