@@ -209,6 +209,13 @@ impl PageTexts {
         (self.files.values().flatten()).any(|known| matches!(known, Known::Unreadable))
     }
 
+    /// Whether there are pages and the text of none of them was read.
+    fn is_unread(&self) -> bool {
+        let mut pages = self.files.values().flatten().peekable();
+        pages.peek().is_some()
+            && pages.all(|known| matches!(known, Known::Nothing | Known::Unreadable))
+    }
+
     /// Whether every page there is was read and has no text.
     fn is_blank(&self) -> bool {
         (self.files.values().flatten()).all(|known| matches!(known, Known::Blank))
@@ -506,6 +513,12 @@ impl State {
         }
     }
 
+    /// Whether no page of the PDFs could be read, so that a term that has no
+    /// match is not known to be nowhere.
+    pub(super) fn is_unread(&self) -> bool {
+        self.document().texts.is_unread()
+    }
+
     /// Whether the last search is nowhere because there is no text at all.
     pub(super) fn is_wordless(&self) -> bool {
         self.document().texts.wordless
@@ -516,7 +529,9 @@ impl State {
     /// elsewhere. The rule: the last key that took the reader to a place
     /// decides, so a jump, a way back and a move to a file count also when the
     /// view stays on its line, as at the end of the documents: they change the
-    /// places to go back to or the file gone to.
+    /// places to go back to or the file gone to. A move to the start or the
+    /// end ends the wait in [`State::press`] itself, as it may change none of
+    /// these.
     pub(super) fn place_of_wait(&self, layout: &Layout) -> Option<impl PartialEq + use<>> {
         let doc = self.document();
         doc.search.as_ref()?.waits()?;

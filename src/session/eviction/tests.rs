@@ -1076,3 +1076,29 @@ fn old_headings_go_when_the_plan_names_only_headings() {
     assert!(unplanned.contains(&old), "{unplanned:?}");
     assert!(!unplanned.contains(&planned), "{unplanned:?}");
 }
+
+#[test]
+fn a_layout_goes_for_its_copies_once_they_grew_by_a_quarter_of_the_budget() {
+    // A picture in view of 400 bytes, and copies of others.
+    let images = holding(&[("seen", 100)]);
+    let top = note(&["seen"], &["seen"], &[]);
+    let deck = [Some(&top)];
+    let others = |bytes: u64| copies(vec![copy("other", bytes, true)]);
+    let drops = |fresh, held: &Copies, budget| {
+        let held = (&images, held, 0);
+        drops_layout(fresh, held, budget, (&deck, &HashSet::new()))
+    };
+    // Within the budget, however much they grew.
+    assert!(!drops(0, &others(500), 1000));
+    // Past it: not for a growth of a quarter, but for more, also when the
+    // picture alone is over the budget.
+    assert!(!drops(800, &others(1000), 800));
+    assert!(drops(800, &others(1001), 800));
+    assert!(drops(800, &others(1001), 100));
+    assert!(!drops(1001, &others(1001), 800));
+    // The copies of the pictures in view are needed, and are no growth.
+    let needed = copies(vec![copy("seen", 900, true), copy("other", 200, true)]);
+    assert!(!drops(0, &needed, 800));
+    let grown = copies(vec![copy("seen", 900, true), copy("other", 201, true)]);
+    assert!(drops(0, &grown, 800));
+}

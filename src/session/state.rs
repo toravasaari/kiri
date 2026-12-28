@@ -27,7 +27,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
-use crate::session::page_texts::{NO_TEXT, from_top, in_view};
+use crate::session::page_texts::{NO_TEXT, UNREAD, from_top, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
@@ -696,7 +696,13 @@ impl State {
                 Some(effects) => return effects,
                 None => layout.view.scroll(Motion::Down(1)),
             },
-            Some(Action::Move(motion)) => self.travel(motion, layout),
+            Some(Action::Move(motion)) => {
+                // Also where the view is at that end and does not move.
+                if matches!(motion, Motion::Start | Motion::End) {
+                    self.stays();
+                }
+                self.travel(motion, layout);
+            }
             // The help and the prompt need a row besides the status line's.
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
@@ -2100,6 +2106,13 @@ impl State {
             });
         }
         let search = self.document().search.as_ref()?;
+        if self.nowhere && self.is_unread() {
+            // The term is not known to be nowhere.
+            return Some(status::Found::Told {
+                message: UNREAD,
+                fading: None,
+            });
+        }
         if self.nowhere {
             return Some(match self.is_wordless() {
                 true => status::Found::Told {

@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use proptest::prelude::*;
 
@@ -188,6 +189,27 @@ fn a_jump_or_a_way_back_that_ends_on_the_same_line_ends_the_wait_of_a_search() {
     let mut harness = waits_at_the_end(9);
     pdf_goes(&mut harness);
     assert!(sees_current(&mut harness));
+}
+
+#[test]
+fn a_move_to_an_end_that_the_view_is_at_ends_the_wait_of_a_search() {
+    // At the end of a stream: the PDF then goes, and the search has a match in
+    // the text.
+    for key in [&b"G"[..], b"\x1b[F"] {
+        let mut harness = waits_at_the_end(9);
+        let there = place(&mut harness);
+        harness.keys(key);
+        assert_eq!(place(&mut harness), there, "{key:?}");
+        pdf_goes(&mut harness);
+        assert_eq!(place(&mut harness), there, "{key:?}");
+    }
+    // At the start of a PDF: the match is on a page that is not read yet.
+    for key in [&b"g"[..], b"\x1b[H"] {
+        let (mut harness, _) = lone(&far(50, &[(39, &[150])]));
+        harness.keys(b"/needle\r").keys(key);
+        read_out(&mut harness);
+        assert_eq!(place(&mut harness), (0, Some(0), 0), "{key:?}");
+    }
 }
 
 /// Empty reads until nothing is left to read.
@@ -558,6 +580,50 @@ fn a_pdf_whose_texts_cannot_be_read_ends_the_search_with_what_was_found() {
     read_out(&mut harness);
     let line = status(&mut harness);
     assert!(line.contains("/a needle 1/3 "), "{line}");
+}
+
+#[test]
+fn a_term_is_not_told_not_found_when_no_page_could_be_read() {
+    // Either the reading is lost, or no page has a text that can be read.
+    let lost = {
+        let (harness, worker) = lone(&[&[30], &[]]);
+        worker.0.borrow_mut().fails = Some("the file changed");
+        harness
+    };
+    let unreadable = lone_of(vec![None, None]).0;
+    // A text file without the term beside a PDF whose reading is lost.
+    let beside = {
+        let files = named(vec![pages_of(&[POINTS]), text("hay", 3)]);
+        let worker = Worker::new(vec![vec![needles(&[30])], vec![]], (0, 1, 0));
+        let harness = on(Harness::new("", WINDOW).stream(files), &worker);
+        worker.0.borrow_mut().fails = Some("the file changed");
+        harness
+    };
+    for mut harness in [lost, unreadable, beside] {
+        harness.keys(b"/needle\r");
+        read_out(&mut harness);
+        let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
+        harness.pass(Duration::from_secs(60)).idle();
+        let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
+        assert!(!line.contains("not found"), "{line}");
+        harness.keys(b"n").idle();
+        harness.pass(Duration::from_secs(60)).idle();
+        let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
+        assert!(!line.contains("not found"), "{line}");
+    }
+}
+
+#[test]
+fn a_term_is_not_found_when_some_pages_were_read() {
+    let (mut harness, _) = lone_of(vec![needles(&[]), None]);
+    harness.keys(b"/absent\r");
+    read_out(&mut harness);
+    harness.pass(Duration::from_secs(60)).idle();
+    let line = status(&mut harness);
+    assert!(line.contains("not found: absent"), "{line}");
 }
 
 #[test]

@@ -39,6 +39,7 @@ mod arrivals;
 mod bar_place;
 mod budget;
 mod commands;
+mod copy_budget;
 mod files;
 mod first_showing;
 mod following;
