@@ -19,6 +19,9 @@
 //! those the view wants. A slice that ends its worker counts as a page that
 //! does, and is not asked again.
 //!
+//! The texts of pages go behind all else, and give way to a page or an open
+//! ([`Handle::text`], `handle/text.rs`).
+//!
 //! The handle keeps the regions whose text its pages lack for want of a font,
 //! for a warning about the document.
 //!
@@ -30,18 +33,20 @@
 //! failed, a newer one took its place or it has no pages, leaves the baseline
 //! before. The worker is ended, and the next request starts a new one unless
 //! the limit below holds, when it ends by itself, passes the time a request
-//! may take, says what the protocol does not allow, or has drawn pages past
-//! the mark; and when the request at work is no longer wanted, has run over a
-//! while, and a wanted one waits, here or in the pool. A page whose worker
-//! ends at its heap limit or is killed (SIGKILL or SIGTERM) after drawing
-//! other pages is asked once more of a new worker, once in all.
+//! may take, says what the protocol does not allow, or has drawn pages and
+//! read texts past the mark; and when the request at work is no longer wanted,
+//! has run over a while, and a wanted one waits, here or in the pool. A page
+//! whose worker ends at its heap limit or is killed (SIGKILL or SIGTERM) after
+//! drawing other pages is asked once more of a new worker, once in all.
 //!
 //! No new worker starts once a request was told that the file changed, nor
-//! once the requests whose worker ended reach `MOST_ENDED` and one more for
-//! each `PAGES_PER_END` pages drawn: a hostile document cannot keep kiri
-//! starting workers. Each request is then told at once, until a reload
-//! starts the counts again; a worker that lives still answers a change of
-//! the file itself.
+//! once the opens, pages and outline slices whose worker ended (`Ends`) reach,
+//! all together, `MOST_ENDED` and one more for each `PAGES_PER_END` pages
+//! drawn: a hostile document cannot keep kiri starting workers. Each request
+//! is then told at once, until a reload starts the counts again; a worker
+//! that lives still answers a change of the file itself. The workers that end
+//! over texts have a limit of their own, so that a search never stops the
+//! drawing.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -83,6 +88,14 @@ const MOST_ENDED: usize = 5;
 /// The pages a document draws for each worker more that may end.
 const PAGES_PER_END: usize = 4;
 
+/// The pages whose text a document gives for each worker more that may end
+/// over its texts: more than for a page drawn, since they are read by
+/// themselves, to the end of the document, and a page at fault ends two
+/// workers, one that read it among others and one that read it alone. So a
+/// document with one such page in fifty is read to its end, however long it is,
+/// and one of 100,000 pages can start no more than some 5,000 workers.
+const TEXTS_PER_END: usize = 20;
+
 /// The times and the mark a handle keeps its workers to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Rules {
@@ -96,6 +109,18 @@ pub(crate) struct Rules {
     /// is in a call into hayro that has no end in sight, and the pages wait
     /// behind it.
     pub outline: Duration,
+    /// The most time on the clock the texts of one answer may take. The worker
+    /// ends them by itself in [`TEXT_SLICE`](super::protocol::TEXT_SLICE) but
+    /// for the last page, and of 12,789 pages none took over 34 ms, nor did
+    /// one made to be slow take over 160 ms: this leaves room for a computer
+    /// many times slower, and for the fonts of the system, which are looked
+    /// for once.
+    pub text: Duration,
+    /// How long the texts of pages are waited for when a page or an open waits
+    /// behind them, of their document or of another that has no place for its
+    /// worker. They are nobody's to wait for, so they need not be stopped first,
+    /// as an unwanted page is.
+    pub slow_text: Duration,
     /// How long a page that is no longer wanted is waited for when a wanted one
     /// waits behind it, of its document or of another that has no place for its
     /// worker, or when the open of another waits for a place. Ending it early
@@ -103,7 +128,9 @@ pub(crate) struct Rules {
     /// ms in the median of 501 files and 16 ms at most, while the unwanted page
     /// may take up to the CPU limit.
     pub unwanted: Duration,
-    /// The bytes of pixels a worker may draw before a new one takes its
+    /// The bytes of pixels a worker may draw, and of what the texts it reads
+    /// count for ([`LEFT_BY_TEXT`](text::LEFT_BY_TEXT),
+    /// [`LEFT_BY_PAGE`](text::LEFT_BY_PAGE)), before a new one takes its
     /// place: an estimate of what drawing leaves in its heap, from the page
     /// sizes, since the worker does not report its heap. It is cautious: a
     /// worker held 4 to 30 MB after 300 pages, and 80 MB at most, when that
@@ -113,13 +140,16 @@ pub(crate) struct Rules {
 
 impl Rules {
     /// The rules for a worker of `limits`: 10 s for an open, 30 s for a
-    /// page, 3 s for a slice of the outline, 1 s for an unwanted page, and
-    /// the mark at half its heap limit.
+    /// page, 3 s for a slice of the outline and for one of texts, 1 s for an
+    /// unwanted page, 100 ms for texts that a page waits for, and the mark at
+    /// half its heap limit.
     pub(crate) fn of(limits: Limits) -> Rules {
         Rules {
             open: Duration::from_secs(10),
             page: Duration::from_secs(30),
             outline: Duration::from_secs(3),
+            text: Duration::from_secs(3),
+            slow_text: Duration::from_millis(100),
             unwanted: Duration::from_secs(1),
             mark: limits.heap / MARK,
         }
@@ -207,6 +237,35 @@ struct Shared {
     missing: Mutex<BTreeSet<Region>>,
 }
 
+/// The requests whose worker ended, counted by what they asked for.
+#[derive(Default)]
+struct Ends {
+    open: usize,
+    page: usize,
+    outline: usize,
+    text: usize,
+}
+
+impl Ends {
+    /// The count of the requests for `what` whose worker ended.
+    fn count(&mut self, what: For) -> &mut usize {
+        match what {
+            For::Open => &mut self.open,
+            For::Page(_) => &mut self.page,
+            For::Outline => &mut self.outline,
+            For::Text => &mut self.text,
+        }
+    }
+
+    /// Those that count against the drawing of the document: the opens, the
+    /// pages and the slices of the outline, under one limit.
+    fn drawing(&self) -> usize {
+        self.open
+            .saturating_add(self.page)
+            .saturating_add(self.outline)
+    }
+}
+
 /// The pages the owner shows, and what came of the requests since they were
 /// read: a reload starts it all again but the pages, which stay until the
 /// owner shows others.
@@ -218,9 +277,14 @@ struct State {
     /// next one has a worker of its own.
     reloaded: bool,
     /// The requests whose worker ended.
-    ended_workers: usize,
+    ends: Ends,
     /// The pages drawn.
     drawn_pages: usize,
+    /// The pages whose text was read.
+    texts_read: usize,
+    /// Whether texts are asked for a page at a time, to find the page at which
+    /// a worker ended, until one ends its worker alone.
+    one_by_one: bool,
     /// Whether a request was told that the file is not the baseline's.
     changed: bool,
 }
@@ -244,26 +308,34 @@ impl State {
     /// Whether the document's workers have ended too many times for the
     /// pages it drew, so that no new worker starts.
     fn at_limit(&self) -> bool {
-        self.ended_workers >= MOST_ENDED + self.drawn_pages / PAGES_PER_END
+        self.ends.drawing() >= MOST_ENDED + self.drawn_pages / PAGES_PER_END
     }
 
-    /// Notes what came of a page.
-    fn note_page(&mut self, page: &Result<Drawn, Failed>) {
+    /// Whether no more texts are read: the workers have ended too many times
+    /// over them, or over the drawing, where even one that lives is kept for
+    /// the pages.
+    fn no_texts(&self) -> bool {
+        self.at_limit() || self.ends.text >= MOST_ENDED + self.texts_read / TEXTS_PER_END
+    }
+
+    /// Notes what came of the page that is the picture `key`.
+    fn note_page(&mut self, key: &ImageKey, page: &Result<Drawn, Failed>) {
         match page {
             Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
-            Err(failed) => self.note_failure(failed),
+            Err(failed) => self.note_failure(For::Page(key), failed),
         }
     }
 
-    /// Notes a request that `failed`: an end when its worker did not live,
-    /// unless it was stopped or not tried; a changed file instead of an end,
-    /// whichever way it was found.
-    fn note_failure(&mut self, failed: &Failed) {
+    /// Notes a request for `what` that `failed`: an end when its worker did
+    /// not live, unless it was stopped or not tried; a changed file instead of
+    /// an end, whichever way it was found.
+    fn note_failure(&mut self, what: For, failed: &Failed) {
         match failed.why {
             Failure::Stopped | Failure::NotTried => {}
             Failure::Changed => self.changed = true,
             _ if !failed.lived => {
-                self.ended_workers = self.ended_workers.saturating_add(1);
+                let count = self.ends.count(what);
+                *count = count.saturating_add(1);
             }
             _ => {}
         }
@@ -304,6 +376,8 @@ enum For<'a> {
     Page(&'a ImageKey),
     /// To read a later slice of the outline.
     Outline,
+    /// To read the texts of pages.
+    Text,
 }
 
 impl Handle {
@@ -391,7 +465,7 @@ impl Handle {
         // the pages that wait are of the version before.
         let key = ImageKey::from(String::new());
         let task = self.asking(key, Arc::default(), reply, |shared, _| shared.opened());
-        self.lane.add(task.ahead());
+        self.lane.add(task.ahead().pressing());
     }
 
     /// [`Handle::open`], and then the first slice of the outline from the
@@ -415,7 +489,7 @@ impl Handle {
             // Not put back in between, where another could end it.
             shared.first_outline(opened?, most)
         });
-        self.lane.add(task.ahead());
+        self.lane.add(task.ahead().pressing());
     }
 
     /// Asks for `slice` of the outline, unless `stop` is set before it is
@@ -451,7 +525,7 @@ impl Handle {
         let task = self.asking(key, stop, reply, move |shared, stop| {
             shared.page(&picture, page, stop)
         });
-        self.lane.add(task);
+        self.lane.add(task.pressing());
     }
 
     /// Has the requests go in `first`, the order of the loads that ask for
@@ -607,6 +681,15 @@ fn is_set(stop: Option<&AtomicBool>) -> bool {
     stop.is_some_and(|stop| stop.load(Ordering::SeqCst))
 }
 
+/// Whether a request that failed with `why` is made once more, in a new worker,
+/// whose failure is final (`retried`): when the worker had drawn or read pages
+/// before (`drew`). What they left in the heap may be what passed its limit, and
+/// a kill may have come while it was idle, after [`Shared::worker`] found it
+/// alive.
+fn tries_again(why: &Failure, drew: bool, retried: bool) -> bool {
+    drew && !retried && matches!(why, Failure::Heap | Failure::Killed(_))
+}
+
 impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
@@ -618,14 +701,22 @@ impl Shared {
 
     /// The worker that has opened the document, for an open.
     fn open_worker(&self) -> Result<Running, Failure> {
-        let mut state = lock(&self.state);
-        let opened = self
-            .worker(&mut state, For::Open, None)
-            .map_err(Failed::from);
-        if let Err(failed) = &opened {
-            state.note_failure(failed);
-        }
-        opened.map_err(|failed| failed.why)
+        self.noted_worker(&mut lock(&self.state), For::Open, None)
+    }
+
+    /// [`Shared::worker`], with the failure noted in `state` when there is
+    /// none to have.
+    fn noted_worker(
+        &self,
+        state: &mut State,
+        what: For,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Running, Failure> {
+        self.worker(state, what, stop).map_err(|why| {
+            let failed = Failed::from(why);
+            state.note_failure(what, &failed);
+            failed.why
+        })
     }
 
     /// The first slice of the outline, read for `most` by `running`, which
@@ -638,14 +729,8 @@ impl Shared {
     /// `slice` of the outline, unless `stop` is set and the rules give it up.
     fn outline(&self, slice: Slice, stop: &AtomicBool) -> Result<Bookmarks, Failure> {
         let mut state = lock(&self.state);
-        match self.worker(&mut state, For::Outline, Some(stop)) {
-            Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
-            Err(why) => {
-                let failed = Failed::from(why);
-                state.note_failure(&failed);
-                Err(failed.why)
-            }
-        }
+        let running = self.noted_worker(&mut state, For::Outline, Some(stop))?;
+        self.read_outline(&mut state, running, slice, Some(stop))
     }
 
     /// `slice` of the outline as `running` reads it. The worker is put back
@@ -662,8 +747,8 @@ impl Shared {
         let request = Request::Outline { from, most };
         // A slice has no page, so nothing is too tall for it.
         let (bytes, expect) = (request.to_bytes(), request.expect(0));
-        let asked = self.request(running, &bytes, expect, self.rules.outline, &|| {
-            self.gives_way(stop)
+        let asked = self.request(running, &bytes, expect, self.rules.outline, &|ran| {
+            self.gives_way(stop, ran)
         });
         let read = (asked.map_err(Failed::from)).and_then(|(running, answer)| match answer {
             Answer::Outline(mut read) => {
@@ -680,13 +765,13 @@ impl Shared {
                 Err(Failed::answered(line))
             }
             // The answer is refused as soon as its header is in.
-            Answer::Pages { .. } | Answer::Page(_) => {
+            Answer::Pages { .. } | Answer::Page(_) | Answer::Text(_) => {
                 let why = "no outline in answer to an outline".into();
                 Err(failure(How::Refused(why)).into())
             }
         });
         if let Err(failed) = &read {
-            state.note_failure(failed);
+            state.note_failure(For::Outline, failed);
         }
         read.map_err(|failed| failed.why)
     }
@@ -696,7 +781,7 @@ impl Shared {
     fn page(&self, key: &ImageKey, page: Page, stop: &AtomicBool) -> Result<Drawn, Failure> {
         let mut state = lock(&self.state);
         let drawn = self.draw(&mut state, key, page, stop);
-        state.note_page(&drawn);
+        state.note_page(key, &drawn);
         drawn.map_err(|failed| failed.why)
     }
 
@@ -717,10 +802,10 @@ impl Shared {
         loop {
             let running = self.worker(state, For::Page(key), Some(stop))?;
             let drew = running.drew;
-            match self.request(running, &bytes, expect, self.rules.page, &|| {
-                self.gives_way(Some(stop))
+            match self.request(running, &bytes, expect, self.rules.page, &|ran| {
+                self.gives_way(Some(stop), ran)
             }) {
-                Ok((mut running, Answer::Page(mut page))) => {
+                Ok((running, Answer::Page(mut page))) => {
                     // The regions are the handle's to keep; the links go with
                     // the picture.
                     lock(&self.missing).extend(std::mem::take(&mut page.missing));
@@ -728,12 +813,7 @@ impl Shared {
                     let pages = running.pages.sizes.len();
                     (page.links)
                         .retain(|link| !matches!(link.target, LinkTarget::Page(to) if to > pages));
-                    running.drew = true;
-                    running.drawn = running.drawn.saturating_add(page.image.as_raw().len());
-                    // Past the mark, the next request starts a new worker.
-                    if running.drawn < self.rules.mark {
-                        self.seat.put_back(running);
-                    }
+                    self.used(running, page.image.as_raw().len());
                     return Ok(page);
                 }
                 Ok((running, Answer::Error(line))) => {
@@ -741,16 +821,23 @@ impl Shared {
                     return Err(Failed::answered(line));
                 }
                 // The answer is refused as soon as its header is in.
-                Ok((_, Answer::Pages { .. } | Answer::Outline(_))) => {
+                Ok((_, Answer::Pages { .. } | Answer::Outline(_) | Answer::Text(_))) => {
                     return Err(failure(How::Refused("no page in answer to a page".into())).into());
                 }
-                // Once more, in a new worker, whose failure is final, when
-                // the worker had drawn pages before: what they left in the
-                // heap may be what passed its limit, and a kill may have
-                // come while it was idle, after `worker` found it alive.
-                Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
+                Err(why) if tries_again(&why, drew, retried) => retried = true,
                 Err(why) => return Err(why.into()),
             }
+        }
+    }
+
+    /// Puts back `running`, which has drawn a page or read texts that left some
+    /// `bytes` in its heap; past the mark it is ended instead, and the next
+    /// request starts a new one.
+    fn used(&self, mut running: Running, bytes: usize) {
+        running.drew = true;
+        running.drawn = running.drawn.saturating_add(bytes);
+        if running.drawn < self.rules.mark {
+            self.seat.put_back(running);
         }
     }
 
@@ -761,9 +848,10 @@ impl Shared {
     /// shown: an open before it may have used up its reload. The new one must
     /// find what the owner shows, or the file changed, unless it is for an
     /// open after a reload. No new one starts for a page of a file found
-    /// changed, nor for a document at its limit. When the pool has none to
-    /// give, the request waits for its turn, and is given up when `stop` is
-    /// set meanwhile.
+    /// changed, nor for a document at its limit, whose texts get no idle one
+    /// either. Texts that wait are given up for a page or an open. When the
+    /// pool has none to give, the request waits for its turn, and is given up
+    /// when `stop` is set meanwhile.
     fn worker(
         &self,
         state: &mut State,
@@ -773,6 +861,9 @@ impl Shared {
         let renewed = self.renew.swap(false, Ordering::SeqCst);
         if renewed {
             state.reload();
+        }
+        if what == For::Text && !state.changed && state.no_texts() {
+            return Err(Failure::NotTried);
         }
         // The first open after a reload has a worker of its own: one that a
         // page started since then may have opened the file before it changed.
@@ -790,14 +881,15 @@ impl Shared {
             () if state.at_limit() => Some(Failure::NotTried),
             () => None,
         };
-        let over = || self.given_up() || is_set(stop);
+        let pressed = || what == For::Text && self.waits.pressing();
+        let over = || self.given_up() || is_set(stop) || pressed();
         let taken = (self.seat).take(refused.is_none(), || self.rank(what), over);
         let place = match taken {
             Took::Own(running) => return Ok(*running),
             Took::Place(place) => place,
             Took::Nothing => return Err(refused.unwrap_or(Failure::Stopped)),
         };
-        match self.start(place, stop) {
+        match self.start(place, what, stop) {
             Ok(running) if anew => {
                 state.reloaded = false;
                 Ok(running)
@@ -816,6 +908,7 @@ impl Shared {
             For::Open => self.seat.open(),
             For::Page(key) => Rank::Page(rank(&self.order.get(), key)),
             For::Outline => Rank::Outline,
+            For::Text => Rank::Text,
         }
     }
 
@@ -830,26 +923,40 @@ impl Shared {
     }
 
     /// A new worker in `place` that has opened the document. Its open is given
-    /// up once `stop` is set only for a page of another document: what waits
-    /// in the handle's own queue needs the open too.
-    fn start(&self, place: Place, stop: Option<&AtomicBool>) -> Result<Running, Failure> {
+    /// up once `stop` is set, or for texts, only for a page of another
+    /// document: what waits in the handle's own queue needs the open too.
+    fn start(
+        &self,
+        place: Place,
+        what: For,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Running, Failure> {
         let living = (self.spawn)().map_err(|error| {
             let why = format!("the worker cannot start: {error}");
             failure(How::Failed(std::io::Error::new(error.kind(), why)))
         })?;
         let running = Running::new(living, place);
         *lock(&self.group) = running.group();
-        let (mut running, answer) =
-            self.request(running, &self.open, Expect::Pages, self.rules.open, &|| {
-                is_set(stop) && self.seat.gives_way()
-            })?;
+        let (mut running, answer) = self.request(
+            running,
+            &self.open,
+            Expect::Pages,
+            self.rules.open,
+            &|ran| {
+                let given_up = match what {
+                    For::Text => ran >= self.rules.slow_text,
+                    _ => ran >= self.rules.unwanted && is_set(stop),
+                };
+                given_up && self.seat.gives_way()
+            },
+        )?;
         match answer {
             Answer::Pages { sizes, file } => {
                 running.pages = Pages { sizes, file };
                 Ok(running)
             }
             Answer::Error(line) => Err(failure(How::Answered(line))),
-            Answer::Page(_) | Answer::Outline(_) => Err(failure(How::Refused(
+            Answer::Page(_) | Answer::Outline(_) | Answer::Text(_) => Err(failure(How::Refused(
                 "no pages in answer to an open".into(),
             ))),
         }
@@ -857,15 +964,15 @@ impl Shared {
 
     /// Sends `request` to `running` and waits for its answer, as `expect`
     /// allows, at most `limit`, a slice at a time. It is given up when the
-    /// handle ends or a reload is asked for, and when it has run over the
-    /// rules' `unwanted` and `gives_way`. Whatever fails ends the worker.
+    /// handle ends or a reload is asked for, and when it `gives_way` after
+    /// the time it has run. Whatever fails ends the worker.
     fn request(
         &self,
         mut running: Running,
         request: &[u8],
         expect: Expect,
         limit: Duration,
-        gives_way: &dyn Fn() -> bool,
+        gives_way: &dyn Fn(Duration) -> bool,
     ) -> Result<(Running, Answer), Failure> {
         let start = Instant::now();
         // What it said of earlier requests is dropped, so that what it
@@ -879,8 +986,7 @@ impl Shared {
                 Ok(answer) => return Ok((running, answer)),
                 Err(Asked::TimedOut) => {
                     let ran = start.elapsed();
-                    let unwanted = ran >= self.rules.unwanted && gives_way();
-                    if self.given_up() || unwanted {
+                    if self.given_up() || gives_way(ran) {
                         running.kill();
                         return Err(Failure::Stopped);
                     }
@@ -894,12 +1000,14 @@ impl Shared {
         }
     }
 
-    /// Whether a request at work gives way to one that waits: `stop` is set,
-    /// and one that is wanted waits in the queue, or a page or the open of
-    /// another document for a place, which is asked first, since the pool counts the
-    /// workers that end for one.
-    fn gives_way(&self, stop: Option<&AtomicBool>) -> bool {
-        is_set(stop) && (self.seat.gives_way() || self.waits.any())
+    /// Whether a request that `ran` so long gives way to one that waits: it is
+    /// over the rules' `unwanted`, `stop` is set, and one that is wanted waits
+    /// in the queue, or a page or the open of another document for a place,
+    /// which is asked first, since the pool counts the workers that end for
+    /// one.
+    fn gives_way(&self, stop: Option<&AtomicBool>, ran: Duration) -> bool {
+        let unwanted = ran >= self.rules.unwanted && is_set(stop);
+        unwanted && (self.seat.gives_way() || self.waits.any())
     }
 
     /// Whether the request at work is given up for the handle's sake.
@@ -925,6 +1033,9 @@ impl Shared {
         failure(how)
     }
 }
+
+mod text;
+pub(crate) use text::Texts;
 
 #[cfg(test)]
 mod tests;

@@ -49,6 +49,12 @@ impl Waits {
         lock(&self.0).tasks.iter().any(|(_, task)| !task.stopped())
     }
 
+    /// Whether one that is pressing waits now.
+    pub(crate) fn pressing(&self) -> bool {
+        let waiting = lock(&self.0);
+        (waiting.tasks.iter()).any(|(_, task)| task.presses && !task.stopped())
+    }
+
     /// The least place in the order `first` of the pictures whose tasks wait
     /// now, `None` when none of them has one.
     pub(crate) fn first(&self, first: &HashMap<ImageKey, usize>) -> Option<usize> {

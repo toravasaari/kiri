@@ -14,6 +14,7 @@ kiri stays at 0.x until its command line settles.
   are marked.
 - The bookmarks of a PDF in the contents bar.
 - A PDF can be opened together with other files.
+- Search in the text of a PDF.
 - Options that list what a value can be: `--list-code-themes` for the code
   block themes, `--list-formats` for `--format` and `--list-languages` for the
   languages of code blocks.
@@ -43,6 +44,7 @@ kiri stays at 0.x until its command line settles.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+- Jumping around many files with large pictures is faster in reading mode.
 
 ### Security
 

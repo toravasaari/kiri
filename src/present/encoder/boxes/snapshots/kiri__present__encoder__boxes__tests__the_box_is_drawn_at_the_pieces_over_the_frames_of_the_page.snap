@@ -1,5 +1,5 @@
 ---
-source: src/present/encoder/selected/tests.rs
+source: src/present/encoder/boxes/tests.rs
 expression: drawn(&pixels)
 ---
 .........................

@@ -159,6 +159,17 @@ fn no_stopped_worker_ends_for_an_outline() {
 }
 
 #[test]
+fn texts_wait_behind_all_else_and_no_worker_ends_for_them() {
+    let ranks = [
+        Rank::Page(usize::MAX),
+        Rank::Open(usize::MAX),
+        Rank::Outline,
+    ];
+    assert!(ranks.iter().all(|&rank| rank < Rank::Text));
+    assert_eq!(end_for(&[Rank::Text; 2]), 0);
+}
+
+#[test]
 fn once_a_worker_that_gave_way_has_ended_another_may_give_way() {
     let (pool, mut busy) = full(&[Rank::Page(0)]);
     let (seat, running) = busy.remove(0);

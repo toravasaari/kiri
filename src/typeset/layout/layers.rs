@@ -24,16 +24,19 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Rgb, Underline};
 use crate::typeset::images::size::{Frame, Placement};
 use crate::typeset::layers::{Highlight, Look, Paint};
+use crate::typeset::layout::page_boxes::BoxColors;
 use crate::typeset::locate::Map;
 use crate::typeset::style::{Embed, Line, Origins, Span, Style};
 use crate::typeset::theme::{SearchColor, Theme};
 
 /// How matches are shown: the style laid over a match's text, and over
-/// the current match's.
+/// the current match's, and the colours of a match on a picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marks {
     pub found: Style,
     pub current: Style,
+    /// The colours of their boxes on the pages of PDFs, which are pictures.
+    pub boxes: BoxColors,
 }
 
 impl Marks {
@@ -62,6 +65,7 @@ impl Marks {
         Self {
             found: style(search.match_foreground, search.match_background),
             current,
+            boxes: BoxColors::new(search, caps),
         }
     }
 }

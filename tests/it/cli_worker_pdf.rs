@@ -17,6 +17,7 @@ use kiri::load::worker::protocol::{
     Answer, Drawn, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
 use kiri::typeset::images::bookmarks::Bookmarks;
+use kiri::typeset::images::page_text::PageText;
 
 use crate::cli_worker::{LONG, living, protocol_word, worker};
 use crate::common::{Scratch, fixtures};
@@ -335,7 +336,7 @@ fn outline(path: &Path, from: usize, most: Duration) -> Bookmarks {
 fn the_worker_reads_the_outline_from_the_entry_asked_for() {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/S11a-pdf.pdf");
     let whole = outline(&example, 0, LONG);
-    assert_eq!((whole.entries.len(), whole.more), (14, false));
+    assert_eq!((whole.entries.len(), whole.more), (15, false));
     assert_eq!(outline(&example, 9, LONG).entries, whole.entries[9..]);
 }
 
@@ -356,6 +357,67 @@ fn an_outline_of_a_file_that_changed_is_an_error() {
     std::io::Write::write_all(&mut &file, b"\n").unwrap();
     let most = Duration::from_millis(200);
     let asked = ask(&mut worker, &Request::Outline { from: 0, most }, 1, LONG).unwrap();
+    assert_eq!(asked, Answer::Error("the file changed".into()));
+}
+
+/// The texts of at most `most` pages of `path` from page `from`, read by
+/// `worker`, which has it open.
+fn texts(worker: &mut Living, from: usize, most: usize) -> Vec<Option<PageText>> {
+    match ask(worker, &Request::Text { from, most }, 1, LONG).unwrap() {
+        Answer::Text(texts) => texts,
+        answer => panic!("not a text: {answer:?}"),
+    }
+}
+
+#[test]
+fn the_worker_reads_the_texts_of_a_document_a_slice_at_a_time() {
+    let dir = Scratch::new("worker-pdf-text");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    let Answer::Pages { sizes, .. } = opened(&mut worker, &example("S11a-pdf.pdf")) else {
+        panic!("no pages");
+    };
+    let mut read = Vec::new();
+    while read.len() < sizes.len() {
+        read.extend(texts(&mut worker, read.len() + 1, 1000));
+    }
+    assert_eq!(read.len(), sizes.len());
+    assert_eq!(texts(&mut worker, 1, 1), read[..1]);
+    let first = read[0].as_ref().unwrap();
+    assert!(first.text.contains("PDF"), "{:?}", first.text);
+    let past = Request::Text {
+        from: sizes.len() + 1,
+        most: 1,
+    };
+    let answer = ask(&mut worker, &past, 1, LONG).unwrap();
+    assert!(matches!(answer, Answer::Error(_)), "{answer:?}");
+}
+
+#[test]
+fn the_page_to_search_of_the_example_pdf_has_the_matches_it_promises() {
+    let dir = Scratch::new("worker-pdf-search-page");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let page = texts(&mut worker, 12, 1).remove(0).unwrap();
+    let folded = page.folded();
+    // Those in the lines at the top of the page count too.
+    let counts = ["classification", "chain-of-thought", "reading room"]
+        .map(|term| folded.find(term, true, 100).len());
+    assert_eq!(counts, [4, 2, 2]);
+    // The left column whole, and then the right one.
+    let at = |words: &str| page.text.find(words).unwrap();
+    assert!(at("Some bought two copies.") < at("This column is drawn after"));
+}
+
+#[test]
+fn a_text_of_a_file_that_changed_is_an_error() {
+    let dir = Scratch::new("worker-pdf-text-changed");
+    let path = dir.join("changed.pdf");
+    std::fs::copy(pdf("one-page.pdf"), &path).unwrap();
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &path);
+    let file = std::fs::File::options().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut &file, b"\n").unwrap();
+    let asked = ask(&mut worker, &Request::Text { from: 1, most: 1 }, 1, LONG).unwrap();
     assert_eq!(asked, Answer::Error("the file changed".into()));
 }
 
@@ -424,8 +486,8 @@ fn every_page_of_the_example_pdf_draws_but_the_broken_one() {
     let Answer::Pages { sizes, .. } = opened(&mut worker, &path) else {
         panic!("not opened");
     };
-    assert_eq!(sizes.len(), 12);
-    for number in 1..=12 {
+    assert_eq!(sizes.len(), 13);
+    for number in 1..=13 {
         if number == 11 {
             let answer = ask(&mut worker, &page(number, 400), 65532, LONG).unwrap();
             assert_eq!(answer, Answer::Error("page 11 has an empty box".into()));
@@ -433,7 +495,7 @@ fn every_page_of_the_example_pdf_draws_but_the_broken_one() {
         }
         // The receipt is 30 times as tall as wide, and the pager's side keeps
         // 1 MiB here.
-        let width = if number == 12 { 90 } else { 400 };
+        let width = if number == 13 { 90 } else { 400 };
         assert!(
             has_ink(&draw(&mut worker, number, width)),
             "page {number} is blank"

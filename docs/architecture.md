@@ -242,7 +242,8 @@ the number, and
 `src/session/search.rs` finds it in the document's text and asks the layout
 which of the matches are shown and on which lines (a match in a part that is
 not laid out yet is kept without a line, and gets it when the layout reaches
-it), and
+it), with the pages of PDFs, whose text `src/session/page_texts.rs` has read a
+slice at a time while the search looks in them, and
 `src/session/layers.rs` lists what is highlighted as ranges of the document
 (the matches, the selected link, the tint of a change), each with a meaning
 and a `z`, which the engines paint: the text layout splits a line where a
@@ -735,12 +736,15 @@ next line back at the margin, and once it has wrapped, at that margin however
 far the line reaches (`src/typeset/images/page_links.rs`). The frames of a
 page's links are in the placement of its picture, in pixels, and the encoder
 paints them as it makes the picture, so the kept picture stays without them.
-The box of the selected one is not painted into the page:
-`src/session/frame.rs` puts its place on the rows it touches
-(`ImageRow::selected`), and the encoder cuts those cells from the picture,
-draws the box on them (`src/present/encoder/selected.rs`) and lays them over
-the page as an inset, as it does a picture that plays, so that moving the
-selection sends those cells alone. A stop is shown where the layout places it
+The box of the selected one is not painted into the page, and nor are those
+of a search's matches: `src/session/frame.rs` puts them on the rows they touch
+(`ImageRow::boxes`), in bands of four rows
+(`src/typeset/layout/page_boxes.rs`), and the encoder cuts the cells of each
+band that has some from the picture, draws the boxes on them
+(`src/present/encoder/boxes.rs`) and lays them over the page as an inset, as it
+does a picture that plays. So moving the selection, or `n`, sends the bands that
+change and not the page. The boxes of the matches are see-through, in the
+theme's search colours, as the text under them is in the picture. A stop is shown where the layout places it
 (`Map::drawn`), which is the same for a link that wraps, so there is no `Rc` to
 identify it by, and a stop no line shows, such as a link in a heading drawn as
 an image, is not there to select. A link in a part the layout has not laid out

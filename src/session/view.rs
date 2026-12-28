@@ -373,6 +373,12 @@ impl View {
         }
     }
 
+    /// Whether a sticky row may be over the top line, there or elsewhere in the
+    /// document.
+    pub(crate) fn may_cover(&self) -> bool {
+        !self.covers.is_empty()
+    }
+
     /// The lines of [`View::visible`] that can be seen: without the top
     /// line when the sticky row covers it.
     pub fn uncovered(&self) -> Range<usize> {
@@ -500,9 +506,8 @@ impl View {
             return Anchor::End;
         }
         // The first place at or below the top, or else the last above it.
-        let below = (self.top..self.heights.len()).find_map(|line| map.first_on(line));
-        let place =
-            (below.or_else(|| (0..self.top).rev().find_map(|line| map.first_on(line)))).cloned();
+        let above = || (0..self.top).rev().find_map(|line| map.first_on(line));
+        let place = map.first_from(self.top).or_else(above).cloned();
         let Some(pos) = place else {
             return Anchor::Start;
         };

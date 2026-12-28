@@ -26,5 +26,5 @@ pub(super) mod testing;
 pub mod text;
 
 pub use fonts::Fonts;
-pub(crate) use look::page_look;
 pub use look::{DEFAULT_ZOOM, ZOOM_RANGE, font_size, zoom_step};
+pub(crate) use look::{mark_colors, page_look};

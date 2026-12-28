@@ -253,12 +253,19 @@ drawn as their Markdown forms are:
 - [Contents](S10-contents.md): the bar of headings beside the document, in a
   window of 110 columns or more
 - PDF pages, experimental: [S11a-pdf.pdf](S11a-pdf.pdf) tries compressions,
-  colours, fonts, page sizes, a heavy page and a broken one, and
+  colours, fonts, page sizes, text to search, a heavy page and a broken one, and
   [S11b-long.pdf](S11b-long.pdf) has 1000 pages
 
 Each PDF is its own command, run from a checkout on a terminal that draws
 pictures, such as `kiri examples/S11a-pdf.pdf`; its first page tells you what
-to try. Two files that cannot be shown:
+to try.
+
+To try the search, open `S11a-pdf.pdf`, go to page 12 with `:12` and type
+`/classification`. Each of the 4 matches has a yellow box, the one broken over
+two lines has a box on both, and the match you are at is orange with a frame.
+`n` goes down the left column before the right one.
+
+Two files that cannot be shown:
 
 ```sh
 kiri tests/fixtures/pdf/encrypted.pdf    # the PDF is encrypted
@@ -275,7 +282,7 @@ kiri S01-text.md S11a-pdf.pdf S06b-pattern.png
 ```
 
 - `:n` goes to the PDF. Its pages are under its header, and the status line
-  shows `S11a-pdf.pdf [2/3]` and the page, `1/12`. In the text file and at the
+  shows `S11a-pdf.pdf [2/3]` and the page, `1/13`. In the text file and at the
   picture, a percent is in the page's place.
 - `:3` and Enter goes to page 3, and Backspace comes back.
 - `z` and `Z` zoom, and `V` goes back to 100 %. Space and `b` scroll a window

@@ -11,7 +11,7 @@ use crate::typeset::reading::page::{
     AlertLook, Look as PageLook, MarkColors, Marked, TableStyle as PageTableStyle,
 };
 use crate::typeset::reading::text::Brush;
-use crate::typeset::theme::{Look, SearchColor, TableStyle};
+use crate::typeset::theme::{Look, SearchColor, SearchTheme, TableStyle};
 
 /// Reading mode's zoom in whole percent when nothing sets it.
 pub const DEFAULT_ZOOM: u16 = 100;
@@ -191,26 +191,23 @@ fn mix(color: Brush, page: Brush, share: f32) -> Brush {
     [channel(0), channel(1), channel(2)]
 }
 
-/// The colours a search's marks have in reading mode: those the theme
-/// gives a match, as the text layout lays them over its text; where the
-/// theme gives none, or there is no colour, the reverse, a box in the
-/// text's colour with the text in the page's.
-pub(crate) fn mark_colors(one: &Look, caps: &Capabilities, look: &PageLook) -> MarkColors {
-    let dark = caps.dark_background != Some(false);
+/// The colours a search's marks have where they are pixels: those the theme's
+/// `search` gives a match, as the text layout lays them over its text, and
+/// where it gives none, those of a browser. `reverse`, a foreground and a
+/// background, takes the place of them all.
+pub(crate) fn mark_colors(
+    search: &SearchTheme,
+    caps: &Capabilities,
+    reverse: Option<(Brush, Brush)>,
+) -> MarkColors {
     let rgb_of = |color: Option<Color>| match color?.rgb_or_xterm(&caps.palette) {
         Color::Rgb(red, green, blue) => Some([red, green, blue]),
         Color::Palette(_) => None,
     };
-    let page = (rgb_of(one.background).or_else(|| rgb_of(caps.background))).unwrap_or(if dark {
-        [0; 3]
-    } else {
-        [0xff; 3]
-    });
-    let reverse = (Some(page), Some(look.text));
     // `auto` is what a browser's find gives where the text layout has
     // reverse video: black on yellow, and black on orange for the current.
     let colors = |foreground, background, browser: (Brush, Brush)| match (foreground, background) {
-        _ if !caps.color => reverse,
+        _ if let Some((text, ground)) = reverse => (Some(text), Some(ground)),
         (SearchColor::Auto, SearchColor::Auto) => (Some(browser.0), Some(browser.1)),
         (foreground, background) => {
             let pick = |color| match color {
@@ -220,7 +217,6 @@ pub(crate) fn mark_colors(one: &Look, caps: &Capabilities, look: &PageLook) -> M
             (pick(foreground), pick(background))
         }
     };
-    let search = &one.search;
     MarkColors {
         found: colors(
             search.match_foreground,

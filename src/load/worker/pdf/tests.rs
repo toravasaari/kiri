@@ -98,3 +98,39 @@ fn a_look_or_links_that_panic_lose_no_page_that_drew() {
     };
     assert_eq!(page, Ok(with_note));
 }
+
+/// A text of `characters` characters.
+fn text_of(characters: usize) -> PageText {
+    PageText {
+        text: "a".repeat(characters - 1) + "\n",
+        edges: vec![0.0; characters],
+        lines: vec![(0.0, 1.0)],
+    }
+}
+
+/// A time that no test reaches.
+fn late() -> Instant {
+    Instant::now() + Duration::from_secs(3600)
+}
+
+#[test]
+fn a_panic_in_the_text_of_a_page_loses_that_page_alone() {
+    let read = texts(3..6, late(), |index| match index {
+        4 => panic!("the second page"),
+        _ => text_of(index),
+    });
+    assert_eq!(read, [Some(text_of(3)), None, Some(text_of(5))]);
+}
+
+#[test]
+fn the_texts_of_an_answer_end_at_its_time_and_at_its_bytes_but_one_is_read() {
+    // Late from the start: the first page is read.
+    let read = texts(0..9, Instant::now(), |_| text_of(2));
+    assert_eq!(read.len(), 1);
+    // The page that passes the bytes is the last.
+    let page = text_of(TEXTS_BYTES / 10);
+    let pages = TEXTS_BYTES.div_ceil(page.bytes());
+    let read = texts(0..9, late(), |_| page.clone());
+    assert_eq!(read.len(), pages);
+    assert!((2..9).contains(&pages));
+}

@@ -61,6 +61,13 @@ impl Work for Panicking {
     ) -> Result<crate::typeset::images::bookmarks::Bookmarks, String> {
         panic!("a work that panics")
     }
+
+    fn text(
+        &mut self,
+        _: std::ops::Range<usize>,
+    ) -> Result<Vec<Option<crate::typeset::images::page_text::PageText>>, String> {
+        panic!("a work that panics")
+    }
 }
 
 /// Limits that limit nothing.

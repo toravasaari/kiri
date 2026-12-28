@@ -228,6 +228,9 @@ struct Reader {
     /// stream holds the view back, as after a typed number or files that
     /// were replaced.
     stands: Option<Place>,
+    /// Whether a search waits to go to its match, and the reader has asked for
+    /// no other place since.
+    seeks: bool,
     /// Whether the window or the layout changed since the last move to a
     /// file or the last files that were replaced: the file gone to may then
     /// be off the screen.
@@ -267,6 +270,7 @@ impl Reader {
                 .map(|kind| matches!(kind, Kind::Pages(_)))
                 .collect(),
             stands: None,
+            seeks: false,
             resized: false,
         };
         reader.note_end();
@@ -340,6 +344,46 @@ impl Reader {
         self.pages[pos.file] && !pos.path.is_empty()
     }
 
+    /// Whether a move of the search waits.
+    fn waits(&mut self) -> bool {
+        let search = self.harness.state().document().search.as_ref();
+        search.is_some_and(|search| search.waits().is_some())
+    }
+
+    /// Empty reads until a move of the search that waited is made, when all the
+    /// pages it waited for are gone. Whether the reader is at its match now.
+    fn sought(&mut self) -> Result<bool, TestCaseError> {
+        if !self.waits() {
+            return Ok(false);
+        }
+        let asked = std::mem::take(&mut self.seeks);
+        for _ in 0..1000 {
+            let search = self.harness.state().document().search.as_ref();
+            if search.is_some_and(|search| search.is_reading()) {
+                self.seeks = asked;
+                return Ok(false);
+            }
+            if !self.waits() {
+                break;
+            }
+            self.harness.idle();
+        }
+        prop_assert!(asked, "a search moved a reader who had gone elsewhere");
+        if self.current().is_none() {
+            return Ok(false);
+        }
+        self.harness.waited_out();
+        let search = self.harness.state().document().search.as_ref();
+        let line = search.and_then(|search| search.current()?.line);
+        let shown = self.harness.view().visible();
+        prop_assert!(
+            line.is_some_and(|line| shown.contains(&line)),
+            "the match on line {line:?} is not in {shown:?}"
+        );
+        self.stands = None;
+        Ok(true)
+    }
+
     /// Presses `keys`, and keeps the place they leave when they jump.
     fn press(&mut self, keys: &[u8]) {
         let (aim, before) = (self.aim(), self.harness.state().history.len());
@@ -355,6 +399,14 @@ impl Reader {
         if moved && !keeps_the_place(keys) {
             self.stands = None;
         }
+        let jumped = self.harness.state().history.len() != before;
+        let went = self.harness.state().document().went.map(|went| went.file) != file;
+        // With one file there is no next one, and `:n` is `n`.
+        let next = keys == b":n" && self.pages.len() == 1;
+        let seeks = keys.starts_with(b"/") || [b"n".as_slice(), b"N"].contains(&keys) || next;
+        let turned = keeps_the_place(keys) || keys == b"M";
+        self.seeks =
+            (seeks || self.seeks && (turned || !(moved || jumped || went))) && self.waits();
         if let Some(number) = typed_number(keys) {
             self.went_to_page(number);
         }
@@ -467,6 +519,13 @@ impl Reader {
         let found = search.is_some_and(|search| !search.matches().is_empty());
         self.harness.pass(GAP).idle();
         prop_assert_eq!(self.harness.arrivals_left(), None, "all are taken in");
+        if self.sought()? {
+            for (file, kind) in files {
+                self.pages[file] = matches!(kind, Kind::Pages(_));
+            }
+            self.note_end();
+            return Ok(());
+        }
         if found {
             prop_assert_eq!(self.current(), current);
         }
@@ -624,6 +683,7 @@ impl Reader {
                     self.came(&files);
                     self.harness.keys(b"jj").pass(GAP).idle().idle();
                     prop_assert_eq!(self.harness.arrivals_left(), None, "they wait");
+                    self.seeks = false;
                     self.harness.keys(b"\x7f");
                     prop_assert!(self.in_stream(), "Backspace leaves the view");
                     let waits = self.harness.arrivals_left().is_some();
@@ -638,6 +698,7 @@ impl Reader {
             }
             Event::Back => {
                 if !self.kept.is_empty() {
+                    self.seeks = false;
                     self.harness.keys(b"\x7f");
                     self.is_back()?;
                 }
@@ -670,6 +731,7 @@ impl Reader {
                     self.press(b"");
                 }
                 if *back && let Some(place) = self.kept.pop() {
+                    self.seeks = false;
                     self.harness.keys(b"\x7f");
                     self.come_back_to(&place);
                     self.note_end();

@@ -182,6 +182,7 @@ mod tests {
     use crate::typeset::color::Color;
     use crate::typeset::driver::{Content, Stream, content};
     use crate::typeset::inputs::Inputs;
+    use crate::typeset::layout::page_boxes::BoxColors;
     use crate::typeset::parse::parse;
     use crate::typeset::reading::Fonts;
     use crate::typeset::reading::engine::{self, Reading};
@@ -219,6 +220,7 @@ mod tests {
         Marks {
             found: style(1),
             current: style(3),
+            boxes: BoxColors::new(&Theme::default().search, &Capabilities::kitty(80)),
         }
     }
 

@@ -345,8 +345,8 @@ fn the_status_line_tells_a_message_before_nowhere_before_a_place() {
         (&map, &stream.lines),
         &text,
         "needle",
-        SearchCase::Smart,
-        0,
+        (SearchCase::Smart, 0),
+        None,
     ));
     state.document_mut().shown = true;
     state.nowhere = true;
@@ -368,8 +368,9 @@ fn the_status_line_tells_a_message_before_nowhere_before_a_place() {
         found(&state),
         Some(Found::At {
             term: "needle",
-            current: 1,
+            current: Some(1),
             total: 1,
+            more: false,
             flash: None,
         })
     );

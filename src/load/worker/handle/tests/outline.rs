@@ -152,6 +152,24 @@ fn the_workers_that_the_outline_ends_count_toward_the_limit() {
 }
 
 #[test]
+fn the_ends_of_pages_and_of_the_outline_add_up_to_one_limit() {
+    let fake = Fake::with("exit 1 ;; outline) exit 1", rules(), Order::default());
+    fake.open().unwrap();
+    for at in 0..MOST_ENDED {
+        let why = match at % 2 {
+            0 => fake.page(1).unwrap_err(),
+            _ => came(&slice(&fake, 0)).unwrap_err(),
+        };
+        assert!(!matches!(why, Failure::NotTried), "{at}: {why:?}");
+    }
+    assert_eq!(fake.page(1), Err(Failure::NotTried));
+    assert_eq!(came(&slice(&fake, 0)).unwrap_err(), Failure::NotTried);
+    assert_eq!(fake.open(), Err(Failure::NotTried));
+    assert_eq!(fake.pids().len(), MOST_ENDED);
+    fake.end();
+}
+
+#[test]
 fn a_page_the_view_wants_goes_before_a_slice_asked_first() {
     let fake = reading(NAMED);
     fake.open().unwrap();

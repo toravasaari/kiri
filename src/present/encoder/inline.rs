@@ -362,6 +362,7 @@ impl Encoder {
     /// holds nothing of; their sizes go with them, and the adapter lets go
     /// of what it keeps for them.
     pub fn discard_unused(&mut self) {
+        self.boxed_page = None;
         for id in self.ledger.take_unused() {
             self.ledger.forget(id);
         }
