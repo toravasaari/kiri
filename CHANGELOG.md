@@ -42,6 +42,7 @@ kiri stays at 0.x until its command line settles.
 - A search finds a word on a highlighted line that ends in a stray carriage
   return.
 - PgUp in a PDF now moves a full window also past short pages in a tall window.
+- Jumping around many files with large pictures is faster in reading mode.
 
 ### Security
 
