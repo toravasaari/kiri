@@ -845,7 +845,7 @@ impl Writer<'_> {
             row,
             page,
             overlay,
-            selected,
+            boxes,
             ..
         } = image;
         if let Some(page) = page {
@@ -854,11 +854,11 @@ impl Writer<'_> {
         let (images, caps) = (self.images, self.caps);
         let (id, inset) = self.sending_apart(|encoder, out| {
             let (id, inset) = encoder.part_id(placement, images, caps, out)?;
-            // A page of a PDF, which has the box, has no picture that plays.
-            match selected {
-                Some(link) => {
-                    let selected = encoder.selected_inset(placement, link, images, caps, out)?;
-                    Ok((id, selected.or(inset)))
+            // A page of a PDF, which has the boxes, has no picture that plays.
+            match boxes {
+                Some(boxes) => {
+                    let boxed = encoder.boxed_inset(placement, boxes, images, caps, out)?;
+                    Ok((id, boxed.or(inset)))
                 }
                 None => Ok((id, inset)),
             }

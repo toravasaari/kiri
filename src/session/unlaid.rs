@@ -17,7 +17,7 @@ use crate::session::edition::Edition;
 use crate::session::edition::Held;
 use crate::session::links::{Kind, Links, Placed, on_layout};
 use crate::session::reveal::Seen;
-use crate::session::search::{self, Search};
+use crate::session::search::{self, InView, Moved, Search};
 use crate::session::settings::SearchCase;
 use crate::session::settings::{Follow, FollowJump};
 use crate::session::sources::Session;
@@ -99,7 +99,7 @@ fn paragraphs(count: usize) -> String {
 /// A search for `term` over what `laid` has laid out, from the line `top`.
 fn search_in(laid: &Laid, text: &DocumentText, term: &str, top: usize) -> Search {
     let shown = (laid.map(), laid.lines());
-    Search::new(shown, text, term, SearchCase::Smart, top)
+    Search::new(shown, text, term, (SearchCase::Smart, top), None)
 }
 
 /// A table whose cells wrap, so that the lines of a row hold a little of each
@@ -244,7 +244,16 @@ fn check_search(what: &str, engine: Engine, source: &str) {
     let mut seen = vec![current(&lazy)];
     let mut at = lazy.current().and_then(|found| found.line);
     while let Some(line) = at {
-        assert!(!lazy.forward(line..line + 1), "{what}: round too early");
+        let view = InView {
+            map: part.map(),
+            lines: line..line + 1,
+        };
+        let moved = lazy.forward(&view);
+        assert_eq!(
+            moved,
+            Moved::To { around: false },
+            "{what}: round too early"
+        );
         seen.push(current(&lazy));
         at = lazy.current().and_then(|found| found.line);
     }
@@ -252,7 +261,16 @@ fn check_search(what: &str, engine: Engine, source: &str) {
     let visited: Vec<_> = seen.into_iter().map(Option::unwrap).collect();
     assert_eq!(visited, order[..laid + 1], "{what}: `n` from the first");
     let mut lazy = search_in(&part, &text, "needle", 0);
-    assert!(lazy.backward(0..1), "{what}: `N` from the first goes round");
+    let view = InView {
+        map: part.map(),
+        lines: 0..1,
+    };
+    let moved = lazy.backward(&view);
+    assert_eq!(
+        moved,
+        Moved::To { around: true },
+        "{what}: `N` from the first goes round"
+    );
     assert_eq!(
         current(&lazy),
         order.last().cloned(),
@@ -352,8 +370,13 @@ fn the_match_the_reader_is_at_stays_when_the_layout_reaches_it_and_matches_move_
         .nth(1);
     let at = at.expect("a match in the table");
     let shown = (laid.map(), laid.lines());
-    let mut lazy =
-        search_in(&laid, &text, "needle", 0).again(shown, &text, (SearchCase::Smart, 0), Some(&at));
+    let mut lazy = search_in(&laid, &text, "needle", 0).again(
+        shown,
+        &text,
+        (SearchCase::Smart, 0),
+        Some(&at),
+        None,
+    );
     assert_eq!(current(&lazy), Some(at.clone()));
     let before = lazy.count();
     while !laid.is_whole() {
@@ -372,7 +395,7 @@ fn the_match_the_reader_is_at_stays_when_the_layout_reaches_it_and_matches_move_
         "the order inside the table changed"
     );
     let shown = (all.map(), all.lines());
-    let again = want.again(shown, &text, (SearchCase::Smart, 0), Some(&at));
+    let again = want.again(shown, &text, (SearchCase::Smart, 0), Some(&at), None);
     assert_eq!(lazy, again);
 }
 
@@ -613,7 +636,13 @@ fn a_state_goes_on_with_what_it_kept_when_the_layout_is_laid_out_further() {
     });
     doc.edition = Some(edition);
     let shown = (laid.map(), laid.lines());
-    doc.search = Some(Search::new(shown, &text, "needle", SearchCase::Smart, 0));
+    doc.search = Some(Search::new(
+        shown,
+        &text,
+        "needle",
+        (SearchCase::Smart, 0),
+        None,
+    ));
     let searched = search::finds();
     while !laid.is_whole() {
         laid.extend(content, &inputs, laid.len() + 1);
@@ -740,6 +769,7 @@ fn a_current_match_that_turns_out_not_to_be_shown_becomes_the_next_by_place() {
         &text,
         (SearchCase::Smart, 0),
         Some(&hidden),
+        None,
     );
     assert_eq!(current(&search), Some(hidden.clone()));
     assert_eq!(search.count(), Some((2, 3)));

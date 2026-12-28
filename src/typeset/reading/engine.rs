@@ -388,6 +388,9 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     let writer = one.background.filter(|_| caps.color);
     let part_columns = page.part_columns((cell, columns, rows), writer, &caps.palette);
     let link_rows = places::LinkRows::new(&page, rows, cell_height);
+    // Without colours a match is a box in the text's colour, its text in the
+    // page's.
+    let reverse = (!caps.color).then_some((look.page, look.text));
     let parts = Rc::new(Parts {
         id,
         page,
@@ -395,7 +398,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         columns,
         rows,
         part_columns,
-        marks: mark_colors(one, caps, look),
+        marks: mark_colors(&one.search, caps, reverse),
         ids: ids.to_vec(),
         link_rows,
         glyphs: Rc::clone(&reading.glyphs),

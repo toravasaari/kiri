@@ -7,7 +7,7 @@
 //! `src/load/loads.rs`.
 //!
 //! The modules are `animation`, `bookmarks`, `build`, `decode`, `drawn`, `error`,
-//! `heading`, `key`, `marks`, `options`, `page_links`, `pdf` (with the
+//! `heading`, `key`, `marks`, `options`, `page_links`, `page_text`, `pdf` (with the
 //! feature `pdf`), `plan`, `size`, `store`, `svg`, `url` and `warnings`. It
 //! exports the types of images: `ImageKey`, `ImageError`, `Images`, `Placeholder`,
 //! `LoadOptions`, `Part` and `Svg`.
@@ -23,6 +23,7 @@ pub(crate) mod key;
 pub mod marks;
 pub(crate) mod options;
 pub mod page_links;
+pub mod page_text;
 #[cfg(feature = "pdf")]
 pub(crate) mod pdf;
 pub(crate) mod plan;

@@ -90,7 +90,7 @@ pub(crate) struct Ahead {
 
 /// The places to go back to, the last first, of every view, as in a
 /// browser.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct History {
     backs: Vec<Back>,
 }

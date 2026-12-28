@@ -498,7 +498,7 @@ fn the_selected_link_has_a_box_on_every_row_that_it_touches() {
 }
 
 #[test]
-fn an_address_broken_over_two_lines_has_one_box_over_the_cells_of_both() {
+fn an_address_broken_over_two_lines_has_a_box_on_each() {
     let long = "https://kiri.example/long";
     let links = vec![
         placed(400.0, 30.0, web(long)),
@@ -508,8 +508,7 @@ fn an_address_broken_over_two_lines_has_one_box_over_the_cells_of_both() {
     let last = seen.last().unwrap();
     // Two links of the file: 533 to 633 pixels across and 40 to 59 down, and
     // 100 to 200 across and 64 to 83 down.
-    let columns = 9..64;
-    let rows: Vec<_> = (2..=5).map(|row| (row, columns.clone())).collect();
+    let rows = [(2, 53..64), (3, 53..64), (4, 9..21), (5, 9..21)];
     assert_eq!(boxed(last), rows, "{}", last.text());
 }
 

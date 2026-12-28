@@ -369,6 +369,93 @@ fn a_reread_pdf_lets_go_of_the_slice_of_its_outline_that_is_under_way() {
 }
 
 #[test]
+fn a_reread_pdf_lets_go_of_the_texts_that_are_under_way() {
+    use crate::load::jobs::{Answer, Loaded};
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
+    sim.with_files(|files, caps| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdfs.draws(1, share);
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let mut images = crate::images::Images::new();
+        let texts = |from| Texts {
+            file: 1,
+            from,
+            most: 5,
+        };
+        let came = |from| {
+            let read = Err(Unread::Stopped);
+            Ok(Loaded::Answer(Answer::new(TextsCame { from, read })))
+        };
+        files.read_texts(texts(2), &mut loads);
+        let old = runner.take().1;
+        // One slice at a time.
+        files.read_texts(texts(7), &mut loads);
+        assert!(runner.0.borrow().is_empty(), "two slices at once");
+        let (_, reloaded) = files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
+        assert!(matches!(reloaded, Reloaded::Pending));
+        assert!(!loads.asking(&pdf::text_key(1)), "still under way");
+        old.come_as(came(2));
+        assert!(files.texts_came(&mut loads).is_none(), "the older texts");
+        // Those of the new version can be asked for.
+        files.read_texts(texts(0), &mut loads);
+        assert!(loads.asking(&pdf::text_key(1)), "not asked for");
+    });
+}
+
+#[test]
+fn texts_that_no_worker_can_read_are_answered_as_lost() {
+    Sim::new(40, 10).with_files(|files, _| {
+        let mut loads = Loads::with(Box::new(Expecting::default()));
+        let texts = Texts {
+            file: 3,
+            from: 4,
+            most: 5,
+        };
+        files.read_texts(texts, &mut loads);
+        let (file, came) = files.texts_came(&mut loads).expect("an answer");
+        assert_eq!((file, came.from), (3, 4));
+        assert!(matches!(came.read, Err(Unread::Lost(_))), "{came:?}");
+    });
+}
+
+#[test]
+fn texts_whose_work_crashed_are_answered_as_lost() {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    Sim::new(40, 10).with_files(|files, _| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdfs.draws(1, share);
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let texts = Texts {
+            file: 1,
+            from: 4,
+            most: 5,
+        };
+        files.read_texts(texts, &mut loads);
+        (runner.take().1).come_as(Err(ImageError::Corrupt(
+            "it crashed\nat \x1b[31mred".to_owned(),
+        )));
+        let (file, came) = files.texts_came(&mut loads).expect("an answer");
+        assert_eq!(file, 1);
+        let Err(Unread::Lost(why)) = came.read else {
+            panic!("the same texts would be asked for again: {came:?}");
+        };
+        // The status line shows it: a crash may quote the text of the PDF.
+        assert!(why.ends_with("it crashed at \u{fffd}[31mred"), "{why:?}");
+    });
+}
+
+#[test]
 fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
     use crate::load::jobs::{Answer, Loaded};
     use crate::load::worker::handle::Rules;
@@ -404,6 +491,32 @@ fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
         assert!(files.answer_came(&mut loads));
         let (_, reloaded) = files.answered(&job(1), None, &mut images, &mut loads, caps);
         assert!(matches!(&reloaded, Reloaded::Failed(why) if why == "the newer"));
+    });
+}
+
+#[test]
+fn the_reason_of_a_reread_whose_open_crashed_is_one_printable_line() {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    let sim = Sim::new(40, 10).file("doc.pdf", "%PDF-1.4");
+    sim.with_files(|files, caps| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdfs.draws(1, share);
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let mut images = crate::images::Images::new();
+        files.reread(&doc_pdf(), None, &mut images, &mut loads, caps);
+        let crash = ImageError::Corrupt("it crashed\nat \x1b[31mred".to_owned());
+        (runner.take().1).come_as(Err(crash));
+        assert!(files.answer_came(&mut loads));
+        let (_, reloaded) = files.answered(&doc_pdf(), None, &mut images, &mut loads, caps);
+        let Reloaded::Failed(why) = reloaded else {
+            panic!("the open crashed");
+        };
+        assert!(why.ends_with("it crashed at \u{fffd}[31mred"), "{why:?}");
     });
 }
 

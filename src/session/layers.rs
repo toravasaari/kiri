@@ -95,7 +95,13 @@ mod tests {
         );
         let map = Map::new(&stream.lines, &stream.blocks);
         let text = DocumentText::new([&document]);
-        let search = Search::new((&map, &stream.lines), &text, term, SearchCase::Smart, 4);
+        let search = Search::new(
+            (&map, &stream.lines),
+            &text,
+            term,
+            (SearchCase::Smart, 4),
+            None,
+        );
         (search, stream, map)
     }
 

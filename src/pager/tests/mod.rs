@@ -74,6 +74,7 @@ mod pdf_place;
 mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
+mod pdf_search;
 mod pdf_standins_props;
 mod pdf_stream;
 mod pdf_stream_props;

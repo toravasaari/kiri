@@ -42,6 +42,13 @@ pub const LINK_RADIUS: f32 = 0.25;
 /// each side, and up and down.
 pub const LINK_BOX_REACH: (f32, f32) = (2.0, 1.0);
 
+/// How thick the frame of a selected link and of the current match is, in
+/// pixels.
+const FRAME: f32 = 2.0;
+
+/// How opaque the box of a match on a picture is, of 255.
+const MATCH_ALPHA: u8 = 96;
+
 /// A place in a text drawn over: a box in `background`, if it has one,
 /// with the text in it drawn again in `foreground`, or in its own colours
 /// when there is none.
@@ -51,6 +58,9 @@ pub struct TextMark {
     pub foreground: Option<Brush>,
     pub background: Option<Brush>,
 }
+
+/// A box on the canvas: its top left corner and its size.
+pub type Placed = ((f32, f32), (f32, f32));
 
 /// A picture being drawn, transparent where nothing is, with the glyphs
 /// that it and the pictures drawn before it share.
@@ -475,7 +485,64 @@ impl<'a> Canvas<'a> {
         let (x, y) = (at.0 - across, at.1 - down);
         let (width, height) = (size.0 + 2.0 * across, size.1 + 2.0 * down);
         self.round_rect_alpha(x, y, width, height, radius, color, 64);
-        self.frame(x, y, width, height, 2.0, color);
+        self.frame(x, y, width, height, FRAME, color);
+    }
+
+    /// Lays `color` over the matches of a search on a picture, see-through, so
+    /// that the text of the picture stays legible: once where `boxes`, corners
+    /// and sizes in whole pixels, are over each other. The time is in line with
+    /// their number and the pixels of the canvas, however large each is. Those
+    /// of the `current` match have a frame each, as large as that of a link.
+    pub fn match_boxes(&mut self, boxes: &[Placed], color: Brush, current: bool) {
+        self.fill_once(boxes, color, MATCH_ALPHA);
+        if current {
+            let (across, down) = LINK_BOX_REACH;
+            for &((x, y), (width, height)) in boxes {
+                let size = (width + 2.0 * across, height + 2.0 * down);
+                self.frame(x - across, y - down, size.0, size.1, FRAME, color);
+            }
+        }
+    }
+
+    /// Fills what `boxes` cover together with `color` at the opacity `alpha`.
+    fn fill_once(&mut self, boxes: &[Placed], color: Brush, alpha: u8) {
+        let (width, height) = (self.pixmap.width(), self.pixmap.height());
+        let (Some(mut mask), Some(all)) = (
+            tiny_skia::Mask::new(width, height),
+            Rect::from_xywh(0.0, 0.0, width as f32, height as f32),
+        ) else {
+            return;
+        };
+        let (width, height) = (width as usize, height as usize);
+        // Each box adds 1 at two of its corners and takes 1 at the others. The
+        // sum of what is up and to the left of a pixel is then the number of
+        // boxes over it.
+        let wide = width + 1;
+        let mut corners = vec![0_i32; wide * (height + 1)];
+        for &((x, y), (across, down)) in boxes {
+            // `as` takes what is left of the canvas or above it to 0.
+            let (left, right) = ((x as usize).min(width), ((x + across) as usize).min(width));
+            let (top, bottom) = ((y as usize).min(height), ((y + down) as usize).min(height));
+            corners[top * wide + left] += 1;
+            corners[top * wide + right] -= 1;
+            corners[bottom * wide + left] -= 1;
+            corners[bottom * wide + right] += 1;
+        }
+        let mut above = vec![0_i32; width];
+        for (row, covered) in mask.data_mut().chunks_exact_mut(width).enumerate() {
+            let mut left = 0;
+            for (column, covered) in covered.iter_mut().enumerate() {
+                left += corners[row * wide + column];
+                above[column] += left;
+                *covered = if above[column] > 0 { 255 } else { 0 };
+            }
+        }
+        (self.pixmap).fill_rect(
+            all,
+            &paint(color, alpha),
+            Transform::identity(),
+            Some(&mask),
+        );
     }
 
     /// Fills a rectangle.

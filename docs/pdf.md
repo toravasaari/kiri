@@ -6,9 +6,9 @@ under the other in a column that scrolls.
 ![The second page of kiri's example PDF in kitty](assets/pdf-example-page.png)
 
 It is a quick look that saves opening a PDF reader, not a replacement for
-one: you cannot search the text or select it. A link can be clicked, or chosen
-with Tab and followed with Enter. `A` changes how the links are marked; see
-[PDF links](config.md#pdf-links).
+one: you can search the text with `/`, but not select it. A link can be
+clicked, or chosen with Tab and followed with Enter. `A` changes how the links
+are marked; see [PDF links](config.md#pdf-links).
 
 To try it, open [the example PDF](../examples/S11a-pdf.pdf). Its first page
 lists what to try:
@@ -34,6 +34,7 @@ alone; [among other files](#a-pdf-among-other-files) some differ.
 | Space, `b` | From the top of a page to the top of the next or the previous one. A page taller than the window takes several presses, so nothing of it is skipped |
 | `PgDn`, `PgUp` | A window down or up |
 | `:12` and Enter | Go to the top of page 12. Backspace goes back to where the reader was |
+| `/`, `n`, `N` | [Search the text](#searching), and go to the next or the previous match |
 | `r` | Read the PDF again |
 
 [Zoom](config.md#zoom) tells the steps of the zoom and its setting.
@@ -56,6 +57,43 @@ While the status line shows `reloading…`, a page that is not drawn yet stays a
 empty box. After a reload that failed, such a page is still drawn if the file
 is still the one whose pages are shown; if it is another one, the page shows
 `the file changed, reload`.
+
+### Searching
+
+`/`, a word and Enter goes to the first match from the top of the view on. Each
+match on a page has a see-through box, and the one you are at a frame as well.
+Esc takes the boxes away. Page 12 of the example PDF is made for trying this.
+
+The text is read only when you search, so a long PDF takes a moment. The status
+line shows `searching… 120/1000`, the pages read so far, until there is a match
+to go to, and then `/word 3/12+`: the `+` means that there may be more matches
+than the 12 found, and it goes when all pages are read. You can go on reading
+meanwhile. Esc stops the search, and `n` goes on with it.
+
+- **Case** is treated as [in any document](config.md#search-case).
+- **Words broken over lines** are found: `classification` also where the page
+  has "classi-" and "fication" on two lines, and `reading room` where the line
+  ends between the words. Each line has its own box. A match does not go on
+  from one page to the next.
+- **The order** of the matches on a page is the order in which the file draws
+  its text. Most files draw a column to its end before the next one, and so
+  `n` goes. In a file that draws two columns a row at a time, or has them very
+  close to each other, a phrase that is broken over two lines of a column is
+  not found. A phrase on one line is.
+- **What is not found:** text that is rotated or in a vertical writing mode, text
+  read from right to left, such as Arabic and Hebrew, text that is only a
+  picture, as on a scanned page without a text layer, and letters for which the
+  file does not give the characters.
+- **A page that cannot be drawn** may still have matches. They are counted and
+  `n` goes to them, but there is no page to draw a box on.
+
+kiri keeps at most 100,000 matches, all PDFs together. The `+` then stays, and
+the pages after that are not searched. It keeps 64 MB of the text it has read;
+beyond that, the pages farthest from the view are read again for the next word.
+Each band of four rows of a page, counted from its top, shows at most 8,000 boxes
+of matches, and 100 of the match you are at. The fullest page measured, of dotted
+lines, had 6,438 matches of one character in all, so only a page made to be slow
+should lose any boxes.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
@@ -135,6 +173,8 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 | `PDF pages are pictures, and images are off` | Images are turned off | [`images`](config.md#images) |
 | `opening the PDF…` | Among several files, at the place of a PDF that has not opened yet | Waiting |
 | `the PDF is still opening` | `:12` on such a PDF | Waiting |
+| `this PDF has no text to search` | No page has text, as in a scan without a text layer. Among several files it is `not found: …` | A program that adds a text layer (OCR) |
+| `some pages could not be read`, also with a reason | A search could not read the text of some pages, so it may have missed matches | `r`, when the file changed |
 | `this kiri was built without PDF` | It is the minimal build | The default build |
 | `the PDF is encrypted` | It needs a password, which kiri cannot ask for yet | |
 | `the PDF is damaged`, `the PDF has no pages` | There is nothing to draw | |
@@ -214,7 +254,8 @@ There is one worker for a document, not one for each page
 for every page, going through a file took about twice as long. A worker is still
 replaced now and then, once the pixels it has drawn add up to half its memory
 limit, in case hayro leaves something behind in memory. With the default limit
-that is about 130 pages of 1200 × 1600 pixels.
+that is about 130 pages of 1200 × 1600 pixels. The text it has read counts too:
+some 16,000 ordinary pages come to the same.
 
 ## How a page gets to the screen
 
@@ -252,16 +293,17 @@ still halfway down page 3.
 ## The limits
 
 The worker sets the first three limits on itself, before it reads anything of
-the PDF. The pager keeps the other three.
+the PDF. The pager keeps the other four.
 
 | What | Limit | What happens at the limit |
 |---|---|---|
-| CPU time | 10 seconds for each page, for opening, and for each slice of the outline | The system ends the worker |
+| CPU time | 10 seconds for each page, for opening, and for each slice of the outline or of the text | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline | The pager ends the worker |
+| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline or of the text | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
+| New workers for the text | Five failures, and one more for every 20 pages read | No more text is read, and the pages are drawn as before |
 
 There are two time limits because a worker that waits, for a slow disk for
 example, uses no CPU time.
@@ -339,10 +381,10 @@ RGBA 7680000 1200 1600
 <7,680,000 bytes>
 ```
 
-There are three requests: to open a document, to draw a page, and to read a
-slice of the outline, which is the document's bookmarks. The worker answers each
-with a result or with an error. It gets the next request only after its answer
-has been read. The pager refuses an answer of the wrong
+There are four requests: to open a document, to draw a page, to read a slice of
+the outline, which is the document's bookmarks, and to read the text of pages.
+The worker answers each with a result or with an error. It gets the next request
+only after its answer has been read. The pager refuses an answer of the wrong
 kind or a picture of the wrong size, and replaces control characters in error
 texts, so that a PDF cannot send commands to your terminal through them.
 
@@ -378,6 +420,21 @@ bookmarks at most, among several files in the whole list, 32 levels deep (deeper
 ones are left out), and cuts a title
 at 300 characters. A worker that takes over 3 seconds for a slice is ended, and
 the list then stays as far as it came.
+
+The text of pages is read a slice at a time too. For example, `text 12 1000` asks
+for the text of at most 1,000 pages from page 12 on, and the worker answers with
+as many as it reads in 50 ms, or 4 MB of them, but at least one. With the text
+comes the place of each character on its page. The pager refuses a text of more
+than 200,000 characters for a page, one with a control character in it, and one
+whose places do not fit its characters. A page that hayro cannot read is marked
+as such, and the pages after it are read.
+
+The text waits behind the drawing: it is not asked for while a page or an open
+waits. One that comes while text is read waits for the slice, about 50 ms, and
+the worker goes on to it. Only a slice still being read 100 ms after it began is
+given up, and its worker ended, when a page or an open waits for it. When reading
+a slice ends the worker by itself, the pages are asked for again one at a time,
+until the one at fault is found, which is left out.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
