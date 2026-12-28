@@ -1672,6 +1672,48 @@ fn the_share_stays_up_at_the_footnotes_after_a_long_block() {
 }
 
 #[test]
+fn the_share_does_not_jump_at_a_list_or_details_nested_in_html() {
+    let items = "<li>item</li>\n".repeat(300);
+    let list = format!("<ul>\n<li>first<ul><li>nested</li></ul></li>\n{items}</ul>\n");
+    let paragraphs = "<p>text</p>\n".repeat(300);
+    let details = format!(
+        "<details>\n<p>first</p>\n<details><p>nested</p></details>\n{paragraphs}</details>\n"
+    );
+    // What an item holds is placed in the whole HTML block, which starts
+    // above what is before it in the `<div>`.
+    let item = "<p>one</p>\n<p>two</p>\n<div align=\"center\">\ntext\n<ul>\n\
+                <li>item<ul><li>nested</li></ul></li>\n</ul>\n</div>\n";
+    for source in [list, details, item.to_owned()] {
+        let document = parse(&source);
+        let content = Content::Document(&document);
+        let mut last = 0;
+        for (path, _) in document.blocks() {
+            let share = content.share_at(&Pos::block(0, &path)).unwrap();
+            assert!(share >= last, "{path:?}: {share} after {last}");
+            last = share;
+        }
+    }
+}
+
+#[test]
+fn the_share_stays_up_at_footnotes_written_round_an_html_block() {
+    // The footnotes are read from the piece that runs from the first note to
+    // the last, which the HTML block is in.
+    let paragraphs = "<p>text</p>\n".repeat(300);
+    let source = format!("x[^1] y[^2]\n\n[^1]: a\n\n<div>\n{paragraphs}</div>\n\n[^2]: b\n");
+    let document = parse(&source);
+    let content = Content::Document(&document);
+    let notes = document.blocks.len() - 2;
+    let body = content.share_at(&Pos::end(0, &[notes - 1])).unwrap();
+    for (path, _) in document.blocks() {
+        if path[0] >= notes {
+            let share = content.share_at(&Pos::block(0, &path)).unwrap();
+            assert!(share >= body, "{path:?}: {share} after {body}");
+        }
+    }
+}
+
+#[test]
 fn the_share_of_the_end_of_a_block_is_the_end_of_its_bytes() {
     let source = "0123456789\n0123456789\n";
     let code = crate::typeset::parse::file(source, None);

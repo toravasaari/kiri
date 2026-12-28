@@ -114,6 +114,10 @@ pub struct SourceMap {
     places: std::collections::BTreeMap<Vec<usize>, Place>,
     /// The number of lines of the source.
     lines: usize,
+    /// The number of the first top-level block of the footnotes, when
+    /// there are any: the blocks from there on come after the text, but
+    /// may be written anywhere in it.
+    footnotes: Option<usize>,
 }
 
 /// Where one block was written in the source.
@@ -177,6 +181,12 @@ impl SourceMap {
         self.places.insert(path, place);
     }
 
+    /// Records that the top-level blocks from number `first` on are the
+    /// footnotes.
+    pub(crate) fn footnotes_from(&mut self, first: usize) {
+        self.footnotes = Some(first);
+    }
+
     /// Every block that has a place, with its path, in the order of the
     /// paths.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Vec<usize>, &Place)> {
@@ -205,10 +215,13 @@ impl SourceMap {
     /// `offset` bytes further in, but not past where the place ends. The
     /// start of the source for a path with none, such as a file's header.
     ///
-    /// Never before where an earlier block ends, as the footnotes come last
-    /// in the document but may be written at its top. An earlier block that
-    /// holds this one, or was read from the same piece of source, counts by
-    /// where it starts.
+    /// The rule it holds: going down a document, the start of a block is
+    /// never further up than the start of an earlier one; and the
+    /// footnotes, which come last in the document but may be written at its
+    /// top, are never further up than the end of a block before them.
+    ///
+    /// For that it is never before where an earlier block starts, and in
+    /// the footnotes never before where a block of the text ends.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
         let place = (1..=path.len())
             .rev()
@@ -216,16 +229,20 @@ impl SourceMap {
         match place {
             Some(place) => {
                 let up_to = (Bound::Unbounded, Bound::Included(path));
-                let reached = (self.places.range::<[usize], _>(up_to))
-                    .map(
-                        |(at, other)| match path.starts_with(at) || other.bytes == place.bytes {
-                            true => other.bytes.start,
-                            false => other.bytes.end,
-                        },
-                    )
-                    .max();
+                let earlier = self.places.range::<[usize], _>(up_to);
+                let started = earlier.map(|(_, place)| place.bytes.start).max();
+                let text_end = match self.footnotes {
+                    Some(first) if path[0] >= first => (self.places)
+                        .range::<[usize], _>((
+                            Bound::Unbounded,
+                            Bound::Excluded([first].as_slice()),
+                        ))
+                        .map(|(_, place)| place.bytes.end)
+                        .max(),
+                    _ => None,
+                };
                 let byte = place.bytes.start.saturating_add(offset);
-                Some(byte.min(place.bytes.end).max(reached.unwrap_or(0)))
+                Some((byte.min(place.bytes.end)).max(started.max(text_end).unwrap_or(0)))
             }
             None => (!self.places.is_empty()).then_some(0),
         }
@@ -1385,6 +1402,9 @@ fn write_scalar(value: &Value, indent: usize, out: &mut String) {
         out.push_str(&format!(" {}\n", text.trim_end_matches('\n')));
     }
 }
+
+#[cfg(test)]
+mod props;
 
 #[cfg(test)]
 mod tests {

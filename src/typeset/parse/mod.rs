@@ -123,6 +123,10 @@ fn parse_with_options(
     for (index, position) in positions.iter().enumerate() {
         position.record(&mut vec![first + index], &text, &mut places);
     }
+    // The rule and the list of the notes, which `blocks` puts last.
+    if matches!(blocks.last(), Some(Block::List(list)) if list.footnotes) {
+        places.footnotes_from(first + blocks.len() - 2);
+    }
     let mut document = Document {
         blocks: front_matter.into_iter().chain(blocks).collect(),
         places,
