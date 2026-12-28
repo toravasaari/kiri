@@ -156,6 +156,17 @@ pub struct Reread {
     pub document: usize,
 }
 
+/// What the file a source came from is, as `E` needs it: a regular file, a
+/// PDF, which is not text whatever its document holds, or a file that was
+/// not opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FileKind {
+    #[default]
+    Regular,
+    /// A PDF, whether it is still opening, shown, or failed.
+    Pdf,
+}
+
 /// Where a document comes from: one file, or standard input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
@@ -166,6 +177,8 @@ pub struct Source {
     /// The path the source was read from, when it was a file, also among
     /// several, which are not read again.
     origin: Option<PathBuf>,
+    /// What the file of `origin` is, as the frontend found when it opened it.
+    origin_kind: FileKind,
 }
 
 impl Source {
@@ -193,6 +206,15 @@ impl Source {
     /// file, and of a file among several. Standard input has none.
     pub fn path(&self) -> Option<&Path> {
         (self.file.as_ref().map(|file| file.path.as_path())).or(self.origin.as_deref())
+    }
+
+    /// What the file the source came from is, as [`Kind`] says. A lone file
+    /// read by path tells its own kind; standard input is a regular one.
+    pub(crate) fn kind(&self) -> FileKind {
+        match &self.file {
+            Some(file) if file.input == Input::Pdf => FileKind::Pdf,
+            _ => self.origin_kind,
+        }
     }
 
     /// Whether the source is a lone PDF file, which is shown on its own.
@@ -275,6 +297,7 @@ impl Session {
             version: Version::FIRST,
             file: None,
             origin: None,
+            origin_kind: FileKind::default(),
         });
         id
     }
@@ -383,11 +406,14 @@ impl Session {
         }
     }
 
-    /// The source `id` came from the file at `path`, as it was given. This
-    /// does not make it one to read again: [`Session::read_from`] does.
-    pub fn came_from(&mut self, id: SourceId, path: PathBuf) {
+    /// The source `id` came from the file at `origin`, as it was given, or
+    /// from no path at all when it could not be opened or is standard input,
+    /// and the file is of `kind`. This does not make it one to read again:
+    /// [`Session::read_from`] does.
+    pub fn came_from(&mut self, id: SourceId, origin: Option<PathBuf>, kind: FileKind) {
         if let Some(source) = self.source_mut(id) {
-            source.origin = Some(path);
+            source.origin = origin;
+            source.origin_kind = kind;
         }
     }
 

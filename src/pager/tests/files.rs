@@ -483,7 +483,11 @@ fn linked(link: &str, keys: &[&[u8]]) -> Vec<Vec<String>> {
     ];
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
     for (number, file) in files.iter().enumerate() {
-        session.came_from(session.sources()[number].id(), file.name.clone().into());
+        session.came_from(
+            session.sources()[number].id(),
+            Some(file.name.clone().into()),
+            FileKind::Regular,
+        );
     }
     let mut terminal = Fake::new(40, 6, keys);
     let caps = Capabilities {

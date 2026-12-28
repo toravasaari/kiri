@@ -29,7 +29,7 @@ use crate::present::scene::Scene;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
-use crate::session::sources::{Session, SettingsFile, SourceFile};
+use crate::session::sources::{FileKind, Session, SettingsFile, SourceFile};
 use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
@@ -156,6 +156,15 @@ fn image_part<'a>(
     }
 }
 
+/// What the file of a given file is for `E`: a PDF stays one, however it
+/// was shown.
+fn origin_kind(shown: &Shown, kind: FileKind) -> FileKind {
+    match (shown, kind) {
+        (Shown::Failed(_), FileKind::Pdf) => FileKind::Pdf,
+        (_, kind) => kind,
+    }
+}
+
 /// The warnings about `images` of `parts`, documents among `files`, under
 /// each file's name, by the file's number among `files`.
 fn told_files(
@@ -238,9 +247,12 @@ pub(super) fn page_files(
     let mut alone = None;
     // The path each file was read from, which a link between them follows.
     let mut origins = Vec::new();
+    // What each file is for `E`, by the same numbers.
+    let mut kinds = Vec::new();
     for (number, given) in given.into_iter().enumerate() {
         drawn.push(given.drawn);
         origins.push(given.file.clone());
+        kinds.push(origin_kind(&given.shown, given.kind));
         if let Shown::Document { images: true, .. } | Shown::Pdf(_) = given.shown
             && later
             && settings.images.shown()
@@ -319,10 +331,8 @@ pub(super) fn page_files(
     // The pager's status line names a lone file, and each of several, after
     // its source in the session.
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
-    for (number, path) in origins.into_iter().enumerate() {
-        if let Some(path) = path {
-            session.came_from(session.sources()[number].id(), path);
-        }
+    for (number, (path, kind)) in origins.into_iter().zip(kinds).enumerate() {
+        session.came_from(session.sources()[number].id(), path, kind);
     }
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.

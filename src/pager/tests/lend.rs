@@ -3,6 +3,7 @@
 
 use super::files::two_files;
 use super::*;
+use crate::session::sources::FileKind;
 use crate::session::step::Edit;
 use crate::typeset::images::animation::Plays;
 
@@ -36,17 +37,22 @@ fn edits(keys: &[&[u8]], editor: Option<&str>, done: Done) -> Fake {
     terminal
 }
 
-/// The files of [`two_files`] shown as several files, with their paths known
-/// but none read again, on a terminal that gives `keys`; the editor is `vi`
-/// and ends with `done`.
-fn several(keys: &[&[u8]], done: Done) -> Fake {
+/// The files of [`two_files`] shown as several files, each from its origin
+/// and of its kind, none read again, on a terminal that gives `keys`; the
+/// editor is `vi` and ends with `done`.
+fn several_as(
+    origins: [Option<&str>; 2],
+    kinds: [FileKind; 2],
+    keys: &[&[u8]],
+    done: Done,
+) -> Fake {
     let files = two_files();
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
     let ids: Vec<_> = session.sources().iter().map(|source| source.id()).collect();
-    for (id, name) in ids.into_iter().zip(["a.md", "b.md"]) {
-        session.came_from(id, name.into());
+    for (id, (origin, kind)) in ids.into_iter().zip(origins.into_iter().zip(kinds)) {
+        session.came_from(id, origin.map(Into::into), kind);
     }
-    let mut terminal = Fake::new(60, 8, keys);
+    let mut terminal = Fake::new(100, 8, keys);
     terminal.done = Some(done);
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let options = Options {
@@ -64,6 +70,17 @@ fn several(keys: &[&[u8]], done: Done) -> Fake {
     )
     .unwrap();
     terminal
+}
+
+/// The files of [`two_files`] shown as several files, all regular, with
+/// `a.md` and `b.md` as their paths.
+fn several(keys: &[&[u8]], done: Done) -> Fake {
+    several_as(
+        [Some("a.md"), Some("b.md")],
+        [FileKind::Regular; 2],
+        keys,
+        done,
+    )
 }
 
 /// The last row of the last frame `terminal` showed: the status line.
@@ -214,6 +231,24 @@ fn e_in_several_files_gives_the_file_under_the_top_and_its_line() {
         line: 5,
     });
     assert_eq!(terminal.lent, [want]);
+}
+
+#[test]
+fn e_on_a_pdf_among_several_says_it_is_not_text_whatever_its_document_holds() {
+    // b.md is a PDF by its source, though its document here is text.
+    let keys: [&[u8]; 2] = [b":n", EDIT];
+    let terminal = several_as(
+        [Some("a.md"), Some("b.md")],
+        [FileKind::Regular, FileKind::Pdf],
+        &keys,
+        Done::Edited(0),
+    );
+    assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);
+    let status = status(&terminal);
+    assert!(
+        status.contains("nothing to edit: not a text file"),
+        "{status}"
+    );
 }
 
 #[test]

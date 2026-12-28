@@ -4,11 +4,15 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
+use crate::session::sources::FileKind;
 use crate::session::step::Edit;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_lines::line_of;
+
+/// What the status line tells of a file that is not text.
+const NOT_TEXT: &str = "nothing to edit: not a text file";
 
 /// What `E` does at the view's top line `top`, in file `file` of `document`,
 /// laid out as `map`: the work that gives the terminal to `editor` on the file
@@ -18,14 +22,18 @@ use crate::typeset::source_lines::line_of;
 pub(crate) fn request(
     editor: Option<&OsStr>,
     path: Option<&Path>,
+    kind: FileKind,
     document: &Document,
     (map, top, file): (&Map, usize, usize),
 ) -> Result<Edit, &'static str> {
+    if kind == FileKind::Pdf {
+        return Err(NOT_TEXT);
+    }
     let Some(path) = path else {
         return Err("nothing to edit: the document came from standard input");
     };
     if document.is_pages() || document.is_image_file() {
-        return Err("nothing to edit: not a text file");
+        return Err(NOT_TEXT);
     }
     let Some(editor) = editor else {
         return Err("set EDITOR to open an editor");
@@ -77,6 +85,7 @@ mod tests {
     use std::path::Path;
 
     use super::{is_header, line_for, request};
+    use crate::session::sources::FileKind;
     use crate::session::step::Edit;
     use crate::session::view::{Anchor, View};
     use crate::testing::props_config;
@@ -218,6 +227,7 @@ mod tests {
         let got = request(
             Some(OsStr::new("vi")),
             Some(Path::new("notes.md")),
+            FileKind::Regular,
             &document,
             (&map, top, 0),
         );
@@ -235,6 +245,7 @@ mod tests {
         let got = request(
             Some(OsStr::new("code --wait")),
             Some(Path::new("b.md")),
+            FileKind::Regular,
             &files[1].document,
             (&map, top, 1),
         );
@@ -269,6 +280,7 @@ mod tests {
         let got = request(
             Some(OsStr::new("vi")),
             Some(Path::new("notes.md")),
+            FileKind::Regular,
             &document,
             (&map, 0, 0),
         );
@@ -281,7 +293,7 @@ mod tests {
         let (_, map) = laid(&document, 40);
         let at_top = (&map, 0, 0);
         let vi = Some(OsStr::new("vi"));
-        let stdin = request(vi, None, &document, at_top);
+        let stdin = request(vi, None, FileKind::Regular, &document, at_top);
         assert_eq!(
             stdin,
             Err("nothing to edit: the document came from standard input")
@@ -290,11 +302,40 @@ mod tests {
         let image = Document::new(vec![Block::ImageFile("a.png".to_owned())]);
         for document in [&pdf, &image] {
             let (_, map) = laid(document, 40);
-            let got = request(vi, Some(Path::new("a.png")), document, (&map, 0, 0));
+            let got = request(
+                vi,
+                Some(Path::new("a.png")),
+                FileKind::Regular,
+                document,
+                (&map, 0, 0),
+            );
             assert_eq!(got, Err("nothing to edit: not a text file"));
         }
-        let unset = request(None, Some(Path::new("notes.md")), &document, at_top);
+        let unset = request(
+            None,
+            Some(Path::new("notes.md")),
+            FileKind::Regular,
+            &document,
+            at_top,
+        );
         assert_eq!(unset, Err("set EDITOR to open an editor"));
+    }
+
+    #[test]
+    fn a_pdf_is_not_text_by_its_source_whatever_its_document_holds() {
+        // The document of a PDF that is still opening, or that failed, holds
+        // a note or an error, and one that is shown holds its pages: the
+        // source decides.
+        let document = parse("a\n");
+        let (_, map) = laid(&document, 40);
+        let got = request(
+            Some(OsStr::new("vi")),
+            Some(Path::new("a.pdf")),
+            FileKind::Pdf,
+            &document,
+            (&map, 0, 0),
+        );
+        assert_eq!(got, Err("nothing to edit: not a text file"));
     }
 
     #[test]

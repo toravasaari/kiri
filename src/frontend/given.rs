@@ -17,6 +17,7 @@ use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::load::worker::share::Share;
 use crate::session::look::Look;
 use crate::session::settings::Paging;
+use crate::session::sources::FileKind;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::Measured;
@@ -102,6 +103,14 @@ fn take_opens(run: &Run, given: &mut [Given]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// What a file is for `E`: a PDF, or else a regular file.
+fn edit_kind(pdf: bool) -> FileKind {
+    match pdf {
+        true => FileKind::Pdf,
+        false => FileKind::Regular,
+    }
+}
+
 /// The file `opened`, numbered `number` among the files, ready to show;
 /// `None` for text that is not shown, as the configuration file could not be
 /// read. The open of a PDF that is shown is asked for here, unless it is
@@ -115,6 +124,7 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
     let alone = opened.input.shown_alone();
     let platform = run.context.platform;
     let file = (opened.file).filter(|file| alone || !lone || platform.is_file(file));
+    let pdf = matches!(opened.content, Content::Pdf(_));
     let name = opened.path.display().to_string();
     let mut warnings = Vec::new();
     let warn = |warning: Diagnostic| {
@@ -177,6 +187,7 @@ fn given_from(run: &Run, opened: Opened, number: usize) -> Option<Given> {
         drawn: None,
         reload,
         pdf: None,
+        kind: edit_kind(pdf),
     })
 }
 
@@ -253,6 +264,8 @@ pub(super) struct Given {
     pub(super) reload: Option<(Input, Option<Look>)>,
     /// The worker that draws the pages of the PDF it is, if it is one.
     pub(super) pdf: Option<Share>,
+    /// What the file is for `E`, as the session's source records it.
+    pub(super) kind: FileKind,
 }
 
 /// What a file among several is shown as.
@@ -315,6 +328,7 @@ impl Given {
             drawn: None,
             reload: None,
             pdf: None,
+            kind: FileKind::default(),
         }
     }
 

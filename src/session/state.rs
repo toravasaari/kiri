@@ -38,7 +38,7 @@ use crate::session::search::{InView, Moved, Search};
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::Sidebar;
-use crate::session::sources::{Session, ViewId};
+use crate::session::sources::{FileKind, Session, ViewId};
 use crate::session::step::{Effect, Lines, Run, Work};
 use crate::session::view::{Anchor, Motion, Need, View};
 use crate::session::{changes, status};
@@ -1406,12 +1406,14 @@ impl State {
         let top = layout.view.top();
         let file = self.document().file_or_first(&layout.status.files, top);
         let document = documents(layout.shown.content)[file];
-        let path = (self.document().edition.as_ref())
-            .and_then(|edition| edition.paths().get(file))
-            .and_then(Option::as_deref);
+        let edition = self.document().edition.as_ref();
+        let path =
+            (edition.and_then(|edition| edition.paths().get(file))).and_then(Option::as_deref);
+        let kind = edition.map_or(FileKind::default(), |edition| edition.kind(file));
         let request = edit::request(
             self.editor.as_deref(),
             path,
+            kind,
             document,
             (layout.map, top, file),
         );

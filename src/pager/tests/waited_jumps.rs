@@ -287,7 +287,11 @@ fn run(files: &[File], reading: bool, script: &Script) -> (Seen, (u16, u16), u16
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
     // A link to another file of the stream is found by their paths.
     for (number, file) in files.iter().enumerate() {
-        session.came_from(session.sources()[number].id(), file.name.clone().into());
+        session.came_from(
+            session.sources()[number].id(),
+            Some(file.name.clone().into()),
+            FileKind::Regular,
+        );
     }
     let content = (Content::Files(files), Some(session), Visibility::Closed);
     let mut inputs = text(START.0);

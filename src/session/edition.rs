@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::session::replaced;
-use crate::session::sources::{Session, Version, ViewId};
+use crate::session::sources::{FileKind, Session, Version, ViewId};
 use crate::typeset::align::Align;
 use crate::typeset::compare::Comparison;
 use crate::typeset::contents::{Contents, Entry, contents};
@@ -40,6 +40,8 @@ pub(crate) struct Edition {
     view: ViewId,
     /// The path each document was read from, where it was a file.
     paths: Vec<Option<PathBuf>>,
+    /// What the file of each document is, as [`FileKind`] says.
+    kinds: Vec<FileKind>,
     /// The version of each file shown, in the order they are shown.
     versions: Vec<Version>,
     /// The text of the documents: where a search looks.
@@ -77,11 +79,19 @@ impl Edition {
         let paths = (0..documents.len())
             .map(|file| sources.get(file)?.path().map(PathBuf::from))
             .collect();
+        let kinds = (0..documents.len())
+            .map(|file| {
+                sources
+                    .get(file)
+                    .map_or(FileKind::default(), |source| source.kind())
+            })
+            .collect();
         let targets = targets(documents.iter().copied());
         let names = names(content);
         Self {
             view,
             paths,
+            kinds,
             names: (0..documents.len())
                 .map(|file| {
                     sources
@@ -113,6 +123,11 @@ impl Edition {
     /// `None` for one that was not a file, such as standard input.
     pub(crate) fn paths(&self) -> &[Option<PathBuf>] {
         &self.paths
+    }
+
+    /// What the file of document `file` is, as [`FileKind`] says.
+    pub(crate) fn kind(&self, file: usize) -> FileKind {
+        self.kinds.get(file).copied().unwrap_or_default()
     }
 
     /// The version of each file shown.
@@ -393,6 +408,7 @@ pub(crate) fn versions(content: Content, session: &Session, view: ViewId) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::sources::FileKind;
     use crate::typeset::model::File;
     use crate::typeset::parse::parse;
 
@@ -448,8 +464,8 @@ mod tests {
     fn an_edition_names_its_view_and_the_files_it_was_read_from() {
         let mut session = Session::new(["a.md", "docs/b.md", "-"]);
         let ids: Vec<_> = session.sources().iter().map(|source| source.id()).collect();
-        session.came_from(ids[0], "a.md".into());
-        session.came_from(ids[1], "docs/b.md".into());
+        session.came_from(ids[0], Some("a.md".into()), FileKind::Regular);
+        session.came_from(ids[1], Some("docs/b.md".into()), FileKind::Regular);
         let files = [
             file("a.md", "one\n"),
             file("b.md", "two\n"),
@@ -517,7 +533,7 @@ mod tests {
     fn the_paths_of_an_edition_are_its_view_s_files() {
         let mut session = Session::new(["a.md"]);
         let id = session.base().shows()[0];
-        session.came_from(id, "a.md".into());
+        session.came_from(id, Some("a.md".into()), FileKind::Regular);
         let view = opened(&mut session, "other/d.md");
         let document = parse("one\n");
         let of = |view| Edition::new(Content::Document(&document), &session, view, None);
