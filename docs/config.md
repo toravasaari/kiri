@@ -1275,6 +1275,57 @@ nothing.
 links = "all"
 ```
 
+## Editor
+
+`E` in the pager opens the file that the status line names in your editor,
+at the line of the text at the top of the view. The editor comes from two
+environment variables: `VISUAL`, or `EDITOR` when `VISUAL` is not set. A
+value that is empty or only spaces counts as not set. When neither is set,
+the status line says `set EDITOR to open an editor`.
+
+```sh
+EDITOR=nvim kiri notes.md
+EDITOR="code --wait" kiri notes.md
+```
+
+The value may have arguments, as `"code --wait"` has. kiri waits until the
+editor closes, then reads the file again and shows it at the same place,
+also when the editor ended with an error. A graphical editor that opens a
+window of its own returns at once, so give it its wait flag, such as
+`--wait`, or follow the file in the pager with `F`, which shows each change
+as it is saved. The editor gets the terminal as its input, so kiri's own
+input may be `/dev/null` or a pipe.
+
+kiri tells the editor the line by the program's name:
+
+| Editors | The line is given as |
+|---|---|
+| `vi`, `vim`, `nvim`, `nano`, `emacs`, `emacsclient`, `micro`, `kak`, `joe`, `ne` | `+12 file` |
+| `hx`, `zed` | `file:12` |
+| `code` | `--goto file:12` |
+| Any other | the file alone |
+
+A value is run as one plain command: its words, quotes, backslashes and
+`$NAME` or `${NAME}` variables. Anything else is refused, and the status line
+says `the editor ended with an error (127)`. That covers `;`, `&&`, `||`,
+pipes, `<` and `>` redirections, `$(...)` and backquotes, a `#` that starts a
+word (a comment), line breaks, and a program word such as `if`, `eval` or
+`source`. Put such a command in a script and give kiri the script:
+
+```sh
+#!/bin/sh
+# ~/bin/edit: starts VS Code and waits for it to close
+code --wait "$@"
+```
+
+```sh
+EDITOR="$HOME/bin/edit" kiri notes.md
+```
+
+The script is given the file alone, since its name `edit` is not in the
+table. A script named for an editor in the table, such as `vi`, is given
+that editor's arguments, so it must take them.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -1316,6 +1367,8 @@ links = "all"
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |
 | `XDG_CACHE_HOME` | Where kiri's cache directory is, for the files of [diagram commands](diagrams.md#diagram-commands); `~/.cache` when unset or not an absolute path |
+| `VISUAL` | The editor that `E` starts in the pager, with its arguments if it has any; see [Editor](#editor) |
+| `EDITOR` | The editor that `E` starts when `VISUAL` is not set; see [Editor](#editor) |
 | `TMUX` | Set and not empty inside tmux; see [Passthrough](#passthrough) |
 | `TMUX_PANE` | The tmux pane whose `allow-passthrough` kiri turns on; see [Passthrough](#passthrough) |
 | `TMPDIR` | The temporary directory, for the files of [diagram commands](diagrams.md#diagram-commands) when the cache directory cannot be used; `/tmp` when unset or empty |
