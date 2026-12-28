@@ -1319,6 +1319,40 @@ impl Map {
         (line..self.rows).find_map(|line| self.first_on(line))
     }
 
+    /// The first place that `keep` takes, on the first line from `line` on
+    /// that shows one, as [`first_from`](Map::first_from) finds the first
+    /// place; when no line from there on shows one, the nearest line above
+    /// that does. A line's places are its smallest and the place after its
+    /// last one, which is a place of the line too, as a line of a CSV that
+    /// starts with a label of its header shows the value after it.
+    #[cfg(test)]
+    pub(crate) fn text_near(&self, line: usize, keep: impl Fn(&Pos) -> bool) -> Option<&Pos> {
+        let kept = |line: usize| self.kept_on(line, &keep);
+        (line..self.rows)
+            .find_map(kept)
+            .or_else(|| (0..line.min(self.rows)).rev().find_map(kept))
+    }
+
+    /// The first of the places of line `line` that `keep` takes, the smallest
+    /// first and then the place after the last one.
+    #[cfg(test)]
+    fn kept_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<&Pos> {
+        if line >= self.rows {
+            return None;
+        }
+        let (first, last) = match self
+            .shown_on
+            .binary_search_by_key(&line, |entry| entry.line)
+        {
+            Ok(at) => (
+                Some(&self.shown_on[at].first),
+                Some(&self.shown_on[at].last),
+            ),
+            Err(_) => (self.measured_at(line).map(|stretch| &stretch.lo), None),
+        };
+        first.into_iter().chain(last).find(|pos| keep(pos))
+    }
+
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is
     /// shown on the lines of the picture: the linked image and the formula
     /// shown as an image are shown where the reader sees them, though the
