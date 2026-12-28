@@ -403,6 +403,28 @@ fn a_pdf_with_no_text_says_so_once_all_is_read() {
 }
 
 #[test]
+fn a_pdf_with_no_text_that_is_read_again_is_told_so_again_once_all_is_read() {
+    let blank = vec![Some(PageText::default()); 3];
+    let worker = Worker::new(vec![blank], (2, 1, 0));
+    let harness = Harness::new("", WINDOW)
+        .document(pages_of(&[POINTS; 3]))
+        .reloadable();
+    let mut harness = on(harness, &worker);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let asked = worker.asked().len();
+    harness.reread(pages_of(&[POINTS; 3])).idle();
+    // The message that it was read again fades meanwhile.
+    harness.pass(Duration::from_secs(10)).idle();
+    let line = status(&mut harness);
+    assert!(line.contains("searching… 0/3"), "{line}");
+    read_out(&mut harness);
+    assert!(worker.asked().len() > asked, "the pages are read again");
+    let line = status(&mut harness);
+    assert!(line.contains("this PDF has no text to search"), "{line}");
+}
+
+#[test]
 fn a_term_that_is_on_no_page_is_not_found_once_all_is_read() {
     let (mut harness, _) = lone(&[&[], &[30], &[]]);
     harness.keys(b"/absent\r");
@@ -663,6 +685,15 @@ struct Version {
 }
 
 impl Version {
+    /// None, for events that turn to no other version.
+    fn none() -> Self {
+        Self {
+            worker: Worker::default(),
+            now: Vec::new(),
+            other: Vec::new(),
+        }
+    }
+
     fn turn(&mut self, harness: &mut Harness) {
         // In a PDF alone there is no other file.
         if self.other.is_empty() {
@@ -793,6 +824,95 @@ fn moves_alone(harness: &mut Harness, version: &mut Version, events: &[Event]) -
     None
 }
 
+/// The texts of a version of a PDF: of pages with a needle or without, with no
+/// text, and that cannot be read.
+fn texts() -> impl Strategy<Value = Vec<Option<PageText>>> {
+    let blank = || Just(Some(PageText::default()));
+    let page = prop_oneof![
+        4 => Just(needles(&[])),
+        2 => blank(),
+        1 => Just(needles(&[30])),
+        1 => Just(None),
+    ];
+    prop_oneof![
+        2 => prop::collection::vec(page, 1..6),
+        1 => prop::collection::vec(blank(), 1..6),
+        1 => prop::collection::vec(Just(needles(&[])), 1..6),
+    ]
+}
+
+/// A run on a PDF that is read again, alone or as the second file of a stream,
+/// by turns with the texts of two versions.
+struct Turns {
+    harness: Harness,
+    worker: Worker,
+    now: Vec<Option<PageText>>,
+    other: Vec<Option<PageText>>,
+    alone: bool,
+}
+
+impl Turns {
+    fn new(
+        (now, other): (Vec<Option<PageText>>, Vec<Option<PageText>>),
+        alone: bool,
+        slice: (usize, usize, usize),
+    ) -> Self {
+        let document = pages_of(&vec![POINTS; now.len()]);
+        let harness = Harness::new("", WINDOW);
+        let (harness, texts) = match alone {
+            true => (harness.document(document).reloadable(), vec![now.clone()]),
+            false => (
+                harness.stream(named(vec![text("a", 3), document])),
+                vec![vec![], now.clone()],
+            ),
+        };
+        let worker = Worker::new(texts, slice);
+        Self {
+            harness: on(harness, &worker),
+            worker,
+            now,
+            other,
+            alone,
+        }
+    }
+
+    /// The PDF shows its other version, with no key pressed.
+    fn turn(&mut self) {
+        std::mem::swap(&mut self.now, &mut self.other);
+        {
+            let inner = &mut *self.worker.0.borrow_mut();
+            *inner.files.last_mut().expect("the PDF") = self.now.clone();
+            inner.polls = 0;
+        }
+        let document = pages_of(&vec![POINTS; self.now.len()]);
+        match self.alone {
+            true => self.harness.reread(document).idle(),
+            false => self.harness.replace(vec![replaced(1, document)]),
+        };
+    }
+
+    /// What is told wrong after an event, whose frames are those from `before`
+    /// on.
+    fn wrong(&mut self, before: usize) -> Option<String> {
+        let frames = self.harness.seen()[before..].iter();
+        let told = frames.map(Seen::text).find(|text| {
+            let line = text.lines().last().unwrap_or_default();
+            line.contains("not found:") || line.contains("no text to search")
+        });
+        let state = self.harness.state();
+        let search = state.base.search.as_ref()?;
+        let open = search.total() > 0 || search.is_reading();
+        if open && (state.nowhere || told.is_some()) {
+            let (total, progress) = (search.total(), search.progress());
+            return Some(format!("{total} matches, {progress:?} read: {told:?}"));
+        }
+        let blank = Some(PageText::default());
+        let wordless = self.alone && self.now.iter().all(|text| *text == blank);
+        let told = told?;
+        (told.contains("no text to search") != wordless).then_some(told)
+    }
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
@@ -851,6 +971,34 @@ proptest! {
             };
             if event.asks() {
                 prop_assert_eq!(shown(&mut slow), shown(&mut whole), "after {:?} ({})", event, at);
+            }
+        }
+    }
+
+    /// The rule: a term is told not found, or a PDF without text, only while no
+    /// match is known and no page is still to be read; and once all is read the
+    /// one that is told is right.
+    #[test]
+    fn a_term_is_told_nowhere_only_once_all_is_read_and_nothing_is_found(
+        versions in (texts(), texts()),
+        alone in any::<bool>(),
+        slice in slice(),
+        events in prop::collection::vec(event(), 1..16),
+    ) {
+        let mut run = Turns::new(versions, alone, slice);
+        for (at, event) in events.iter().enumerate() {
+            let polls = if let Event::Idle(polls) = event { *polls } else { 1 };
+            for poll in 0..polls {
+                let before = run.harness.seen().len();
+                match event {
+                    Event::Idle(_) => {
+                        run.harness.idle();
+                    }
+                    Event::Replace => run.turn(),
+                    event => event.does(&mut run.harness, &mut Version::none()),
+                }
+                let wrong = run.wrong(before);
+                prop_assert!(wrong.is_none(), "after {:?} ({}), poll {}: {:?}", event, at, poll, wrong);
             }
         }
     }

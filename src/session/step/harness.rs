@@ -77,7 +77,7 @@ use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
-use crate::typeset::model::File;
+use crate::typeset::model::{Document, File};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::stretch::Tables;
@@ -93,7 +93,7 @@ pub(crate) type Reader = Box<dyn FnMut(Texts) -> Option<TextsCame>>;
 /// What the test chose before the run starts.
 struct Setup {
     source: String,
-    document: Option<crate::typeset::model::Document>,
+    document: Option<Document>,
     stream: Option<Vec<File>>,
     window: WindowSize,
     inputs: Inputs,
@@ -140,7 +140,7 @@ impl Harness {
 
     /// As `self`, on `document`, such as a text file or a CSV, in place of
     /// the Markdown it began with.
-    pub(crate) fn document(self, document: crate::typeset::model::Document) -> Self {
+    pub(crate) fn document(self, document: Document) -> Self {
         self.set_up(|setup| setup.document = Some(document))
     }
 
@@ -265,6 +265,17 @@ impl Harness {
     /// loads finds it, with what else came.
     pub(crate) fn outline_came(&mut self, file: usize, slice: Bookmarks) -> &mut Self {
         self.world().slices.outline = Some((file, slice));
+        self
+    }
+
+    /// The document alone was read again as `document`, as a PDF that is
+    /// followed is: the next poll finds the answer. The run is one that is
+    /// [`Harness::reloadable`].
+    pub(crate) fn reread(&mut self, document: Document) -> &mut Self {
+        let slices = &mut self.world().slices;
+        slices.reread = Some(document);
+        // The texts on their way are those of the version before.
+        slices.asked = None;
         self
     }
 
@@ -398,7 +409,7 @@ enum Ended {
 struct Closed {
     quit: bool,
     end: RoundEnd,
-    document: Option<crate::typeset::model::Document>,
+    document: Option<Document>,
     reread: Option<(SourceId, Option<Look>)>,
     turn: Option<Turn>,
     widths: bool,
@@ -413,6 +424,8 @@ struct Slices {
     asked: Option<Texts>,
     /// A slice of the outline of a file, for the next poll.
     outline: Option<(usize, Bookmarks)>,
+    /// The document alone read again, for the next poll.
+    reread: Option<Document>,
 }
 
 /// Everything a run keeps: what the loop's `Driver` and its tools keep,
@@ -819,7 +832,7 @@ impl World {
                         inputs: &mut *inputs,
                         other: &mut *other,
                         session,
-                        text: &text,
+                        read: (&text, answers.slices.reread.take()),
                         view_id: self.view_id,
                         now: *clock,
                     };
@@ -892,6 +905,7 @@ impl Answers<'_> {
             reader,
             asked,
             outline,
+            reread: _,
         } = &mut *self.slices;
         if let Some((file, slice)) = outline.take() {
             pager.state.outline_came(file, Some(slice));
@@ -914,6 +928,7 @@ impl Answers<'_> {
     fn answer(&mut self, effect: Effect, pager: &mut Pager, caps: &Capabilities) -> Option<Msg> {
         match effect {
             Effect::PollWatches => Some(Msg::Changed(Vec::new())),
+            Effect::PollLoads if self.slices.reread.is_some() => Some(Msg::Answered),
             Effect::PollLoads => {
                 self.poll_slices(pager);
                 Some(Msg::Loads {
@@ -968,8 +983,9 @@ struct Tools<'a> {
     inputs: &'a mut Inputs,
     other: &'a mut Option<Reading>,
     session: &'a Session,
-    /// What the file the document is read from holds now.
-    text: &'a str,
+    /// What the file the document is read from holds now, or the document
+    /// that was read from it already.
+    read: (&'a str, Option<Document>),
     view_id: ViewId,
     now: Instant,
 }
@@ -977,7 +993,7 @@ struct Tools<'a> {
 impl Tools<'_> {
     /// Carries out the effects that end the layout `pager` showed, and those
     /// that follow what they find out, as the loop's `Tools::close` does.
-    fn close(self, pager: &mut Pager, mut effects: Vec<Effect>) -> Closed {
+    fn close(mut self, pager: &mut Pager, mut effects: Vec<Effect>) -> Closed {
         let mut closed = Closed {
             quit: false,
             end: RoundEnd::default(),
@@ -1030,11 +1046,12 @@ impl Tools<'_> {
 
     /// Reads the document again, from the source the test gave, and has the
     /// step take it.
-    fn reload(&self, pager: &mut Pager, closed: &mut Closed) -> Vec<Effect> {
+    fn reload(&mut self, pager: &mut Pager, closed: &mut Closed) -> Vec<Effect> {
         let job = (self.session.reread(self.view_id)).expect(
             "the harness has no source to read again: call reloadable() for the document, or open the view from a file",
         );
-        let document = parse(self.text);
+        let (text, read) = &mut self.read;
+        let document = read.take().unwrap_or_else(|| parse(text));
         let content = pager.layout.shown.content;
         let reply = ready::reply_for(pager.state, content, &document, Vec::new());
         closed.reread = Some((job.source, None));

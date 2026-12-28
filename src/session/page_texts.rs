@@ -451,11 +451,8 @@ impl State {
         if self.deck.document().is_some() || !std::mem::take(&mut self.base.texts.came) {
             return None;
         }
+        self.keep_nowhere();
         let search = self.base.search.as_mut()?;
-        // A file read again may have the term that the version before had not.
-        if search.total() > 0 {
-            self.nowhere = false;
-        }
         let effects = match search.go_on(&goes_from(search, layout)) {
             Some(Moved::To { around }) => self.jump(now, around, layout),
             Some(Moved::Nowhere) => {
@@ -466,6 +463,18 @@ impl State {
         };
         self.end_reading(now, layout);
         Some(effects)
+    }
+
+    /// Takes the message that the term is nowhere, or that the PDF has no text,
+    /// off the status line when it may no longer be true. The rule: it shows
+    /// only while no match is known and no page is still to be read. A PDF that
+    /// was read again has pages to read, and once they are the message comes
+    /// again if it is true of them.
+    pub(super) fn keep_nowhere(&mut self) {
+        let search = self.document().search.as_ref();
+        if search.is_some_and(|search| search.total() > 0 || search.is_reading()) {
+            self.nowhere = false;
+        }
     }
 
     /// Shows how the reading ended for the search of the document on top, once

@@ -1977,6 +1977,7 @@ impl State {
         let changed: Vec<bool> = new.versions().iter().enumerate().map(is_new).collect();
         doc.edition = Some(new);
         doc.renew_pdfs(content, &changed);
+        self.keep_nowhere();
     }
 
     /// The columns the contents bar takes in a window of `columns`: none
