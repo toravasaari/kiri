@@ -453,10 +453,10 @@ be shown is its alt text in grey.
 ## Editing and stopping
 
 Run this in kitty with `$VISUAL` or `$EDITOR` set (see
-[Editor](../docs/config.md#editor)). Scroll so that a line of text is at the
-top of the window, near a picture in this document, and press `E`. Your
-editor opens this file at that line. Change a word on the line, save and
-close the editor. kiri comes back at once, shows the document at the same
+[Editor](../docs/config.md#editor)). Scroll so that a paragraph is at the top
+of the window, near a picture in this document, and press `E`. Your editor
+opens this file at the line where that paragraph starts. Change a word in the
+paragraph, save and close the editor. kiri comes back at once, shows the document at the same
 place, with the top line where it was, shows your change there, and draws
 the pictures again. The status line says `reloaded`.
 
