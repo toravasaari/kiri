@@ -608,9 +608,10 @@ impl Ledger {
     }
 
     /// Whether an answer to a check may still arrive at `now`. The rule: an
-    /// answer is owed from its query until it is read or [`LOST`](crate::present::keys::LOST) has gone
-    /// by, one for each query. Images taken for lost change nothing, as
-    /// the pane can come back before the answers do.
+    /// answer is owed from its query until it is read or
+    /// [`LOST`](crate::present::keys::LOST) has gone by, one for each query.
+    /// Images taken for lost change nothing, as the pane can come back before
+    /// the answers do.
     pub(crate) fn owes_answers(&self, now: Instant) -> bool {
         (self.owed.iter()).any(|&(_, asked)| may_arrive(asked, now))
     }
