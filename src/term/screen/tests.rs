@@ -394,20 +394,24 @@ fn in_child(name: &str) -> (ExitStatus, Termios) {
 }
 
 /// [`in_child`], with the file `mark` for the child to leave a mark
-/// in. The child leads a session of its own on the pseudo-terminal, as a
-/// program does that a terminal runs with no shell. The status is that of a
-/// stop when the child stops, which nothing would then continue.
+/// in.
 fn in_child_marking(name: &str, mark: &Path) -> (ExitStatus, Termios) {
     let (_terminal, tty) = pty();
-    let path = rustix::termios::ttyname(&tty, Vec::new())
-        .unwrap()
-        .into_string()
-        .unwrap();
+    let status = run(child_test(name).env(PTY, path_of(&tty)).env(MARK, mark));
+    (status, tcgetattr(&tty).unwrap())
+}
+
+/// Runs the ignored test `name` as [`in_child_marking`] does, but as the
+/// leader of a session of its own on the pseudo-terminal, as a program that a
+/// terminal runs with no shell. Only the child can look at the terminal after:
+/// on macOS the end of the leader may revoke it.
+fn in_session_marking(name: &str, mark: &Path) -> ExitStatus {
+    let (_terminal, tty) = pty();
     let mut command = child_test(name);
-    command.env(PTY, path).env(MARK, mark);
+    command.env(PTY, path_of(&tty)).env(MARK, mark);
     let fd = tty.as_raw_fd();
     // SAFETY: setsid and ioctl are async-signal-safe and touch no memory,
-    // and `tty` is open until the child has started.
+    // and `tty` is open until the child has ended.
     unsafe {
         command.pre_exec(move || {
             rustix::process::setsid()?;
@@ -415,16 +419,28 @@ fn in_child_marking(name: &str, mark: &Path) -> (ExitStatus, Termios) {
             Ok(())
         });
     }
+    run(&mut command)
+}
+
+/// The path of the terminal `tty`.
+fn path_of(tty: &File) -> String {
+    let path = rustix::termios::ttyname(tty, Vec::new()).unwrap();
+    path.into_string().unwrap()
+}
+
+/// Runs `command` and gives how it exited, or the status of a stop when it
+/// stops, which nothing would then continue.
+fn run(command: &mut Command) -> ExitStatus {
     let mut child = command.spawn().unwrap();
     let status = next_change(&mut child);
     if status.stopped_signal().is_some() {
         child.kill().unwrap();
         child.wait().unwrap();
     }
-    (status, tcgetattr(&tty).unwrap())
+    status
 }
 
-/// Adds `line` to the file that [`in_child_marking`] named.
+/// Adds `line` to the file `KIRI_TEST_MARK` names.
 fn add_to_mark(line: &str) {
     let mark = File::options()
         .create(true)
@@ -581,14 +597,15 @@ fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
     assert!(terminal.local_modes.contains(LocalModes::ICANON));
 }
 
-/// Run on its own by [`in_child`], or by a shell that [`act_as_shell`] plays:
-/// leaves the screen on the terminal `KIRI_TEST_PTY` names, stops, and
-/// enters the screen again.
+/// Run on its own by [`in_session_marking`], or by a shell that
+/// [`act_as_shell`] plays: leaves the screen on the terminal `KIRI_TEST_PTY`
+/// names, stops, enters the screen again, and closes it.
 #[test]
-#[ignore = "run by in_child"]
+#[ignore = "run by in_session_marking"]
 fn a_stop_between_two_screens() {
     let tty = tty_given();
     let probe = tty.try_clone().unwrap();
+    let original = all_modes(&tcgetattr(&probe).unwrap());
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     let raw = all_modes(&tcgetattr(&probe).unwrap());
     screen.leave.run(&mut screen.out);
@@ -597,6 +614,7 @@ fn a_stop_between_two_screens() {
     let raw_again = all_modes(&tcgetattr(&probe).unwrap()) == raw;
     add_to_mark(&format!("kiri: stopped {stopped}, raw again {raw_again}"));
     screen.close();
+    assert_eq!(all_modes(&tcgetattr(&probe).unwrap()), original);
 }
 
 /// Runs [`a_stop_between_two_screens`] as an interactive shell runs
@@ -630,7 +648,11 @@ fn act_as_shell(mut bg: bool) {
         &mut child_test("a_stop_between_two_screens"),
         job.as_raw_nonzero().get(),
     );
-    while let Some(signal) = next_change(&mut kiri).stopped_signal() {
+    let status = loop {
+        let status = next_change(&mut kiri);
+        let Some(signal) = status.stopped_signal() else {
+            break status;
+        };
         assert_eq!(next_change(&mut cat).stopped_signal(), Some(signal));
         tcsetpgrp(&tty, getpgrp()).unwrap();
         let mut modes = tcgetattr(&tty).unwrap();
@@ -647,22 +669,24 @@ fn act_as_shell(mut bg: bool) {
             tcsetpgrp(&tty, job).unwrap();
         }
         kill_process_group(job, Signal::CONT).unwrap();
-    }
+    };
+    assert!(status.success(), "kiri: {status}");
     drop(cat.stdin.take());
     assert!(cat.wait().unwrap().success());
 }
 
-/// Run on its own by [`in_child`]: a shell where `fg` follows the stop.
+/// Run on its own by [`in_session_marking`]: a shell where `fg` follows the
+/// stop.
 #[test]
-#[ignore = "run by in_child"]
+#[ignore = "run by in_session_marking"]
 fn a_shell_that_continues_kiri() {
     act_as_shell(false);
 }
 
-/// Run on its own by [`in_child`]: a shell where `bg` and then `fg` follow
-/// the stop.
+/// Run on its own by [`in_session_marking`]: a shell where `bg` and then `fg`
+/// follow the stop.
 #[test]
-#[ignore = "run by in_child"]
+#[ignore = "run by in_session_marking"]
 fn a_shell_that_continues_kiri_in_the_background_first() {
     act_as_shell(true);
 }
@@ -670,7 +694,6 @@ fn a_shell_that_continues_kiri_in_the_background_first() {
 #[test]
 fn kiri_stops_only_when_a_shell_can_continue_it() {
     let scratch = crate::testing::Scratch::new("screen-stop");
-    let original = tcgetattr(&pty().1).unwrap();
     for (name, seen) in [
         (
             "a_shell_that_continues_kiri",
@@ -690,11 +713,10 @@ fn kiri_stops_only_when_a_shell_can_continue_it() {
         ),
     ] {
         let mark = scratch.join(name);
-        let (status, after) = in_child_marking(name, &mark);
+        let status = in_session_marking(name, &mark);
         let marked = std::fs::read_to_string(&mark).unwrap_or_default();
         assert_eq!(marked, seen, "{name}: {status}");
         assert!(status.success(), "{name}: {status}");
-        assert_eq!(all_modes(&after), all_modes(&original), "{name}");
     }
 }
 
