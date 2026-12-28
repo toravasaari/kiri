@@ -133,6 +133,10 @@ fn select(all: &[PathBuf], spec: Option<&str>) -> (Vec<PathBuf>, bool) {
             let n: usize = n
                 .parse()
                 .unwrap_or_else(|_| panic!("KIRI_DOCS={spec}: no number before the colon"));
+            assert!(
+                n > 0,
+                "KIRI_DOCS={spec}: a sample of no documents tests nothing"
+            );
             let mut ranked: Vec<(u64, String, &PathBuf)> = all
                 .iter()
                 .map(|path| {
@@ -338,6 +342,7 @@ pub(crate) fn ended_process() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{Scratch, documents, select};
+    use std::path::PathBuf;
 
     #[test]
     fn scratches_of_one_name_get_directories_of_their_own() {
@@ -365,17 +370,15 @@ mod tests {
 
     #[test]
     fn the_sample_of_a_word_is_four_documents_pinned_by_file_name() {
-        let (sample, complete) = select(&documents(), Some("4:aaa"));
+        let fixed: Vec<PathBuf> = [
+            "a.md", "b.md", "c.md", "d.md", "e.md", "f.md", "g.md", "h.md",
+        ]
+        .iter()
+        .map(|name| PathBuf::from(format!("docs/{name}")))
+        .collect();
+        let (sample, complete) = select(&fixed, Some("4:aaa"));
         assert!(!complete);
-        assert_eq!(
-            names(&sample),
-            [
-                "S05-alerts.md",
-                "S07a-diagrams.md",
-                "html-tags.md",
-                "lists.md"
-            ]
-        );
+        assert_eq!(names(&sample), ["b.md", "d.md", "f.md", "g.md"]);
     }
 
     #[test]
@@ -400,5 +403,11 @@ mod tests {
     #[should_panic(expected = "no-such-document.md")]
     fn a_file_name_that_is_no_document_panics() {
         select(&documents(), Some("no-such-document.md"));
+    }
+
+    #[test]
+    #[should_panic(expected = "KIRI_DOCS=0:x")]
+    fn a_sample_of_no_documents_panics() {
+        select(&documents(), Some("0:x"));
     }
 }
