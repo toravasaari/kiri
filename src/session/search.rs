@@ -369,20 +369,26 @@ impl PartialEq for Search {
 
 impl Eq for Search {}
 
+/// Whether a search for `term` ignores case: with `SearchCase::Smart`, one
+/// with no upper-case letter does.
+pub(crate) fn ignores_case(term: &str, case: SearchCase) -> bool {
+    match case {
+        SearchCase::Smart => !term.chars().any(char::is_uppercase),
+        SearchCase::Literal => false,
+    }
+}
+
 /// The blocks in which `term` is in the document, and its places there, from
 /// the top and from left to right, none overlapping another, as far as
-/// `map`, the map of `lines`, shows them. A no-break space matches a space.
-/// With `SearchCase::Smart`, a term with no upper-case letter ignores case.
+/// `map`, the map of `lines`, shows them. A no-break space matches a space,
+/// and case is as [`ignores_case`] has it.
 fn find(
     (map, lines): (&Map, &[Line]),
     text: &DocumentText,
     term: &str,
     case: SearchCase,
 ) -> (Vec<(usize, Vec<usize>)>, Vec<Found>) {
-    let ignore_case = match case {
-        SearchCase::Smart => !term.chars().any(char::is_uppercase),
-        SearchCase::Literal => false,
-    };
+    let ignore_case = ignores_case(term, case);
     #[cfg(test)]
     FINDS.with(Counter::bump);
     let mut blocks: Vec<(usize, Vec<usize>)> = Vec::new();
