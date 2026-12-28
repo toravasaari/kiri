@@ -34,6 +34,8 @@ const REFUSED: &[&[u8]] = &[
     b".",
     b"eval",
     b"source",
+    // The home directory, which may be empty and leave no word.
+    b"~",
 ];
 
 /// Words that run the words after them as a command.
@@ -44,9 +46,10 @@ const PREFIXES: &[&[u8]] = &[b"builtin", b"command", b"exec"];
 #[derive(Default)]
 struct Word {
     text: Vec<u8>,
-    /// Sets a variable, as `NAME=value` does.
+    /// Sets a variable, as `NAME=value` does, and `NAME+=value` in `bash`.
     assignment: bool,
-    /// Has a pattern character outside quotes.
+    /// Has a pattern character or a `{` outside quotes, so it may become
+    /// other words.
     pattern: bool,
 }
 
@@ -92,7 +95,8 @@ fn words(command: &[u8], variable: impl Fn(&str) -> Option<OsString>) -> Option<
         }
         let in_name =
             byte.is_ascii_alphabetic() || byte == b'_' || (byte.is_ascii_digit() && name.is_some());
-        if byte == b'=' && name == Some(true) {
+        let sets = byte == b'=' || (byte == b'+' && bytes.peek() == Some(&b'='));
+        if sets && name == Some(true) {
             word.get_or_insert_default().assignment = true;
         }
         name = Some(in_name && name != Some(false));
@@ -126,7 +130,10 @@ fn words(command: &[u8], variable: impl Fn(&str) -> Option<OsString>) -> Option<
                 word.text.push(next);
             }
             b'`' => return None,
-            b'$' => {
+            // A `$` with nothing to name after it is text.
+            b'$' if !(matches!(bytes.peek(), None | Some(b' ' | b'\t'))
+                || double && bytes.peek() == Some(&b'"')) =>
+            {
                 let braced = bytes.next_if_eq(&b'{').is_some();
                 let mut variable_name = String::new();
                 while let Some(next) =
@@ -160,7 +167,7 @@ fn words(command: &[u8], variable: impl Fn(&str) -> Option<OsString>) -> Option<
             _ => {
                 let word = word.get_or_insert_default();
                 word.text.push(byte);
-                word.pattern |= !double && b"*?[".contains(&byte);
+                word.pattern |= !double && b"*?[{".contains(&byte);
             }
         }
     }
@@ -218,5 +225,60 @@ mod tests {
         assert_eq!(word("\"a;b#\" c#d"), Some("a;b#".to_owned()));
         assert_eq!(word("\"a\\$1\""), Some("a$1".to_owned()));
         assert_eq!(word("vim \"x"), None);
+    }
+
+    #[test]
+    fn a_name_with_plus_equals_is_an_assignment() {
+        for command in ["A+=1", "A=1 B+=2", "A+=$TWO"] {
+            assert_eq!(word(command), None, "{command}");
+        }
+        assert_eq!(word("A+=1 vim"), Some("vim".to_owned()));
+        assert_eq!(word("A+ =1"), Some("A+".to_owned()));
+        assert_eq!(word("\"A\"+=1"), Some("A+=1".to_owned()));
+    }
+
+    #[test]
+    fn a_brace_outside_quotes_is_not_a_program_word() {
+        for command in [
+            "{,}",
+            "{,,}",
+            "exec {,}",
+            "{exec,}",
+            "$UNSET{,}",
+            "{$UNSET,}",
+        ] {
+            assert_eq!(word(command), None, "{command}");
+        }
+        assert_eq!(word("\"{,}\""), Some("{,}".to_owned()));
+        assert_eq!(word("vim -c {,}"), Some("vim".to_owned()));
+        assert_eq!(word("A={,} vim"), Some("vim".to_owned()));
+    }
+
+    #[test]
+    fn a_tilde_alone_is_not_a_program_word() {
+        for command in ["~", "exec ~", "~ vim", "~$BLANK"] {
+            assert_eq!(word(command), None, "{command}");
+        }
+        assert_eq!(word("~/bin/ed"), Some("~/bin/ed".to_owned()));
+    }
+
+    #[test]
+    fn a_dollar_before_a_blank_a_closing_quote_or_the_end_is_text() {
+        for command in ["vim +$", "vim -c \"normal G$\"", "vim $ x", "vim \"$\tx\""] {
+            assert_eq!(word(command), Some("vim".to_owned()), "{command}");
+        }
+        assert_eq!(word("\"a$\""), Some("a$".to_owned()));
+        assert_eq!(word("a$"), Some("a$".to_owned()));
+        for command in [
+            "vim $'x'",
+            "vim \"$'\"",
+            "vim $\"x\"",
+            "vim $(x)",
+            "vim $1",
+            "vim \"$@\"",
+            "vim $$",
+        ] {
+            assert_eq!(word(command), None, "{command}");
+        }
     }
 }

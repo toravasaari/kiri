@@ -109,6 +109,11 @@ pub fn start(command: &OsStr, file: &Path, line: usize) -> i32 {
 /// and one that a signal ends gives 128 and the number of the signal, as a
 /// shell reports it.
 fn run(command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
+    run_in(Command::new("sh"), command, file, line, input)
+}
+
+/// `run` with `shell` as the shell.
+fn run_in(mut shell: Command, command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
     // The value goes into the text of the script, so that its arguments and
     // quotes work as in a shell, and the file is an argument of its own. Its
     // surrounding white space, such as a line break, is left out: a line break
@@ -120,7 +125,7 @@ fn run(command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
     let mut script = command.to_os_string();
     script.push(" \"$@\"");
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let status = Command::new("sh")
+    let status = shell
         .arg("-c")
         .arg(script)
         .arg("sh")
@@ -140,8 +145,9 @@ fn run(command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
 mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
+    use std::process::Command;
 
-    use super::{arguments, program_of, run};
+    use super::{arguments, program_of, run, run_in};
     use crate::testing::Scratch;
 
     fn file() -> &'static Path {
@@ -390,13 +396,18 @@ mod tests {
     /// marker when it is run, and asserts that it was neither run nor written.
     /// Returns the status.
     fn status_with_the_document_untouched(scratch: &Scratch, value: &[u8]) -> i32 {
+        status_under(Command::new("sh"), scratch, value)
+    }
+
+    /// `status_with_the_document_untouched` with `shell` as the shell.
+    fn status_under(shell: Command, scratch: &Scratch, value: &[u8]) -> i32 {
         use std::os::unix::ffi::OsStrExt;
         let marker = scratch.join("ran");
         let file = scratch.join("a.md");
         let body = format!(": > '{}'", marker.display());
         executable(&file, &body);
         let value = std::ffi::OsStr::from_bytes(value);
-        let status = run(value, &file, 1, std::process::Stdio::null());
+        let status = run_in(shell, value, &file, 1, std::process::Stdio::null());
         assert!(!marker.exists(), "the document was run by {value:?}");
         assert_eq!(
             std::fs::read_to_string(&file).unwrap_or_default(),
@@ -487,7 +498,27 @@ mod tests {
         b"time",
         b"if",
         b"then",
+        b"A+=1",
+        b"+=",
+        b"A[0]=1",
+        b",",
+        b"{,}",
+        b"~",
+        b"$ ",
+        b"$\"",
+        b"$'",
     ];
+
+    /// `bash` as `sh` runs it, when it is installed: it reads more as grammar
+    /// than `dash` does.
+    fn bash() -> Option<Command> {
+        let installed = Command::new("bash").arg("--version").output().is_ok();
+        installed.then(|| {
+            let mut bash = Command::new("bash");
+            bash.arg("--posix");
+            bash
+        })
+    }
 
     proptest::proptest! {
         #![proptest_config(crate::testing::props_config())]
@@ -498,7 +529,11 @@ mod tests {
             pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..8),
         ) {
             let scratch = Scratch::new("editor-any-value");
-            status_with_the_document_untouched(&scratch, &pieces.concat());
+            let value = pieces.concat();
+            status_with_the_document_untouched(&scratch, &value);
+            if let Some(bash) = bash() {
+                status_under(bash, &scratch, &value);
+            }
         }
     }
 }

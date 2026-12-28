@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc b55532b7d7bb1b7dac1a53eccaf42d1f5767c247472c40a17d72a833270da3b8 # shrinks to pieces = [[62]]
 cc c0c17f3d2da3a5c37355dde050171b3d2cbb67875de471237837e9826fd1fe8f # shrinks to pieces = [[101, 120, 101, 99], [36], [101, 120, 101, 99]]
+cc 8361231f4181e579e8a32c1453b38e61c6ad58ee3758a28697489cb6f6567bcf # shrinks to pieces = [[101, 120, 101, 99], [65, 43, 61, 49]]
