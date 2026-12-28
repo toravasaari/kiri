@@ -1,7 +1,8 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::session::search::{InView, Match, Move, Moved, finds};
+use crate::session::search::moves::Move;
+use crate::session::search::{InView, Match, Moved, finds};
 use crate::session::settings::SearchCase;
 use crate::testing::props_config;
 use crate::typeset::block::BlockInfo;
@@ -404,6 +405,69 @@ fn a_move_waits_for_the_unread_pages_before_the_match_and_not_for_those_after() 
     assert_eq!(search.backward(&top), AROUND);
     assert_eq!(search.count(), Some((2, 2)));
     assert!(search.has_more() && !search.is_reading());
+}
+
+#[test]
+fn a_move_that_waits_starts_where_it_was_asked_for_also_in_another_view() {
+    // Rows 0, 10 and 18 of page 1, nothing on page 2 and a match on page 3.
+    let pages = vec![vec![0, 150, 270], vec![], vec![0]];
+    let world = World::new(&[Source::Pdf(pages)]);
+    let laid = world.laid(None);
+    let mut search = world.unread(&laid, "needle");
+    world.read(&mut search, PageAt::lone(0), &laid);
+    let whole = view(&laid, 0);
+    let small = InView {
+        lines: 0..5,
+        ..whole.clone()
+    };
+    let room = inputs(None).page_room();
+    assert_eq!(search.start(&whole), TO);
+    assert_eq!(search.forward(&whole), TO);
+    assert_eq!(search.forward(&whole), TO);
+    assert_eq!(search.count(), Some((3, 3)));
+    // `n` from match 3, and the window shrinks so that it is out of view.
+    assert_eq!(search.forward(&whole), Moved::Waits);
+    let mut search = again(&search, &world, &laid, room);
+    assert_eq!(search.go_on(&small), Some(Moved::Waits));
+    assert_eq!(search.count(), Some((3, 3)));
+    world.read(&mut search, PageAt::lone(1), &laid);
+    world.read(&mut search, PageAt::lone(2), &laid);
+    assert_eq!(search.go_on(&small), Some(TO));
+    assert_eq!(search.count(), Some((4, 4)), "the one after match 3");
+
+    // `n` from the top of the view, with match 1 out of it, and the window
+    // grows so that match 1 is in view: the move is from the top still.
+    let mut search = world.unread(&laid, "needle");
+    world.read(&mut search, PageAt::lone(0), &laid);
+    assert_eq!(search.start(&whole), TO);
+    let below = view(&laid, 21);
+    assert_eq!(search.forward(&below), Moved::Waits);
+    world.read(&mut search, PageAt::lone(1), &laid);
+    world.read(&mut search, PageAt::lone(2), &laid);
+    let grown = InView {
+        lines: 0..laid.len(),
+        ..whole.clone()
+    };
+    assert_eq!(search.go_on(&grown), Some(TO));
+    assert_eq!(search.count(), Some((1, 4)), "the first from the top");
+}
+
+#[test]
+fn a_move_that_waits_starts_from_the_top_when_the_match_it_was_asked_for_at_is_gone() {
+    let pdf = || Source::Pdf(vec![vec![0]]);
+    let world = World::new(&[Source::Text("needle\n\na needle\n"), pdf()]);
+    let laid = world.laid(None);
+    let mut search = world.unread(&laid, "needle");
+    assert_eq!(search.start(&view(&laid, 0)), TO);
+    assert_eq!(search.forward(&view(&laid, 0)), TO);
+    assert_eq!(search.forward(&view(&laid, 0)), Moved::Waits);
+    // The text is read again without the match the reader is at.
+    let world = World::new(&[Source::Text("needle\n\nnothing\n"), pdf()]);
+    let laid = world.laid(None);
+    let mut search = again(&search, &world, &laid, inputs(None).page_room());
+    world.read(&mut search, PageAt { file: 1, page: 0 }, &laid);
+    assert_eq!(search.go_on(&view(&laid, 0)), Some(TO));
+    assert_eq!(search.count(), Some((1, 2)));
 }
 
 #[test]

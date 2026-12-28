@@ -36,7 +36,7 @@ mod moves;
 #[cfg_attr(not(test), expect(dead_code, reason = "no page is read yet"))]
 mod pages;
 
-use moves::Move;
+use moves::Waiting;
 pub(crate) use moves::{InView, Moved};
 use pages::Pages;
 
@@ -135,7 +135,7 @@ pub struct Search {
     /// ([`Search::drop_current`]).
     current: Option<At>,
     /// The move that waits for pages to be read.
-    waits: Option<Move>,
+    waits: Option<Waiting>,
 }
 
 impl Search {
@@ -206,6 +206,9 @@ impl Search {
         let kept = current.and_then(|current| search.find(&current));
         if kept.is_some() {
             search.current = kept;
+        } else if search.waits.is_some() {
+            // The move goes from the top of the view then.
+            search.current = None;
         } else if !search.pages.is_empty() {
             search.current = search.first_known(shown.0, top);
         }

@@ -23,6 +23,16 @@ pub(crate) enum Move {
     Previous,
 }
 
+/// A move that waits, as it was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Waiting {
+    to: Move,
+    /// Whether it starts from the current match, which was in view then, and
+    /// not from the top of the view. A view that has changed since, as in a
+    /// window of another size, does not change that.
+    from_current: bool,
+}
+
 /// What a move did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Moved {
@@ -59,7 +69,11 @@ impl Search {
     /// at, also while it waits.
     pub(crate) fn start(&mut self, view: &InView) -> Moved {
         self.current = None;
-        self.go(Move::First, view)
+        let first = Waiting {
+            to: Move::First,
+            from_current: false,
+        };
+        self.go(first, view)
     }
 
     /// Moves to the next match, or from the last to the first. When the
@@ -67,23 +81,32 @@ impl Search {
     /// the first from the top of them, as in `less`: on a page, the first in
     /// the order of its text that is not above the top.
     pub(crate) fn forward(&mut self, view: &InView) -> Moved {
-        self.go(Move::Next, view)
+        self.step(Move::Next, view)
     }
 
     /// Moves to the previous match, or from the first to the last. When the
     /// current match is out of the lines in view, or was dropped, the previous
     /// is the last above them, as in `less`.
     pub(crate) fn backward(&mut self, view: &InView) -> Moved {
-        self.go(Move::Previous, view)
+        self.step(Move::Previous, view)
+    }
+
+    /// Moves `to` the match beside the current one, when that is in view, or
+    /// else beside the top of the view.
+    fn step(&mut self, to: Move, view: &InView) -> Moved {
+        let line = self.current.and_then(|at| self.line(at));
+        let from_current = line.is_some_and(|line| view.lines.contains(&line));
+        self.go(Waiting { to, from_current }, view)
     }
 
     /// The move that waits for pages to be read.
     pub(crate) fn waits(&self) -> Option<Move> {
-        self.waits
+        Some(self.waits?.to)
     }
 
     /// Tries the move that waits again, as after pages were read, from the
-    /// view as it is now; `None` when none waits.
+    /// match it was asked for at, or from the top of the view as it is now when
+    /// that match was not in view then or is gone; `None` when none waits.
     pub(crate) fn go_on(&mut self, view: &InView) -> Option<Moved> {
         Some(self.go(self.waits?, view))
     }
@@ -93,14 +116,12 @@ impl Search {
         self.waits = None;
     }
 
-    fn go(&mut self, to: Move, view: &InView) -> Moved {
+    fn go(&mut self, asked: Waiting, view: &InView) -> Moved {
+        let to = asked.to;
         let target = match to {
             Move::First => self.first_match(view),
             Move::Next | Move::Previous => {
-                let current = self.current.filter(|&at| {
-                    let line = self.line(at);
-                    line.is_some_and(|line| view.lines.contains(&line))
-                });
+                let current = self.current.filter(|_| asked.from_current);
                 self.beyond(current, to == Move::Previous, view)
             }
         };
@@ -113,7 +134,7 @@ impl Search {
                 }
             }
             Target::Unread => {
-                self.waits = Some(to);
+                self.waits = Some(asked);
                 Moved::Waits
             }
             Target::None => Moved::Nowhere,
