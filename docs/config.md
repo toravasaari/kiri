@@ -595,9 +595,9 @@ it. On a terminal where the page colours are
 not known as RGB, or without 24-bit colour, there is no highlight.
 
 In reading mode the text is a picture, and the highlight shows behind it in
-kitty and Ghostty, unless the theme gives the page a background, as `--light`
-and `--dark` do. There, and in other terminals, only the margins beside the
-page get it.
+kitty and Ghostty, unless the page has a background of its own, as with
+`--light` and `--dark` or after `B`. There, and in other terminals, only the
+margins beside the page get it.
 
 ## Initial load
 

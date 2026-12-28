@@ -44,7 +44,8 @@ pub struct Highlight {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Paint {
     /// A background mixed `amount` of the way toward the text colour, across
-    /// the text area, on the lines of the range from its first to its last.
+    /// the text area, on the lines of the range from its first to its last,
+    /// and on a page of reading mode from the row where its letters start.
     Tint { amount: f32 },
     /// A search match. `current` is the one jumped to, and `fade` how far
     /// its fade in is, from 0 to 1; `None` when it is done.
@@ -410,8 +411,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tint_on_a_page_starts_on_the_row_where_the_letters_start() {
-        let words = ["Halb", "- Kahl", "## Huld", "Bild", "Dahlk"];
+    fn a_tint_on_a_page_starts_above_the_letters_and_close_to_them() {
+        let words = ["Halb", "- Kahl", "## Huld", "Bild", "Ähky"];
         for height in 14..=32 {
             let source = words.map(|word| format!("{word}\n\n")).concat();
             let document = parse(&source);
@@ -421,19 +422,20 @@ mod tests {
             let map = Map::new(&stream.lines, &stream.blocks);
             let text = DocumentText::new([&document]);
             let page = engine::pages(&stream.lines).remove(0);
-            // Each word is a run of pixel rows with something drawn on them.
+            // Each word is a run of pixel rows with something drawn on them,
+            // with no more between them than there is below the dots of `Ä`.
             let drawn = page.parts.draw(0, None);
             let mut tops = Vec::new();
-            let mut above = false;
+            let mut last = None;
             for y in 0..drawn.height() {
                 let inked = (0..drawn.width()).any(|x| drawn.get_pixel(x, y).0[3] > 60);
                 // The rule under the heading is one pixel tall.
                 let tall = (0..drawn.width())
                     .any(|x| y + 4 < drawn.height() && drawn.get_pixel(x, y + 4).0[3] > 60);
-                if inked && !above && tall {
+                if inked && tall && last.is_none_or(|last| y > last + 4) {
                     tops.push(y);
                 }
-                above = inked;
+                last = if inked { Some(y) } else { last };
             }
             assert_eq!(tops.len(), words.len(), "{tops:?} at {height}");
             for (word, top) in words.iter().zip(tops) {
@@ -449,13 +451,40 @@ mod tests {
                         (line.image.as_ref()).is_some_and(|row| row.background.is_some())
                     })
                     .expect("a tinted row");
-                assert_eq!(
-                    row - page.lines.start,
-                    (top / u32::from(height)) as usize,
-                    "{word}, whose letters start at pixel {top}, in cells {height} pixels tall"
+                // No letter is above the tint, and it takes no row more than
+                // a mark over a capital needs.
+                let (row, height) = ((row - page.lines.start) as u32, u32::from(height));
+                let letters = row * height..(row + 1) * height + 8;
+                assert!(
+                    letters.contains(&top),
+                    "{word} starts at pixel {top} and the tint at {}, in cells {height} pixels \
+                     tall",
+                    row * height
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_tint_on_a_page_starts_at_the_text_of_a_band_that_scrolls() {
+        let source = format!(
+            "{}```\nneedle {}\n```\n",
+            "Text.\n\n".repeat(6),
+            "word ".repeat(60)
+        );
+        let document = parse(&source);
+        let mut inputs = inputs(true, 40);
+        inputs.reading.as_mut().expect("reading mode").wide = Wide::Scroll;
+        let stream = content(Content::Document(&document), &inputs);
+        assert!(!engine::bands(&stream.lines).is_empty(), "a band");
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let range = (DocumentText::new([&document]).find("needle", false)).remove(0);
+        let (_, rows) = map.drawn_rows(&stream.lines, &range).expect("laid out");
+        let first = map.letters_from(&range, rows.start);
+        assert!(
+            first <= rows.start && rows.start <= first + 1,
+            "{first} {rows:?}"
+        );
     }
 
     #[test]

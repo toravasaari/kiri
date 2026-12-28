@@ -105,9 +105,9 @@ impl Ids {
     }
 }
 
-/// How far above the baseline the tall letters reach, such as `b` and `H`, in
-/// font sizes.
-const LETTERS: f32 = 0.8;
+/// How far above the baseline the tallest letters reach, those with a mark
+/// over a capital, such as `Ä`, in font sizes.
+const LETTERS: f32 = 0.95;
 
 /// Some bytes of a text on a page, or a picture, that show some of the
 /// document: `origin` has the bytes in the text of the item, and says

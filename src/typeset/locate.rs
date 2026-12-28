@@ -1598,10 +1598,8 @@ impl Map {
     /// covers half of it, and letters may start on a row of which their block
     /// covers less.
     pub fn letters_from(&self, range: &Range<Pos>, first: usize) -> usize {
-        let from = self.texts.partition_point(|shown| shown.hi <= range.start);
-        (self.texts[from..].iter())
-            .take_while(|shown| shown.lo < range.end)
-            .filter(|shown| shown.hi > range.start && shown.rows.start < first)
+        (self.overlapping(range))
+            .filter(|shown| shown.rows.start < first)
             .filter_map(|shown| {
                 let At::Item { page, item } = &shown.at else {
                     return None;

@@ -923,6 +923,12 @@ fn a_reload_in_reading_mode_tints_the_change_behind_the_page_without_sending_it_
     for frame in &frames[first + 1..] {
         assert_eq!(sent_ids(frame), [0; 0]);
     }
+    // At its end no row of the page has a background, only the status line.
+    let last = screens.last().expect("a screen");
+    let coloured = (last.rows[..20].iter())
+        .flat_map(|row| &row.cells)
+        .filter(|cell| cell.style.bg.is_some());
+    assert_eq!(coloured.count(), 0, "{}", last.text());
 }
 
 #[test]
