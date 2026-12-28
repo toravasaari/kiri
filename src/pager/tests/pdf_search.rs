@@ -591,16 +591,27 @@ fn a_term_is_not_told_not_found_when_no_page_could_be_read() {
         harness
     };
     let unreadable = lone_of(vec![None, None]).0;
-    for mut harness in [lost, unreadable] {
+    // A text file without the term beside a PDF whose reading is lost.
+    let beside = {
+        let files = named(vec![pages_of(&[POINTS]), text("hay", 3)]);
+        let worker = Worker::new(vec![vec![needles(&[30])], vec![]], (0, 1, 0));
+        let harness = on(Harness::new("", WINDOW).stream(files), &worker);
+        worker.0.borrow_mut().fails = Some("the file changed");
+        harness
+    };
+    for mut harness in [lost, unreadable, beside] {
         harness.keys(b"/needle\r");
         read_out(&mut harness);
         let line = status(&mut harness);
         assert!(line.contains("some pages could not be read"), "{line}");
         harness.pass(Duration::from_secs(60)).idle();
         let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
         assert!(!line.contains("not found"), "{line}");
         harness.keys(b"n").idle();
+        harness.pass(Duration::from_secs(60)).idle();
         let line = status(&mut harness);
+        assert!(line.contains("some pages could not be read"), "{line}");
         assert!(!line.contains("not found"), "{line}");
     }
 }

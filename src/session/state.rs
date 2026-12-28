@@ -27,7 +27,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
-use crate::session::page_texts::{NO_TEXT, from_top, in_view};
+use crate::session::page_texts::{NO_TEXT, UNREAD, from_top, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
@@ -2106,7 +2106,14 @@ impl State {
             });
         }
         let search = self.document().search.as_ref()?;
-        if self.nowhere && !self.is_unread() {
+        if self.nowhere && self.is_unread() {
+            // The term is not known to be nowhere.
+            return Some(status::Found::Told {
+                message: UNREAD,
+                fading: None,
+            });
+        }
+        if self.nowhere {
             return Some(match self.is_wordless() {
                 true => status::Found::Told {
                     message: NO_TEXT,
