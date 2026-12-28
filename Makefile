@@ -291,7 +291,7 @@ SLOW_SKIPS = $(foreach test,$(SLOW_TESTS),--skip $(test))
 # it: `test` and `test-slow`, and so `check`, run every document.
 SAMPLE_SIZE = 4
 SAMPLE_WORD := $(shell git rev-parse --short=8 HEAD 2>/dev/null || echo none)
-SAMPLED_RUN = KIRI_DOCS=$(or $(KIRI_DOCS),$(SAMPLE_SIZE):$(SAMPLE_WORD))
+SAMPLED_RUN = KIRI_DOCS="$${KIRI_DOCS:-$(SAMPLE_SIZE):$(SAMPLE_WORD)}"
 FULL_RUN = KIRI_DOCS=
 
 NO_NEXTEST = echo "$@: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"
