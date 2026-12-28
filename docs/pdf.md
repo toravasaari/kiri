@@ -89,9 +89,10 @@ meanwhile. Esc stops the search, and `n` goes on with it.
 kiri keeps at most 100,000 matches, all PDFs together. The `+` then stays, and
 the pages after that are not searched. It keeps 64 MB of the text it has read;
 beyond that, the pages farthest from the view are read again for the next word.
-Any four rows of the terminal show at most 8,000 boxes of a page, and 100 of the
-match you are at. The fullest page measured, of dotted lines, had 6,438 matches
-of one character in all, so only a page made to be slow should lose any boxes.
+Each band of four rows of a page, counted from its top, shows at most 8,000 boxes
+of matches, and 100 of the match you are at. The fullest page measured, of dotted
+lines, had 6,438 matches of one character in all, so only a page made to be slow
+should lose any boxes.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
