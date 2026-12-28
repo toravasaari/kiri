@@ -1,6 +1,10 @@
+use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 
+use rustix::process::{Pid, WaitOptions, waitpid};
 use rustix::termios::{InputModes, LocalModes, OutputModes};
 
 use super::*;
@@ -306,11 +310,7 @@ const MARK: &str = "KIRI_TEST_MARK";
 #[test]
 #[ignore = "run by in_child"]
 fn sigterm_while_the_screen_opens() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen =
         Screen::catching_on(tty, RaiseOnEnter(SIGTERM), false, || {}).expect("the screen opens");
     screen.close();
@@ -324,11 +324,7 @@ fn sigterm_while_the_screen_opens() {
 fn ignored_sigterm_on_the_screen() {
     // SAFETY: setting a signal to be ignored needs no handler.
     unsafe { libc::signal(SIGTERM, libc::SIG_IGN) };
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGTERM).unwrap();
     screen.close();
@@ -341,11 +337,7 @@ fn ignored_sigterm_on_the_screen() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigterm_after_drawing_while_the_screen_opens() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let interrupt = super::super::Interrupt::catch().unwrap();
     assert_eq!(interrupt.release(), None);
     let screen = Screen::catching_on(tty, RaiseOnEnter(SIGTERM), false, || drop(interrupt))
@@ -360,11 +352,7 @@ fn sigterm_after_drawing_while_the_screen_opens() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigint_after_the_screen_fails_to_open() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let interrupt = super::super::Interrupt::catch().unwrap();
     assert_eq!(interrupt.release(), None);
     let screen = Screen::catching_on(tty, FailOnEnter(None), false, || drop(interrupt));
@@ -377,55 +365,86 @@ fn sigint_after_the_screen_fails_to_open() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigint_while_the_screen_fails_to_open() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen = Screen::catching_on(tty, FailOnEnter(Some(SIGINT)), false, || {});
     assert!(screen.is_none());
 }
 
+/// The terminal that [`in_child`] gave this child test.
+fn tty_given() -> File {
+    File::options()
+        .read(true)
+        .write(true)
+        .open(std::env::var_os(PTY).unwrap())
+        .unwrap()
+}
+
 /// Runs the ignored test `name` in a process of its own with a
 /// pseudo-terminal, and gives how it exited and the terminal after.
-fn in_child(name: &str) -> (std::process::ExitStatus, Termios) {
+fn in_child(name: &str) -> (ExitStatus, Termios) {
     in_child_marking(name, Path::new("/nonexistent/mark"))
 }
 
 /// [`in_child`], with the file `mark` for the child to leave a mark
-/// in.
-fn in_child_marking(name: &str, mark: &Path) -> (std::process::ExitStatus, Termios) {
-    use std::process::{Command, Stdio};
-
+/// in. The child leads a session of its own on the pseudo-terminal, as a
+/// program does that a terminal runs with no shell. The status is that of a
+/// stop when the child stops, which nothing would then continue.
+fn in_child_marking(name: &str, mark: &Path) -> (ExitStatus, Termios) {
     let (_terminal, tty) = pty();
     let path = rustix::termios::ttyname(&tty, Vec::new())
         .unwrap()
         .into_string()
         .unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    let mut command = child_test(name);
+    command.env(PTY, path).env(MARK, mark);
+    let fd = tty.as_raw_fd();
+    // SAFETY: setsid and ioctl are async-signal-safe and touch no memory,
+    // and `tty` is open until the child has started.
+    unsafe {
+        command.pre_exec(move || {
+            rustix::process::setsid()?;
+            rustix::process::ioctl_tiocsctty(BorrowedFd::borrow_raw(fd))?;
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().unwrap();
+    let status = next_change(&mut child);
+    if status.stopped_signal().is_some() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    (status, tcgetattr(&tty).unwrap())
+}
+
+/// The command that runs the ignored test `name` of this file alone.
+fn child_test(name: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--exact", &format!("term::screen::tests::{name}")])
         .args(["--ignored", "--test-threads", "1"])
-        .env(PTY, path)
-        .env(MARK, mark)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::null());
+    command
+}
+
+/// How `child` stops or ends next.
+fn next_change(child: &mut Child) -> ExitStatus {
+    let pid = Pid::from_child(child);
     // 10 s at most, so a hanging child fails the test instead of
     // hanging it.
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
+    loop {
+        let options = WaitOptions::UNTRACED | WaitOptions::NOHANG;
+        if let Some((_, status)) = waitpid(Some(pid), options).unwrap() {
+            return ExitStatus::from_raw(status.as_raw());
         }
         if std::time::Instant::now() > deadline {
             child.kill().unwrap();
-            panic!("{name} did not finish");
+            panic!("the child neither stopped nor ended");
         }
         std::thread::sleep(Duration::from_millis(10));
-    };
-    (status, tcgetattr(&tty).unwrap())
+    }
 }
 
 /// Run on its own by [`in_child`]: opens a screen on the terminal
@@ -434,11 +453,7 @@ fn in_child_marking(name: &str, mark: &Path) -> (std::process::ExitStatus, Termi
 #[test]
 #[ignore = "run by in_child"]
 fn sigterm_on_a_screen_closed_with_work_after() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGTERM).unwrap();
     screen.close_then(|| std::fs::write(std::env::var_os(MARK).unwrap(), "after").unwrap());
@@ -446,8 +461,6 @@ fn sigterm_on_a_screen_closed_with_work_after() {
 
 #[test]
 fn work_after_closing_runs_before_a_signal_ends_kiri() {
-    use std::os::unix::process::ExitStatusExt;
-
     let scratch = crate::testing::Scratch::new("screen-close-then");
     let mark = scratch.join("mark");
     let (status, _) = in_child_marking("sigterm_on_a_screen_closed_with_work_after", &mark);
@@ -464,11 +477,7 @@ fn work_after_closing_runs_before_a_signal_ends_kiri() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigint_during_the_work_after_the_screen_closes() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     screen.close_then(|| {
         signal_hook::low_level::raise(SIGINT).unwrap();
@@ -482,11 +491,7 @@ fn sigint_during_the_work_after_the_screen_closes() {
 #[test]
 #[ignore = "run by in_child"]
 fn sigterm_and_then_sigint_during_the_work_after_the_screen_closes() {
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .open(std::env::var_os(PTY).unwrap())
-        .unwrap();
+    let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGTERM).unwrap();
     screen.close_then(|| {
@@ -497,8 +502,6 @@ fn sigterm_and_then_sigint_during_the_work_after_the_screen_closes() {
 
 #[test]
 fn a_signal_during_the_work_after_closing_ends_kiri() {
-    use std::os::unix::process::ExitStatusExt;
-
     let scratch = crate::testing::Scratch::new("screen-close-then-during");
     // A Ctrl+C does not hide the SIGTERM that came before it.
     for (name, ends) in [
@@ -521,8 +524,6 @@ fn a_signal_during_the_work_after_closing_ends_kiri() {
 
 #[test]
 fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
-    use std::os::unix::process::ExitStatusExt;
-
     let (status, terminal) = in_child("sigterm_while_the_screen_opens");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
@@ -533,8 +534,6 @@ fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
 
 #[test]
 fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
-    use std::os::unix::process::ExitStatusExt;
-
     let (status, terminal) = in_child("sigterm_after_drawing_while_the_screen_opens");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
@@ -545,8 +544,6 @@ fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is
 
 #[test]
 fn ctrl_c_ends_kiri_when_the_screen_fails_to_open() {
-    use std::os::unix::process::ExitStatusExt;
-
     for name in [
         "sigint_after_the_screen_fails_to_open",
         "sigint_while_the_screen_fails_to_open",
@@ -640,8 +637,6 @@ fn a_panic_message_comes_after_the_screen() {
 /// All that the ignored test `test`, run on its own in a child, writes
 /// on standard output and standard error.
 fn child_output(test: &str) -> String {
-    use std::process::{Command, Stdio};
-
     let (mut reader, writer) = std::io::pipe().unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test])
