@@ -284,6 +284,17 @@ fn a_page_that_ends_its_worker_is_found_and_skipped() {
 }
 
 #[test]
+fn a_document_with_a_bad_page_in_fifty_is_read_to_its_end() {
+    let bad = format!("for p in $(seq $a $e); do if [ $((p % 50)) = 0 ]; then {CRASH}; fi; done");
+    let fake = reading(DRAW, &format!("{bad}; {TEXT}"));
+    // Over and over, as a longer document: more than the first five ends allow.
+    for _ in 0..3 {
+        assert_eq!(unread(&fake, 1, PAGES), Ok(vec![50, 100, 150, 200]));
+    }
+    fake.end();
+}
+
+#[test]
 fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
     let rules = Rules {
         text: Duration::from_millis(300),

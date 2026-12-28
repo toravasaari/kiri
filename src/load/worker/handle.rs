@@ -92,9 +92,9 @@ const PAGES_PER_END: usize = 4;
 /// over its texts: more than for a page drawn, since they are read by
 /// themselves, to the end of the document, and a page at fault ends two
 /// workers, one that read it among others and one that read it alone. So a
-/// document with one such page in fifty is read to its end, and one of 100,000
-/// pages can start no more than some 1,000 workers.
-const TEXTS_PER_END: usize = 100;
+/// document with one such page in fifty is read to its end, however long it is,
+/// and one of 100,000 pages can start no more than some 5,000 workers.
+const TEXTS_PER_END: usize = 20;
 
 /// The times and the mark a handle keeps its workers to.
 #[derive(Debug, Clone, Copy)]

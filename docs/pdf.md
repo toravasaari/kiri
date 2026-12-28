@@ -263,7 +263,7 @@ the PDF. The pager keeps the other three.
 | Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline or of the text | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
-| New workers for the text | Five failures, and one more for every 100 pages read | No more text is read, and the pages are drawn as before |
+| New workers for the text | Five failures, and one more for every 20 pages read | No more text is read, and the pages are drawn as before |
 
 There are two time limits because a worker that waits, for a slow disk for
 example, uses no CPU time.
