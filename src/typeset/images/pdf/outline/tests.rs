@@ -57,7 +57,7 @@ fn the_outline_of_the_example_is_nested_with_a_closed_group() {
         .collect();
     let example = [("Drawing", false), ("Page sizes", true), ("Limits", false)];
     assert_eq!(groups, example);
-    assert_eq!(entries.len(), 14);
+    assert_eq!(entries.len(), 15);
     assert!(entries.iter().all(|entry| entry.page.is_some()));
 }
 
