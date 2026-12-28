@@ -50,11 +50,11 @@ pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) 
     // A stacked CSV repeats its header above each row: the header that comes
     // before the first row of the body is the document's own, and counts.
     let text = |pos: &Pos| matches!(pos.within, Within::Text { .. });
-    let body = |pos: &Pos| text(pos) && !is_header(document, pos);
+    // `is_header` reads `document`, so it is asked about its own file only.
+    let header = |pos: &Pos| pos.file == file && is_header(document, pos);
+    let body = |pos: &Pos| text(pos) && pos.file == file && !header(pos);
     let body_from = map.text_near(0, body).and_then(|pos| map.line_of(pos));
-    let keep = |pos: &Pos| {
-        text(pos) && (!is_header(document, pos) || body_from.is_none_or(|from| top <= from))
-    };
+    let keep = |pos: &Pos| text(pos) && (!header(pos) || body_from.is_none_or(|from| top <= from));
     match map.text_near(top, keep) {
         Some(pos) if pos.file == file => line_of(document, pos),
         _ => 1,
@@ -244,6 +244,22 @@ mod tests {
             line: 5,
         };
         assert_eq!(got, Ok(want));
+    }
+
+    #[test]
+    fn a_csv_header_after_another_file_is_line_one() {
+        // The other file has a table with more cells than the header.
+        let source = "id,name\nw1,one\n";
+        let files = [
+            File::new("a.md".to_owned(), parse("|x|y|\n|-|-|\n|1|2|\n")),
+            File::new(
+                "b.csv".to_owned(),
+                csv::parse(source, Separator::Comma).expect("narrow"),
+            ),
+        ];
+        let (stream, map) = laid_files(&files, 40);
+        let top = at(&stream, "name");
+        assert_eq!(line_for(&map, top, 1, &files[1].document), 1);
     }
 
     #[test]
