@@ -81,8 +81,9 @@ meanwhile. Esc stops the search, and `n` goes on with it.
   close to each other, a phrase that is broken over two lines of a column is
   not found. A phrase on one line is.
 - **What is not found:** text that is rotated or runs from top to bottom, text
-  that is only a picture, as on a scanned page without a text layer, and
-  letters for which the file does not give the characters.
+  read from right to left, such as Arabic and Hebrew, text that is only a
+  picture, as on a scanned page without a text layer, and letters for which the
+  file does not give the characters.
 - **A page that cannot be drawn** may still have matches. They are counted and
   `n` goes to them, but there is no page to draw a box on.
 

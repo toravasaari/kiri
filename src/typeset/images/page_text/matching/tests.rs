@@ -176,17 +176,25 @@ enum End {
 }
 
 /// A line: words that end with a full stop, or with a hyphen the start of a
-/// word after them.
+/// word after them; or words of Chinese characters, which end as they are.
 fn line() -> impl Strategy<Value = (String, End)> {
     let words = prop::collection::vec("[abA]{1,3}\\.", 1..4).prop_map(|words| words.join(" "));
     let end = prop_oneof![
         Just(End::Break),
         prop::sample::select(vec!['-', '\u{2010}', '\u{ad}']).prop_map(End::Hyphen),
     ];
-    (words, "[abA]{1,3}", end).prop_map(|(words, part, end)| match end {
+    let latin = (words, "[abA]{1,3}", end).prop_map(|(words, part, end)| match end {
         End::Break => (words, end),
         End::Hyphen(_) => (format!("{words} {part}"), end),
-    })
+    });
+    let chinese =
+        prop::collection::vec("[中文]{1,3}", 1..3).prop_map(|words| (words.join(" "), End::Break));
+    prop_oneof![latin, chinese]
+}
+
+/// Whether `c` is one of the Chinese characters of [`line`].
+fn chinese(c: Option<char>) -> bool {
+    matches!(c, Some('中' | '文'))
 }
 
 proptest! {
@@ -203,14 +211,20 @@ proptest! {
         let (mut page, mut one) = (PageText::default(), String::new());
         // The byte of `one` that each byte of the page's text is.
         let mut to_one = Vec::new();
-        for (line, end) in &lines {
+        for (index, (line, end)) in lines.iter().enumerate() {
             to_one.extend(one.len()..one.len() + line.len());
             page.text.push_str(line);
             one.push_str(line);
             match end {
                 End::Break => {
-                    to_one.push(one.len());
-                    one.push(' ');
+                    let next = lines.get(index + 1).and_then(|(line, _)| line.chars().next());
+                    if chinese(line.chars().next_back()) && chinese(next) {
+                        // The break is not in the one line.
+                        to_one.push(usize::MAX);
+                    } else {
+                        to_one.push(one.len());
+                        one.push(' ');
+                    }
                 }
                 End::Hyphen(hyphen) => {
                     page.text.push(*hyphen);
@@ -220,8 +234,9 @@ proptest! {
             }
             page.text.push('\n');
         }
-        let from = from.index(one.len());
-        let term = one[from..(from + length).min(one.len())].to_owned();
+        let characters: Vec<char> = one.chars().collect();
+        let from = from.index(characters.len());
+        let term: String = characters.iter().skip(from).take(length).collect();
         let letters: Vec<char> = term.chars().collect();
         let expected = places(&one, &letters, ignore_case);
         let found: Vec<_> = (page.folded().find(&term, ignore_case, usize::MAX))
