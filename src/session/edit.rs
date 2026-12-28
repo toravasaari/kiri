@@ -48,11 +48,15 @@ pub(crate) fn request(
 }
 
 /// The line to open file `file` at, counted from 1, when the view's top line
-/// is `top`: the line of the first text that the layout shows at or below it,
-/// or of the nearest above when none is below, and line 1 at the start of the
+/// is `top`: the line of the first text read at or below it, as
+/// [`Map::text_near`] has it, or of the nearest above when none is below, and line 1 at the start of the
 /// document. A block with no text of its own is not text of the document's
 /// lines, and nor is a label that a stacked CSV row repeats from its header,
 /// below the first row.
+///
+/// In a Markdown document the line never decreases as `top` moves down, but
+/// for footnotes: their definitions are shown at the end of the document,
+/// wherever they were written.
 pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) -> usize {
     if top == 0 {
         return 1;
@@ -63,10 +67,10 @@ pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) 
     // `is_header` reads `document`, so it is asked about its own file only.
     let header = |pos: &Pos| pos.file == file && is_header(document, pos);
     let body = |pos: &Pos| text(pos) && pos.file == file && !header(pos);
-    let body_from = map.text_near(0, body).and_then(|pos| map.line_of(pos));
+    let body_from = map.text_near(0, body).and_then(|pos| map.line_of(&pos));
     let keep = |pos: &Pos| text(pos) && (!header(pos) || body_from.is_none_or(|from| top <= from));
     match map.text_near(top, keep) {
-        Some(pos) if pos.file == file => line_of(document, pos),
+        Some(pos) if pos.file == file => line_of(document, &pos),
         _ => 1,
     }
 }
@@ -93,14 +97,17 @@ mod tests {
     use crate::testing::props_config;
     use crate::typeset::caps::Capabilities;
     use crate::typeset::driver::{Content, Stream, content};
+    use crate::typeset::images::Source;
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
     use crate::typeset::model::{Block, Document, File, PdfPage};
     use crate::typeset::parse::{csv, file, parse};
     use crate::typeset::position::{Pos, Within};
+    use crate::typeset::reading::engine::{Reading, pages};
     use crate::typeset::source_lines::line_of;
     use crate::typeset::source_rows::Separator;
     use crate::typeset::style::text;
+    use image::RgbaImage;
     use proptest::prelude::*;
 
     /// The layout of `document` in `width` columns, with its map.
@@ -418,6 +425,160 @@ mod tests {
             let document = file(&source, None);
             // Wide enough that no line wraps, which would split a mark.
             check_every_top(&source, &document, 60);
+        }
+    }
+
+    /// Inputs for reading mode in `width` columns of `cell` pixels, with one
+    /// picture, `a.png`, loaded.
+    fn reading_inputs(width: u16, cell: (u16, u16)) -> Inputs {
+        let caps = Capabilities {
+            cell_pixels: Some(cell),
+            ..Capabilities::kitty(width)
+        };
+        let mut inputs = Inputs {
+            reading: Some(Reading::fixture()),
+            ..Inputs::new(caps)
+        };
+        let picture = RgbaImage::from_pixel(120, 90, image::Rgba([200, 0, 0, 255]));
+        inputs
+            .images
+            .insert("a.png", Ok(Source::Raster(picture.into())));
+        inputs
+    }
+
+    /// For each top row of `stream` with text at or below it, the line of the
+    /// first such text, from the pixels of the pages alone: a line of text is
+    /// below a top row when the row's top edge is not under its middle.
+    fn first_read(stream: &Stream, document: &Document) -> Vec<Option<usize>> {
+        let mut lines = Vec::new();
+        for page in pages(&stream.lines) {
+            let height = page.parts.cell_height();
+            for seen in page.parts.seen() {
+                let block = stream.blocks.get(seen.block);
+                let at =
+                    |offset: usize| Pos::text(0, block.path(), seen.origin.text as usize, offset);
+                // A picture is read on every row it touches.
+                let Some(item) = seen.item.filter(|_| !seen.origin.picture) else {
+                    if let Some(rows) = &seen.rows {
+                        let pos = at(seen.origin.doc.start as usize);
+                        let start = page.lines.start;
+                        lines.push((start + rows.start, start + rows.end - 1, pos));
+                    }
+                    continue;
+                };
+                for (bytes, pixels) in page.parts.line_pixels(item) {
+                    let shown = &seen.origin.shown;
+                    let from = bytes.start.max(shown.start as usize);
+                    if from >= bytes.end.min(shown.end as usize) {
+                        continue;
+                    }
+                    let offset = seen.origin.at(from as u32).expect("shown") as usize;
+                    let pos = at(offset);
+                    let first = page.lines.start + (pixels.start / height).floor() as usize;
+                    let middle = (pixels.start + pixels.end) / 2.0;
+                    let last = page.lines.start + (middle / height).floor() as usize;
+                    lines.push((first, last, pos));
+                }
+            }
+        }
+        (0..stream.lines.len())
+            .map(|top| {
+                (lines.iter())
+                    .filter(|(_, last, _)| *last >= top)
+                    .min_by_key(|(first, _, pos)| ((*first).max(top), pos.clone()))
+                    .map(|(_, _, pos)| line_of(document, pos))
+            })
+            .collect()
+    }
+
+    /// Markdown of one block of each kind, `picks` in order.
+    fn markdown(picks: &[usize]) -> String {
+        let mut source = String::new();
+        for (index, pick) in picks.iter().enumerate() {
+            let n = index;
+            let block = match pick {
+                0 => format!("Photo {n} of 8."),
+                1 => format!("### Heading {n} of the document"),
+                2 => format!("{}end {n}.", "A long paragraph of words. ".repeat(12)),
+                3 => format!("- one {n}\n- two {n}\n- three {n}"),
+                4 => format!("```\nlet a{n} = 1;\n\nlet b = 2;\nlet c = 3;\n```"),
+                5 => format!("| a | b |\n|---|---|\n| {n} | two |\n| three | four |"),
+                6 => "![a picture](a.png)".to_owned(),
+                7 => "---".to_owned(),
+                8 => format!("> quoted {n}\n>\n> more"),
+                10 => format!("<p>html {n}</p>\n<p>more html</p>"),
+                11 => format!("<details open>\n<summary>Sum {n}</summary>\n\ninside\n\n</details>"),
+                _ => format!("# Title {n}"),
+            };
+            source.push_str(&block);
+            source.push_str("\n\n");
+        }
+        source
+    }
+
+    /// Asserts the rule of reading mode for every top row of `source`: the
+    /// line is the one of the first text read at or below the top, and it
+    /// never decreases as the top moves down.
+    fn check_every_read_top(source: &str, width: u16, cell: (u16, u16)) {
+        let document = parse(source);
+        let inputs = reading_inputs(width, cell);
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let mut above = 1;
+        for (top, want) in first_read(&stream, &document).into_iter().enumerate() {
+            let got = line_for(&map, top, 0, &document);
+            if let Some(want) = want.filter(|_| top > 0) {
+                assert_eq!(
+                    got, want,
+                    "top {top}, width {width}, cell {cell:?}: {source}"
+                );
+            }
+            assert!(
+                got >= above,
+                "top {top}: {got} after {above}, width {width}, cell {cell:?}: {source}"
+            );
+            above = got;
+        }
+    }
+
+    #[test]
+    fn a_row_with_only_the_foot_of_the_paragraph_above_gives_the_heading() {
+        // Lines 1, 3, ... 11 are paragraphs, and line 13 is the heading.
+        let source = markdown(&[0, 0, 0, 0, 0, 0, 1, 2]);
+        let document = parse(&source);
+        let inputs = reading_inputs(128, (10, 20));
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let row = map.line_of(&Pos::text(0, &[6], 0, 0)).expect("laid");
+        // The row above the heading's first has only the foot of the last
+        // paragraph's line, which is mostly above the screen.
+        let foot = map.first_on(row - 1).expect("the paragraph's row");
+        assert_eq!(line_of(&document, foot), 11, "the layout");
+        assert_eq!(line_for(&map, row - 1, 0, &document), 13);
+        check_every_read_top(&source, 128, (10, 20));
+    }
+
+    proptest! {
+        #![proptest_config(props_config())]
+
+        /// The rule over layouts of reading mode, wide and narrow.
+        #[test]
+        fn the_line_of_a_top_row_of_reading_mode_is_of_the_text_read_below_it(
+            front in any::<bool>(),
+            picks in prop::collection::vec(0..12_usize, 1..10),
+            width in prop::sample::select(vec![24_u16, 40, 80, 128]),
+            cell in prop::sample::select(vec![(10_u16, 20_u16), (8, 16), (9, 18), (7, 15)]),
+        ) {
+            let matter = if front { "---\ntitle: T\n---\n\n" } else { "" };
+            let source = format!("{matter}{}", markdown(&picks));
+            check_every_read_top(&source, width, cell);
+            // The rule holds in the text layout too.
+            let document = parse(&source);
+            let (stream, map) = laid(&document, width);
+            let lines: Vec<usize> = (0..stream.lines.len())
+                .map(|top| line_for(&map, top, 0, &document))
+                .collect();
+            prop_assert!(lines.is_sorted(), "{lines:?} {source}");
         }
     }
 }

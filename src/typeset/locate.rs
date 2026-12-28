@@ -1319,17 +1319,76 @@ impl Map {
         (line..self.rows).find_map(|line| self.first_on(line))
     }
 
-    /// The first place that `keep` takes, on the first line from `line` on
-    /// that shows one, as [`first_from`](Map::first_from) finds the first
-    /// place; when no line from there on shows one, the nearest line above
-    /// that does. A line's places are its smallest and the place after its
-    /// last one, which is a place of the line too, as a line of a CSV that
-    /// starts with a label of its header shows the value after it.
-    pub(crate) fn text_near(&self, line: usize, keep: impl Fn(&Pos) -> bool) -> Option<&Pos> {
-        let kept = |line: usize| self.kept_on(line, &keep);
+    /// The first place that `keep` takes among what is read on the first row
+    /// from `line` on that has any, as a reader whose screen starts at `line`
+    /// sees it; when no row from there on has any, on the nearest row above.
+    ///
+    /// On a page of reading mode a line of text takes pixels, not rows: it is
+    /// read on a row when its middle is not above the row's top edge, so that
+    /// the foot of a line that has scrolled off is not read. On any other line
+    /// the places are its smallest and the place after its last one, which is
+    /// a place of the line too, as a line of a CSV that starts with a label
+    /// of its header shows the value after it.
+    pub(crate) fn text_near(&self, line: usize, keep: impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let read = |line: usize| self.read_on(line, &keep);
         (line..self.rows)
-            .find_map(kept)
-            .or_else(|| (0..line.min(self.rows)).rev().find_map(kept))
+            .find_map(read)
+            .or_else(|| (0..line.min(self.rows)).rev().find_map(read))
+    }
+
+    /// The first place that `keep` takes among what is read on row `line`.
+    fn read_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let at = self.pages.partition_point(|page| page.rows.end <= line);
+        match self.pages.get(at).filter(|page| page.rows.start <= line) {
+            Some(page) => self.read_on_page(page, line, keep),
+            None => self.kept_on(line, keep).cloned(),
+        }
+    }
+
+    /// [`Map::read_on`] for a row of `page`: the smallest place that `keep`
+    /// takes among the starts of the lines of text read on the row, and the
+    /// pictures on it.
+    fn read_on_page(&self, page: &Page, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let height = page.parts.cell_height();
+        let top = (line - page.rows.start) as f32 * height;
+        let mut best: Option<Pos> = None;
+        let mut take = |pos: Pos| {
+            if keep(&pos) && best.as_ref().is_none_or(|best| pos < *best) {
+                best = Some(pos);
+            }
+        };
+        for shown in &self.texts {
+            let item = match &shown.at {
+                At::Item { page: first, item } if *first == page.rows.start => {
+                    (!shown.origin.picture).then_some(*item)
+                }
+                At::Drawn { page: first, .. } if *first == page.rows.start => None,
+                _ => continue,
+            };
+            if !shown.rows.contains(&line) {
+                continue;
+            }
+            let Some(item) = item else {
+                take(shown.lo.clone());
+                continue;
+            };
+            let origin = &shown.origin;
+            for (bytes, pixels) in page.parts.line_pixels(item) {
+                let from = bytes.start.max(origin.shown.start as usize);
+                let to = bytes.end.min(origin.shown.end as usize);
+                let read = pixels.start < top + height && (pixels.start + pixels.end) / 2.0 >= top;
+                if from >= to || !read {
+                    continue;
+                }
+                let offset = u32::try_from(from).ok().and_then(|from| origin.at(from));
+                if let Some(offset) = offset {
+                    let (file, path) = (shown.lo.file, &shown.lo.path);
+                    let (text, offset) = (origin.text as usize, offset as usize);
+                    take(Pos::text(file, path, text, offset));
+                }
+            }
+        }
+        best
     }
 
     /// The first of the places of line `line` that `keep` takes, the smallest
