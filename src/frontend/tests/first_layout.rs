@@ -185,3 +185,21 @@ fn the_cell_layout_that_decides_the_paging_lays_out_only_as_far_as_it_needs() {
         "the paging decision of the cell layout laid out the whole document"
     );
 }
+
+#[test]
+fn the_pager_lays_a_long_document_out_again_when_the_cell_layout_it_was_given_is_not_whole() {
+    // Without reading mode, and with no contents bar at this width to take
+    // columns, the layout that decided the paging stops at the window, and
+    // the pager does not take it: it begins one of its own, the second of
+    // the run. Taken as it is, the pager would show a document that ends
+    // where the decision stopped.
+    let sim = Sim::new(40, 24)
+        .caps(Capabilities::kitty(40))
+        .file("d.md", &sections(5000))
+        .settings(|settings| settings.paging = Paging::Always);
+    let begun = crate::typeset::driver::layouts_begun();
+    let ran = sim.keys(0, "q").kiri(&["d.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "paged");
+    assert_eq!(crate::typeset::driver::layouts_begun() - begun, 2);
+}
