@@ -5,7 +5,7 @@
 //! line breaks is one space, a U+00AD inside a line is gone, and so is the
 //! break after a hyphen that ends a line. A table leads from the folded text
 //! back to the bytes of the page's text, and letters are compared as in a
-//! document ([`same`]). What may be left out of a place, the hyphen at the end
+//! document ([`same`](crate::typeset::text::same)). What may be left out of a place, the hyphen at the end
 //! of a line, a line break between two Chinese or Japanese characters and a
 //! space of the term that the page does not have, is left to the search.
 //!
@@ -112,11 +112,11 @@ impl Folded {
     /// term is one space, and one between other characters may be missing on
     /// the page.
     pub fn find(&self, term: &str, ignore_case: bool, most: usize) -> Vec<Range<usize>> {
-        let term = Term::new(term, ignore_case);
         let mut found = Vec::new();
-        // A term with more characters that must be there than the page has is
-        // nowhere, however long it is.
-        if most == 0 || term.length == 0 || term.needed > self.text.chars().count() {
+        let Some(term) = Term::new(term, ignore_case, self.text.chars().count()) else {
+            return found;
+        };
+        if most == 0 {
             return found;
         }
         let mut from = 0;
@@ -232,12 +232,22 @@ fn down(set: &[u64], word: usize) -> u64 {
     set[word] >> 1 | set.get(word + 1).map_or(0, |above| above << 63)
 }
 
+/// The characters of `term` as they are looked for: each run of spaces as
+/// one, and no U+00AD.
+fn characters(term: &str) -> impl Iterator<Item = char> {
+    let mut after_space = false;
+    term.chars().filter(|&c| c != SOFT).filter_map(move |c| {
+        let space = c.is_whitespace();
+        let again = space && after_space;
+        after_space = space;
+        (!again).then_some(if space { ' ' } else { c })
+    })
+}
+
 /// A term as it is looked for.
 struct Term {
     /// How many characters it has.
     length: usize,
-    /// How many of them must be on the page.
-    needed: usize,
     ignore_case: bool,
     /// Which of its characters each character of a page may be, as the words
     /// of a [`Set`] that are not empty, by what the character is compared as.
@@ -247,36 +257,37 @@ struct Term {
 }
 
 impl Term {
-    /// `term` with each run of spaces as one, and without U+00AD.
-    fn new(term: &str, ignore_case: bool) -> Self {
-        let mut characters: Vec<char> = Vec::new();
-        for c in term.chars().filter(|&c| c != SOFT) {
-            let c = if c.is_whitespace() { ' ' } else { c };
-            if c != ' ' || characters.last() != Some(&' ') {
-                characters.push(c);
-            }
+    /// `term` ready for a page of `page` characters; `None` when it can be
+    /// nowhere on one: it is empty, or more of its characters must be on the
+    /// page than the page has. That is found before anything is built, as the
+    /// term may be very long.
+    fn new(term: &str, ignore_case: bool, page: usize) -> Option<Self> {
+        let length = characters(term).count();
+        let may_miss = |number: usize, c: char| c == ' ' && number > 0 && number + 1 < length;
+        let needed = (characters(term).enumerate())
+            .filter(|&(number, c)| !may_miss(number, c))
+            .count();
+        if length == 0 || needed > page {
+            return None;
         }
-        let length = characters.len();
-        let mut term = Self {
+        let mut built = Self {
             length,
-            needed: length,
             ignore_case,
             takes: HashMap::new(),
             spaces: vec![0; length / 64 + 1],
         };
-        for (number, &c) in characters.iter().enumerate() {
+        for (number, c) in characters(term).enumerate() {
             let (word, bit) = (number / 64, 1 << (number % 64));
-            let words = term.takes.entry(matched_as(c, ignore_case)).or_default();
+            let words = built.takes.entry(matched_as(c, ignore_case)).or_default();
             match words.last_mut() {
                 Some(last) if last.0 == word => last.1 |= bit,
                 _ => words.push((word, bit)),
             }
-            if c == ' ' && number > 0 && number + 1 < length {
-                term.spaces[word] |= bit;
-                term.needed -= 1;
+            if may_miss(number, c) {
+                built.spaces[word] |= bit;
             }
         }
-        term
+        Some(built)
     }
 
     /// The set of the number `number` alone.

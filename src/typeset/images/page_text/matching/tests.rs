@@ -141,15 +141,18 @@ fn a_place_has_a_box_for_each_of_its_lines() {
 /// A search of a hostile page takes time in line with its text.
 #[test]
 fn a_hostile_page_is_searched_in_time_in_line_with_it() {
-    let spaces = PageText {
-        text: " \n".repeat(100_000),
+    // Each break may be left out, so a place may start at every other
+    // character and go on over breaks.
+    let breaks = PageText {
+        text: "中\n".repeat(100_000),
         ..PageText::default()
     };
     let letters = page(&[&"a".repeat(50_000)]);
     let started = std::time::Instant::now();
-    let folded = spaces.folded();
-    assert_eq!(folded.find(" ", true, usize::MAX).len(), 1);
-    assert_eq!(folded.find("   x", true, usize::MAX), NONE);
+    let folded = breaks.folded();
+    let term = "中".repeat(100);
+    assert_eq!(folded.find(&term, true, usize::MAX).len(), 1_000);
+    assert_eq!(folded.find(&format!("{term}文"), true, 9), NONE);
     let folded = letters.folded();
     assert_eq!(
         folded.find(&format!("{}b", "a ".repeat(50)), true, usize::MAX),
@@ -158,7 +161,7 @@ fn a_hostile_page_is_searched_in_time_in_line_with_it() {
     assert_eq!(folded.find(&"a".repeat(100), true, usize::MAX).len(), 500);
     assert_eq!(folded.find(&format!("{}b", "a".repeat(100)), true, 9), NONE);
     let took = started.elapsed();
-    // Trying a run of spaces from each of its starts would take minutes.
+    // Keeping each way the term may be apart would take far longer.
     assert!(
         crate::testing::timing_off() || took.as_secs_f32() < 3.0,
         "{took:?}"
