@@ -104,7 +104,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | Mermaid | .mmd, .mermaid | :white_check_mark: | |
 | Any other text file | .yaml, .json, .rs, .txt and others | :white_check_mark: | shown as it is, with syntax highlighting when kiri knows the language; `--format text` shows a Markdown file as its source |
 | Notebooks | .ipynb | :clipboard: | |
-| PDF | .pdf | :white_check_mark: | [pages as images](docs/pdf.md), cannot be opened with other files and default build only |
+| PDF | .pdf | :white_check_mark: | [pages as images](docs/pdf.md), default build only |
 | Video | .mp4, .webm and others | :clipboard: | through ffmpeg |
 
 
