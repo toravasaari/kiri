@@ -105,6 +105,11 @@ impl Shared {
                     break failed.why;
                 }
             };
+            // One may have come while the worker was waited for or opened.
+            if self.waits.pressing() || is_set(Some(stop)) {
+                self.seat.put_back(running);
+                break Failure::Stopped;
+            }
             let most = if state.one_by_one { 1 } else { wanted };
             let from = first.saturating_add(texts.len());
             let (read_before, count) = (running.drew, running.pages.sizes.len());

@@ -26,7 +26,8 @@ const TEXT: &str = r#"
 
 /// The script of a worker in `dir` of a document of [`PAGES`] pages, which
 /// draws pages by `page` and reads texts by `text`: the pages asked for are from
-/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`.
+/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. An open takes half
+/// a second when there is a file `slow-open`.
 fn reading_script(dir: &Path, page: &str, text: &str) -> String {
     let at = dir.display();
     let sizes = r"1 1\n".repeat(PAGES);
@@ -36,7 +37,8 @@ fn reading_script(dir: &Path, page: &str, text: &str) -> String {
         while read -r w a b; do
           echo "$w $a" >> "$dir/log"
           case $w in
-            open) dd bs=1 count=$b of=/dev/null 2>/dev/null
+            open) if [ -e "$dir/slow-open" ]; then sleep 0.5; fi
+              dd bs=1 count=$b of=/dev/null 2>/dev/null
               printf 'PAGES {length} {PAGES}\n{sizes}' ;;
             page) {page} ;;
             text) echo "$a $b" >> "$dir/texts"
@@ -153,6 +155,21 @@ fn a_page_asked_for_during_a_search_goes_before_the_texts_asked_first() {
     assert!(came(&first).is_ok() && came(&second).is_ok());
     assert!(came(&texts).is_ok());
     assert_eq!(fake.log()[1..], ["page 1", "page 2", "text 1"]);
+    fake.end();
+}
+
+#[test]
+fn a_page_that_comes_while_a_worker_is_opened_for_texts_goes_before_them() {
+    let fake = reading(DRAW, TEXT);
+    std::fs::write(fake.dir.join("slow-open"), "").unwrap();
+    let texts = ask(&fake, 1, MANY);
+    fake.until_sent(1);
+    let page = fake.ask(2, &Arc::default());
+    assert_eq!(came(&texts).map(|read| read.len()), Err(Failure::Stopped));
+    assert_eq!(height(came(&page).map(|page| page.image)), 2);
+    // By the worker that was opened for the texts.
+    assert_eq!(fake.log(), ["open path", "page 2"]);
+    assert_eq!(fake.pids().len(), 1);
     fake.end();
 }
 
