@@ -18,7 +18,7 @@
 //! can keep the table beside it.
 
 use std::borrow::Cow;
-use std::ops::Range;
+use std::ops::{Bound, Range};
 use std::sync::Arc;
 
 use crate::typeset::images::bookmarks::Bookmarks;
@@ -198,18 +198,23 @@ impl SourceMap {
     /// the nearest block above it does when it has no place of its own;
     /// `offset` bytes further in, but not past where the place ends. The
     /// start of the source for a path with none, such as a file's header.
+    ///
+    /// Never before where a block up to this one in the document starts, so
+    /// that a place further down is never further up in the source: the
+    /// footnotes come last in the document but may be written at its top.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
         let place = (1..=path.len())
             .rev()
             .find_map(|steps| self.places.get(&path[..steps]));
         match place {
-            Some(place) => Some(
-                place
-                    .bytes
-                    .start
-                    .saturating_add(offset)
-                    .min(place.bytes.end),
-            ),
+            Some(place) => {
+                let up_to = (Bound::Unbounded, Bound::Included(path));
+                let reached = (self.places.range::<[usize], _>(up_to))
+                    .map(|(_, place)| place.bytes.start)
+                    .max();
+                let byte = place.bytes.start.saturating_add(offset);
+                Some(byte.min(place.bytes.end).max(reached.unwrap_or(0)))
+            }
             None => (!self.places.is_empty()).then_some(0),
         }
     }
