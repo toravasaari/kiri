@@ -492,6 +492,29 @@ fn a_term_that_a_new_version_of_a_pdf_has_is_no_longer_told_not_found() {
 }
 
 #[test]
+fn only_the_reason_of_the_file_read_again_is_forgotten() {
+    let files = named(vec![pages_of(&[POINTS; 4]); 3]);
+    let worker = Worker::new(vec![vec![needles(&[30]); 4]; 3], (0, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    let fails = |why| worker.0.borrow_mut().fails = why;
+    fails(Some("the first reason"));
+    harness.keys(b"/needle\r").idle();
+    fails(Some("the second reason"));
+    harness.idle();
+    fails(None);
+    let asked: Vec<_> = worker.asked().iter().map(|texts| texts.file).collect();
+    assert_eq!(asked[..2], [0, 1], "a file each");
+    assert!(search(&mut harness).is_reading(), "the third file is read");
+    harness.replace(vec![replaced(0, pages_of(&[POINTS; 4]))]);
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(
+        line.contains("could not be read: the second reason"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_search_waits_for_a_pdf_that_still_opens_and_goes_to_its_match() {
     let mut opening = note();
     opening.opening = true;
