@@ -22,6 +22,7 @@ pub mod progress;
 #[cfg(test)]
 mod pty;
 mod screen;
+mod stop;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod tmux;
@@ -37,6 +38,7 @@ pub use keys::WaitKeys;
 pub(crate) use keys::skips;
 pub use printable::printable;
 pub use screen::Screen;
+pub use stop::stop;
 pub use window::{WindowSize, window_size};
 
 /// `out` for rendering with `caps`, which wraps kitty's graphics for tmux

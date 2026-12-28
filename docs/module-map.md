@@ -581,5 +581,6 @@ The terminal itself: finding out what it can do, its window and the pager's scre
 | [`probe.rs`](../src/term/probe.rs) | Sending escape-sequence queries to the terminal and reading its answers. Tests: `tests.rs`. |
 | [`progress.rs`](../src/term/progress.rs) | The line that shows how far loading a document's images has got, such as `kiri: loading images 2/5…`. |
 | [`screen.rs`](../src/term/screen.rs) | The pager's screen: the alternate screen, and raw mode for keys. Tests: `tests.rs`. |
+| [`stop.rs`](../src/term/stop.rs) | Stopping kiri as Ctrl+Z stops a program, and learning whether it stopped. |
 | [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it reports about the pane kiri runs in, its place on the screen among it: the platform side of running inside tmux. Tests: `tests.rs`. |
 | [`window.rs`](../src/term/window.rs) | The size of a terminal window. |

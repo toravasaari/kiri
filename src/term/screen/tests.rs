@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 
-use rustix::process::{Pid, WaitOptions, waitpid};
-use rustix::termios::{InputModes, LocalModes, OutputModes};
+use rustix::process::{Pid, Signal, WaitOptions, getpgrp, kill_process_group, waitpid};
+use rustix::termios::{ControlModes, InputModes, LocalModes, OutputModes, tcsetpgrp};
 
 use super::*;
 use crate::term::testing::{local_settings, pty, size};
@@ -90,6 +90,18 @@ fn the_screen_captures_the_mouse_only_when_asked() {
     assert_eq!(left, LEAVE_SCREEN);
 }
 
+/// The modes of `termios` that can be compared: those a program sets, without
+/// the kernel's own flags.
+fn all_modes(termios: &Termios) -> (LocalModes, InputModes, OutputModes, ControlModes) {
+    let (input, output) = (termios.input_modes, termios.output_modes);
+    (
+        local_settings(termios),
+        input,
+        output,
+        termios.control_modes,
+    )
+}
+
 #[test]
 fn the_screen_is_entered_again_with_the_modes_of_the_start() {
     let (mut screen, _terminal, tty) = screen();
@@ -97,10 +109,6 @@ fn the_screen_is_entered_again_with_the_modes_of_the_start() {
     screen.leave.run(&mut screen.out);
     let original = tcgetattr(&tty).unwrap();
     assert_ne!(local_settings(&original), local_settings(&raw));
-    let modes = |modes: &Termios| {
-        let (input, output) = (modes.input_modes, modes.output_modes);
-        (local_settings(modes), input, output, modes.control_modes)
-    };
     for _ in 0..2 {
         // A program that had the terminal leaves it in modes of its own:
         // some that raw mode sets anyway, and some that it leaves alone.
@@ -113,14 +121,14 @@ fn the_screen_is_entered_again_with_the_modes_of_the_start() {
         screen.out.clear();
         screen.leave.enter(&mut screen.out).unwrap();
         assert_eq!(screen.out, ENTER_SCREEN);
-        assert_eq!(modes(&tcgetattr(&tty).unwrap()), modes(&raw));
+        assert_eq!(all_modes(&tcgetattr(&tty).unwrap()), all_modes(&raw));
 
         screen.out.clear();
         screen.leave.run(&mut screen.out);
         // Left already.
         screen.leave.run(&mut screen.out);
         assert_eq!(screen.out, LEAVE_SCREEN);
-        assert_eq!(modes(&tcgetattr(&tty).unwrap()), modes(&original));
+        assert_eq!(all_modes(&tcgetattr(&tty).unwrap()), all_modes(&original));
     }
 }
 
@@ -416,6 +424,15 @@ fn in_child_marking(name: &str, mark: &Path) -> (ExitStatus, Termios) {
     (status, tcgetattr(&tty).unwrap())
 }
 
+/// Adds `line` to the file that [`in_child_marking`] named.
+fn add_to_mark(line: &str) {
+    let mark = File::options()
+        .create(true)
+        .append(true)
+        .open(std::env::var_os(MARK).unwrap());
+    writeln!(mark.unwrap(), "{line}").unwrap();
+}
+
 /// The command that runs the ignored test `name` of this file alone.
 fn child_test(name: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
@@ -562,6 +579,123 @@ fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
     let (status, terminal) = in_child("ignored_sigterm_on_the_screen");
     assert!(status.success(), "{status}");
     assert!(terminal.local_modes.contains(LocalModes::ICANON));
+}
+
+/// Run on its own by [`in_child`], or by a shell that [`act_as_shell`] plays:
+/// leaves the screen on the terminal `KIRI_TEST_PTY` names, stops, and
+/// enters the screen again.
+#[test]
+#[ignore = "run by in_child"]
+fn a_stop_between_two_screens() {
+    let tty = tty_given();
+    let probe = tty.try_clone().unwrap();
+    let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
+    let raw = all_modes(&tcgetattr(&probe).unwrap());
+    screen.leave.run(&mut screen.out);
+    let stopped = crate::term::stop();
+    screen.leave.enter(&mut screen.out).unwrap();
+    let raw_again = all_modes(&tcgetattr(&probe).unwrap()) == raw;
+    add_to_mark(&format!("kiri: stopped {stopped}, raw again {raw_again}"));
+    screen.close();
+}
+
+/// Runs [`a_stop_between_two_screens`] as an interactive shell runs
+/// `cat | kiri`: in a process group of its own in the foreground of the
+/// terminal `KIRI_TEST_PTY` names. Each time both have stopped, it takes the
+/// terminal, changes its modes as a shell's line editor does, and continues
+/// them: in the background after the first stop if `bg`, and else in the
+/// foreground.
+fn act_as_shell(mut bg: bool) {
+    let tty = tty_given();
+    let original = tcgetattr(&tty).unwrap();
+    // As a shell does, so that it can take the terminal from the background.
+    // SAFETY: setting a signal to be ignored needs no handler.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
+    let start = |command: &mut Command, group: i32| {
+        command.process_group(group);
+        // SAFETY: signal is async-signal-safe, and the default needs no
+        // handler.
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGTTOU, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+        command.spawn().unwrap()
+    };
+    let mut cat = start(Command::new("cat").stdin(Stdio::piped()), 0);
+    let job = Pid::from_child(&cat);
+    tcsetpgrp(&tty, job).unwrap();
+    let mut kiri = start(
+        &mut child_test("a_stop_between_two_screens"),
+        job.as_raw_nonzero().get(),
+    );
+    while let Some(signal) = next_change(&mut kiri).stopped_signal() {
+        assert_eq!(next_change(&mut cat).stopped_signal(), Some(signal));
+        tcsetpgrp(&tty, getpgrp()).unwrap();
+        let mut modes = tcgetattr(&tty).unwrap();
+        let name = signal_hook::low_level::signal_name(signal).unwrap();
+        if signal == libc::SIGTSTP {
+            let restored = all_modes(&modes) == all_modes(&original);
+            add_to_mark(&format!("shell: {name}, modes restored {restored}"));
+            modes.local_modes.toggle(LocalModes::ECHO);
+            tcsetattr(&tty, OptionalActions::Now, &modes).unwrap();
+        } else {
+            add_to_mark(&format!("shell: {name}"));
+        }
+        if !std::mem::take(&mut bg) {
+            tcsetpgrp(&tty, job).unwrap();
+        }
+        kill_process_group(job, Signal::CONT).unwrap();
+    }
+    drop(cat.stdin.take());
+    assert!(cat.wait().unwrap().success());
+}
+
+/// Run on its own by [`in_child`]: a shell where `fg` follows the stop.
+#[test]
+#[ignore = "run by in_child"]
+fn a_shell_that_continues_kiri() {
+    act_as_shell(false);
+}
+
+/// Run on its own by [`in_child`]: a shell where `bg` and then `fg` follow
+/// the stop.
+#[test]
+#[ignore = "run by in_child"]
+fn a_shell_that_continues_kiri_in_the_background_first() {
+    act_as_shell(true);
+}
+
+#[test]
+fn kiri_stops_only_when_a_shell_can_continue_it() {
+    let scratch = crate::testing::Scratch::new("screen-stop");
+    let original = tcgetattr(&pty().1).unwrap();
+    for (name, seen) in [
+        (
+            "a_shell_that_continues_kiri",
+            "shell: SIGTSTP, modes restored true\n\
+             kiri: stopped true, raw again true\n",
+        ),
+        (
+            // Raw mode stops kiri again until it is in the foreground.
+            "a_shell_that_continues_kiri_in_the_background_first",
+            "shell: SIGTSTP, modes restored true\n\
+             shell: SIGTTOU\n\
+             kiri: stopped true, raw again true\n",
+        ),
+        (
+            "a_stop_between_two_screens",
+            "kiri: stopped false, raw again true\n",
+        ),
+    ] {
+        let mark = scratch.join(name);
+        let (status, after) = in_child_marking(name, &mark);
+        let marked = std::fs::read_to_string(&mark).unwrap_or_default();
+        assert_eq!(marked, seen, "{name}: {status}");
+        assert!(status.success(), "{name}: {status}");
+        assert_eq!(all_modes(&after), all_modes(&original), "{name}");
+    }
 }
 
 /// Run on its own by
