@@ -146,7 +146,7 @@ mod tests {
     /// the first line from `top` on with a mark, or else the last above it,
     /// counted from 1 in `source`.
     fn expected(source: &str, shown: &[String], top: usize) -> usize {
-        if top == 0 && file == 0 {
+        if top == 0 {
             return 1;
         }
         // The header above the first row is the document's own text: a top
