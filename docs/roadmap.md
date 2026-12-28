@@ -675,6 +675,7 @@ alike:
   when they are longer than the window, as documents are. (done)
 - An error opening a file comes after the settings warnings, alone as
   among several; alone it now comes before them.
+- Several files are read again with `r` and followed with `F`, as one is.
 
 #### 4.9.4 kiri as a previewer
 
