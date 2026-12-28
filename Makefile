@@ -312,9 +312,8 @@ check-fast: fmt-check module-map-check
 		$(SAMPLED_RUN) cargo test --workspace -- $(SLOW_SKIPS); \
 	fi
 
-# The tests in tests/it, without the slow tests, and on a sample of the
-# documents (SAMPLED_RUN). `test-it` runs only them; `check-it` is `check-fast`
-# for them.
+# The tests in tests/it, without the slow tests. `test-it` runs only them;
+# `check-it` is `check-fast` for them.
 define test_it
 @if command -v cargo-nextest >/dev/null; then \
 	$(SAMPLED_RUN) $(NEXTEST) --workspace \

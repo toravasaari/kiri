@@ -96,9 +96,9 @@ Run everything through `make` so local runs match CI:
   that the Makefile lists in `SLOW_TESTS`. The tests on `SAMPLED_TESTS`, which
   go through every example and fixture document, run on a sample of four
   documents: the ones `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of
-  the last commit, so the sample changes with each commit. `test-it`,
-  `check-it`, `test-<area>` and `check-<area>` use the same sample. `make
-  check` and `make test-slow` run them on every document. To run a failure
+  the last commit, so the sample changes with each commit. `test-<area>`
+  and `check-<area>` use the same sample. `make check` and `make test-slow`
+  run them on every document. To run a failure
   again on its document, use `KIRI_DOCS=<file name>.md`; the failing test
   prints the sample's names. The check of a count, and the check that every
   known difference is seen, run only on every document.
