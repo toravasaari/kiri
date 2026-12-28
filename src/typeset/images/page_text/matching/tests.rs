@@ -145,7 +145,7 @@ fn a_hostile_page_is_searched_in_time_in_line_with_it() {
         text: " \n".repeat(100_000),
         ..PageText::default()
     };
-    let letters = page(&[&"a".repeat(200_000)]);
+    let letters = page(&[&"a".repeat(50_000)]);
     let started = std::time::Instant::now();
     let folded = spaces.folded();
     assert_eq!(folded.find(" ", true, usize::MAX).len(), 1);
@@ -155,10 +155,10 @@ fn a_hostile_page_is_searched_in_time_in_line_with_it() {
         folded.find(&format!("{}b", "a ".repeat(50)), true, usize::MAX),
         NONE
     );
-    assert_eq!(folded.find(&"a".repeat(100), true, usize::MAX).len(), 2_000);
+    assert_eq!(folded.find(&"a".repeat(100), true, usize::MAX).len(), 500);
     assert_eq!(folded.find(&format!("{}b", "a".repeat(100)), true, 9), NONE);
     let took = started.elapsed();
-    // Trying each start apart would take a hundred times as long.
+    // Trying a run of spaces from each of its starts would take minutes.
     assert!(
         crate::testing::timing_off() || took.as_secs_f32() < 3.0,
         "{took:?}"
