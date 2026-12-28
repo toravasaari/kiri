@@ -1308,12 +1308,12 @@ impl Map {
                         let here = start;
                         start += span.text.len();
                         let embed = span.embed.as_ref().filter(|_| here == *at)?;
-                        embed.placement.key.image().cloned()
+                        embed.placement.picture()
                     })
                 }
                 At::Row(line) => {
                     let row = lines.get(*line)?.image.as_ref();
-                    row.and_then(|row| row.placement.key.image().cloned())
+                    row.and_then(|row| row.placement.picture())
                 }
                 At::Drawn {
                     hole: Some((id, size)),
@@ -1343,7 +1343,7 @@ impl Map {
                 .image
                 .as_ref()
                 .filter(|row| row.page.is_none());
-            row.and_then(|row| row.placement.key.image().cloned())
+            row.and_then(|row| row.placement.picture())
         })
     }
 

@@ -79,7 +79,7 @@ pub fn stem_of(key: &ImageKey) -> String {
 
 /// What the status line calls the image `key`: its file's name.
 pub fn name_of(key: &ImageKey) -> String {
-    match key {
+    match key.original() {
         ImageKey::Url { url, .. } => {
             let path = url.split(['?', '#']).next().unwrap_or(url);
             path.rsplit('/').next().unwrap_or(path).to_owned()
@@ -411,14 +411,15 @@ impl Animator {
         self.order.clone()
     }
 
-    /// The animation that row `row` of the image `key` shows: `key` itself
-    /// for an image, and for a part of a page the picture, when the row is
-    /// on it and not on the rest of the part.
-    pub fn picture_at(&self, key: &PlacedKey, row: u16) -> Option<ImageKey> {
+    /// The animation that row `row` of the image of `placement` shows: the
+    /// picture of its place for an image, and for a part of a page the
+    /// picture, when the row is on it and not on the rest of the part.
+    pub fn picture_at(&self, placement: &Placement, row: u16) -> Option<ImageKey> {
+        let key = &placement.key;
         let mut members = self.members.iter().filter(|member| member.part == *key);
         if members.next().is_none() {
-            let image = key.image()?;
-            return self.entries.contains_key(image).then(|| image.clone());
+            let picture = placement.picture()?;
+            return self.entries.contains_key(&picture).then_some(picture);
         }
         (self.members.iter())
             .find(|member| member.part == *key && member.rows.contains(&row))
@@ -433,7 +434,7 @@ impl Animator {
             .map(|member| member.part.clone())
             .collect();
         match parts.is_empty() {
-            true => vec![PlacedKey::Image(key.clone())],
+            true => vec![PlacedKey::Image(key.original().clone())],
             false => parts,
         }
     }
@@ -1030,9 +1031,10 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
             let rows = (top / cell).floor().max(0.0) as u16;
             let end = ((top + pic.height as f32) / cell).ceil() as u16;
             if !scan.clips.iter().any(|(key, _)| *key == pic.key) {
+                let image = pic.key.original();
                 scan.clips.push((
                     pic.key.clone(),
-                    Clip::of(&pic.animation, &pic.key, images.alt(&pic.key)),
+                    Clip::of(&pic.animation, image, images.alt(image)),
                 ));
             }
             scan.members.push(Member {
@@ -1044,16 +1046,17 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
     }
     for key in placements(lines)
         .filter(|placement| placement.shows == Shows::Image)
-        .filter_map(|placement| placement.key.image())
+        .filter_map(Placement::picture)
     {
-        if scan.clips.iter().any(|(known, _)| known == key) {
+        if scan.clips.iter().any(|(known, _)| *known == key) {
             continue;
         }
-        if let Some(Ok(Source::Animated(animation))) = images.get(key)
+        let image = key.original();
+        if let Some(Ok(Source::Animated(animation))) = images.get(image)
             && animation.frames.len() > 1
         {
-            scan.clips
-                .push((key.clone(), Clip::of(animation, key, images.alt(key))));
+            let clip = Clip::of(animation, image, images.alt(image));
+            scan.clips.push((key, clip));
         }
     }
     scan
@@ -1074,16 +1077,21 @@ pub fn frame_selected(lines: &mut [Line], picture: &ImageKey, keys: &[PlacedKey]
             ..placement.clone()
         })
     };
+    // A block or a picture in a line is the animation only at its own place
+    // among those of its image.
+    let shows = |placement: &Placement| {
+        keys.contains(&placement.key.without_overlay())
+            && placement.picture().is_none_or(|own| own == *picture)
+    };
     for line in lines {
         let block = line.image.as_mut();
-        if let Some(row) = block.filter(|row| keys.contains(&row.placement.key.without_overlay())) {
+        if let Some(row) = block.filter(|row| shows(&row.placement)) {
             let rows = 0..row.placement.size.rows;
             row.placement = framed(&row.placement, rows);
         }
         for span in &mut line.spans {
             let embed = span.embed.as_ref();
-            let Some(embed) = embed.filter(|e| keys.contains(&e.placement.key.without_overlay()))
-            else {
+            let Some(embed) = embed.filter(|e| shows(&e.placement)) else {
                 continue;
             };
             let placement = framed(&embed.placement, embed.ink_rows.clone());
@@ -1115,10 +1123,10 @@ fn pictures_in(lines: &[Line], animator: &Animator) -> Vec<ImageKey> {
         let embeds = (line.spans.iter()).filter_map(|span| span.embed.as_ref());
         // A picture in a page of reading mode is only some rows of the part.
         let blocks = line.image.as_ref();
-        let blocks = blocks.map(|image| (&image.placement.key, image.row));
-        let embeds = embeds.map(|embed| (&embed.placement.key, 0));
-        for (key, row) in blocks.into_iter().chain(embeds) {
-            let picture = animator.picture_at(key, row);
+        let blocks = blocks.map(|image| (&image.placement, image.row));
+        let embeds = embeds.map(|embed| (&embed.placement, 0));
+        for (placement, row) in blocks.into_iter().chain(embeds) {
+            let picture = animator.picture_at(placement, row);
             if let Some(picture) = picture.filter(|picture| !keys.contains(picture)) {
                 keys.push(picture);
             }

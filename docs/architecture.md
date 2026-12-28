@@ -796,6 +796,13 @@ together keep their own images, and `src/typeset/images/plan.rs` collects the
 code blocks whose language a renderer draws besides the lone images.
 A placement names an image key or a part of a page of reading mode
 (`ReadingKey`), which never enters `Images`.
+
+An animation that a document shows more than once plays at one place at a
+time. The parser numbers the places of each address (`Image::copy`), a
+placement carries that number, and the animation at a later place goes by a
+key of its own (`ImageKey::Copy`), under which the animator, the encoder and
+the terminal keep its state and its frames. The pixels stay under the image's
+one key.
 Each diagram is a job of its own (`src/load/jobs.rs`) in the queue of `src/load/runner.rs`, drawn by
 its renderer, then `src/typeset/images/drawn.rs` decodes each image it gets
 back by its content, as it decodes an image file, so sizing, the width limit and redrawing

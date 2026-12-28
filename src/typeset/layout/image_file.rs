@@ -49,6 +49,7 @@ impl Layout<'_> {
             return lines;
         }
         let alt = Inline::Image(Image {
+            copy: 0,
             url: name.to_owned(),
             alt: vec![Inline::Text(name.to_owned())],
             width: None,

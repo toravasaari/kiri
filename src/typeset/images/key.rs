@@ -243,9 +243,35 @@ pub enum ImageKey {
         number: usize,
         width: u32,
     },
+    /// A later place of an animation that the document shows more than once,
+    /// so that each place plays on its own: the picture `of`, at its place
+    /// `nth` after the first. It names the animation and what the terminal
+    /// is told of it; the pixels are [`ImageKey::original`]'s, which
+    /// [`Images`](crate::typeset::images::Images) holds.
+    Copy { of: Box<ImageKey>, nth: u16 },
 }
 
 impl ImageKey {
+    /// The picture at its place `nth` among those that show it, counting
+    /// from 0: the picture itself at its first.
+    pub fn copy(&self, nth: u16) -> Self {
+        match nth {
+            0 => self.original().clone(),
+            nth => ImageKey::Copy {
+                of: Box::new(self.original().clone()),
+                nth,
+            },
+        }
+    }
+
+    /// The key that the picture's pixels are held under.
+    pub fn original(&self) -> &Self {
+        match self {
+            ImageKey::Copy { of, .. } => of,
+            key => key,
+        }
+    }
+
     /// The key of `page` of a PDF in the first document, drawn for `room`:
     /// at the width [`page_fit`] says, or 0 when the room fits no page.
     pub fn page(page: &PdfPage, room: PageRoom) -> Self {
@@ -335,6 +361,10 @@ impl ImageKey {
     /// The same image in the document numbered `document`.
     pub fn in_document(self, document: usize) -> Self {
         match self {
+            ImageKey::Copy { of, nth } => ImageKey::Copy {
+                of: Box::new(of.in_document(document)),
+                nth,
+            },
             ImageKey::Url { url, .. } => ImageKey::Url { document, url },
             ImageKey::Answer { name, .. } => ImageKey::Answer { document, name },
             ImageKey::Page { number, width, .. } => ImageKey::Page {
@@ -372,6 +402,7 @@ impl ImageKey {
     /// The number of the document the image belongs to.
     pub fn document(&self) -> usize {
         match *self {
+            ImageKey::Copy { ref of, .. } => of.document(),
             ImageKey::Url { document, .. }
             | ImageKey::Rendered { document, .. }
             | ImageKey::Heading { document, .. }
@@ -409,6 +440,7 @@ impl fmt::Display for ImageKey {
             }
             ImageKey::Answer { name, .. } => f.write_str(name),
             ImageKey::Page { number, .. } => write!(f, "page {number}"),
+            ImageKey::Copy { of, .. } => of.fmt(f),
         }
     }
 }

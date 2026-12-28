@@ -37,6 +37,7 @@ fn picture(inputs: &Inputs, url: &str, width: f32) -> Picture {
         reading: inputs.reading.as_ref().expect("reading mode"),
     };
     let image = model::Image {
+        copy: 0,
         url: url.to_owned(),
         alt: Vec::new(),
         width: None,

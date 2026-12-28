@@ -5,6 +5,7 @@ use crate::typeset::text::plain;
 /// An image of `url` with `alt` text and no size.
 fn image(url: &str, alt: Vec<Inline>) -> Inline {
     Inline::Image(Image {
+        copy: 0,
         url: url.into(),
         alt,
         width: None,
@@ -175,6 +176,7 @@ fn an_img_keeps_its_width_and_height() {
     assert_eq!(
         parse("<img src=a.png width=\"50%\" height=\"40\">\n").blocks,
         vec![Block::Paragraph(vec![Inline::Image(Image {
+            copy: 0,
             url: "a.png".into(),
             alt: Vec::new(),
             width: Some(Length::Percent(50)),

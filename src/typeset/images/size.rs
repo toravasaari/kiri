@@ -670,6 +670,9 @@ pub struct Placement {
     pub frame: Option<Frame>,
     /// The frames of the links on the picture of a page of a PDF.
     pub link_frames: Arc<[LinkFrameBox]>,
+    /// Which of the places that show an animation this is, counting from 0;
+    /// 0 for a still picture.
+    pub copy: u16,
 }
 
 /// A frame round a link on the picture of a page of a PDF, in pixels of the
@@ -737,7 +740,15 @@ impl Placement {
             at: (0, 0),
             frame: None,
             link_frames: Arc::default(),
+            copy: 0,
         }
+    }
+
+    /// The picture this shows: the key that its animation goes by, which is
+    /// the image's own but at a later place of one the document shows more
+    /// than once. `None` for a part of a page of reading mode.
+    pub fn picture(&self) -> Option<ImageKey> {
+        self.key.image().map(|key| key.copy(self.copy))
     }
 }
 

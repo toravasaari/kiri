@@ -64,6 +64,12 @@ impl Document {
         matches!(self.blocks.first(), Some(Block::PdfPage(_)))
     }
 
+    /// Numbers the images of the document by the places that show each, in
+    /// the order of the document.
+    pub(crate) fn number_images(&mut self) {
+        number_blocks(&mut self.blocks, &mut Default::default());
+    }
+
     /// Every block with its path, each before the blocks inside it.
     pub fn blocks(&self) -> Vec<(Vec<usize>, &Block)> {
         fn walk<'a>(block: &'a Block, path: Vec<usize>, out: &mut Vec<(Vec<usize>, &'a Block)>) {
@@ -1104,7 +1110,7 @@ pub enum Inline {
     Anchor(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Image {
     pub url: String,
     pub alt: Vec<Inline>,
@@ -1112,6 +1118,101 @@ pub struct Image {
     /// give it. `None` leaves it to the image.
     pub width: Option<Length>,
     pub height: Option<Length>,
+    /// Which of the places that show `url` this is, counting from 0, as
+    /// [`Document::number_images`] gives it. It takes no part in comparing
+    /// or hashing: an image is the same image wherever it is.
+    pub copy: u16,
+}
+
+impl Image {
+    /// What the image is, without which of its places this one is.
+    fn what(&self) -> (&str, &[Inline], Option<Length>, Option<Length>) {
+        (&self.url, &self.alt, self.width, self.height)
+    }
+}
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        self.what() == other.what()
+    }
+}
+
+impl Eq for Image {}
+
+impl std::hash::Hash for Image {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.what().hash(state);
+    }
+}
+
+/// The images of `blocks`, each numbered by how many places before it, as
+/// `seen` counts them by address, show the same one.
+fn number_blocks(blocks: &mut [Block], seen: &mut std::collections::HashMap<String, u16>) {
+    for block in blocks {
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) | Block::Term(content) => {
+                number_inlines(content, seen)
+            }
+            Block::BlockQuote(blocks) | Block::Alert { blocks, .. } | Block::Centered(blocks) => {
+                number_blocks(blocks, seen)
+            }
+            Block::Details { summary, blocks } => {
+                number_inlines(summary, seen);
+                number_blocks(blocks, seen);
+            }
+            Block::List(List { items, .. })
+            | Block::DefinitionList(DefinitionList { items, .. }) => {
+                for item in items {
+                    number_blocks(&mut item.blocks, seen);
+                }
+            }
+            Block::Table(table) => {
+                // The rows of a CSV have no images.
+                if let Cells::Parsed { header, rows } = &mut table.cells {
+                    for cell in header.iter_mut().chain(rows).flatten() {
+                        number_blocks(&mut cell.blocks, seen);
+                    }
+                }
+            }
+            Block::FrontMatter(_)
+            | Block::CodeBlock { .. }
+            | Block::ThematicBreak
+            | Block::Html(_)
+            | Block::Note(_)
+            | Block::Error(_)
+            | Block::ImageFile(_)
+            | Block::PdfPage(_) => {}
+        }
+    }
+}
+
+/// [`number_blocks`] for the images of `inlines`.
+fn number_inlines(inlines: &mut [Inline], seen: &mut std::collections::HashMap<String, u16>) {
+    for inline in inlines {
+        match inline {
+            Inline::Image(image) => {
+                let places = seen.entry(image.url.clone()).or_default();
+                image.copy = *places;
+                *places = places.saturating_add(1);
+            }
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Kbd(content)
+            | Inline::Mark(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Underline(content)
+            | Inline::Link { content, .. } => number_inlines(content, seen),
+            Inline::Text(_)
+            | Inline::Code(_)
+            | Inline::Formula { .. }
+            | Inline::SoftBreak
+            | Inline::LineBreak
+            | Inline::Html(_)
+            | Inline::Anchor(_) => {}
+        }
+    }
 }
 
 /// A length as HTML gives it.

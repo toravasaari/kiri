@@ -152,6 +152,7 @@ fn an_image_in_a_term_is_wanted_when_images_in_text_are_asked_for_and_never_as_a
     use crate::typeset::model::{DefinitionList, Image, ListItem};
     let image = |url: &str| {
         Inline::Image(Image {
+            copy: 0,
             url: url.into(),
             alt: vec![Inline::Text("t".into())],
             width: None,
@@ -407,6 +408,7 @@ fn a_heading_with_hidden_characters_to_mark_is_not_wanted_as_an_image() {
 fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_level() {
     let image = |url: &str| {
         Block::Paragraph(vec![Inline::Image(crate::typeset::model::Image {
+            copy: 0,
             url: url.into(),
             alt: vec![Inline::Text("alt".into())],
             width: None,
@@ -453,6 +455,7 @@ fn the_images_in_the_cells_of_a_table_with_no_header_row_are_all_wanted() {
     use crate::typeset::model::{Alignment, Image, Table};
     let picture = |url: &str| {
         vec![Inline::Image(Image {
+            copy: 0,
             url: url.to_owned(),
             alt: Vec::new(),
             width: None,
