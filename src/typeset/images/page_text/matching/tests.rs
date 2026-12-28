@@ -5,6 +5,10 @@ use crate::typeset::text::places;
 
 const NONE: [Range<usize>; 0] = [];
 
+fn range((start, end): (usize, usize)) -> Range<usize> {
+    start..end
+}
+
 /// A page with the text `lines`, each ended by a line break.
 fn page(lines: &[&str]) -> PageText {
     PageText {
@@ -102,16 +106,16 @@ fn a_soft_hyphen_inside_a_line_is_skipped() {
 #[test]
 fn letters_match_as_in_a_document() {
     let folded = page(&["Kiri kiri ÄÄ"]).folded();
-    assert_eq!(folded.find("kiri", true, 9), [0..4, 5..9]);
-    assert_eq!(folded.find("kiri", false, 9), [5..9]);
-    assert_eq!(folded.find("ää", true, 9), [10..14]);
+    assert_eq!(folded.find("kiri", true, 9), [(0, 4), (5, 9)].map(range));
+    assert_eq!(folded.find("kiri", false, 9), [(5, 9)].map(range));
+    assert_eq!(folded.find("ää", true, 9), [(10, 14)].map(range));
 }
 
 #[test]
 fn the_places_are_in_order_apart_and_no_more_than_asked_for() {
     let folded = page(&["aaaaa"]).folded();
-    assert_eq!(folded.find("aa", true, 9), [0..2, 2..4]);
-    assert_eq!(folded.find("aa", true, 1), [0..2]);
+    assert_eq!(folded.find("aa", true, 9), [(0, 2), (2, 4)].map(range));
+    assert_eq!(folded.find("aa", true, 1), [(0, 2)].map(range));
     assert_eq!(folded.find("aa", true, 0), NONE);
     assert_eq!(folded.find("", true, 9), NONE);
     assert_eq!(folded.find("\u{ad}", true, 9), NONE);
