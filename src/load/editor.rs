@@ -83,6 +83,23 @@ pub fn program_of(command: &OsStr) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
+/// The command to start: `visual` when it is not blank, else `editor` when that
+/// is not blank, else `None`. A blank value is as if it were not set. Only
+/// tests call it until `E` does.
+#[cfg(test)]
+pub fn command<'a>(visual: Option<&'a OsStr>, editor: Option<&'a OsStr>) -> Option<&'a OsStr> {
+    [visual, editor]
+        .into_iter()
+        .flatten()
+        .find(|value| !blank(value))
+}
+
+/// Whether `value` is empty or only white space. A value that is not text is
+/// not blank.
+fn blank(value: &OsStr) -> bool {
+    value.to_str().is_some_and(|text| text.trim().is_empty())
+}
+
 /// Starts the editor `command` on `file` at `line`, and returns its status.
 ///
 /// The editor's input is `/dev/tty`, as kiri's own may be something else, such
@@ -99,8 +116,16 @@ pub fn start(command: &OsStr, file: &Path, line: usize) -> i32 {
 /// and one that a signal ends gives 128 and the number of the signal, as a
 /// shell reports it.
 fn run(command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
+    if blank(command) {
+        return 127;
+    }
     // The value goes into the text of the script, so that its arguments and
-    // quotes work as in a shell, and the file is an argument of its own.
+    // quotes work as in a shell, and the file is an argument of its own. Its
+    // surrounding white space, such as a line break, is left out: a line break
+    // there would end the command and run the file.
+    let command = command
+        .to_str()
+        .map_or(command, |text| text.trim().as_ref());
     let mut script = command.to_os_string();
     script.push(" \"$@\"");
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -206,6 +231,74 @@ mod tests {
             );
         }
         assert_eq!(program_of("".as_ref()), None);
+    }
+
+    /// Writes `body` as an executable shell script at `path`.
+    fn executable(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_blank_command_starts_nothing_and_the_file_is_not_run() {
+        let scratch = Scratch::new("editor-blank");
+        let marker = scratch.join("ran");
+        let file = scratch.join("a.md");
+        executable(&file, &format!("touch '{}'", marker.display()));
+        for command in ["", "  ", "\n", " \t\n"] {
+            assert_eq!(
+                run(command.as_ref(), &file, 1, std::process::Stdio::null()),
+                127,
+                "{command:?}"
+            );
+        }
+        assert!(!marker.exists(), "the document was run as a command");
+    }
+
+    #[test]
+    fn a_trailing_line_break_in_the_command_is_not_a_command_of_its_own() {
+        let scratch = Scratch::new("editor-newline");
+        let args = scratch.join("args.txt");
+        let marker = scratch.join("ran");
+        let file = scratch.join("a.md");
+        executable(&file, &format!("touch '{}'", marker.display()));
+        let script = scratch.join("ed.sh");
+        executable(
+            &script,
+            &format!("printf '%s\\n' \"$@\" > '{}'", args.display()),
+        );
+        let command = format!("\"{}\"\n", script.display());
+        let status = run(command.as_ref(), &file, 1, std::process::Stdio::null());
+        assert_eq!(status, 0);
+        assert_eq!(
+            std::fs::read_to_string(&args).unwrap_or_default(),
+            format!("{}\n", file.display())
+        );
+        assert!(!marker.exists(), "the document was run as a command");
+    }
+
+    #[test]
+    fn the_command_is_visual_unless_it_is_blank_and_then_editor() {
+        use super::command;
+        use std::ffi::OsStr;
+        let vim = Some(OsStr::new("vim"));
+        let nano = Some(OsStr::new("nano -w"));
+        assert_eq!(
+            command(Some(OsStr::new("vim")), Some(OsStr::new("nano -w"))),
+            vim
+        );
+        assert_eq!(
+            command(Some(OsStr::new("  ")), Some(OsStr::new("nano -w"))),
+            nano
+        );
+        assert_eq!(
+            command(Some(OsStr::new("")), Some(OsStr::new("nano -w"))),
+            nano
+        );
+        assert_eq!(command(None, Some(OsStr::new("nano -w"))), nano);
+        assert_eq!(command(Some(OsStr::new("")), Some(OsStr::new(" \n"))), None);
+        assert_eq!(command(None, None), None);
     }
 
     /// A script that writes its arguments, one to a line, into `args`.
