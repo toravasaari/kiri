@@ -1812,7 +1812,7 @@ impl State {
         let top = layout.view.top();
         let text = doc!(self).text(&layout.shown);
         let shown = (layout.map, layout.lines);
-        let search = Search::new(shown, &text, term, self.case, top);
+        let search = Search::new(shown, &text, term, (self.case, top), layout.shown.pages);
         doc!(self).jumped = None;
         let found = search.current().is_some();
         doc!(self).search = Some(search);

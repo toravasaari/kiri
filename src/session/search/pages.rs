@@ -160,6 +160,14 @@ pub(super) struct Pages {
 }
 
 impl Pages {
+    /// No page, for a layout that shows pages in `room`.
+    pub(super) fn new(room: Option<PageRoom>) -> Self {
+        Self {
+            room,
+            ..Self::default()
+        }
+    }
+
     /// Whether no file is a PDF.
     pub(super) fn is_empty(&self) -> bool {
         self.files.is_empty()

@@ -59,7 +59,7 @@ fn search_in(
     let stream = content(content_of, inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
     let text = text_of(content_of);
-    let search = Search::new((&map, &stream.lines), &text, term, case, top);
+    let search = Search::new((&map, &stream.lines), &text, term, (case, top), None);
     (search, stream)
 }
 
@@ -650,8 +650,8 @@ fn a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_
             (laid.map(), laid.lines()),
             &text,
             "needle",
-            SearchCase::Smart,
-            0,
+            (SearchCase::Smart, 0),
+            None,
         )
     };
     let (own, let_go) = (search(&whole), search(&laid));

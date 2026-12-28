@@ -112,9 +112,9 @@ impl World {
     /// A search for `term` over `laid` that has read no page.
     fn unread(&self, laid: &Laid, term: &str) -> Search {
         let shown = (laid.map(), laid.lines());
-        let search = Search::new(shown, &self.text(), term, SearchCase::Smart, 0);
         let room = Some(inputs(None).page_room());
-        let mut search = search.again(shown, &self.text(), (SearchCase::Smart, 0), None, room);
+        let case = (SearchCase::Smart, 0);
+        let mut search = Search::new(shown, &self.text(), term, case, room);
         for (file, document) in self.files.iter().enumerate() {
             if document.document.is_pages() {
                 search.expect(file, Some(document.document.blocks.len()));
@@ -213,6 +213,25 @@ fn a_match_on_a_page_has_its_bytes_its_row_and_a_box_on_each_of_its_lines() {
     assert_eq!(search.forward(&view(&laid, 0)), TO);
     assert_eq!(marks(&search), [(first, false), (second, true)]);
     assert_eq!(search.page_marks(PageAt::lone(1)).count(), 0);
+}
+
+#[test]
+fn a_page_read_before_any_other_layout_has_its_matches_on_their_rows() {
+    // The room is the one of the search's own layout: at 50 %, 150 points
+    // are 100 pixels, 5 rows.
+    let world = World::new(&[Source::Pdf(vec![vec![150]])]);
+    let half = Inputs {
+        zoom: 50,
+        ..inputs(None)
+    };
+    let laid = Laid::from(content(world.content(), &half));
+    let shown = (laid.map(), laid.lines());
+    let case = (SearchCase::Smart, 0);
+    let room = Some(half.page_room());
+    let mut search = Search::new(shown, &world.text(), "needle", case, room);
+    search.expect(0, Some(1));
+    world.read(&mut search, PageAt::lone(0), &laid);
+    assert_eq!(rows_of(&search.matches()), [(0, 0, 5)]);
 }
 
 #[test]

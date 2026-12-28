@@ -99,7 +99,7 @@ fn paragraphs(count: usize) -> String {
 /// A search for `term` over what `laid` has laid out, from the line `top`.
 fn search_in(laid: &Laid, text: &DocumentText, term: &str, top: usize) -> Search {
     let shown = (laid.map(), laid.lines());
-    Search::new(shown, text, term, SearchCase::Smart, top)
+    Search::new(shown, text, term, (SearchCase::Smart, top), None)
 }
 
 /// A table whose cells wrap, so that the lines of a row hold a little of each
@@ -636,7 +636,13 @@ fn a_state_goes_on_with_what_it_kept_when_the_layout_is_laid_out_further() {
     });
     doc.edition = Some(edition);
     let shown = (laid.map(), laid.lines());
-    doc.search = Some(Search::new(shown, &text, "needle", SearchCase::Smart, 0));
+    doc.search = Some(Search::new(
+        shown,
+        &text,
+        "needle",
+        (SearchCase::Smart, 0),
+        None,
+    ));
     let searched = search::finds();
     while !laid.is_whole() {
         laid.extend(content, &inputs, laid.len() + 1);

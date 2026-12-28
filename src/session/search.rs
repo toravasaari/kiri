@@ -142,12 +142,13 @@ impl Search {
     /// A search for `term` in `text`, the text of the documents the lines
     /// `lines` show, of which `map` is the map, at its first match on line
     /// `top` or below it, or at its first match when there is none there.
+    /// The pages of PDFs are shown in `room`, `None` where they are not drawn.
     pub(crate) fn new(
         (map, lines): (&Map, &[Line]),
         text: &DocumentText,
         term: &str,
-        case: SearchCase,
-        top: usize,
+        (case, top): (SearchCase, usize),
+        room: Option<PageRoom>,
     ) -> Self {
         let (blocks, matches) = find((map, lines), text, term, case);
         let current = matches
@@ -159,7 +160,7 @@ impl Search {
             ignore_case: ignores_case(term, case),
             blocks,
             matches,
-            pages: Pages::default(),
+            pages: Pages::new(room),
             current: current.map(At::Text),
             waits: None,
         }
@@ -191,7 +192,7 @@ impl Search {
             .cloned()
             .or_else(|| self.current().map(|current| current.range));
         let at_none = self.current.is_none() && !(self.matches.is_empty() && self.pages.is_empty());
-        let mut search = Self::new(shown, text, &self.term, case, top);
+        let mut search = Self::new(shown, text, &self.term, (case, top), room);
         search.pages = std::mem::take(&mut self.pages);
         search.waits = self.waits;
         if search.ignore_case != self.ignore_case {
