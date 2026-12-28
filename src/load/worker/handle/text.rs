@@ -93,13 +93,9 @@ impl Shared {
             if self.waits.pressing() || is_set(Some(stop)) {
                 break Failure::Stopped;
             }
-            let running = match self.worker(&mut state, For::Text, Some(stop)) {
+            let running = match self.noted_worker(&mut state, For::Text, Some(stop)) {
                 Ok(running) => running,
-                Err(why) => {
-                    let failed = Failed::from(why);
-                    state.note_failure(For::Text, &failed);
-                    break failed.why;
-                }
+                Err(why) => break why,
             };
             // One may have come while the worker was waited for or opened.
             if self.waits.pressing() || is_set(Some(stop)) {

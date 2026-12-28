@@ -701,14 +701,22 @@ impl Shared {
 
     /// The worker that has opened the document, for an open.
     fn open_worker(&self) -> Result<Running, Failure> {
-        let mut state = lock(&self.state);
-        let opened = self
-            .worker(&mut state, For::Open, None)
-            .map_err(Failed::from);
-        if let Err(failed) = &opened {
-            state.note_failure(For::Open, failed);
-        }
-        opened.map_err(|failed| failed.why)
+        self.noted_worker(&mut lock(&self.state), For::Open, None)
+    }
+
+    /// [`Shared::worker`], with the failure noted in `state` when there is
+    /// none to have.
+    fn noted_worker(
+        &self,
+        state: &mut State,
+        what: For,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Running, Failure> {
+        self.worker(state, what, stop).map_err(|why| {
+            let failed = Failed::from(why);
+            state.note_failure(what, &failed);
+            failed.why
+        })
     }
 
     /// The first slice of the outline, read for `most` by `running`, which
@@ -721,14 +729,8 @@ impl Shared {
     /// `slice` of the outline, unless `stop` is set and the rules give it up.
     fn outline(&self, slice: Slice, stop: &AtomicBool) -> Result<Bookmarks, Failure> {
         let mut state = lock(&self.state);
-        match self.worker(&mut state, For::Outline, Some(stop)) {
-            Ok(running) => self.read_outline(&mut state, running, slice, Some(stop)),
-            Err(why) => {
-                let failed = Failed::from(why);
-                state.note_failure(For::Outline, &failed);
-                Err(failed.why)
-            }
-        }
+        let running = self.noted_worker(&mut state, For::Outline, Some(stop))?;
+        self.read_outline(&mut state, running, slice, Some(stop))
     }
 
     /// `slice` of the outline as `running` reads it. The worker is put back
