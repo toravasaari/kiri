@@ -5,6 +5,7 @@
 use super::paged;
 use crate::frontend::sim::{NO_OUTLINE, Ran, Sim, pages_answer, requests_and_texts, text_by_page};
 use crate::session::settings::InitialLoad;
+use crate::testing::Scratch;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::page_text::PageText;
 use crate::typeset::images::page_text::testing::page_of;
@@ -91,4 +92,46 @@ fn a_worker_that_gives_no_texts_ends_the_search_with_why() {
     let ran = run(sim.keys(300, "/needle\r").keys(3000, "q"));
     let line = status(&ran);
     assert!(line.contains("some pages could not be read: "), "{line}");
+}
+
+#[test]
+fn a_pdf_read_again_is_searched_anew_and_the_view_stays() {
+    let dir = Scratch::new("pdf-search");
+    let again = dir.join("again");
+    let new = [
+        Some(page_of(&[("needle needle", 30)])),
+        Some(page_of(&[("no more", 30)])),
+        Some(page_of(&[("needles", 500)])),
+    ];
+    // The worker of the first open notes that it was there.
+    let texts =
+        |texts: &[Option<PageText>]| requests_and_texts(NO_OUTLINE, ":", &text_by_page(texts));
+    let worker = format!(
+        "{}; if [ -e {again} ]; then {}; else touch {again}; {}; fi",
+        pages_answer(&SIZES),
+        texts(&new),
+        texts(&needles()),
+        again = again.display(),
+    );
+    let sim = || {
+        let sim = Sim::new(80, 20).caps(Capabilities::kitty(80));
+        paged(sim, InitialLoad::Background)
+            .file_of("three-pages.pdf", THREE_PAGES)
+            .worker(&worker)
+            .keys(300, "/needle\r")
+            .keys(2000, "r")
+    };
+    // A line down takes away the message that covers the count.
+    let line = status(&run(sim().keys(6000, "j").keys(7000, "q")));
+    assert!(
+        line.contains("/needle –/3 ") && line.contains("2/3"),
+        "{line}"
+    );
+    std::fs::remove_file(&again).unwrap();
+    // The texts are those of the new version.
+    let line = status(&run(sim().keys(6000, "n").keys(7000, "q")));
+    assert!(
+        line.contains("/needle 3/3 ") && line.contains("3/3"),
+        "{line}"
+    );
 }
