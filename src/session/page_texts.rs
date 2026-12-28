@@ -1,6 +1,6 @@
-//! Reading on in the texts of the pages of PDFs while a search looks in them:
-//! which pages are wanted next, what is kept of those that came, and what they
-//! do to the search.
+//! Reading on in the texts of the pages of PDFs while a search looks in them.
+//! This has which pages are wanted next, what is kept of those that came, and
+//! what they do to the search.
 //!
 //! The pager asks [`State::read_on`] at each poll of the loads and has the
 //! pages it wants read, and gives what comes to [`State::texts_came`]. The

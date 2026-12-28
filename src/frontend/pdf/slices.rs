@@ -1,4 +1,4 @@
-//! What the pager reads of a PDF a slice at a time while it is shown: each
+//! What the pager reads of a PDF a slice at a time while it is shown. Each
 //! slice is work that the loads run under an `ImageKey::Answer`, and that has
 //! the PDF's worker bring it.
 //!

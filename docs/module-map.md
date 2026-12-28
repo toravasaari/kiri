@@ -368,7 +368,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |
-| [`page_texts.rs`](../src/session/page_texts.rs) | Reading on in the texts of the pages of PDFs while a search looks in them: which pages are wanted next, what is kept of those that came, and what they do to the search. Tests: `tests.rs`. |
+| [`page_texts.rs`](../src/session/page_texts.rs) | Reading on in the texts of the pages of PDFs while a search looks in them. Tests: `tests.rs`. |
 | [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
@@ -472,7 +472,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 |---|---|
 | [`late.rs`](../src/frontend/pdf/late.rs) | The PDFs of a run in the pager: the workers of those that have opened, and the opens that the pager does not wait for. |
 | [`opens.rs`](../src/frontend/pdf/opens.rs) | The opens of a run's PDFs: a handle for each, with a seat in the run's pool of workers, asked side by side and waited for together. |
-| [`slices.rs`](../src/frontend/pdf/slices.rs) | What the pager reads of a PDF a slice at a time while it is shown: each slice is work that the loads run under an `ImageKey::Answer`, and that has the PDF's worker bring it. |
+| [`slices.rs`](../src/frontend/pdf/slices.rs) | What the pager reads of a PDF a slice at a time while it is shown. |
 
 ### [`src/images/`](../src/images/mod.rs)
 
