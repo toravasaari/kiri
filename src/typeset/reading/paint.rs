@@ -55,6 +55,9 @@ pub struct TextMark {
     pub background: Option<Brush>,
 }
 
+/// A box on the canvas: its top left corner and its size.
+pub type Placed = ((f32, f32), (f32, f32));
+
 /// A picture being drawn, transparent where nothing is, with the glyphs
 /// that it and the pictures drawn before it share.
 pub struct Canvas<'a> {
@@ -486,7 +489,7 @@ impl<'a> Canvas<'a> {
     /// and sizes in whole pixels, are over each other. The time is in line with
     /// their number and the pixels of the canvas, however large each is. Those
     /// of the `current` match have a frame each, as large as that of a link.
-    pub fn match_boxes(&mut self, boxes: &[((f32, f32), (f32, f32))], color: Brush, current: bool) {
+    pub fn match_boxes(&mut self, boxes: &[Placed], color: Brush, current: bool) {
         self.fill_once(boxes, color, MATCH_ALPHA);
         if current {
             let (across, down) = LINK_BOX_REACH;
@@ -498,7 +501,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// Fills what `boxes` cover together with `color` at the opacity `alpha`.
-    fn fill_once(&mut self, boxes: &[((f32, f32), (f32, f32))], color: Brush, alpha: u8) {
+    fn fill_once(&mut self, boxes: &[Placed], color: Brush, alpha: u8) {
         let (width, height) = (self.pixmap.width(), self.pixmap.height());
         let (Some(mut mask), Some(all)) = (
             tiny_skia::Mask::new(width, height),
