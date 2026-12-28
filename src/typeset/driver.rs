@@ -239,6 +239,14 @@ pub fn laid_measured(content: Content, first: usize, inputs: &Inputs) -> Laid {
     laid
 }
 
+/// Whether a layout made by [`Laid::begin_measured`] and extended only in
+/// part is kept as it is when it is shown: reading mode's pages are laid
+/// out as the view asks. The cell layout's is laid out again, whole, by
+/// whoever shows it.
+pub fn lays_on_later(inputs: &Inputs) -> bool {
+    matches!(Engine::of(inputs), Engine::Pixels(_))
+}
+
 /// [`laid_measured`] for a layout that goes on while it is shown: reading
 /// mode's is only begun, to be laid out a page at a time as the view and the
 /// idle time ask, and the cell layout's, which measures what is far from the

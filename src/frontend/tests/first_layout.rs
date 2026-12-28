@@ -167,3 +167,21 @@ fn a_list_of_image_files_lays_out_only_the_window_first() {
         "{given} blocks handed, the whole document takes {whole}"
     );
 }
+
+#[test]
+fn the_cell_layout_that_decides_the_paging_lays_out_only_as_far_as_it_needs() {
+    // Without reading mode the first layout is the cell layout. Its paging
+    // decision needs a window's lines, not the document, and the pager lays
+    // the document out again once it has its columns: so the layout the
+    // decision returns is not whole, and the whole document is not laid out
+    // before the pager has them.
+    let source = sections(5000);
+    let document = crate::typeset::parse::parse(&source);
+    let inputs = Inputs::new(Capabilities::kitty(160));
+    let content = Content::Document(&document);
+    let laid = crate::frontend::pager::first_layout(content, &inputs, (Paging::Auto, Some(24)));
+    assert!(
+        !laid.is_whole(),
+        "the paging decision of the cell layout laid out the whole document"
+    );
+}

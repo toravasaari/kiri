@@ -642,23 +642,23 @@ pub(super) fn page_files(
     Ok(())
 }
 
-/// The layout of `content` that decides the paging, and that the pager goes
-/// on from. Reading mode lays out only what the decision needs: with `Auto`
-/// a window of `height` rows and one line more, as every line takes a row,
-/// and with `Always` the first piece. The cell layout is whole as it is
-/// begun. A layout that is not whole is longer than the window, so its
-/// height decides the paging as the whole layout's would.
+/// The layout of `content` that decides the paging. Both engines lay out only
+/// what the decision needs: with `Auto` a window of `height` rows and one
+/// line more, as every line takes a row, and with `Always` the first piece.
+/// The pager goes on from this layout in reading mode; the cell layout is
+/// taken only when it is whole, and laid out again otherwise (`page`). A
+/// layout that is not whole is longer than the window, so its height decides
+/// the paging as the whole layout's would.
 pub(super) fn first_layout(
     content: crate::typeset::driver::Content,
     inputs: &Inputs,
     (paging, height): (Paging, Option<u16>),
 ) -> crate::typeset::laid::Laid {
-    use crate::typeset::driver;
     let until = match (paging, height) {
         (Paging::Auto, Some(height)) => plan::deciding_lines(height),
         _ => 1,
     };
-    let mut laid = driver::begun_measured(content, 0, inputs);
+    let mut laid = crate::typeset::laid::Laid::begin_measured(content, 0, inputs);
     laid.extend(content, inputs, until);
     laid
 }
@@ -734,8 +734,10 @@ fn page(
     // their programs may take a moment to end.
     let mut loads = platform.loads();
     start(&mut loads);
-    // The layout before knew nothing of the images that load.
-    let laid_out = (!inputs.images.loading()).then_some(laid);
+    // The layout before knew nothing of the images that load. A cell layout
+    // that is not whole is laid out again by the pager, with its columns.
+    let kept = laid.is_whole() || crate::typeset::driver::lays_on_later(inputs);
+    let laid_out = (!inputs.images.loading() && kept).then_some(laid);
     inputs.tables = tables;
     let result = crate::pager::run(
         content,
