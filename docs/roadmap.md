@@ -2157,6 +2157,8 @@ go.
   that crashes the drawing or never ends does not take kiri with it. How much
   this is worth depends on what resvg and tiny-skia fix. To be looked at again
   before remote images (4.12.8).
+- Diagrams drawn in a worker process too, as SVG files are to be: Mermaid
+  and external diagrams are SVGs that kiri draws in its own process.
 
 ## Bugs
 
