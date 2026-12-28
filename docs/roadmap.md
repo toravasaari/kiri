@@ -1788,9 +1788,9 @@ apart from it, so that scrolling does not wait for them.
 
 #### G5.3 One policy for what kiri may read and run
 
-- G5.3.1 The policy starts with the ban on remote images, moved out of the
-  image URL code with no visible change. Done at the start of its first user,
-  4.3.3 or 4.12.8.
+- G5.3.1 One place answers yes, no or "ask the reader" before the work
+  starts: for the network, for programs, and for files outside the
+  document's folder. Done at the start of its first user, 4.3.3 or 4.12.8.
 
 #### G5.4 A setting in one entry (done)
 
@@ -1912,10 +1912,9 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.11 `session/state.rs` in parts
 
-- `src/session/state.rs` (1995 lines, one `impl State`) holds two things
-  that each fit a file beside it: the stack of views and going back
-  (`history.rs`, `files.rs` are near); and the pointer and the wheel. Each
-  is a step of its own, pure moves with the tests unchanged. The contents
+- Each part owns its fields, in a file of its own: the terminal's upkeep,
+  the pointer and the wheel, and the stack of views and going back. The
+  settings go with G5.5 and the reader's place with G7.9. The contents
   bar's keys, preview and drag are done (`contents_bar.rs`).
 
 #### G6.12 The work runner for more than images
