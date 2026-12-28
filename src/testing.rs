@@ -361,8 +361,19 @@ pub(crate) fn ended_process() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scratch, documents, select};
+    use super::{Scratch, documents, next_in_documents, place_in_documents, select};
     use std::path::PathBuf;
+
+    #[test]
+    fn a_document_place_is_its_index_and_the_next_of_the_last_is_the_first() {
+        let all = documents();
+        for (index, path) in all.iter().enumerate() {
+            assert_eq!(place_in_documents(path), index, "{}", path.display());
+        }
+        let last = all.last().unwrap();
+        assert_eq!(next_in_documents(last), all[0]);
+        assert_eq!(next_in_documents(&all[0]), all[1]);
+    }
 
     #[test]
     fn scratches_of_one_name_get_directories_of_their_own() {
