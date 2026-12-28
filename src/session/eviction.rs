@@ -537,6 +537,48 @@ pub fn evictions(
     order.gone
 }
 
+/// Whether the layout that is to have files laid out again, when `can`, is to
+/// be let go of, so that a new one holds only the copies it draws. The rule: it
+/// goes only when the copies a layout holds are what keeps the pictures over the
+/// `budget`, so that they would be within it with those copies spare, and no
+/// other goes until they have been within it since the last one did. The new
+/// layout may hold the same copies again, and the pictures in view may be over
+/// the budget alone: letting go of a layout each round would then only have the
+/// files laid out over and over. `dropped` is whether one went and they have not
+/// been within the budget since; it is kept from one round to the next.
+pub fn drops_layout(
+    (dropped, can): (&mut bool, bool),
+    (images, copies, prepared): (&Images, &Copies, u64),
+    budget: u64,
+    (deck, unplanned): (&[Option<&Note>], &HashSet<ImageKey>),
+) -> bool {
+    let within = |copies: &Copies| {
+        let gone = evictions((images, copies, prepared), budget, (deck, unplanned));
+        let bytes = |gone: &Gone| match gone {
+            Gone::Pixels(key) => images.bytes_of(key),
+            Gone::Copy(key) => (copies.weights.iter())
+                .find(|weight| weight.key == *key)
+                .map_or(0, |weight| weight.bytes),
+        };
+        let gone = gone.iter().map(bytes).sum();
+        total(images, copies, prepared).saturating_sub(gone) <= budget
+    };
+    if within(copies) {
+        *dropped = false;
+        return false;
+    }
+    if !can || *dropped || !copies.weights.iter().any(|copy| copy.in_use) {
+        return false;
+    }
+    let mut spare = copies.weights.clone();
+    for copy in &mut spare {
+        copy.in_use = false;
+    }
+    let drops = within(&Copies::new(spare, copies.drawn));
+    *dropped |= drops;
+    drops
+}
+
 /// A candidate of [`evictions`], with `near` false: what must go later goes
 /// in a later call of [`Order::take`] (a covered view's pictures before the
 /// top's, the spare copies that are left last), and [`protected`] pictures are

@@ -137,3 +137,70 @@ fn the_budget_holds_in_the_rounds_that_lay_files_out_in_place() {
     assert_eq!(most, Some(one as u64), "one picture is held at a time");
     assert_eq!(layouts_begun(), begun.get());
 }
+
+/// The keys a reader presses, each at a read.
+type Moves<'a> = &'a [(usize, &'a [u8])];
+
+/// How many layouts a run of the files in reading mode begins after its first
+/// read, with `budget` bytes for the pictures, which come at the reads of
+/// `come`, while the reader presses `moves` at the reads given.
+fn begun_with(budget: usize, come: &[usize], moves: Moves) -> usize {
+    let files = files();
+    let coming = Coming::default();
+    let mut inputs = super::reading::reading_on(screen_caps(80));
+    for n in 0..IMAGES {
+        let key = ImageKey::from(format!("{n}.png")).in_document(1);
+        let picture = crate::images::Source::Raster(image::RgbaImage::new(400, 300).into());
+        coming.planned.borrow_mut().push(key.clone());
+        coming.outcomes.borrow_mut().insert(key, Ok(picture));
+    }
+    let mut keys: Vec<&[u8]> = vec![b""; 80];
+    for &(read, key) in moves {
+        keys[read] = key;
+    }
+    let mut terminal = Fake::new(80, 24, &keys);
+    let begun = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (bring, noted, come) = (coming.clone(), begun.clone(), come.to_vec());
+    terminal.hook = Some(Box::new(move |read| {
+        if read == 0 {
+            noted.set(layouts_begun());
+        }
+        if come.contains(&read) {
+            bring.bring();
+        }
+    }));
+    let mut options = Options::new(SearchCase::Smart);
+    options.image_budget = budget;
+    let (options, mut loads) = coming.options(options);
+    run(
+        Content::Files(&files),
+        None,
+        Session::new(["a.md", "b.md", "c.md"]),
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    )
+    .unwrap();
+    loads.halt();
+    layouts_begun() - begun.get()
+}
+
+/// The rule of [`crate::session::eviction::drops_layout`] in the pager: past a
+/// budget that letting go of the layout does not get the pictures within, the
+/// files are not laid out anew round after round.
+#[test]
+fn a_budget_that_stays_passed_does_not_have_the_files_laid_out_anew_each_round() {
+    let orders: [(&[usize], Moves); 3] = [
+        (&[30, 35, 40], &[(20, b":n")]),
+        (&[5, 10, 15], &[(30, b":n"), (40, b"G"), (50, b"gg")]),
+        (&[30, 45, 60], &[(20, b":n"), (40, b":n"), (55, b":p")]),
+    ];
+    let one = 400 * 300 * 4;
+    for budget in [1, one, one * 2, one * 5 / 2] {
+        for (come, moves) in orders {
+            let begun = begun_with(budget, come, moves);
+            assert!(begun <= 1, "budget {budget}, pictures at {come:?}: {begun}");
+        }
+    }
+}

@@ -479,6 +479,9 @@ struct Origin<'r, 'l> {
     /// told after each draw and poll: one more sum in the budget's total,
     /// within its own share.
     prepared: u64,
+    /// Whether a layout was let go of for its copies and the pictures have
+    /// not been within the budget since ([`eviction::drops_layout`]).
+    dropped: bool,
     /// The pictures the view under the one on top showed when it was left,
     /// which going back to it shows: they are kept while they fit.
     return_screen: Vec<ImageKey>,

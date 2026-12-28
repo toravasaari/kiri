@@ -1076,3 +1076,31 @@ fn old_headings_go_when_the_plan_names_only_headings() {
     assert!(unplanned.contains(&old), "{unplanned:?}");
     assert!(!unplanned.contains(&planned), "{unplanned:?}");
 }
+
+#[test]
+fn a_layout_goes_for_its_copies_only_when_that_can_help_and_did_the_last_time() {
+    // A picture in view of 400 bytes and a copy of another, of 800 bytes.
+    let images = holding(&[("seen", 100)]);
+    let top = note(&["seen"], &["seen"], &[]);
+    let deck = [Some(&top)];
+    let held = copies(vec![copy("other", 800, true)]);
+    let none = copies(Vec::new());
+    let mut dropped = false;
+    let mut asks = |can, copies: &Copies, budget| {
+        let held = (&images, copies, 0);
+        drops_layout((&mut dropped, can), held, budget, (&deck, &HashSet::new()))
+    };
+    // The picture alone is over the budget: letting go of a layout cannot help.
+    assert!(!asks(true, &held, 300));
+    // It can, but none is to have lines anew.
+    assert!(!asks(false, &held, 500));
+    assert!(asks(true, &held, 500));
+    // The new layout holds the same copy again.
+    assert!(!asks(true, &held, 500));
+    assert!(!asks(true, &held, 500));
+    // Within the budget, by itself or with the copy gone, it may go again.
+    assert!(!asks(true, &held, 2000));
+    assert!(asks(true, &held, 500));
+    assert!(!asks(true, &none, 500));
+    assert!(asks(true, &held, 500));
+}

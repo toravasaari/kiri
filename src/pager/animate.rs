@@ -461,6 +461,7 @@ mod tests {
             copied: super::super::copies::Copied::of(None),
             budget: 1_000_000,
             prepared: 0,
+            dropped: false,
             return_screen: Vec::new(),
             seen: Default::default(),
             lets_go: false,

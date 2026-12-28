@@ -570,6 +570,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     copied,
                     budget: image_budget as u64,
                     prepared: 0,
+                    dropped: false,
                     return_screen: Vec::new(),
                     seen: Default::default(),
                     lets_go: false,
@@ -655,7 +656,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// Lets go of the pictures past the budget, as the views noted them at
     /// the end of their last rounds on top ([`eviction::evictions`]), and
     /// of the kept layouts whose lines place one, so that those are laid out
-    /// anew with a box in its place; but not for a picture that reading
+    /// anew with a box in its place (the layout on top also for its copies,
+    /// as [`eviction::drops_layout`] says); but not for a picture that reading
     /// mode's copies hold ([`eviction::by_copy`]): a layout of reading mode
     /// draws it from its copy, which the layout holds, so only its decoded
     /// pixels went. The return screen of the view under the top is told to
@@ -674,17 +676,21 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         self.tools.source.copied.forget_closed();
         let copies = self.tools.source.copied.weigh();
         // The copies that a layout holds are not let go of, so past the budget
-        // a layout of reading mode that was to have lines anew goes, when
-        // there are such copies.
-        let bytes = eviction::total(
-            &self.tools.inputs.images,
-            &copies,
-            self.tools.source.prepared,
-        );
+        // a layout of reading mode that was to have lines anew may go, so
+        // that its copies can.
         let top = self.top().0;
-        let held = copies.weights.iter().any(|copy| copy.in_use);
-        let over = held && bytes > self.tools.source.budget && self.layouts.has_again(top);
-        let copies = match over && self.tools.inputs.reading.is_some() {
+        let can = self.tools.inputs.reading.is_some() && self.layouts.has_again(top);
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        let note = notes.last().copied().flatten();
+        let unplanned = eviction::unplanned_pictures(&self.tools.inputs.images, planned, note);
+        let source = &mut self.tools.source;
+        let drops = eviction::drops_layout(
+            (&mut source.dropped, can),
+            (&self.tools.inputs.images, &copies, source.prepared),
+            source.budget,
+            (&notes, &unplanned),
+        );
+        let copies = match drops {
             true => {
                 self.layouts.drop_layout(top);
                 self.tools.source.copied.weigh()
@@ -693,9 +699,6 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         };
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let held = (&*images, &copies, self.tools.source.prepared);
-        let planned = self.tools.source.planned.iter().map(|job| &job.key);
-        let top = notes.last().copied().flatten();
-        let unplanned = eviction::unplanned_pictures(images, planned, top);
         let gone = eviction::evictions(held, budget, (&notes, &unplanned));
         if gone.is_empty() {
             return;
