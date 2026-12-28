@@ -253,7 +253,7 @@ still halfway down page 3.
 ## The limits
 
 The worker sets the first three limits on itself, before it reads anything of
-the PDF. The pager keeps the other three.
+the PDF. The pager keeps the other four.
 
 | What | Limit | What happens at the limit |
 |---|---|---|
