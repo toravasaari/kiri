@@ -418,14 +418,16 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             }
             let followed = follow_search(pager);
             let grew = std::mem::take(&mut pager.state.outline_grew);
-            effects.extend(match (came, grew, followed) {
-                (true, ..) => loaded(pager),
-                (false, true, _) => outline_grew(pager),
-                (false, false, Some(lines)) => {
-                    pager.state.document_mut().next.keep_top = true;
-                    finish(pager, vec![Effect::Relayout { lines }])
+            effects.extend(if came {
+                loaded(pager)
+            } else {
+                pager.state.document_mut().next.keep_top |= followed.is_some();
+                // New lines for the bar are also those that the move needs.
+                let opens = if grew { outline_grew(pager) } else { None };
+                match opens.or(followed) {
+                    Some(lines) => finish(pager, vec![Effect::Relayout { lines }]),
+                    None => vec![Effect::PollWindow],
                 }
-                (false, false, None) => vec![Effect::PollWindow],
             });
             effects
         }
@@ -442,15 +444,16 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
 
 /// More of the outline came: the bar that it opens takes its columns from
 /// the document, which is laid out anew; a bar that is there shows it in the
-/// next frame.
-fn outline_grew(pager: &mut Pager) -> Vec<Effect> {
+/// next frame. Gives the lines of the layout that this needs, if it needs
+/// another.
+fn outline_grew(pager: &mut Pager) -> Option<Lines> {
     let status = &pager.layout.status;
     if pager.state.bar_columns(status.width) != status.contents {
-        return finish(pager, vec![Effect::Relayout { lines: Lines::Anew }]);
+        return Some(Lines::Anew);
     }
     pager.state.settle_bar(pager.layout);
     pager.pending.again = true;
-    vec![Effect::PollWindow]
+    None
 }
 
 /// Texts of pages came: the search makes the move that waited for them, and

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use proptest::prelude::*;
 
 use super::pdf_place::pages_of;
+use super::reading::reading;
 use super::replaced::{named, note, replaced, text};
 use super::*;
 use crate::session::page_texts::{ReadText, Texts, TextsCame, Unread};
@@ -19,6 +20,8 @@ use crate::session::search::{Match, page_finds};
 use crate::session::settings::PagerSettings;
 use crate::session::step::harness::Harness;
 use crate::testing::props_config;
+use crate::typeset::contents::Given;
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::page_text::PageText;
 use crate::typeset::images::page_text::testing::page_of;
 
@@ -339,6 +342,47 @@ fn a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row() {
             at_line(line, true),
             "from line {line}"
         );
+    }
+}
+
+#[test]
+fn a_jump_past_the_laid_lines_is_made_also_when_the_outline_grows_in_the_same_poll() {
+    let slice = || Bookmarks {
+        entries: vec![Given {
+            level: 1,
+            text: "Entry".to_owned(),
+            page: Some(0),
+            folded: false,
+        }],
+        more: true,
+    };
+    for polls in 0..4 {
+        let mut pdf = pages_of(&[POINTS; 30]);
+        pdf.outline = Some(Bookmarks {
+            entries: Vec::new(),
+            more: true,
+        });
+        let texts = far(30, &[(20, &[150])]).into_iter().map(needles);
+        let worker = Worker::new(vec![vec![], texts.collect()], (0, 1000, 0));
+        let files = named(vec![text("a", 20_000), pdf]);
+        let mut harness = on(
+            Harness::new("", WINDOW).stream(files).reading(reading()),
+            &worker,
+        );
+        harness.keys(b"/needle\r");
+        assert!(!harness.laid().is_whole());
+        // With keys that do nothing the loads are polled and nothing is laid out.
+        for poll in 0..4 {
+            if poll == polls {
+                harness.outline_came(1, slice());
+            }
+            harness.keys(b"@");
+        }
+        moved_out(&mut harness);
+        harness.waited_out().idle();
+        let at = PageAt { file: 1, page: 20 };
+        assert_eq!(current(&mut harness), Some((at, 10)), "after {polls} polls");
+        assert!(sees_current(&mut harness), "after {polls} polls");
     }
 }
 

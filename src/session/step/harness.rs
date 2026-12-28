@@ -21,7 +21,8 @@
 //! - The polls get "nothing came": no watch changed, no load came, no band
 //!   moves, and the files of a stream get other documents only by
 //!   [`Harness::replace`]; the texts of a PDF's pages come from what the test gave
-//!   to [`Harness::texts`]; the window is the one the test sets with [`Harness::resize`].
+//!   to [`Harness::texts`], and a slice of its outline from
+//!   [`Harness::outline_came`]; the window is the one the test sets with [`Harness::resize`].
 //! - `Draw` keeps what the frame shows. A picture in it is allowed only where
 //!   the frame is told drawn by an answer, kitty's direct mode, and only the
 //!   pages and bands of reading mode (`ReadingKey::Page`, `ReadingKey::Band`)
@@ -70,6 +71,7 @@ use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
+use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::{ImageKey, PlacedKey};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
@@ -253,6 +255,13 @@ impl Harness {
         self
     }
 
+    /// A slice of the outline of file `file` comes: the next poll of the
+    /// loads finds it, with what else came.
+    pub(crate) fn outline_came(&mut self, file: usize, slice: Bookmarks) -> &mut Self {
+        self.world().slices.outline = Some((file, slice));
+        self
+    }
+
     /// How long the files that came have to wait still, `None` when none waits
     /// or a view is open over the stream.
     pub(crate) fn arrivals_left(&mut self) -> Option<Duration> {
@@ -389,6 +398,17 @@ struct Closed {
     widths: bool,
 }
 
+/// What the polls find of the PDFs.
+#[derive(Default)]
+struct Slices {
+    /// What reads the texts of pages.
+    reader: Option<Reader>,
+    /// The texts that are on their way.
+    asked: Option<Texts>,
+    /// A slice of the outline of a file, for the next poll.
+    outline: Option<(usize, Bookmarks)>,
+}
+
 /// Everything a run keeps: what the loop's `Driver` and its tools keep,
 /// and what a terminal would hold.
 struct World {
@@ -402,8 +422,7 @@ struct World {
     files: HashMap<PathBuf, String>,
     /// The files that show other documents from the next round on.
     replaced: Vec<Replaced>,
-    /// What reads the texts of pages, and those that are on their way.
-    texts: (Option<Reader>, Option<Texts>),
+    slices: Slices,
     source: String,
     edited: Option<String>,
     facts: crate::present::adapter::Facts,
@@ -486,7 +505,10 @@ impl World {
             other,
             files,
             replaced: Vec::new(),
-            texts: (texts, None),
+            slices: Slices {
+                reader: texts,
+                ..Slices::default()
+            },
             source,
             edited: None,
             facts,
@@ -524,7 +546,7 @@ impl World {
         if !replaced.is_empty() {
             // As a PDF read again has it.
             let gone = |texts: &Texts| replaced.iter().any(|new| new.file == texts.file);
-            self.texts.1 = self.texts.1.filter(|texts| !gone(texts));
+            self.slices.asked = self.slices.asked.filter(|texts| !gone(texts));
             let top = self.state.deck.document_sheet();
             let kept = (&mut self.layouts, &mut self.views, &mut self.session);
             take_in(replaced, top, kept);
@@ -728,7 +750,7 @@ impl World {
             turn_at,
             window,
             told_window,
-            texts,
+            slices,
             ..
         } = self;
         let content = views.content(self.sheet);
@@ -768,7 +790,7 @@ impl World {
         let mut answers = Answers {
             seen,
             copied,
-            texts,
+            slices,
             window,
             told_window,
             size: self.size,
@@ -848,7 +870,7 @@ fn fresh_start(
 struct Answers<'a> {
     seen: &'a mut Vec<Seen>,
     copied: &'a mut Vec<String>,
-    texts: &'a mut (Option<Reader>, Option<Texts>),
+    slices: &'a mut Slices,
     window: &'a mut WindowSize,
     told_window: &'a mut bool,
     /// The window's size as the pager last found it.
@@ -857,10 +879,18 @@ struct Answers<'a> {
 }
 
 impl Answers<'_> {
-    /// Gives the state the texts that came and has those it wants next read,
-    /// as the loop's `poll_answer` does.
-    fn poll_texts(&mut self, pager: &mut Pager) {
-        let (Some(read), asked) = &mut *self.texts else {
+    /// Gives the state the outline and the texts that came and has the texts
+    /// it wants next read, as the loop's `poll_answer` does.
+    fn poll_slices(&mut self, pager: &mut Pager) {
+        let Slices {
+            reader,
+            asked,
+            outline,
+        } = &mut *self.slices;
+        if let Some((file, slice)) = outline.take() {
+            pager.state.outline_came(file, Some(slice));
+        }
+        let Some(read) = reader else {
             return;
         };
         if let Some(texts) = *asked
@@ -879,7 +909,7 @@ impl Answers<'_> {
         match effect {
             Effect::PollWatches => Some(Msg::Changed(Vec::new())),
             Effect::PollLoads => {
-                self.poll_texts(pager);
+                self.poll_slices(pager);
                 Some(Msg::Loads {
                     came: false,
                     built: Vec::new(),
