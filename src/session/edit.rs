@@ -67,12 +67,20 @@ pub(crate) fn line_for(map: &Map, top: usize, file: usize, document: &Document) 
     // `is_header` reads `document`, so it is asked about its own file only.
     let header = |pos: &Pos| pos.file == file && is_header(document, pos);
     let body = |pos: &Pos| text(pos) && pos.file == file && !header(pos);
-    let body_from = map.text_near(0, body).and_then(|pos| map.line_of(&pos));
+    // Looked for from row 0, so only in a CSV, whose header it is for.
+    let body_from = (is_csv(document))
+        .then(|| map.text_near(0, body).and_then(|pos| map.line_of(&pos)))
+        .flatten();
     let keep = |pos: &Pos| text(pos) && (!header(pos) || body_from.is_none_or(|from| top <= from));
     match map.text_near(top, keep) {
         Some(pos) if pos.file == file => line_of(document, &pos),
         _ => 1,
     }
+}
+
+/// Whether `document` is a CSV shown as a table.
+fn is_csv(document: &Document) -> bool {
+    matches!(document.blocks.first(), Some(Block::Table(table)) if table.source().is_some())
 }
 
 /// Whether `pos` is a cell of the header of a CSV.
