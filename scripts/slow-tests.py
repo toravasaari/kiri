@@ -82,9 +82,9 @@ def listed(makefile, list_name):
     return names
 
 
-def add_to_list(makefile, names, list_name):
-    """The Makefile's text with names put first on the list named list_name."""
-    at = makefile.index(list_start(list_name)) + len(list_start(list_name))
+def add_to_list(makefile, names):
+    """The Makefile's text with names put first on SLOW_TESTS."""
+    at = makefile.index(list_start("SLOW_TESTS")) + len(list_start("SLOW_TESTS"))
     lines = "".join(f"\t{name} \\\n" for name in names)
     return makefile[:at] + lines + makefile[at:]
 
@@ -153,7 +153,7 @@ def record(junit, history_file, environ, makefile_path=ROOT / "Makefile"):
     temporary.replace(history_file)
     new = [name for name in moved if name not in listed(makefile, "SLOW_TESTS")]
     if new:
-        makefile_path.write_text(add_to_list(makefile, new, "SLOW_TESTS"), encoding="utf-8")
+        makefile_path.write_text(add_to_list(makefile, new), encoding="utf-8")
         print(
             f"slow-tests: over {seconds:g} s in two runs in a row, now on SLOW_TESTS "
             "in the Makefile (commit it):",

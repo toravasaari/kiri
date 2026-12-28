@@ -118,19 +118,14 @@ class Makefile(unittest.TestCase):
         self.assertEqual(st.listed(MAKEFILE, "SAMPLED_TESTS"), {"s::one"})
 
     def test_adds_new_names_first_and_keeps_the_rest(self):
-        text = st.add_to_list(MAKEFILE, ["c::new"], "SLOW_TESTS")
+        text = st.add_to_list(MAKEFILE, ["c::new"])
         self.assertEqual(st.listed(text, "SLOW_TESTS"), {"b::one", "b::two", "c::new"})
         self.assertIn("SLOW_TESTS = \\\n\tc::new \\\n\tb::one \\\n", text)
         self.assertTrue(text.endswith("other:\n\techo hi\n"))
 
     def test_adding_to_slow_leaves_the_sampled_list_alone(self):
-        text = st.add_to_list(MAKEFILE, ["c::new"], "SLOW_TESTS")
+        text = st.add_to_list(MAKEFILE, ["c::new"])
         self.assertEqual(st.listed(text, "SAMPLED_TESTS"), {"s::one"})
-
-    def test_adds_a_name_to_the_sampled_list(self):
-        text = st.add_to_list(MAKEFILE, ["s::new"], "SAMPLED_TESTS")
-        self.assertEqual(st.listed(text, "SAMPLED_TESTS"), {"s::one", "s::new"})
-        self.assertEqual(st.listed(text, "SLOW_TESTS"), {"b::one", "b::two"})
 
 
 LIMIT = {"SLOW_TEST_LIMIT": "5"}
