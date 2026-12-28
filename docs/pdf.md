@@ -390,10 +390,11 @@ whose places do not fit its characters. A page that hayro cannot read is marked
 as such, and the pages after it are read.
 
 The text waits behind the drawing: it is not asked for while a page or an open
-waits, and when one comes while text is read, the worker is ended after 100 ms
-to make way for it. When reading a slice ends the worker by itself, the pages
-are asked for again one at a time, until the one at fault is found, which is
-left out.
+waits. One that comes while text is read waits for the slice, about 50 ms, and
+the worker goes on to it. Only a slice still being read 100 ms after it began is
+given up, and its worker ended, when a page or an open waits for it. When reading
+a slice ends the worker by itself, the pages are asked for again one at a time,
+until the one at fault is found, which is left out.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
