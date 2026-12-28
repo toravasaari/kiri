@@ -40,8 +40,9 @@ use crate::typeset::parse::Position;
 pub enum Part {
     /// An HTML block as comrak cut it: its text, and where it is.
     Html { literal: String, at: Sourcepos },
-    /// The blocks that a Markdown block is read as.
-    Markdown(Vec<(Block, Position)>),
+    /// A block of Markdown, which is read once its place in the tree is
+    /// known.
+    Markdown,
 }
 
 /// An HTML block of the container, with where its lines start.
@@ -78,34 +79,26 @@ impl HtmlBlock<'_> {
 }
 
 /// The blocks of a container of `parts`, in order, with their places.
+/// `around` blocks are round the container. `markdown` reads the block of
+/// Markdown that a part is, given by its number, with how many elements of the
+/// container are round it.
 pub(in crate::typeset::parse) fn read(
     parts: Vec<Part>,
     level: HtmlLevel,
     tags: HtmlTags,
+    around: usize,
+    mut markdown: impl FnMut(usize, usize) -> Vec<(Block, Position)>,
 ) -> Vec<(Block, Position)> {
-    let mut texts = Vec::with_capacity(parts.len());
-    let mut markdown = Vec::with_capacity(parts.len());
-    for part in parts {
-        match part {
-            Part::Html { literal, at } => {
-                texts.push(Some((literal, at)));
-                markdown.push(None);
-            }
-            Part::Markdown(blocks) => {
-                texts.push(None);
-                markdown.push(Some(blocks));
-            }
-        }
-    }
-    let html: Vec<Option<HtmlBlock<'_>>> = (texts.iter())
-        .map(|text| {
-            text.as_ref().map(|(literal, at)| HtmlBlock {
+    let html: Vec<Option<HtmlBlock<'_>>> = (parts.iter())
+        .map(|part| match part {
+            Part::Html { literal, at } => Some(HtmlBlock {
                 literal,
                 at: *at,
                 breaks: (literal.match_indices('\n'))
                     .map(|(at, _)| at + 1)
                     .collect(),
-            })
+            }),
+            Part::Markdown => None,
         })
         .collect();
     let pieces = (html.iter())
@@ -114,8 +107,20 @@ pub(in crate::typeset::parse) fn read(
             None => Piece::Markdown,
         })
         .collect();
-    let tree = Tree::new(pieces);
+    let tree = Tree::new(pieces, around);
     let count = tree.nodes.len();
+    // How many elements that make a block are round each node, and the blocks
+    // of each block of Markdown, read at that depth.
+    let mut depth = vec![0; count];
+    let mut read: Vec<Option<Vec<(Block, Position)>>> = parts.iter().map(|_| None).collect();
+    for (at, node) in tree.nodes.iter().enumerate() {
+        depth[at] = node.parent.map_or(0, |parent| {
+            depth[parent] + usize::from(!is_unpaired(&tree.nodes[parent].kind))
+        });
+        if matches!(node.kind, NodeKind::Markdown) {
+            read[node.at.piece] = Some(markdown(node.at.piece, depth[at]));
+        }
+    }
     // The nodes in each node, and in the container, which is last; the last
     // node inside each; and whether a block of Markdown is inside it.
     let mut children = vec![Vec::new(); count + 1];
@@ -156,7 +161,7 @@ pub(in crate::typeset::parse) fn read(
         tags,
         tree: &tree,
         html: &html,
-        markdown,
+        markdown: read,
         children,
         last,
         extent,
@@ -168,6 +173,12 @@ pub(in crate::typeset::parse) fn read(
     reader.flush(&mut run, None, &mut out);
     give_anchors(&mut out);
     out
+}
+
+/// Whether a node is an element whose start tag nothing ends, so that what it
+/// holds belongs to the element round it.
+fn is_unpaired(kind: &NodeKind) -> bool {
+    matches!(kind, NodeKind::Element(open) if open.closing == Closing::Unpaired)
 }
 
 /// The element read round a block, when it is in one HTML block: blocks of

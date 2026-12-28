@@ -37,7 +37,7 @@ fn pieces(source: &str) -> (Vec<Piece<'_>>, Vec<String>) {
 /// under its parent. Blanks between tags are left out.
 fn tree(source: &str) -> String {
     let (pieces, blocks) = pieces(source);
-    dump(&Tree::new(pieces), &blocks)
+    dump(&Tree::new(pieces, 0), &blocks)
 }
 
 fn dump(tree: &Tree, blocks: &[String]) -> String {
@@ -298,7 +298,7 @@ fn scripted(script: &str) -> Tree {
             false => Piece::Markdown,
         })
         .collect();
-    Tree::new(pieces)
+    Tree::new(pieces, 0)
 }
 
 #[test]

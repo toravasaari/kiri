@@ -1091,7 +1091,7 @@ fn empty_display_math_stays_text() {
 fn without_math(source: &str) -> Vec<Block> {
     let arena = Arena::new();
     let root = parse_document(&arena, source, &options_without_math());
-    blocks(root, &mut Unknown::default())
+    blocks(root.children(), &mut Unknown::default())
         .into_iter()
         .map(|(block, _)| block)
         .collect()

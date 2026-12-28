@@ -12,7 +12,7 @@ use comrak::Node;
 use comrak::nodes::NodeValue;
 
 use super::unknown::Unknown;
-use super::{Block, ListItem, Position, blocks, draws_nothing, emptied, inlines};
+use super::{Block, ListItem, Position, blocks_in, draws_nothing, emptied, inlines};
 use crate::typeset::model::DefinitionList;
 
 /// The definition list that the `DescriptionList` node `list` is, with the
@@ -37,9 +37,9 @@ pub(super) fn read(
             .find(|node| matches!(node.data().value, NodeValue::DescriptionTerm));
         let details = (item.children())
             .find(|node| matches!(node.data().value, NodeValue::DescriptionDetails));
-        let (defined, mut places): (Vec<_>, Vec<_>) = (details.into_iter())
-            .flat_map(|details| blocks(details, unknown))
-            .unzip();
+        let (defined, mut places) = details
+            .map(|details| blocks_in(details, unknown))
+            .unwrap_or_default();
         let mut own = Vec::new();
         let mut own_places = Vec::new();
         match term {

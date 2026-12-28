@@ -2,16 +2,30 @@
 
 use comrak::Node;
 
+use super::depth::{MAX_DEPTH, NESTING};
 use super::{HtmlLevel, HtmlTags};
 use crate::typeset::diagnostic::{Code, Diagnostic};
+
+/// What can be nested past its cap (`depth.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Nesting {
+    Blocks,
+    Inlines,
+}
 
 /// The kinds of Markdown element that the parser found and has no place
 /// for in the document model, each with the line it first starts on. It is
 /// also what every function of the parser is given besides the nodes, so
-/// that it carries the level of HTML that is read.
+/// that it carries the level of HTML that is read and how deep the reading is.
 #[derive(Default)]
 pub(super) struct Unknown {
     found: Vec<(String, usize)>,
+    /// The first place where each kind of nesting went past its cap.
+    deep: Vec<(Nesting, usize)>,
+    /// How many blocks are round the blocks being read.
+    pub(super) depth: usize,
+    /// How many inlines are round the inlines being read.
+    pub(super) nesting: usize,
     /// The level of HTML that is read.
     pub(super) html: HtmlLevel,
     /// What becomes of the tags that have no effect.
@@ -26,10 +40,9 @@ impl Unknown {
     /// tags with no effect are as `html_tags` says.
     pub(super) fn new(html: HtmlLevel, html_tags: HtmlTags) -> Self {
         Self {
-            found: Vec::new(),
             html,
             html_tags,
-            hid: false,
+            ..Self::default()
         }
     }
 
@@ -41,16 +54,40 @@ impl Unknown {
         }
     }
 
-    /// One warning for each kind noted, in the order they were found; its
-    /// line is `by` lines below where comrak counted.
+    /// Reads with `read` what is in `levels` blocks more than what is round it.
+    pub(super) fn inside<T>(&mut self, levels: usize, read: impl FnOnce(&mut Self) -> T) -> T {
+        self.depth += levels;
+        let read = read(self);
+        self.depth -= levels;
+        read
+    }
+
+    /// Notes that `node` is nested past the cap on `nesting`, so that only
+    /// what it holds is in the document.
+    pub(super) fn too_deep(&mut self, nesting: Nesting, node: Node<'_>) {
+        if self.deep.iter().all(|(noted, _)| *noted != nesting) {
+            self.deep.push((nesting, node.data().sourcepos.start.line));
+        }
+    }
+
+    /// One warning for each kind noted, in the order they were found, and for
+    /// each kind of nesting past its cap; its line is `by` lines below where
+    /// comrak counted.
     pub(super) fn into_warnings(self, by: usize) -> Vec<Diagnostic> {
-        (self.found.into_iter())
-            .map(|(name, line)| Diagnostic {
+        let unknown = (self.found.into_iter())
+            .map(|(name, line)| (format!("Markdown element not shown: {name}"), line));
+        let deep = self.deep.into_iter().map(|(nesting, line)| {
+            let (what, cap) = match nesting {
+                Nesting::Blocks => ("blocks", MAX_DEPTH),
+                Nesting::Inlines => ("emphasis or links", NESTING),
+            };
+            let message = format!("{what} nested more than {cap} deep, shown without the nesting");
+            (message, line)
+        });
+        (unknown.chain(deep))
+            .map(|(message, line)| Diagnostic {
                 line: Some(line + by),
-                ..Diagnostic::new(
-                    Code::Markdown,
-                    format!("Markdown element not shown: {name}"),
-                )
+                ..Diagnostic::new(Code::Markdown, message)
             })
             .collect()
     }

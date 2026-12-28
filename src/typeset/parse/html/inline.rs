@@ -9,10 +9,7 @@
 use super::elements::{HtmlLevel, HtmlTags, Phrase};
 use super::{Img, Tag, Token, collapse_whitespace, decode_entities, img, tag_ids, tokens};
 use crate::typeset::model::{Image, Inline};
-
-/// How many start tags may be open at once. A start tag past that stays a
-/// tag, so that the elements made of them are nested to that depth at most.
-const NESTING: usize = 100;
+use crate::typeset::parse::depth::NESTING;
 
 /// How many kinds of phrase there are: the length of `Phrase::ALL`.
 pub(super) const PHRASES: usize = Phrase::ALL.len();
@@ -96,6 +93,8 @@ pub struct Joined {
     open: [Vec<Start>; PHRASES],
     /// How many start tags are open, of every phrase.
     depth: usize,
+    /// How many inlines are round these.
+    around: usize,
 }
 
 impl Joined {
@@ -107,6 +106,22 @@ impl Joined {
             tags,
             ..Self::default()
         }
+    }
+
+    /// An empty join of what is in `around` inlines, which `level` and `tags`
+    /// are for as in [`Joined::new`]. A start tag that would nest past
+    /// `NESTING` with them and the tags open before it stays a tag.
+    pub fn inside(around: usize, level: HtmlLevel, tags: HtmlTags) -> Self {
+        Self {
+            around,
+            ..Self::new(level, tags)
+        }
+    }
+
+    /// How many start tags are open: the most elements that may yet be made
+    /// round the next inline.
+    pub fn open(&self) -> usize {
+        self.depth
     }
 
     /// Adds `inline`: a tag of inline HTML may start or end an element.
@@ -172,7 +187,7 @@ impl Joined {
         let at = self.inlines.len();
         self.inlines.push(Inline::Html(tag));
         match shape {
-            Shape::Start { phrase, href, ids } if self.depth < NESTING => {
+            Shape::Start { phrase, href, ids } if self.around + self.depth < NESTING => {
                 self.open[phrase as usize].push(Start { at, href, ids });
                 self.depth += 1;
             }

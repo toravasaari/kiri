@@ -12,7 +12,7 @@ use comrak::Node;
 use comrak::nodes::{NodeFootnoteDefinition, NodeFootnoteReference, NodeValue, Sourcepos};
 
 use super::unknown::Unknown;
-use super::{Block, Inline, List, ListItem, Position, blocks};
+use super::{Block, Inline, List, ListItem, Position, blocks_in};
 
 /// The reference `reference` to a note, as it is in the text: a raised link
 /// to the note, after the anchor that the note's link back goes to.
@@ -81,8 +81,7 @@ fn note(definition: Node<'_>, number: u32, unknown: &mut Unknown) -> (ListItem, 
     else {
         unreachable!("a footnote definition");
     };
-    let (mut blocks, mut positions): (Vec<_>, Vec<_>) =
-        blocks(definition, unknown).into_iter().unzip();
+    let (mut blocks, mut positions) = blocks_in(definition, unknown);
     let anchor = Inline::Anchor(note_id(number));
     match blocks.first_mut() {
         Some(Block::Paragraph(inlines)) => inlines.insert(0, anchor),

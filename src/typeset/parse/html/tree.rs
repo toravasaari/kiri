@@ -33,10 +33,7 @@ use std::ops::Range;
 
 use super::elements::{self, Element, EndedBy, Kind, TABLE, Treatment};
 use super::{Tag, Token};
-
-/// How many block elements may be open at once. A start tag past that is an
-/// unpaired tag, so every walk of the tree is bounded.
-pub const MAX_DEPTH: usize = 256;
+use crate::typeset::parse::depth::MAX_DEPTH;
 
 /// A part of a container, as the tree is made from it.
 pub enum Piece<'a> {
@@ -199,6 +196,8 @@ impl Counts {
 
 struct Builder {
     nodes: Vec<Node>,
+    /// How many blocks are round the container.
+    around: usize,
     /// The open elements, as the nodes they are, from the outermost.
     stack: Vec<usize>,
     /// The open elements of each name, as nodes, the one open last at the end.
@@ -211,10 +210,14 @@ struct Builder {
 }
 
 impl Tree {
-    /// The tree of `pieces`, which are the parts of one container in order.
-    pub fn new(pieces: Vec<Piece<'_>>) -> Self {
+    /// The tree of `pieces`, which are the parts of one container in order,
+    /// with `around` blocks round the container. A start tag that would nest
+    /// past `MAX_DEPTH` with them is an unpaired tag, so every walk of the
+    /// tree is bounded.
+    pub fn new(pieces: Vec<Piece<'_>>, around: usize) -> Self {
         let mut builder = Builder {
             nodes: Vec::new(),
+            around,
             stack: Vec::new(),
             open: vec![Vec::new(); TABLE.len()],
             counts: Counts::of(&pieces),
@@ -312,7 +315,7 @@ impl Builder {
         };
         let row = &TABLE[index];
         self.counts.starts[index] = self.counts.starts[index].saturating_sub(1);
-        let pushed = self.stack.len() < MAX_DEPTH;
+        let pushed = self.around + self.stack.len() < MAX_DEPTH;
         if row.kind == Kind::RawText {
             self.raw = Some((index, pushed));
         }
