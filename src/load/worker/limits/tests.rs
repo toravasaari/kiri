@@ -42,11 +42,40 @@ fn arming_the_cpu_limit_sets_only_the_soft_limit() {
     assert_eq!(armed.maximum, before.maximum);
 }
 
+#[test]
+fn the_core_limit_is_never_above_the_hard_limit() {
+    let most = if cfg!(target_os = "linux") { 1 } else { 0 };
+    assert_eq!(core_limit(None), most);
+    assert_eq!(core_limit(Some(4096)), most);
+    assert_eq!(core_limit(Some(1)), most);
+    assert_eq!(core_limit(Some(0)), 0);
+}
+
 /// Turns core files off for this test's process, which keeps it so; a test
 /// that crashes then leaves no core file either.
 #[test]
 fn core_files_are_turned_off_for_good() {
+    let most = Some(core_limit(getrlimit(Resource::Core).maximum));
     no_core().unwrap();
     let core = getrlimit(Resource::Core);
-    assert_eq!((core.current, core.maximum), (Some(0), Some(0)));
+    assert_eq!((core.current, core.maximum), (most, most));
+}
+
+/// A program started after [`no_core`] ends by its signal without a core
+/// dump, also where the system pipes the dumps to a program.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crash_makes_no_core_dump() {
+    use std::os::unix::process::ExitStatusExt;
+
+    if getrlimit(Resource::Core).maximum == Some(0) {
+        return; // The limit cannot be raised to the one byte that is needed.
+    }
+    no_core().unwrap();
+    let crashed = std::process::Command::new("sh")
+        .args(["-c", "kill -SEGV $$"])
+        .status()
+        .unwrap();
+    assert_eq!(crashed.signal(), Some(11));
+    assert!(!crashed.core_dumped(), "{crashed:?}");
 }
