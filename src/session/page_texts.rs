@@ -29,7 +29,7 @@ use crate::session::far_pages::page_on;
 use crate::session::frame::Layout;
 use crate::session::pages::{PageAt, page_of, page_start};
 use crate::session::search::{InView, Moved, PageRead, Search};
-use crate::session::state::{FRAME, State, Told, Waiting};
+use crate::session::state::{State, Told, Waiting};
 use crate::session::step::Effect;
 use crate::typeset::driver::Content;
 use crate::typeset::images::page_text::{Folded, PageText};
@@ -40,8 +40,8 @@ const MOST_KEPT: usize = 64_000_000;
 
 /// How much text a term goes over between two looks at the keys, in bytes of
 /// the text kept, for a term of up to 64 bytes: a longer one takes as much
-/// more time for each byte.
-const SLICE: usize = 2_000_000;
+/// more time for each byte. It was measured to take some 30 ms.
+const SLICE: usize = 1_000_000;
 
 /// The most pages asked for at once from the page read next on. As many come as
 /// the worker reads in its slice of time.
@@ -55,6 +55,11 @@ const MOST_BACK: usize = 32;
 /// How long the pager waits for keys when a term is still to go over texts that
 /// are kept.
 const BETWEEN_SLICES: Duration = Duration::from_millis(1);
+
+/// How long the pager waits for keys while the worker reads texts. A slice
+/// takes the worker some 50 ms: a wait of that length would miss most slices by
+/// a little and find them a whole wait later, which halves the pages a second.
+const UNDER_WAY: Duration = Duration::from_millis(20);
 
 /// Shown when no page of a PDF has a text, as in one of scanned pages.
 pub(super) const NO_TEXT: &str = "this PDF has no text to search";
@@ -408,7 +413,7 @@ impl State {
         let reads = self.reads_texts();
         let wait = match self.base.texts.left {
             true => BETWEEN_SLICES,
-            false => FRAME,
+            false => UNDER_WAY,
         };
         reads.then_some(wait)
     }

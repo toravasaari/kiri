@@ -110,7 +110,7 @@ fn a_term_goes_over_the_kept_texts_a_slice_at_a_time_and_keys_come_between() {
     harness.keys(b"/absent\r");
     assert_eq!(
         (progress(&mut harness), wait(&mut harness)),
-        (0, Some(FRAME))
+        (0, Some(UNDER_WAY))
     );
     harness.idle();
     let first = progress(&mut harness);
