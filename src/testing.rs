@@ -104,6 +104,104 @@ pub(crate) fn documents() -> Vec<PathBuf> {
     found
 }
 
+/// The place of `path` in [`documents`], the list of all of them. A document's
+/// place in a sample may differ from its place here, so a test that depends on
+/// a place takes it from here, and one document run alone is tested as in the
+/// full run.
+pub(crate) fn place_in_documents(path: &Path) -> usize {
+    position_in(&documents(), path)
+}
+
+/// The document after `path` in [`documents`], going round at the end.
+pub(crate) fn next_in_documents(path: &Path) -> PathBuf {
+    let all = documents();
+    all[(position_in(&all, path) + 1) % all.len()].clone()
+}
+
+fn position_in(all: &[PathBuf], path: &Path) -> usize {
+    all.iter()
+        .position(|one| one == path)
+        .unwrap_or_else(|| panic!("{}: not one of the documents", path.display()))
+}
+
+/// The documents the tests that take a sample read: every one when
+/// `KIRI_DOCS` is unset or empty, and the sample it names otherwise (see
+/// [`select`]). Whether they are all of them comes with them. A sample is
+/// named on stderr, so that a failure can be run again with its one file.
+pub(crate) fn sampled_documents() -> (Vec<PathBuf>, bool) {
+    let spec = std::env::var("KIRI_DOCS").ok();
+    let (sample, complete) = select(&documents(), spec.as_deref());
+    if !complete {
+        let names: Vec<String> = sample.iter().map(|path| file_name(path)).collect();
+        eprintln!("KIRI_DOCS: sample of {}", names.join(" "));
+    }
+    (sample, complete)
+}
+
+/// The documents `spec` picks out of `all`, sorted as `all` is, and whether
+/// they are all of them. No spec, or an empty one, picks all. `<n>:<word>`
+/// picks the `n` documents with the lowest FNV-1a hash of the word, a zero
+/// byte and the file name: a hash that does not change with the Rust
+/// release, as `DefaultHasher`'s may. A file name picks that document.
+fn select(all: &[PathBuf], spec: Option<&str>) -> (Vec<PathBuf>, bool) {
+    let spec = match spec {
+        None | Some("") => return (all.to_vec(), true),
+        Some(spec) => spec,
+    };
+    let mut sample = match spec.split_once(':') {
+        Some((n, word)) => {
+            let n: usize = n
+                .parse()
+                .unwrap_or_else(|_| panic!("KIRI_DOCS={spec}: no number before the colon"));
+            assert!(
+                n > 0,
+                "KIRI_DOCS={spec}: a sample of no documents tests nothing"
+            );
+            let mut ranked: Vec<(u64, String, &PathBuf)> = all
+                .iter()
+                .map(|path| {
+                    let name = file_name(path);
+                    let hash = fnv1a(format!("{word}\0{name}").as_bytes());
+                    (hash, name, path)
+                })
+                .collect();
+            ranked.sort();
+            ranked
+                .into_iter()
+                .take(n)
+                .map(|(_, _, path)| path.clone())
+                .collect::<Vec<_>>()
+        }
+        None => {
+            let picked: Vec<PathBuf> = all
+                .iter()
+                .filter(|path| file_name(path) == spec)
+                .cloned()
+                .collect();
+            assert!(
+                !picked.is_empty(),
+                "KIRI_DOCS={spec}: no document of that name"
+            );
+            picked
+        }
+    };
+    sample.sort();
+    let complete = sample.len() == all.len();
+    (sample, complete)
+}
+
+/// The file name of `path`, as text.
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// The 64-bit FNV-1a hash of `bytes`.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// Whether the process `pid` runs. A zombie does not: it ends once its
 /// parent, or init for an orphan, reaps it.
 pub(crate) fn runs(pid: &str) -> bool {
@@ -263,7 +361,19 @@ pub(crate) fn ended_process() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::Scratch;
+    use super::{Scratch, documents, next_in_documents, place_in_documents, select};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_document_place_is_its_index_and_the_next_of_the_last_is_the_first() {
+        let all = documents();
+        for (index, path) in all.iter().enumerate() {
+            assert_eq!(place_in_documents(path), index, "{}", path.display());
+        }
+        let last = all.last().unwrap();
+        assert_eq!(next_in_documents(last), all[0]);
+        assert_eq!(next_in_documents(&all[0]), all[1]);
+    }
 
     #[test]
     fn scratches_of_one_name_get_directories_of_their_own() {
@@ -273,5 +383,62 @@ mod tests {
         assert_ne!(*first, *second);
         assert!(first.join("kept").exists());
         assert!(second.is_dir());
+    }
+
+    /// The names of the documents in `sample`.
+    fn names(sample: &[std::path::PathBuf]) -> Vec<String> {
+        sample
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_sample_of_a_word_is_the_same_twice() {
+        let all = documents();
+        assert_eq!(select(&all, Some("4:aaa")), select(&all, Some("4:aaa")));
+    }
+
+    #[test]
+    fn the_sample_of_a_word_is_four_documents_pinned_by_file_name() {
+        let fixed: Vec<PathBuf> = [
+            "a.md", "b.md", "c.md", "d.md", "e.md", "f.md", "g.md", "h.md",
+        ]
+        .iter()
+        .map(|name| PathBuf::from(format!("docs/{name}")))
+        .collect();
+        let (sample, complete) = select(&fixed, Some("4:aaa"));
+        assert!(!complete);
+        assert_eq!(names(&sample), ["b.md", "d.md", "f.md", "g.md"]);
+    }
+
+    #[test]
+    fn every_document_comes_up_among_the_first_hundred_words() {
+        let all = documents();
+        let mut seen = std::collections::BTreeSet::new();
+        for n in 0..100 {
+            let (sample, _) = select(&all, Some(&format!("4:w{n}")));
+            seen.extend(names(&sample));
+        }
+        assert_eq!(seen.len(), all.len(), "{seen:?}");
+    }
+
+    #[test]
+    fn a_file_name_gives_that_one_document() {
+        let (sample, complete) = select(&documents(), Some("S09-reading-mode.md"));
+        assert!(!complete);
+        assert_eq!(names(&sample), ["S09-reading-mode.md"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "no-such-document.md")]
+    fn a_file_name_that_is_no_document_panics() {
+        select(&documents(), Some("no-such-document.md"));
+    }
+
+    #[test]
+    #[should_panic(expected = "KIRI_DOCS=0:x")]
+    fn a_sample_of_no_documents_panics() {
+        select(&documents(), Some("0:x"));
     }
 }

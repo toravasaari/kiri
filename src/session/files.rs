@@ -278,7 +278,7 @@ mod tests {
 
     /// Every fixture and example as the first and the third of three files,
     /// with the next one between them, laid out as text and as reading mode.
-    fn three_files(mut check: impl FnMut(&str, &[Line], &Blocks)) {
+    fn three_files(paths: &[std::path::PathBuf], mut check: impl FnMut(&str, &[Line], &Blocks)) {
         use crate::typeset::caps::Capabilities;
         use crate::typeset::driver::{Content, Stream, content};
         use crate::typeset::inputs::Inputs;
@@ -287,11 +287,16 @@ mod tests {
         use crate::typeset::reading::Fonts;
         use crate::typeset::reading::engine::Reading;
         use crate::typeset::reading::page::Wide;
-        let paths = crate::testing::documents();
         let read = |path: &std::path::PathBuf| {
             std::sync::Arc::new(parse(&std::fs::read_to_string(path).unwrap()))
         };
         let documents: Vec<_> = paths.iter().map(read).collect();
+        // The next document in the list of all of them, so that a sample of
+        // one tests the same pair as the full run does.
+        let next: Vec<_> = paths
+            .iter()
+            .map(|path| read(&crate::testing::next_in_documents(path)))
+            .collect();
         let reading = Inputs {
             reading: Some(Reading {
                 pictures: Default::default(),
@@ -307,8 +312,7 @@ mod tests {
         };
         for inputs in [Inputs::new(Capabilities::kitty(60)), reading] {
             for (index, document) in documents.iter().enumerate() {
-                let next = &documents[(index + 1) % documents.len()];
-                let files = [document, next, document].map(|document| File {
+                let files = [document, &next[index], document].map(|document| File {
                     name: "a.md".to_owned(),
                     document: document.clone(),
                 });
@@ -324,8 +328,9 @@ mod tests {
         // lines. A row of a page may show a place and have no block, or
         // the other way round, but the nearest above gives the same file.
         let shown = named(&["a.md", "b.md", "c.md"]);
+        let (paths, complete) = crate::testing::sampled_documents();
         let mut checked = 0;
-        three_files(|name, lines, blocks| {
+        three_files(&paths, |name, lines, blocks| {
             let map = Map::new(lines, blocks);
             let sources = shown.sources_of(shown.base().id());
             let files = Files::new(&sources, &map, lines.len());
@@ -341,7 +346,7 @@ mod tests {
             }
             checked += lines.len();
         });
-        assert!(checked > 10_000, "{checked} lines checked");
+        assert!(!complete || checked > 10_000, "{checked} lines checked");
     }
 
     #[test]

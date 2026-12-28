@@ -269,11 +269,13 @@ fn a_selected_stop_is_found_again_in_another_layout_of_the_same_document() {
 #[test]
 fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
     let mut out = String::new();
+    let (paths, complete) = crate::testing::sampled_documents();
     let mut documents: Vec<(String, String)> = Vec::new();
-    for path in crate::testing::documents() {
+    for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         documents.push((name, std::fs::read_to_string(&path).unwrap()));
     }
+    let sampled: Vec<String> = documents.iter().map(|(name, _)| name.clone()).collect();
     // No fixture has an animation in a link, and the cell layout draws one
     // alone on its line as image rows that have no link on them.
     let block = "[![a](animated.gif)](https://example.com/x)\n\n[![b](jiggy.gif)]()\n\n\
@@ -300,5 +302,22 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
             }
         }
     }
-    insta::assert_snapshot!(out);
+    if complete {
+        insta::assert_snapshot!(out);
+    } else {
+        // On a sample, the committed lines of the sampled documents and of
+        // the block, in their order. The snapshot's header is not one.
+        let committed = include_str!(
+            "snapshots/kiri__session__links__tests__the_stops_tab_visits_in_every_fixture_and_example_are_pinned.snap"
+        );
+        let body = committed.splitn(3, "---\n").nth(2).unwrap();
+        let mut expected = String::new();
+        for line in body.lines() {
+            let name = line.split(" (").next().unwrap_or_default();
+            if name == "linked block animation" || sampled.iter().any(|one| one == name) {
+                expected += &format!("{line}\n");
+            }
+        }
+        assert_eq!(out, expected, "the sampled documents {sampled:?}");
+    }
 }

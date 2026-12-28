@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -83,10 +84,13 @@ fn texts(parts: &Parts) -> Vec<Text<'_>> {
 /// The fixtures and examples laid out in reading mode, at two widths,
 /// both ways with code and tables wider than the area, and with front
 /// matter shown in each way.
-fn each_page(mut check: impl FnMut(&str, &Document, &Stream, FrontMatterStyle)) {
-    for path in crate::testing::documents() {
+fn each_page(
+    documents: &[PathBuf],
+    mut check: impl FnMut(&str, &Document, &Stream, FrontMatterStyle),
+) {
+    for path in documents {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let source = std::fs::read_to_string(&path).unwrap();
+        let source = std::fs::read_to_string(path).unwrap();
         for width in [200, 60] {
             for wide in [Wide::Wrap, Wide::Scroll] {
                 for style in [
@@ -216,12 +220,16 @@ fn the_index_gives_what_the_scan_gives(parts: &Parts, name: &str, limit: u32) ->
 #[test]
 fn the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds() {
     let mut with_links = 0;
-    each_page(|name, _, stream, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_page(&documents, |name, _, stream, _| {
         for parts in pages(stream) {
             with_links += the_index_gives_what_the_scan_gives(&parts, name, 400);
         }
     });
-    assert!(with_links > 100, "{with_links} rows with links");
+    assert!(
+        !complete || with_links > 100,
+        "{with_links} rows with links"
+    );
 }
 
 #[test]
@@ -291,7 +299,8 @@ fn a_row_has_few_candidate_pieces_however_many_links_the_page_has() {
 #[test]
 fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds() {
     let (mut rows_seen, mut between, mut small) = (0, 0, 0);
-    each_page(|name, _, stream, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_page(&documents, |name, _, stream, _| {
         for parts in pages(stream) {
             let rows = stream
                 .lines
@@ -314,15 +323,16 @@ fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds() {
             }
         }
     });
-    assert!(rows_seen > 1000, "{rows_seen} rows");
-    assert!(between > 100, "{between} rows between blocks");
-    assert!(small > 0, "no block without a row of its own");
+    assert!(!complete || rows_seen > 1000, "{rows_seen} rows");
+    assert!(!complete || between > 100, "{between} rows between blocks");
+    assert!(!complete || small > 0, "no block without a row of its own");
 }
 
 #[test]
 fn what_a_text_on_a_page_shows_is_what_the_text_it_names_says() {
     let (mut exact, mut others, mut paragraphs) = (0, 0, 0);
-    each_page(|name, document, stream, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_page(&documents, |name, document, stream, _| {
         let text = DocumentText::new([document]);
         for parts in pages(stream) {
             for shown in texts(&parts) {
@@ -350,7 +360,7 @@ fn what_a_text_on_a_page_shows_is_what_the_text_it_names_says() {
         }
     });
     assert!(
-        paragraphs > 1000 && exact > 1000,
+        !complete || (paragraphs > 1000 && exact > 1000),
         "{paragraphs} {exact} {others}"
     );
 }
@@ -366,7 +376,8 @@ const LEFT_OUT: &[&str] = &[
 fn every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out() {
     let mut left_out = [0usize; 2];
     let mut shown = 0;
-    each_page(|name, document, stream, style| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_page(&documents, |name, document, stream, style| {
         let text = DocumentText::new([document]);
         let blocks = document.blocks();
         // For each text of each block: whether each byte is shown, and
@@ -446,9 +457,9 @@ fn every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_o
         }
     });
     for (count, what) in left_out.iter().zip(LEFT_OUT) {
-        assert!(*count > 0, "nothing is left out as {what}");
+        assert!(!complete || *count > 0, "nothing is left out as {what}");
     }
-    assert!(shown > 20_000, "{shown}");
+    assert!(!complete || shown > 20_000, "{shown}");
 }
 
 /// The paths of the innermost blocks of the rows of `source`, in order,
@@ -487,7 +498,8 @@ fn a_row_knows_the_innermost_block_it_is_in() {
 
 #[test]
 fn the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block() {
-    each_page(|name, document, stream, _| {
+    let documents = crate::testing::sampled_documents().0;
+    each_page(&documents, |name, document, stream, _| {
         let known: Vec<Vec<usize>> = (document.blocks().into_iter())
             .map(|(path, _)| path)
             .collect();
@@ -752,7 +764,8 @@ fn a_formula_drawn_in_a_line_stands_in_the_place_of_its_source() {
 #[test]
 fn what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows() {
     let (mut glyphs, mut wholes) = (0, 0);
-    each_page(|name, _, stream, _| {
+    let (documents, complete) = crate::testing::sampled_documents();
+    each_page(&documents, |name, _, stream, _| {
         for parts in pages(stream) {
             for (item, laid) in parts.all_items() {
                 let (
@@ -817,7 +830,10 @@ fn what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows() {
             }
         }
     });
-    assert!(glyphs > 2000 && wholes > 5, "{glyphs} {wholes}");
+    assert!(
+        !complete || (glyphs > 2000 && wholes > 5),
+        "{glyphs} {wholes}"
+    );
 }
 
 #[test]

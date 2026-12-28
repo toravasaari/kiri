@@ -60,17 +60,40 @@ fn shown(lines: &[Line]) -> Vec<String> {
 
 /// Reading mode's layout made in steps is the layout made whole, for
 /// every document of the examples and the fixtures, each at one of two
-/// widths, with a document of many pages as well. Each layout has inputs of its own:
-/// reading mode keeps the pictures it drew in them.
+/// widths. Each layout has inputs of its own: reading mode keeps the
+/// pictures it drew in them.
 #[test]
 fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     use crate::steps::{Inputses, assert_in_steps};
     use crate::typeset::driver::Content;
-    let mut documents: Vec<(String, crate::typeset::model::Document)> = Vec::new();
-    for path in crate::testing::documents() {
+    let mut documents: Vec<(usize, String, crate::typeset::model::Document)> = Vec::new();
+    let (paths, complete) = crate::testing::sampled_documents();
+    for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
-        documents.push((path.display().to_string(), parse(&source)));
+        let place = crate::testing::place_in_documents(&path);
+        documents.push((place, path.display().to_string(), parse(&source)));
     }
+    let mut checked = 0;
+    for (place, name, document) in &documents {
+        // The width, one of two, goes by the document's place in the list of
+        // all of them, so a document tested alone has the same width as in the
+        // full run.
+        let width = if place % 2 == 0 { 60 } else { 100 };
+        let made = |_: usize| inputs(kitty(width));
+        let each: Vec<Inputs> = (0..4).map(made).collect();
+        let refs: Inputses = std::array::from_fn(|at| &each[at]);
+        assert_in_steps(name, Content::Document(document), refs);
+        checked += 1;
+    }
+    assert!(!complete || checked > 20, "{checked}");
+}
+
+/// The same for a document of many pages and one with a long code block,
+/// which are made here rather than read from the examples.
+#[test]
+fn a_long_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
+    use crate::steps::{Inputses, assert_in_steps};
+    use crate::typeset::driver::Content;
     // More rows than a page takes: the document is cut in pages, which
     // are the steps' stops.
     let long: String = (0..2600)
@@ -79,24 +102,17 @@ fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     let many = parse(&long);
     let laid = driver::laid(Content::Document(&many), &inputs(kitty(60)));
     assert!(pages(laid.lines()).len() > 1, "pages of a long document");
-    documents.push(("many pages".to_owned(), many));
     let blocks = [
         "```rust\n",
         &"fn f() { let x = 1; }\n".repeat(700),
         "```\n\nAfter.\n",
     ];
-    documents.push(("a long code block".to_owned(), parse(&blocks.concat())));
-    let mut checked = 0;
-    for (at, (name, document)) in documents.iter().enumerate() {
-        // Each document is laid out at one of two widths, as the next is.
-        let width = if at % 2 == 0 { 60 } else { 100 };
-        let made = |_: usize| inputs(kitty(width));
-        let each: Vec<Inputs> = (0..4).map(made).collect();
+    let code = parse(&blocks.concat());
+    for (name, document, width) in [("many pages", &many, 60), ("a long code block", &code, 100)] {
+        let each: Vec<Inputs> = (0..4).map(|_| inputs(kitty(width))).collect();
         let refs: Inputses = std::array::from_fn(|at| &each[at]);
         assert_in_steps(name, Content::Document(document), refs);
-        checked += 1;
     }
-    assert!(checked > 20, "{checked}");
 }
 
 /// The number that names the first page of `DOCUMENT` laid out in `fonts`.
