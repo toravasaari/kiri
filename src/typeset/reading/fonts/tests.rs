@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use parley::fontique::{Collection, GenericFamily, SourceCache};
-use parley::{FontContext, FontFamily, FontFamilyName, LayoutContext, StyleProperty};
+use parley::fontique::{Collection, SourceCache, SourceKind};
+use parley::{FontContext, FontFamily, LayoutContext, PositionedLayoutItem, StyleProperty};
 use resvg::usvg::fontdb;
 
 use super::collection;
@@ -109,10 +109,11 @@ fn the_collection_does_not_keep_the_font_files_mapped() {
 #[test]
 fn the_faces_of_a_family_are_in_the_same_order_as_when_registered_by_bytes() {
     // The face a family's query finds is the first registered of those that
-    // match, so the order of the faces must not change with the way they
-    // are registered.
+    // match, so the order of the faces, and which file each is, must not
+    // change with the way they are registered. Two files of one face differ
+    // only by a byte after the font, which tells them apart.
     let dir = Scratch::new("fonts-same-order");
-    let database = copies(
+    let mut database = copies(
         &dir,
         &[
             "DejaVuSans.ttf",
@@ -121,6 +122,11 @@ fn the_faces_of_a_family_are_in_the_same_order_as_when_registered_by_bytes() {
             "NotoSansMono.ttf",
         ],
     );
+    let mut twin = std::fs::read(Path::new(FIXTURES).join("DejaVuSans.ttf")).expect("read");
+    twin.push(0);
+    let path = dir.join("Twin.ttf");
+    std::fs::write(&path, twin).expect("written");
+    database.load_font_file(&path).expect("the twin loads");
     let mut by_path = collection(&database);
     let mut bytes = by_bytes(&database);
     let names: Vec<String> = by_path.family_names().map(str::to_owned).collect();
@@ -131,40 +137,84 @@ fn the_faces_of_a_family_are_in_the_same_order_as_when_registered_by_bytes() {
         let faces: Vec<_> = family
             .fonts()
             .iter()
-            .map(|font| (font.index(), font.weight(), font.style(), font.width()))
+            .map(|font| {
+                let file = match font.source().kind() {
+                    SourceKind::Memory(data) => data.data().to_vec(),
+                    SourceKind::Path(path) => std::fs::read(path).expect("the file reads"),
+                };
+                (
+                    font.index(),
+                    font.weight(),
+                    font.style(),
+                    font.width(),
+                    file,
+                )
+            })
             .collect();
         Some(faces)
     };
     for name in &names {
-        assert_eq!(
-            faces(&mut by_path, name),
-            faces(&mut bytes, name),
+        assert!(
+            faces(&mut by_path, name) == faces(&mut bytes, name),
             "the faces of {name}"
         );
     }
 }
 
-#[test]
-fn a_font_file_removed_after_the_collection_is_built_does_not_panic() {
-    // A file that is gone when parley first draws with it is not read; the
-    // text is laid out with the faces that remain.
-    let dir = Scratch::new("fonts-removed");
-    let database = copies(&dir, &["DejaVuSans.ttf", "NotoSansMono.ttf"]);
-    let mut fonts = FontContext {
-        collection: collection(&database),
-        source_cache: SourceCache::default(),
-    };
-    std::fs::remove_file(dir.join("DejaVuSans.ttf")).expect("the copy is removed");
+/// The files' bytes of the fonts that the glyphs of `text` come from, laid
+/// out in DejaVu Sans and then Noto Sans Mono.
+fn drawn_from(fonts: &mut FontContext, text: &str) -> Vec<Vec<u8>> {
     let mut layout: LayoutContext<crate::typeset::reading::text::Brush> = LayoutContext::new();
-    let text = "Hello, world, code: let x = 1;";
-    let mut builder = layout.ranged_builder(&mut fonts, text, 1.0, true);
-    builder.push_default(StyleProperty::FontFamily(FontFamily::Single(
-        FontFamilyName::Generic(GenericFamily::SansSerif),
+    let mut builder = layout.ranged_builder(fonts, text, 1.0, true);
+    builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
+        "'DejaVu Sans', 'Noto Sans Mono'".into(),
     )));
     builder.push_default(StyleProperty::FontSize(16.0));
     let mut built = builder.build(text);
     built.break_all_lines(None);
-    assert!(built.height() > 0.0, "the text is laid out");
+    let mut files = Vec::new();
+    for line in built.lines() {
+        for item in line.items() {
+            if let PositionedLayoutItem::GlyphRun(run) = item {
+                files.push(run.run().font().data.data().to_vec());
+            }
+        }
+    }
+    files
+}
+
+/// The fonts of the copies of DejaVu Sans and Noto Sans Mono in `dir`.
+fn two_fonts(dir: &Path) -> FontContext {
+    let database = copies(dir, &["DejaVuSans.ttf", "NotoSansMono.ttf"]);
+    FontContext {
+        collection: collection(&database),
+        source_cache: SourceCache::default(),
+    }
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(FIXTURES).join(name)).expect("the fixture reads")
+}
+
+#[test]
+fn a_font_file_removed_after_the_collection_is_built_does_not_panic() {
+    // A file that is gone when parley first tries it is not read, and the
+    // text is drawn from the next font.
+    let text = "Hello, world, code: let x = 1;";
+    let present = Scratch::new("fonts-present");
+    let drawn = drawn_from(&mut two_fonts(&present), text);
+    assert!(
+        drawn == [fixture("DejaVuSans.ttf")],
+        "drawn from the first font"
+    );
+    let dir = Scratch::new("fonts-removed");
+    let mut fonts = two_fonts(&dir);
+    std::fs::remove_file(dir.join("DejaVuSans.ttf")).expect("the copy is removed");
+    let drawn = drawn_from(&mut fonts, text);
+    assert!(
+        drawn == [fixture("NotoSansMono.ttf")],
+        "drawn from the second font"
+    );
 }
 
 #[test]
