@@ -2026,3 +2026,49 @@ fn a_term_less_definition_after_a_hidden_term_goes_under_that_term() {
         )]
     );
 }
+
+#[test]
+fn every_place_of_an_image_is_numbered_in_every_container() {
+    // One image at each place a block or an inline can hold one.
+    let source = "# ![a](a.gif)\n\n\
+                  > ![a](a.gif)\n\n\
+                  - ![a](a.gif)\n\n  - *![a](a.gif)* **![a](a.gif)** ~~![a](a.gif)~~\n\n\
+                  | ![a](a.gif) |\n|---|\n| ![a](a.gif) |\n\n\
+                  [![a](a.gif)](there)\n\n\
+                  <img src=\"a.gif\">\n\n\
+                  <kbd>![a](a.gif)</kbd> <mark>![a](a.gif)</mark> <sub>![a](a.gif)</sub> \
+                  <sup>![a](a.gif)</sup> <ins>![a](a.gif)</ins>\n\n\
+                  <details>\n<summary><img src=\"a.gif\"></summary>\n\n![a](a.gif)\n\n</details>\n\n\
+                  <p align=\"center\"><img src=\"a.gif\"></p>\n\n\
+                  term ![a](a.gif)\n\n: ![a](a.gif)\n\n\
+                  > [!NOTE]\n> ![a](a.gif)\n\n\
+                  a note[^1]\n\n[^1]: ![a](a.gif)\n";
+    fn copies(inlines: &[Inline], out: &mut Vec<u16>) {
+        for inline in inlines {
+            match inline {
+                Inline::Image(image) => out.push(image.copy),
+                Inline::Emphasis(content)
+                | Inline::Strong(content)
+                | Inline::Strikethrough(content)
+                | Inline::Kbd(content)
+                | Inline::Mark(content)
+                | Inline::Subscript(content)
+                | Inline::Superscript(content)
+                | Inline::Underline(content)
+                | Inline::Link { content, .. } => copies(content, out),
+                _ => {}
+            }
+        }
+    }
+    let document = parse(source);
+    let mut numbers = Vec::new();
+    for block in document.blocks.iter().flat_map(|block| block.inline_runs()) {
+        copies(block, &mut numbers);
+    }
+    assert_eq!(
+        numbers,
+        (0..22).collect::<Vec<u16>>(),
+        "{:#?}",
+        document.blocks
+    );
+}
