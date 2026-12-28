@@ -7,18 +7,24 @@
 //! their boxes would make one image. A box over the edge of a band is in both,
 //! and each draws its own part of it.
 //!
+//! The work of a frame is bounded whatever a page holds, as the file is not
+//! trusted and may have a hundred thousand matches, each as large as the page:
+//! a band has a limited number of boxes, no two of one kind at one place, and
+//! drawing those of the matches takes time in line with their number and the
+//! pixels of the band, not with the pixels of each box.
+//!
 //! The state engine puts the bands on the rows of a layout
 //! (`session/frame.rs`), as it does all highlights.
 //!
 //! Tests: `tests.rs`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
 use super::pdf_page::whole_pixels;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::cells::cells_over;
-use crate::typeset::images::page_links::{LINK_BLUE, Piece};
+use crate::typeset::images::page_links::{LINK_BLUE, MOST_PIECES, Piece};
 use crate::typeset::images::size::{BoxKind, LinkPlace, PageBox, PageBoxes, Size};
 use crate::typeset::reading::mark_colors;
 use crate::typeset::reading::paint::LINK_BOX_REACH;
@@ -27,6 +33,16 @@ use crate::typeset::theme::SearchTheme;
 
 /// How many rows of a page a band has.
 pub(crate) const BAND: u16 = 4;
+
+/// The most boxes of matches that a band has, the first in the order of the
+/// page's text; the current match has its own beside them. Of 12,789 real pages
+/// none had more than 6,500 matches of any one character, so even one shown in
+/// a single band has all its boxes.
+const MOST_BOXES: usize = 8_000;
+
+/// The most boxes of the current match in a band, one for each line it is on.
+/// Each has a frame of its own to draw.
+const MOST_CURRENT: usize = 100;
 
 /// The colours of the boxes of a search's matches on a page of a PDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,24 +100,24 @@ pub(crate) fn bands<'a>(
         page,
         rows,
         bands: BTreeMap::new(),
+        added: BTreeMap::new(),
     };
     let mut current = &[][..];
+    let mut others = Vec::new();
     for (pieces, is_current) in marks {
         match is_current {
             // Over the others, whose boxes may touch its frame.
             true => current = pieces,
-            false => bands.add_all(pieces, BoxKind::Match, colors.found),
+            false => others.push(pieces),
         }
     }
-    bands.add_all(current, BoxKind::Current, colors.current);
-    for &(at, size) in link.iter().flat_map(|link| &link.pieces) {
-        bands.add(PageBox {
-            at,
-            size,
-            colour: LINK_BLUE,
-            kind: BoxKind::Link,
-        });
-    }
+    let place = |piece: &Piece| whole_pixels(piece, page.points, page.size);
+    let others = others.into_iter().flatten().map(place);
+    bands.add_all(others, (BoxKind::Match, colors.found), MOST_BOXES);
+    let current = current.iter().map(place);
+    bands.add_all(current, (BoxKind::Current, colors.current), MOST_CURRENT);
+    let link = link.iter().flat_map(|link| link.pieces.iter().copied());
+    bands.add_all(link, (BoxKind::Link, LINK_BLUE), MOST_PIECES);
     bands.bands.into_values().collect()
 }
 
@@ -111,24 +127,35 @@ struct Bands {
     /// The rows whose bands are wanted.
     rows: Range<u16>,
     bands: BTreeMap<u16, PageBoxes>,
+    /// How many boxes of the kind that is being added each band has.
+    added: BTreeMap<u16, usize>,
 }
 
 impl Bands {
-    /// Adds a box of `kind` in `colour` for each of `pieces`.
-    fn add_all(&mut self, pieces: &[Piece], kind: BoxKind, colour: Brush) {
-        for piece in pieces {
-            let (at, size) = whole_pixels(piece, self.page.points, self.page.size);
-            self.add(PageBox {
+    /// Adds a box of `kind` in `colour` at each of `places`, a corner and a
+    /// size, but one at the place of another: at most `most` to a band.
+    fn add_all(
+        &mut self,
+        places: impl Iterator<Item = ((u32, u32), (u32, u32))>,
+        (kind, colour): (BoxKind, Brush),
+        most: usize,
+    ) {
+        self.added.clear();
+        let mut seen = HashSet::new();
+        for (at, size) in places.filter(|&place| seen.insert(place)) {
+            let one = PageBox {
                 at,
                 size,
                 colour,
                 kind,
-            });
+            };
+            self.add(&one, most);
         }
     }
 
-    /// Adds `one` to each band that it touches a cell of.
-    fn add(&mut self, one: PageBox) {
+    /// Adds `one` to each band that it touches a cell of and that has fewer
+    /// than `most` of its kind.
+    fn add(&mut self, one: &PageBox, most: usize) {
         let (across, down) = reach(one.kind);
         let cells = |at: u32, size: u32, reach: u32, cell: u16, most: u16| {
             let pixels = at.saturating_sub(reach)..at + size + reach;
@@ -143,6 +170,11 @@ impl Bands {
         let first = (rows.start / BAND).max(self.rows.start / BAND);
         let last = ((rows.end - 1) / BAND).min((self.rows.end - 1) / BAND);
         for band in first..=last {
+            let added = self.added.entry(band).or_default();
+            if *added == most {
+                continue;
+            }
+            *added += 1;
             let start = band * BAND;
             let rows = rows.start.max(start)..rows.end.min(start.saturating_add(BAND));
             let boxes = self.bands.entry(band).or_insert_with(|| PageBoxes {

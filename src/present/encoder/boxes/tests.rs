@@ -330,3 +330,23 @@ fn the_bands_of_a_page_are_held_side_by_side_and_only_those_that_change_are_sent
     assert_eq!(frame(1), ((2, 2), 4, 1));
     assert_eq!(frame(1), ((0, 0), 4, 0));
 }
+
+#[test]
+fn matches_over_each_other_are_laid_on_the_page_once() {
+    let (images, placement) = page(&[]);
+    for current in [false, true] {
+        let one = found(42, 1, current);
+        // More of it to the right, over the edge of the cells asked for.
+        let more = |nth: u32| PageBox {
+            at: (42 + nth, 23),
+            ..one.boxes[0].clone()
+        };
+        let stacked = PageBoxes {
+            boxes: (0..5000).map(|nth| more(nth % 10)).collect(),
+            ..one.clone()
+        };
+        let pixels = cut(&placement, &stacked, &images);
+        // The text of the page is still seen through it.
+        assert_eq!(pixels.get_pixel(20, 8).0, [220, 220, 124, 255], "{current}");
+    }
+}

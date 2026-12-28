@@ -162,3 +162,63 @@ fn the_colours_are_those_behind_a_match_or_else_of_its_text() {
     let colors = BoxColors::new(&theme, &caps);
     assert_eq!((colors.found, colors.current), ([9, 8, 7], browser.current));
 }
+
+/// The numbers of boxes of a band by kind: matches, the current one, links.
+fn kinds(band: &PageBoxes) -> [usize; 3] {
+    [BoxKind::Match, BoxKind::Current, BoxKind::Link]
+        .map(|kind| band.boxes.iter().filter(|one| one.kind == kind).count())
+}
+
+#[test]
+fn matches_at_one_place_have_one_box() {
+    let pieces = vec![piece(30.0, 15.0, 27.0); 100];
+    assert_eq!(
+        banded(&pieces, 200, 0..21)
+            .iter()
+            .map(kinds)
+            .collect::<Vec<_>>(),
+        [[1, 0, 0]]
+    );
+    // The current one is over that of the others.
+    assert_eq!(kinds(&banded(&pieces, 50, 0..21)[0]), [1, 1, 0]);
+}
+
+#[test]
+fn a_band_has_no_more_boxes_than_may_be_and_keeps_the_current_match_and_the_link() {
+    // Boxes of which each covers most of the page, no two the same.
+    let sides = (0..150).flat_map(|left| (0..100).map(move |top| (left, top)));
+    let pieces: Vec<Piece> = sides
+        .map(|(left, top)| Piece {
+            left: left as f32,
+            top: top as f32,
+            right: 600.0,
+            bottom: 300.0,
+        })
+        .collect();
+    assert!(pieces.len() > MOST_BOXES);
+    let link = LinkPlace {
+        pieces: vec![((0, 0), (800, 400))],
+    };
+    let last = pieces.len() - 1;
+    let one_each =
+        (pieces.iter().enumerate()).map(|(nth, one)| (std::slice::from_ref(one), nth == last));
+    let crowded = bands(one_each, Some(&link), PAGE, 0..21, &COLORS);
+    // The last match starts on row 6, of band 1.
+    let counts: Vec<_> = crowded.iter().map(kinds).collect();
+    assert!(
+        counts
+            .iter()
+            .all(|&[found, _, links]| found <= MOST_BOXES && links == 1),
+        "{counts:?}"
+    );
+    assert_eq!(counts[2], [MOST_BOXES, 1, 1]);
+    // A match in as many pieces, as over lines of nothing but spaces.
+    let broken = bands(
+        [(&pieces[..], true)].into_iter(),
+        None,
+        PAGE,
+        0..21,
+        &COLORS,
+    );
+    assert_eq!(kinds(&broken[2]), [0, MOST_CURRENT, 0]);
+}

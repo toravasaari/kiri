@@ -133,18 +133,31 @@ impl BoxedPage {
         let mut pixels = imageops::crop_imm(&self.pixels, left, top, width, height).to_image();
         let mut glyphs = GlyphCache::default();
         let mut canvas = Canvas::new(width, height, &mut glyphs);
-        for one in &boxes.boxes {
-            let from = |at: u32, start: u32| at as f32 - start as f32;
-            let size = (one.size.0 as f32, one.size.1 as f32);
-            // Reading mode rounds the corners to a quarter of its text's size,
-            // which a line of a page is about as high as. A linked picture is
-            // higher.
-            let radius = LINK_RADIUS * size.1.min(down as f32);
-            let at = (from(one.at.0, left), from(one.at.1, top));
-            match one.kind {
-                BoxKind::Match => canvas.match_box(at, size, one.colour, false),
-                BoxKind::Current => canvas.match_box(at, size, one.colour, true),
-                BoxKind::Link => canvas.link_box(at, size, radius, one.colour),
+        let from = |at: u32, start: u32| at as f32 - start as f32;
+        // The boxes of a kind are one after the other and of one colour.
+        for alike in boxes
+            .boxes
+            .chunk_by(|a, b| (a.kind, a.colour) == (b.kind, b.colour))
+        {
+            let places: Vec<_> = (alike.iter())
+                .map(|one| {
+                    let at = (from(one.at.0, left), from(one.at.1, top));
+                    (at, (one.size.0 as f32, one.size.1 as f32))
+                })
+                .collect();
+            let (kind, colour) = (alike[0].kind, alike[0].colour);
+            match kind {
+                BoxKind::Match => canvas.match_boxes(&places, colour, false),
+                BoxKind::Current => canvas.match_boxes(&places, colour, true),
+                BoxKind::Link => {
+                    for (at, size) in places {
+                        // Reading mode rounds the corners to a quarter of its
+                        // text's size, which a line of a page is about as high
+                        // as. A linked picture is higher.
+                        let radius = LINK_RADIUS * size.1.min(down as f32);
+                        canvas.link_box(at, size, radius, colour);
+                    }
+                }
             }
         }
         imageops::overlay(&mut pixels, &canvas.into_image(), 0, 0);
