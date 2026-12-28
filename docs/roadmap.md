@@ -2505,7 +2505,7 @@ With text sizing, such a cell is narrower than its longest word counts it.
 When its frames pass the budget: 100 % CPU, and `q` is ignored. Counting
 the frames over the budget decodes every one of them.
 
-#### B30 Follow does not reload a file that is written every 100 ms or faster
+#### B30 Follow does not reload a file that is written every 100 ms or faster (fixed)
 
 It reloads only after the writing pauses.
 
@@ -2551,12 +2551,9 @@ the window size it was given.
 Each row of the page asks for the links over it from all the page's links
 (`row_links`), so the work grows with the square of the document.
 
-#### B42 A page of reading mode stops at 65 535 rows
+#### B42 A page of reading mode stops at 65 535 rows (fixed)
 
-Fixed for a document of many blocks; still open for one block of more than
-65 535 rows. The page's row count is a `u16` (`engine.rs`), so a longer document is
-cut off there. A test on branch `fix/b42-page-rows` shows 65 535 rows of
-80 000, and is ignored until a page is split into pages of fewer rows.
+The page's row count was a `u16`, so a longer document was cut off there.
 
 #### B43 Deeply nested quotes and nested task lists are wider than the window
 
@@ -2604,14 +2601,14 @@ In xterm, in text mode (`--no-reading`), Tab does not select a link. Not
 known whether it is kiri or how xterm was started; not seen to come from
 the sixel animation work.
 
-#### B50 The same picture twice in a document plays together
+#### B50 The same picture twice in a document plays together (fixed)
 
 Two places in a document that name the same animated file play together
 when one is started: an `ImageKey` has no place in it, and a frame is looked
 up by the key. In text mode (`--no-reading`) a picture in a line of text
 joins them too; in reading mode it stays on its first frame. Seen with a
 document that has the same file twice, not with two different files that
-look alike. Each place should play on its own.
+look alike.
 
 #### B51 Starting or ending a kiri erases the pictures of another kiri in tmux
 
@@ -2622,14 +2619,14 @@ repaints), so the pictures of a kiri in a neighbour pane are erased until
 Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
 cause is measured with the tmux commands alone, not in a real terminal.
 
-#### B53 A view opened after a configuration change does not show the message about it
+#### B53 A view opened after a configuration change does not show the message about it (fixed)
 
 The messages about a changed configuration file are put on the documents open
 at that moment. A view opened later, such as a link followed, starts with the
 warnings of its own document only, so the messages are not there while that
 view is on top. Read in the code, not seen in a terminal.
 
-#### B54 The share of a document at its footnotes is 0 %
+#### B54 The share of a document at its footnotes is 0 % (fixed)
 
 In reading mode, while the layout is laid only to a place, the percent and
 the `[laying out]` note count the place's bytes of the source. The
@@ -2639,11 +2636,6 @@ The same holds for other blocks read from a larger piece (an HTML block,
 a paragraph that display math splits), by at most one piece. Seen in a
 test of `Content::share_at`, not on the screen.
 
-#### B55 An SVG with a very long line of text takes long to draw
-
-The time grows with the square of the line: 6 s for 100 000 characters and
-23 s for 200 000, in an SVG file and in a Mermaid label alike.
-
 #### B56 Data hides in single variation selectors behind symbols, CJK and emoji (security)
 
 One selector after each such character is not marked.
@@ -2652,6 +2644,13 @@ One selector after each such character is not marked.
 
 Bugs in projects kiri uses. kiri works around most of them until they
 are fixed there; an entry says when it does not.
+
+#### usvg takes long to draw a very long line of text (B55)
+
+The time grows with the square of the line: 6 s for 100 000 characters and
+23 s for 200 000, in an SVG file and in a Mermaid label alike. usvg counts
+characters from the start of the line for every glyph cluster; kiri does not
+work around it.
 
 #### kitty on a virtual display leaves images undrawn
 
