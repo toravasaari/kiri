@@ -1199,7 +1199,7 @@ impl Map {
     /// For a line `line`, `laid`, that is a row of a reading page: the page's
     /// parts, the row's number in the page and how far its band is scrolled
     /// (0 outside a band). `None` for any other line: it is not a page row.
-    fn page_row<'a>(&self, laid: &'a Line, line: usize) -> Option<(&'a Rc<Parts>, u16, u32)> {
+    fn page_row<'a>(&self, laid: &'a Line, line: usize) -> Option<(&'a Rc<Parts>, u32, u32)> {
         let image = laid.image.as_ref()?;
         let parts = image.page.as_ref()?;
         let page = self.pages.iter().find(|page| page.rows.contains(&line))?;
@@ -1207,7 +1207,7 @@ impl Map {
             PlacedKey::Reading(ReadingKey::Band { offset, .. }) => offset,
             _ => 0,
         };
-        Some((parts, u16::try_from(line - page.rows.start).ok()?, offset))
+        Some((parts, u32::try_from(line - page.rows.start).ok()?, offset))
     }
 
     /// The place of what a page found.
@@ -1232,7 +1232,7 @@ impl Map {
             if let Some((parts, row, offset)) = self.page_row(laid, line) {
                 let (width, height) = parts.cells().1;
                 let x = (columns as f32 + 0.5) * f32::from(width);
-                let y = (f32::from(row) + 0.5) * f32::from(height);
+                let y = (row as f32 + 0.5) * f32::from(height);
                 let found = parts.found_at(x, y, offset)?;
                 return Some(self.found_pos(found));
             }

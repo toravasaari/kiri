@@ -1873,3 +1873,19 @@ fn a_page_whose_picture_is_measured_is_another_page_than_one_without_it() {
     );
     assert_ne!(page_id(&waiting), page_id(&sized));
 }
+
+#[test]
+fn a_page_of_one_block_of_more_than_65_535_rows_is_not_cut_off() {
+    // A paragraph of hard breaks is one block, which a page is not cut
+    // inside, with a link on its last line.
+    let mut source: String = (0..70_000).map(|n| format!("line {n}\\\n")).collect();
+    source.push_str("[the end](https://e.example/)\n");
+    let lines = driver::layout(&parse(&source), &inputs(kitty(80)));
+    let rows: Vec<&ImageRow> = (lines.iter())
+        .filter_map(|line| line.image.as_deref())
+        .collect();
+    assert!(rows.len() > 70_000, "only {} rows", rows.len());
+    // The last line is there, with its link.
+    let linked = rows.iter().rposition(|row| !row.links.is_empty());
+    assert!(linked.is_some_and(|at| at > 70_000), "{linked:?}");
+}
