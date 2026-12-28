@@ -873,6 +873,8 @@ Needs G6.12.2.
 
 ##### 4.12.2.6 The text of a PDF
 
+Needs 4.12.2.13.
+
 - The page's text as the last resort, when no image can be shown.
 
 ##### 4.12.2.7 A PDF in a document
@@ -912,6 +914,10 @@ Needs 4.12.2.1.
 Needs 4.12.2.1 and 4.9.2.
 
 - A PDF opens with other files, each PDF's pages at its place among them.
+
+##### 4.12.2.13 Search in the text of a PDF (done)
+
+Needs 4.12.2.1.
 
 #### 4.12.3 Several images
 
