@@ -14,12 +14,13 @@
 //! key does (`src/session/`).
 
 use std::cell::Cell;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::config::Environment;
 use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
 use crate::load::editor;
 use crate::load::watch::SourceFiles;
@@ -154,6 +155,12 @@ fn image_part<'a>(
         by_line: false,
         inline_images: false,
     }
+}
+
+/// The editor that `E` starts, from the environment: `VISUAL`, else `EDITOR`,
+/// with blank values left out.
+pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
+    editor::command(env.visual.as_deref(), env.editor.as_deref()).map(OsStr::to_os_string)
 }
 
 /// What the file of a given file is for `E`: a PDF stays one, however it
@@ -451,12 +458,8 @@ pub(super) fn page_files(
         image_budget: settings.image_budget.bytes(),
         sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
-        // `E` starts the editor that the variables name, as `VISUAL` first.
-        editor: (editor::command(
-            platform.environment().visual.as_deref(),
-            platform.environment().editor.as_deref(),
-        ))
-        .map(OsStr::to_os_string),
+        // `E` starts the editor the variables name, `VISUAL` first.
+        editor: editor_of(platform.environment()),
         files: source_files
             .as_mut()
             .map(|files| files as &mut dyn SourceFiles),
