@@ -131,8 +131,9 @@ pub struct Search {
     /// The matches on the pages of PDFs, and what of them is read.
     pages: Pages,
     /// The current match; `None` when there is none, when the first one is
-    /// waited for, or when the one the reader was at was dropped
-    /// ([`Search::drop_current`]).
+    /// waited for, when the one the reader was at was dropped
+    /// ([`Search::drop_current`]), or when it is not found in a new layout
+    /// while a move waits.
     current: Option<At>,
     /// The move that waits for pages to be read.
     waits: Option<Waiting>,
@@ -172,7 +173,8 @@ impl Search {
     /// after a resize or when only a band was shown anew, and otherwise at
     /// the first on line `top` or below. A search whose match was dropped is
     /// at none until the reader moves to one, and so is one that waits for its
-    /// first match.
+    /// first match; one with a waiting move whose match is no longer found is
+    /// at none too.
     ///
     /// The pages of PDFs, shown in `room`, are not searched again: their
     /// matches get their lines in this layout, and a move that waits goes on
