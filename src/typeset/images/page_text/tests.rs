@@ -179,3 +179,13 @@ fn a_text_longer_than_a_page_may_have_does_not_hold() {
 fn the_bytes_of_a_text_are_those_of_its_characters_and_places() {
     assert_eq!(page(&["é"]).bytes(), 3 + 2 * 4 + 8);
 }
+
+#[test]
+fn a_place_in_the_text_is_as_far_down_as_its_line() {
+    let page = page(&["ab", "", "é"]);
+    let boxes = page.boxes();
+    let tops: Vec<f32> = page.lines.iter().map(|&(top, _)| top).collect();
+    // `ab` and its line break, an empty line's, and `é` with its own.
+    let at = [0, 1, 2, 3, 4, 6].map(|byte| boxes.top_of(byte));
+    assert_eq!(at, [tops[0], tops[0], tops[0], tops[1], tops[2], tops[2]]);
+}

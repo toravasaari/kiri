@@ -394,6 +394,13 @@ A panel as a document: its look, its frame and its scroll.
 | [`help.rs`](../src/session/panels/help.rs) | The help as rows of keys and what they do, made from the command table by topic. |
 | [`scrollbar.rs`](../src/session/panels/scrollbar.rs) | One scroll bar's arithmetic and the sorting of its half rows, which the help's bar and the contents bar both use, each with its own glyphs and colours. |
 
+### `src/session/search/`
+
+| File | What it does |
+|---|---|
+| [`moves.rs`](../src/session/search/moves.rs) | Going from match to match: the first one of a search, `n` and `N`, over the matches of the text and of the pages of PDFs in one order. |
+| [`pages.rs`](../src/session/search/pages.rs) | The matches of a search on the pages of PDFs, kept by page. Tests: `tests.rs`. |
+
 ### `src/session/sidebar/`
 
 | File | What it does |

@@ -238,15 +238,31 @@ fn whole_pixels(piece: &Piece, points: (f64, f64), size: Size) -> ((u32, u32), (
 /// `piece` of a page of `points` in pixels of its picture of `size`, no
 /// further than its edges: left, top, right and bottom.
 fn pixels(piece: &Piece, points: (f64, f64), size: Size) -> [f32; 4] {
-    let pixels = |at: f32, of: f64, to: u32| {
-        (f64::from(at) * f64::from(to) / of).clamp(0.0, f64::from(to)) as f32
-    };
     [
-        pixels(piece.left, points.0, size.width),
-        pixels(piece.top, points.1, size.height),
-        pixels(piece.right, points.0, size.width),
-        pixels(piece.bottom, points.1, size.height),
+        along(piece.left, points.0, size.width),
+        along(piece.top, points.1, size.height),
+        along(piece.right, points.0, size.width),
+        along(piece.bottom, points.1, size.height),
     ]
+}
+
+/// `at` points along a side of a page of `of` points, in pixels of the side of
+/// its picture, `to` pixels long, and no further than its ends.
+fn along(at: f32, of: f64, to: u32) -> f32 {
+    (f64::from(at) * f64::from(to) / of).clamp(0.0, f64::from(to)) as f32
+}
+
+/// The row of a page of `points`, as `room` shows it, that a place so many
+/// points from the page's top is on; the first row of a page that has no size
+/// there.
+pub(crate) fn rows_on_page(points: (f64, f64), room: PageRoom) -> impl Fn(f32) -> u16 {
+    let size = page_fit(points, room).map(|fit| fit.size);
+    move |top| {
+        size.map_or(0, |size| {
+            let row = (along(top, points.1, size.height) / f32::from(room.cell.1)) as u16;
+            row.min(size.rows.saturating_sub(1))
+        })
+    }
 }
 
 /// The rows that `piece` is on, each with the columns it claims there and

@@ -115,7 +115,7 @@ impl State {
 
 /// A page of a PDF shown: the file it is in and its number in the file, both
 /// counted from 0. A document shown alone is file 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct PageAt {
     pub(crate) file: usize,
     pub(crate) page: usize,

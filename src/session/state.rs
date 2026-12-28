@@ -32,7 +32,7 @@ use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
 use crate::session::reveal::{Seen, Show, land, reveal};
-use crate::session::search::Search;
+use crate::session::search::{InView, Moved, Search};
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::Sidebar;
@@ -1883,7 +1883,8 @@ impl State {
             let text = doc.text(&layout.shown);
             let case = (self.case, top);
             let shown = (layout.map, layout.lines);
-            let again = search.again(shown, &text, case, current.as_ref());
+            let room = layout.shown.pages;
+            let again = search.again(shown, &text, case, current.as_ref(), room);
             drop(text);
             doc.search = Some(again);
         }
@@ -1999,17 +2000,21 @@ impl State {
     /// shows it.
     pub(crate) fn step(
         &mut self,
-        step: fn(&mut Search, Range<usize>) -> bool,
+        step: fn(&mut Search, &InView) -> Moved,
         now: Instant,
         layout: &mut Layout,
     ) {
         let Some(search) = &mut doc!(self).search else {
             return;
         };
-        let around = step(search, layout.view.uncovered());
-        match search.current().is_some() {
-            true => self.jump(now, around, layout),
-            false => self.nowhere = true,
+        let view = InView {
+            map: layout.map,
+            lines: layout.view.uncovered(),
+        };
+        match step(search, &view) {
+            Moved::To { around } => self.jump(now, around, layout),
+            Moved::Waits => {}
+            Moved::Nowhere => self.nowhere = true,
         }
         doc!(self).shown = true;
     }

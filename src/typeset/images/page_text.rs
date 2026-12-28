@@ -120,6 +120,14 @@ impl Boxes<'_> {
         boxes
     }
 
+    /// How far in points from the top of the page the line is that byte `at` of
+    /// the text is on; a line break is on the line it ends.
+    pub fn top_of(&self, at: usize) -> f32 {
+        let character = self.starts.partition_point(|&byte| byte < at);
+        let line = self.breaks.partition_point(|&at| at < character);
+        self.page.lines.get(line).map_or(0.0, |&(top, _)| top)
+    }
+
     /// The box of the characters from `first` to before `after`, both of line
     /// `line`; none when it has no width.
     fn line_box(&self, line: usize, first: usize, after: usize) -> Option<Piece> {

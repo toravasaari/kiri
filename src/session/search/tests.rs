@@ -80,6 +80,25 @@ fn on(search: &Search, stream: &Stream, line: usize) -> Vec<(Range<usize>, bool)
     found
 }
 
+/// `n` with the lines `shown` in view; whether it went round the end.
+fn forward(search: &mut Search, shown: Range<usize>) -> bool {
+    go(search, Search::forward, shown)
+}
+
+/// `N` with the lines `shown` in view; whether it went round the start.
+fn backward(search: &mut Search, shown: Range<usize>) -> bool {
+    go(search, Search::backward, shown)
+}
+
+fn go(search: &mut Search, to: fn(&mut Search, &InView) -> Moved, lines: Range<usize>) -> bool {
+    let map = Map::new(&[], &Default::default());
+    match to(search, &InView { map: &map, lines }) {
+        Moved::To { around } => around,
+        Moved::Waits => panic!("a document has no pages to read"),
+        Moved::Nowhere => false,
+    }
+}
+
 /// How many matches `term` has in `source` in `engine`.
 fn count(source: &str, engine: Engine, term: &str) -> usize {
     let document = parse(source);
@@ -389,8 +408,8 @@ fn the_current_match_stays_when_the_window_is_resized() {
             &inputs(Engine::Text(80)),
             ("needle", SearchCase::Smart, 0),
         );
-        search.forward(0..100);
-        search.forward(0..100);
+        forward(&mut search, 0..100);
+        forward(&mut search, 0..100);
         let range = search.current().unwrap().range.clone();
         assert_eq!(search.count(), Some((3, 9)));
         let narrow = inputs(Engine::Text(width));
@@ -398,7 +417,7 @@ fn the_current_match_stays_when_the_window_is_resized() {
         let map = Map::new(&stream.lines, &stream.blocks);
         let text = text_of(Content::Document(&document));
         let shown = (&map, &stream.lines[..]);
-        let again = search.again(shown, &text, (SearchCase::Smart, 0), None);
+        let again = search.again(shown, &text, (SearchCase::Smart, 0), None, None);
         assert_eq!(again.current().unwrap().range, range, "{width}");
     }
 }
@@ -542,13 +561,13 @@ fn a_search_with_no_match_below_the_top_starts_at_the_first() {
 fn next_and_previous_go_around_the_ends() {
     let mut search = text_search("kiri\n\nkiri kiri\n", "kiri", 2);
     assert_eq!(search.count(), Some((2, 3)));
-    assert!(!search.forward(0..4));
+    assert!(!forward(&mut search, 0..4));
     assert_eq!(search.count(), Some((3, 3)));
-    assert!(search.forward(0..4));
+    assert!(forward(&mut search, 0..4));
     assert_eq!(search.count(), Some((1, 3)));
-    assert!(search.backward(0..4));
+    assert!(backward(&mut search, 0..4));
     assert_eq!(search.count(), Some((3, 3)));
-    assert!(!search.backward(0..4));
+    assert!(!backward(&mut search, 0..4));
     assert_eq!(search.count(), Some((2, 3)));
 }
 
@@ -560,25 +579,25 @@ fn next_and_previous_start_from_the_view_when_the_current_match_is_out_of_it() {
     // match to lines 3 to 5: the next match is the first in the view, the
     // previous the last above it.
     let mut search = text_search(source, "kiri", 0);
-    assert!(!search.forward(3..6));
+    assert!(!forward(&mut search, 3..6));
     assert_eq!(line(&search), Some(4));
     let mut search = text_search(source, "kiri", 8);
-    assert!(!search.backward(3..6));
+    assert!(!backward(&mut search, 3..6));
     assert_eq!(line(&search), Some(0));
     // With no match from the view down, or above it, around the end.
     let mut search = text_search(source, "kiri", 0);
-    assert!(search.forward(9..11));
+    assert!(forward(&mut search, 9..11));
     assert_eq!(line(&search), Some(0));
     let mut search = text_search(source, "kiri", 8);
-    assert!(search.backward(0..1));
+    assert!(backward(&mut search, 0..1));
     assert_eq!(line(&search), Some(8));
 }
 
 #[test]
 fn next_and_previous_without_matches_stay() {
     let mut search = text_search("a\n", "kiri", 0);
-    assert!(!search.forward(0..2));
-    assert!(!search.backward(0..2));
+    assert!(!forward(&mut search, 0..2));
+    assert!(!backward(&mut search, 0..2));
     assert_eq!(search.current(), None);
 }
 
@@ -591,7 +610,7 @@ fn an_empty_term_finds_nothing() {
 fn the_matches_on_a_line_tell_the_current_one() {
     let (mut search, stream) = text_laid("kiri\n\nkiri a kiri\n\nkiri\n", "kiri", 2);
     assert_eq!(on(&search, &stream, 2), [(0..4, true), (7..11, false)]);
-    search.forward(0..5);
+    forward(&mut search, 0..5);
     assert_eq!(on(&search, &stream, 2), [(0..4, false), (7..11, true)]);
     assert_eq!(on(&search, &stream, 0), [(0..4, false)]);
     assert_eq!(on(&search, &stream, 1), []);

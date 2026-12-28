@@ -434,3 +434,66 @@ fn a_frame_past_the_edge_of_the_page_ends_at_it() {
         .collect();
     assert_eq!(boxes, [((700, 360), (100, 40))]);
 }
+
+/// Which line shows which row of the page: the line that `map` gives for each
+/// row of page `page` of file 0, counted from 0.
+fn lines_of_rows(lines: &[Line], map: &Map, page: usize, rows: u16) -> Vec<usize> {
+    let shown = map.page_lines(lines, 0, page).expect("a page laid out");
+    (0..rows).map(|row| shown.line(row)).collect()
+}
+
+#[test]
+fn a_row_of_a_page_is_on_its_line_and_on_its_share_of_the_stand_ins() {
+    // Pages of 400 pixels: 21 rows of 20 pixels, the strip with them.
+    let document = pages(3);
+    let mut inputs = inputs(100);
+    let (lines, map) = laid(&document, &inputs);
+    let rows = crate::typeset::images::size::page_rows((600.0, 300.0), inputs.page_room());
+    assert_eq!(rows, 21);
+    for page in 0..3 {
+        let own: Vec<usize> = (0..rows).map(|row| page * rows + row).collect();
+        assert_eq!(lines_of_rows(&lines, &map, page, 21), own, "{page}");
+    }
+    // Page 2 alone is its rows: the others are lines of 8, 8 and 5 rows.
+    inputs.near_pages = Some(NearPages {
+        pages: (0, 2)..=(0, 2),
+        rows: 8,
+    });
+    let (lines, map) = laid(&document, &inputs);
+    let far = |first: usize| -> Vec<usize> { (0..rows).map(|row| first + row / 8).collect() };
+    assert_eq!(lines_of_rows(&lines, &map, 0, 21), far(0));
+    let own: Vec<usize> = (0..rows).map(|row| 3 + row).collect();
+    assert_eq!(lines_of_rows(&lines, &map, 1, 21), own);
+    assert_eq!(lines_of_rows(&lines, &map, 2, 21), far(3 + rows));
+    // No row is past the page's end, and no page past the last.
+    let last = map.page_lines(&lines, 0, 2).unwrap();
+    assert_eq!(last.line(u16::MAX), lines.len() - 1);
+    assert_eq!(map.page_lines(&lines, 0, 3), None);
+}
+
+#[test]
+fn every_row_of_a_page_that_failed_is_on_the_first_line_of_its_reason() {
+    let mut inputs = inputs(100);
+    let failed = crate::typeset::images::ImageError::PageLimit("too slow ".repeat(30));
+    let key = key(&inputs, 2);
+    inputs.images.insert(key, Err(failed));
+    let (lines, map) = laid(&pages(3), &inputs);
+    let first = map.start(&crate::typeset::block::BlockInfo::new(0, vec![1]));
+    let first = first.expect("the page's first line");
+    assert_eq!(lines_of_rows(&lines, &map, 1, 21), [first; 21]);
+}
+
+#[test]
+fn a_place_on_a_page_is_on_the_row_that_has_its_pixels() {
+    // 300 points are 400 pixels, 20 rows, at 100 %, and half of that at 50 %.
+    let points = (600.0, 300.0);
+    let rows = |zoom| {
+        let row_of = super::rows_on_page(points, inputs(zoom).page_room());
+        [0.0, 14.9, 15.1, 150.1, 299.9, 9000.0].map(row_of)
+    };
+    assert_eq!(rows(100), [0, 0, 1, 10, 19, 20]);
+    assert_eq!(rows(50), [0, 0, 0, 5, 9, 10]);
+    // A page of no size has the one row.
+    let none = super::rows_on_page((0.0, 0.0), inputs(100).page_room());
+    assert_eq!(none(100.0), 0);
+}

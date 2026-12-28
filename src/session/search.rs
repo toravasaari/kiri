@@ -10,11 +10,19 @@
 //!
 //! What lays the matches over the lines is in the engines
 //! (`src/typeset/layout/layers.rs` and `src/typeset/reading/layers.rs`).
+//!
+//! The pages of a PDF have no text in the document: theirs comes from the
+//! worker while the reader reads, and their matches are kept apart, by page
+//! (`src/session/search/pages.rs`). In the order of the matches those of a PDF
+//! are where its file is among the others. `src/session/search/moves.rs` goes
+//! from match to match.
 
 use std::cmp::Ordering;
 use std::ops::Range;
 
+use crate::session::pages::PageAt;
 use crate::session::settings::SearchCase;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::locate::{Across, Hidden, Map};
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::style::Line;
@@ -22,6 +30,15 @@ use crate::typeset::text::DocumentText;
 
 #[cfg(test)]
 use crate::testing::Counter;
+
+#[cfg_attr(not(test), expect(dead_code, reason = "no page is read yet"))]
+mod moves;
+#[cfg_attr(not(test), expect(dead_code, reason = "no page is read yet"))]
+mod pages;
+
+use moves::Move;
+pub(crate) use moves::{InView, Moved};
+use pages::Pages;
 
 /// Where a search term is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +49,18 @@ pub struct Match {
     pub line: Option<usize>,
     /// Where it is in a band of reading mode, when it is in one.
     pub band: Option<Across>,
+    /// The row of its page it starts on, for a match on a page of a PDF: `line`
+    /// may stand in for many rows.
+    pub row: Option<u16>,
+}
+
+/// Which match of a search, however many others are found before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// The one of this index among those of the text.
+    Text(usize),
+    /// The one of this number on a page of a PDF.
+    Page(PageAt, usize),
 }
 
 /// A match as the search keeps it: the bytes of one text of a block, and
@@ -89,6 +118,9 @@ pub(crate) fn finds() -> usize {
 #[derive(Debug, Clone)]
 pub struct Search {
     term: String,
+    /// Whether the letters are compared without case, as [`ignores_case`] has
+    /// it for the term.
+    ignore_case: bool,
     /// The blocks with a place of the term, each by its file and path, in
     /// the order of the documents; a match names its block by its number
     /// here.
@@ -96,9 +128,14 @@ pub struct Search {
     /// In the order of the lines they start on, and then of the document;
     /// those with no line yet after them, in the order of the document.
     matches: Vec<Found>,
-    /// The index of the current match; `None` when there is none, or when the
-    /// one the reader was at was dropped ([`Search::drop_current`]).
-    current: Option<usize>,
+    /// The matches on the pages of PDFs, and what of them is read.
+    pages: Pages,
+    /// The current match; `None` when there is none, when the first one is
+    /// waited for, or when the one the reader was at was dropped
+    /// ([`Search::drop_current`]).
+    current: Option<At>,
+    /// The move that waits for pages to be read.
+    waits: Option<Move>,
 }
 
 impl Search {
@@ -119,9 +156,12 @@ impl Search {
             .or((!matches.is_empty()).then_some(0));
         Self {
             term: term.to_owned(),
+            ignore_case: ignores_case(term, case),
             blocks,
             matches,
-            current,
+            pages: Pages::default(),
+            current: current.map(At::Text),
+            waits: None,
         }
     }
 
@@ -130,29 +170,43 @@ impl Search {
     /// (`current` when that is given) when that range is still found, as
     /// after a resize or when only a band was shown anew, and otherwise at
     /// the first on line `top` or below. A search whose match was dropped is
-    /// at none until the reader moves to one.
+    /// at none until the reader moves to one, and so is one that waits for its
+    /// first match.
+    ///
+    /// The pages of PDFs, shown in `room`, are not searched again: their
+    /// matches get their lines in this layout, and a move that waits goes on
+    /// waiting. Only when `case` has become another for the term are they all
+    /// to be read anew.
     pub(crate) fn again(
-        &self,
+        mut self,
         shown: (&Map, &[Line]),
         text: &DocumentText,
         (case, top): (SearchCase, usize),
         current: Option<&Range<Pos>>,
+        room: Option<PageRoom>,
     ) -> Self {
-        let mut search = Self::new(shown, text, &self.term, case, top);
-        if self.current.is_none() && !self.matches.is_empty() {
-            search.current = None;
-            return search;
-        }
         // The match it was at, which the caller gives when the document is
         // another version and it moved with it.
         let current = current
             .cloned()
             .or_else(|| self.current().map(|current| current.range));
-        let kept = current.and_then(|current| {
-            (search.matches.iter()).position(|found| search.is(found, &current))
-        });
+        let at_none = self.current.is_none() && !(self.matches.is_empty() && self.pages.is_empty());
+        let mut search = Self::new(shown, text, &self.term, case, top);
+        search.pages = std::mem::take(&mut self.pages);
+        search.waits = self.waits;
+        if search.ignore_case != self.ignore_case {
+            search.pages.forget();
+        }
+        search.pages.lay(shown, room);
+        if at_none {
+            search.current = None;
+            return search;
+        }
+        let kept = current.and_then(|current| search.find(&current));
         if kept.is_some() {
             search.current = kept;
+        } else if !search.pages.is_empty() {
+            search.current = search.first_known(shown.0, top);
         }
         search
     }
@@ -164,10 +218,15 @@ impl Search {
     /// are the first of them; they take their places among the matches by
     /// their lines, as in a whole layout, and one that turns out not to be
     /// shown, as the text behind a picture, is gone. The match the reader is
-    /// at stays the one.
+    /// at stays the one. The pages of PDFs that the layout reaches get their
+    /// lines too.
     pub fn extend(&mut self, (map, lines): (&Map, &[Line])) {
+        self.pages.extend((map, lines));
         let from = self.matches.partition_point(|found| found.line.is_some());
-        let at = (self.current.filter(|&at| at >= from)).map(|at| self.matches[at].start());
+        let at = match self.current {
+            Some(At::Text(at)) if at >= from => Some(self.matches[at].start()),
+            _ => None,
+        };
         let mut left = self.matches.split_off(from).into_iter();
         let mut laid = Vec::new();
         let mut rest = Vec::new();
@@ -195,27 +254,38 @@ impl Search {
             let moved = self.matches[from..]
                 .iter()
                 .position(|found| found.start() == at);
-            // The match the reader was at turned out not to be shown: the
-            // first match that starts after it in the document, or the last
-            // when none does.
-            let after = self.matches[from..]
-                .iter()
-                .position(|found| found.start() > at);
-            let last = self.matches.len().checked_sub(1);
-            self.current = moved.or(after).map(|at| from + at).or(last);
+            self.current = match moved {
+                Some(moved) => Some(At::Text(from + moved)),
+                // The match the reader was at turned out not to be shown: the
+                // first match that starts after it in the document, or the
+                // last when none does.
+                None => {
+                    let after = (self.matches[from..].iter())
+                        .position(|found| found.start() > at)
+                        .map_or(self.matches.len(), |after| from + after);
+                    let file = self.blocks[at.0 as usize].0;
+                    let number = after + self.pages.before_file(file);
+                    self.nth(number.min(self.total().saturating_sub(1)))
+                }
+            };
         }
+    }
+
+    /// The block `found` is in: its file and its path.
+    fn block_of(&self, found: &Found) -> &(usize, Vec<usize>) {
+        &self.blocks[found.in_block as usize]
     }
 
     /// The range of the document's text that `found` is.
     fn range(&self, found: &Found) -> Range<Pos> {
-        let (file, path) = &self.blocks[found.in_block as usize];
+        let (file, path) = self.block_of(found);
         let at = |offset: u32| Pos::text(*file, path, found.text as usize, offset as usize);
         at(found.start)..at(found.end)
     }
 
     /// Whether `found` is the range `range`.
     fn is(&self, found: &Found, range: &Range<Pos>) -> bool {
-        let (file, path) = &self.blocks[found.in_block as usize];
+        let (file, path) = self.block_of(found);
         let is = |at: &Pos, offset: u32| {
             (at.file, at.path.as_slice()) == (*file, path.as_slice())
                 && at.within
@@ -227,20 +297,83 @@ impl Search {
         is(&range.start, found.start) && is(&range.end, found.end)
     }
 
-    /// `found` as a [`Match`].
-    fn as_match(&self, found: &Found) -> Match {
-        Match {
-            range: self.range(found),
-            line: found.line(),
-            band: found.band.clone(),
+    /// The match that is the range `range`.
+    fn find(&self, range: &Range<Pos>) -> Option<At> {
+        let text = || self.matches.iter().position(|found| self.is(found, range));
+        let page = self.pages.find(range);
+        (page.map(|(at, nth)| At::Page(at, nth))).or_else(|| text().map(At::Text))
+    }
+
+    /// The match `at`.
+    fn as_match(&self, at: At) -> Option<Match> {
+        Some(match at {
+            At::Text(index) => {
+                let found = self.matches.get(index)?;
+                Match {
+                    range: self.range(found),
+                    line: found.line(),
+                    band: found.band.clone(),
+                    row: None,
+                }
+            }
+            At::Page(page, nth) => Match {
+                range: self.pages.range(page, nth)?,
+                line: self.pages.line(page, nth),
+                band: None,
+                row: self.pages.row(page, nth),
+            },
+        })
+    }
+
+    /// The line the match `at` starts on.
+    fn line(&self, at: At) -> Option<usize> {
+        match at {
+            At::Text(index) => self.matches.get(index)?.line(),
+            At::Page(page, nth) => self.pages.line(page, nth),
         }
+    }
+
+    /// How many matches of the text are in the files before `file`: the lines
+    /// are in the order of the files, and so are the matches that have none.
+    fn texts_before(&self, file: usize) -> usize {
+        (self.matches).partition_point(|found| self.block_of(found).0 < file)
+    }
+
+    /// The place of the match `at` among all of them, counted from 0.
+    fn number(&self, at: At) -> usize {
+        match at {
+            At::Text(index) => {
+                let file = self.block_of(&self.matches[index]).0;
+                index + self.pages.before_file(file)
+            }
+            At::Page(page, nth) => self.texts_before(page.file) + self.pages.before(page) + nth,
+        }
+    }
+
+    /// The match whose place among all of them is `number`, counted from 0.
+    fn nth(&self, number: usize) -> Option<At> {
+        // The matches on pages of the files gone past.
+        let mut on_pages = 0;
+        for (file, count) in self.pages.counts() {
+            let first = self.texts_before(file) + on_pages;
+            if number < first {
+                break;
+            }
+            if number < first + count {
+                let (page, nth) = self.pages.nth(file, number - first)?;
+                return Some(At::Page(page, nth));
+            }
+            on_pages += count;
+        }
+        let index = number - on_pages;
+        (index < self.matches.len()).then_some(At::Text(index))
     }
 
     /// The matches, in order.
     #[cfg(test)]
     pub(crate) fn matches(&self) -> Vec<Match> {
-        (self.matches.iter())
-            .map(|found| self.as_match(found))
+        (0..self.total())
+            .filter_map(|number| self.as_match(self.nth(number)?))
             .collect()
     }
 
@@ -251,7 +384,7 @@ impl Search {
 
     /// The match the reader is at.
     pub fn current(&self) -> Option<Match> {
-        Some(self.as_match(self.matches.get(self.current?)?))
+        self.as_match(self.current?)
     }
 
     /// Forgets which match the reader is at, whose text is gone, and keeps the
@@ -260,69 +393,29 @@ impl Search {
         self.current = None;
     }
 
-    /// Moves to the next match, or from the last to the first; true when
-    /// it went around. When the current match is out of the lines
-    /// `shown`, or was dropped, the next is the first from the top of them, as
-    /// in `less`.
-    pub fn forward(&mut self, shown: Range<usize>) -> bool {
-        if self.matches.is_empty() {
-            return false;
-        }
-        let next = match self.current.filter(|&at| self.is_in(at, &shown)) {
-            Some(current) => current + 1,
-            None => self.before(&shown),
-        };
-        let around = next == self.matches.len();
-        self.current = Some(if around { 0 } else { next });
-        around
-    }
-
-    /// Moves to the previous match, or from the first to the last; true
-    /// when it went around. When the current match is out of the lines
-    /// `shown`, or was dropped, the previous is the last above them, as in
-    /// `less`.
-    pub fn backward(&mut self, shown: Range<usize>) -> bool {
-        if self.matches.is_empty() {
-            return false;
-        }
-        let after = (self.current)
-            .filter(|&at| self.is_in(at, &shown))
-            .unwrap_or_else(|| self.before(&shown));
-        let around = after == 0;
-        self.current = Some(after.checked_sub(1).unwrap_or(self.matches.len() - 1));
-        around
-    }
-
-    /// Whether the match `at` is on one of the lines `shown`.
-    fn is_in(&self, at: usize, shown: &Range<usize>) -> bool {
-        self.matches[at]
-            .line()
-            .is_some_and(|line| shown.contains(&line))
-    }
-
-    /// How many matches are on the lines before `shown`: those without a
-    /// line are after all that have one.
-    fn before(&self, shown: &Range<usize>) -> usize {
-        (self.matches).partition_point(|found| found.line().is_some_and(|line| line < shown.start))
-    }
-
     /// The place of the current match among all of them, counted from 1,
     /// and how many there are; `None` when there is none.
     pub fn count(&self) -> Option<(usize, usize)> {
-        Some((self.current? + 1, self.matches.len()))
+        Some((self.number(self.current?) + 1, self.total()))
     }
 
-    /// The range of each match, in order, with whether it is the current
-    /// match.
+    /// How many matches there are, as far as is known.
+    pub(crate) fn total(&self) -> usize {
+        self.matches.len() + self.pages.total()
+    }
+
+    /// The range of each match of the text, in order, with whether it is the
+    /// current match.
     #[cfg(test)]
     pub(crate) fn ranges(&self) -> impl Iterator<Item = (Range<Pos>, bool)> + '_ {
         (self.matches.iter().enumerate())
-            .map(|(index, found)| (self.range(found), Some(index) == self.current))
+            .map(|(index, found)| (self.range(found), Some(At::Text(index)) == self.current))
     }
 
-    /// The range of each match that may be on lines that show the places
-    /// `shown`, as [`Map::near`] tells it, in order, with whether it is the
-    /// current match. Only those are made into ranges.
+    /// The range of each match of the text that may be on lines that show the
+    /// places `shown`, as [`Map::near`] tells it, in order, with whether it is
+    /// the current match. Only those are made into ranges. Those on the pages of
+    /// PDFs are not among them: [`Search::page_marks`] gives them by page.
     pub fn near(&self, shown: &Range<Pos>) -> Vec<(Range<Pos>, bool)> {
         let mut near = Vec::new();
         // A place in the block of the match before, whose text and byte are
@@ -345,7 +438,7 @@ impl Search {
             let ends_after = *at > shown.start;
             at.within = within(found.start);
             if ends_after && *at <= shown.end {
-                near.push((self.range(found), Some(index) == self.current));
+                near.push((self.range(found), Some(At::Text(index)) == self.current));
             }
         }
         near
@@ -364,6 +457,7 @@ impl PartialEq for Search {
         (&self.term, self.current, self.matches.len())
             == (&other.term, other.current, other.matches.len())
             && (self.matches.iter().zip(&other.matches)).all(|(a, b)| same(a, b))
+            && (&self.pages, self.waits) == (&other.pages, other.waits)
     }
 }
 

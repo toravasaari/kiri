@@ -25,7 +25,9 @@
 //! gives the place at a line and a column, `start` the first line of a piece,
 //! `first_on` the smallest place a line shows and `line_of` the first line that
 //! shows a place or a later one. `bands` lists the bands of reading mode, each
-//! with its lines and its block. `line_bytes` and `page_spots` say what of a
+//! with its lines and its block. `page_lines` gives the lines of a page of a
+//! PDF, which has no text in the map, and they the line of a row of it.
+//! `line_bytes` and `page_spots` say what of a
 //! line's text or a page shows a range, which the painters need. Pixels and
 //! columns stay here and in `reading/places.rs`.
 //!
@@ -39,6 +41,7 @@
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -402,6 +405,28 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Across {
     pub pixels: Range<u32>,
+}
+
+/// The lines of a page of a PDF: a line for each row of its picture, or a few
+/// that stand in for the rows of a page far from the view. It gives the line
+/// of a row, also where the rows have no line of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PageLines {
+    first: usize,
+    count: usize,
+    /// How many rows of the page each line is, but the last; `None` for lines
+    /// that are no rows of it, as the reason of a page that failed to draw.
+    rows: Option<NonZeroUsize>,
+}
+
+impl PageLines {
+    /// The line that shows row `row` of the page or stands in for it: the
+    /// first line of a page that is not shown as its rows, and the last one
+    /// for a row past the end.
+    pub(crate) fn line(&self, row: u16) -> usize {
+        let into = self.rows.map_or(0, |rows| usize::from(row) / rows);
+        self.first + into.min(self.count.saturating_sub(1))
+    }
 }
 
 /// Why a range is not shown.
@@ -1266,6 +1291,32 @@ impl Map {
         (self.starts.iter())
             .find(|(block, _)| (block.file(), block.path()) == (file, path))
             .map(|(_, &line)| line)
+    }
+
+    /// The lines of `lines` that show page `page`, counted from 0, of the PDF
+    /// that is file `file`, or that stand in for it. `None` while the page
+    /// is not laid out.
+    pub(crate) fn page_lines(&self, lines: &[Line], file: usize, page: usize) -> Option<PageLines> {
+        let first = self.start(&BlockInfo::new(file, vec![page]))?;
+        let start = lines.get(first)?;
+        let count = (lines[first..].iter())
+            .take_while(|line| line.block == start.block)
+            .count();
+        let rows = match start.image.is_some() {
+            true => 1,
+            false => usize::from(start.stand_in),
+        };
+        Some(PageLines {
+            first,
+            count,
+            rows: NonZeroUsize::new(rows),
+        })
+    }
+
+    /// The smallest place shown on the first line from `line` on that shows
+    /// one; `None` when none does.
+    pub(crate) fn first_from(&self, line: usize) -> Option<&Pos> {
+        (line..self.rows).find_map(|line| self.first_on(line))
     }
 
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is
