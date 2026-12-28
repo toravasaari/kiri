@@ -197,5 +197,31 @@ fn the_worker_limits_its_core_files_and_its_cpu_time() {
     // What it has used, rounded up to a second, and the 7 it was given.
     assert!(["8", "9"].contains(&soft_cpu.as_str()), "{soft_cpu}");
     assert_eq!(hard_cpu, hard);
-    assert_eq!(core, ("0".into(), "0".into()));
+    // One byte, unless the test was started with a hard limit of 0.
+    let most = match limit("self", "Max core file size").1.as_str() {
+        "0" => "0",
+        _ => "1",
+    };
+    assert_eq!(core, (most.into(), most.into()));
+}
+
+/// As after `ulimit -c 0` in the shell, which no process can raise again.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_whose_core_limit_cannot_be_raised_still_works() {
+    let dir = Scratch::new("worker-no-core");
+    let child = std::process::Command::new("/bin/sh")
+        .env_clear()
+        .env("HOME", dir.join("home"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .args(["-c", "ulimit -c 0; exec \"$0\" --worker \"$1\" 7"])
+        .args([env!("CARGO_BIN_EXE_kiri"), &protocol_word()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut worker = Living::new(child, 1 << 20).unwrap();
+    let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
+    assert_eq!(answer, Answer::Error("no document is open".into()));
 }
