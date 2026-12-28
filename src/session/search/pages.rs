@@ -344,13 +344,18 @@ impl Pages {
     /// that still opens. What was found in the file before is gone.
     fn expect(&mut self, file: usize, pages: Option<usize>) {
         let pdf = pages.map_or(Pdf::Opening, |pages| Pdf::Open(vec![None; pages]));
-        self.files.insert(file, pdf);
-        // There may be room again for the matches that did not fit.
-        if let Some(cut) = self.cut.take()
-            && let Some(pdf) = self.files.get_mut(&cut.file)
-            && let Some(page) = pdf.pages_mut().get_mut(cut.page)
+        let before = self.files.insert(file, pdf);
+        // With matches of the file gone there is room again for those that did
+        // not fit, and with none gone the page that was cut stays as it is.
+        let room = before.is_some_and(|before| before.count() > 0);
+        if let Some(cut) = self.cut
+            && (room || cut.file == file)
         {
-            *page = None;
+            self.cut = None;
+            let pages = self.files.get_mut(&cut.file).map(Pdf::pages_mut);
+            if let Some(page) = pages.and_then(|pages| pages.get_mut(cut.page)) {
+                *page = None;
+            }
         }
         self.kept = self.files.values().map(Pdf::count).sum();
     }

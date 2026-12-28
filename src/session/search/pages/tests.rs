@@ -570,10 +570,47 @@ fn a_search_keeps_a_hundred_thousand_matches_on_pages_and_knows_there_are_more()
     assert_eq!(search.start(&view(&laid, 0)), TO);
     assert_eq!(search.backward(&view(&laid, 0)), AROUND);
     assert_eq!(search.count(), Some((MOST_MATCHES, MOST_MATCHES)));
-    // Another PDF read again makes the page that was cut one to read.
+}
+
+#[test]
+fn a_pdf_with_matches_read_again_makes_room_for_the_page_that_was_cut() {
+    let world = World::new(&[Source::Pdf(vec![vec![]; 2]), Source::Pdf(vec![vec![]])]);
+    let laid = world.laid(None);
+    let text = page_of(&[(&"e".repeat(40_000), 0)]);
+    let mut search = world.unread(&laid, "e");
+    let other = PageAt { file: 1, page: 0 };
+    for at in [other, PageAt::lone(0), PageAt::lone(1)] {
+        read(&mut search, at, &text, &laid);
+    }
+    assert_eq!(search.total(), MOST_MATCHES);
     search.expect(1, Some(1));
-    assert_eq!(search.total(), 60_000);
+    assert_eq!(search.total(), 40_000);
     assert!(search.wants(PageAt::lone(1)) && search.is_reading());
+}
+
+#[test]
+fn a_pdf_without_matches_that_opens_leaves_the_page_that_was_cut_as_it_is() {
+    let world = World::new(&[Source::Pdf(vec![vec![]; 2]), Source::Pdf(vec![vec![]])]);
+    let laid = world.laid(None);
+    let text = page_of(&[(&"e".repeat(60_000), 0)]);
+    let mut search = world.unread(&laid, "e");
+    search.expect(1, None);
+    read(&mut search, PageAt::lone(0), &text, &laid);
+    read(&mut search, PageAt::lone(1), &text, &laid);
+    search.start(&view(&laid, 0));
+    assert_eq!(search.backward(&view(&laid, 0)), AROUND);
+    let last = Some((MOST_MATCHES, MOST_MATCHES));
+    assert_eq!(search.count(), last);
+    // It opens, and is read again: there is no more room than there was.
+    for pages in [Some(1), None] {
+        search.expect(1, pages);
+        assert_eq!(search.count(), last, "{pages:?}");
+        assert!(search.has_more() && !search.is_reading());
+    }
+    // The file with the page that was cut has none of it when it is read again.
+    search.expect(0, Some(2));
+    assert_eq!((search.count(), search.total()), (None, 0));
+    assert!(search.wants(PageAt::lone(1)));
 }
 
 #[test]
