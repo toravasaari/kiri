@@ -17,6 +17,6 @@ fn cargo_starts_the_tests_with_a_core_limit_of_one_byte() {
     assert_eq!(
         (core.current, core.maximum),
         (Some(1), Some(1)),
-        "is `prlimit` of util-linux installed?"
+        "was cargo started in the checkout, and is `prlimit` of util-linux installed?"
     );
 }
