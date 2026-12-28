@@ -970,7 +970,6 @@ fn returned(pager: &mut Pager, done: Done, now: Instant) -> Vec<Effect> {
     let state = &mut *pager.state;
     state.told = word.map(Told::new);
     state.focus = Focus::Unknown;
-    state.anew = true;
     state.place |= pager.run.wants_place();
     state.document_mut().animation.reset();
     let mut effects = Vec::new();

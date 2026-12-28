@@ -132,3 +132,12 @@ fn no_shade_under_tmux_with_sixel_or_on_a_plain_terminal() {
         }
     }
 }
+
+#[test]
+fn the_shade_is_deleted_before_the_terminal_is_lent_with_the_help_open() {
+    // Ctrl+Z with the help open.
+    let out = frames_for(kitty(), &[b"?", b"\x1a"]).concat();
+    let (before, _) = out.split_once(LENT).expect("lent");
+    let delete = format!("a=d,d=I,i={SHADE_ID},q=2");
+    assert!(before.contains(&delete), "{before:?}");
+}

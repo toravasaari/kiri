@@ -27,9 +27,8 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         let (page, encoder) = (Page::of(&inputs.theme), &mut self.encoder);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, page, encoder);
         self.presenter.lost(&mut writer);
-        // Half a key from before, and a frame whose answer `read_owed` took.
+        // Half a key from before.
         pager.state.decoder.discard_cut();
-        pager.state.document_mut().animation.answered();
         Ok(step(pager, Msg::Returned(done, self.terminal.now())))
     }
 }

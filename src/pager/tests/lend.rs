@@ -419,3 +419,43 @@ fn e_under_a_sticky_header_gives_the_first_line_that_is_not_covered() {
     });
     assert_eq!(terminal.lent, [want]);
 }
+
+#[test]
+fn the_focus_coming_back_after_a_lend_behind_tmux_sends_the_images_again() {
+    // Where the focus is is not known after a lend: tmux may have dropped
+    // what was sent to a pane that was not shown.
+    let (document, mut inputs) = pictured([255, 0, 0, 255]);
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+    // The focus is in before the lend. The empty read is the wait for the
+    // answer to the check of the image.
+    let mut terminal = Fake::new(60, 6, &[b"\x1b[I", STOP, b"", b"\x1b[I"]);
+    run_document(
+        &document,
+        &mut inputs,
+        Options::new(SearchCase::Smart),
+        &mut terminal,
+    );
+    let out = String::from_utf8(terminal.out.clone()).unwrap();
+    let (_, after) = out.split_once(LENT).expect("lent");
+    // Once with the screen after the lend, and once for the focus.
+    assert_eq!(sent_ids(after).len(), 2, "{out:?}");
+}
+
+#[test]
+fn a_reread_that_fails_after_the_editor_forgets_the_editors_error() {
+    let mut reload = Then::new([
+        Reloaded::Failed("gone".to_owned()),
+        Reloaded::Document(numbers(30)),
+    ]);
+    let mut terminal = Fake::new(60, 8, &[EDIT, b"r"]);
+    terminal.done = Some(Done::Edited(2));
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        files: Some(&mut reload),
+        editor: Some("vi".into()),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(30), &mut inputs, options, &mut terminal);
+    let status = status(&terminal);
+    assert!(status.contains("reloaded"), "{status}");
+}
