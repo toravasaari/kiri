@@ -66,21 +66,49 @@ fn with_line(file: &OsStr, line: usize) -> OsString {
 /// without quotes and without the directories before it. `None` when the
 /// command is not text.
 pub fn program_of(command: &OsStr) -> Option<String> {
-    let text = command.to_str()?.trim_start();
-    let mut word = String::new();
+    let words = words(command.to_str()?)?;
+    let word = words.into_iter().find(|word| !assignment(word))?;
+    let name = word.rsplit('/').next()?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The words of `text` as the shell splits them: at white space outside
+/// quotes, with the quotes and a backslash taken out. `None` when it ends in a
+/// backslash.
+fn words(text: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
     let mut quote = None;
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match (quote, c) {
-            (None, c) if c.is_whitespace() => break,
-            (None, '"' | '\'') => quote = Some(c),
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
             (Some(end), c) if c == end => quote = None,
-            (_, '\\') => word.push(chars.next()?),
-            (_, c) => word.push(c),
+            // A backslash escapes the next character, but not in single quotes.
+            (None | Some('"'), '\\') => word.get_or_insert_default().push(chars.next()?),
+            (_, c) => word.get_or_insert_default().push(c),
         }
     }
-    let name = word.rsplit('/').next()?;
-    (!name.is_empty()).then(|| name.to_string())
+    words.extend(word);
+    Some(words)
+}
+
+/// Whether `word` sets a variable for the command, as `NAME=value` does: a
+/// name of letters, digits and underscores, not starting with a digit, before
+/// the first `=`.
+fn assignment(word: &str) -> bool {
+    let Some((name, _)) = word.split_once('=') else {
+        return false;
+    };
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The command to start: `visual` when it is not blank, else `editor` when that
@@ -222,6 +250,10 @@ mod tests {
             ("'/opt/my editors/zed' -n", "zed"),
             ("  vim", "vim"),
             ("\"my editor\"", "my editor"),
+            ("FOO=1 vim", "vim"),
+            ("GIT_DIR=/x/code vim", "vim"),
+            ("A=1 B=\"c d\" /usr/bin/nvim -u x", "nvim"),
+            ("=x vim", "=x"),
         ];
         for (command, program) in cases {
             assert_eq!(
@@ -231,6 +263,7 @@ mod tests {
             );
         }
         assert_eq!(program_of("".as_ref()), None);
+        assert_eq!(program_of("FOO=1".as_ref()), None, "only an assignment");
     }
 
     /// Writes `body` as an executable shell script at `path`.
