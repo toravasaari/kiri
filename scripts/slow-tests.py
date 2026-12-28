@@ -16,11 +16,10 @@ the Makefile. With KIRI_NO_TIMING set, as in agents' containers, it records
 and flags nothing.
 
 The tests on SAMPLED_TESTS go through every document, which is slow by
-nature in a full run (KIRI_DOCS unset or empty): such a run neither records
-their times nor moves them. In a run with a sample (KIRI_DOCS set) their
-times are kept under a key of their own, "sample:" and the name, so that
-only sample runs count towards two runs in a row, and an entry from before
-this was kept does not. The script only ever adds names to SLOW_TESTS.
+nature, so the script never puts one on SLOW_TESTS and does not keep its
+times. In a run with a sample (KIRI_DOCS set) it prints a line for each of
+them that is over the limit, with its name and the sample, and a person
+decides what to do. A full run prints nothing about them.
 Its own tests: `python3 scripts/test_slow_tests.py`.
 """
 
@@ -102,9 +101,6 @@ def flagging(environ):
     return "KIRI_NO_TIMING" not in environ
 
 
-SAMPLE_KEY = "sample:"
-
-
 def limit(environ):
     if "SLOW_TEST_LIMIT" in environ:
         return float(environ["SLOW_TEST_LIMIT"])
@@ -141,18 +137,21 @@ def record(junit, history_file, environ, makefile_path=ROOT / "Makefile"):
     seconds = limit(environ)
     makefile = makefile_path.read_text(encoding="utf-8")
     sampled = listed(makefile, "SAMPLED_TESTS")
-    keyed = {}
-    for name, time in times.items():
-        if name not in sampled:
-            keyed[name] = time
-        elif not full_run(environ):
-            keyed[SAMPLE_KEY + name] = time
-    history, moved = update(load_history(history_file), keyed, seconds)
-    slow = [name.removeprefix(SAMPLE_KEY) for name in moved]
+    if not full_run(environ):
+        for name, time in sorted(times.items()):
+            if name in sampled and time > seconds:
+                print(
+                    f"slow-tests: {name} took {time:.1f} s, over {seconds:g} s, "
+                    f"in the sample KIRI_DOCS={environ['KIRI_DOCS']}; it is on "
+                    "SAMPLED_TESTS, so it is not moved to SLOW_TESTS",
+                    file=sys.stderr,
+                )
+    others = {name: time for name, time in times.items() if name not in sampled}
+    history, moved = update(load_history(history_file), others, seconds)
     temporary = history_file.with_suffix(".tmp")
     temporary.write_text(json.dumps(history, indent=0, sort_keys=True))
     temporary.replace(history_file)
-    new = [name for name in slow if name not in listed(makefile, "SLOW_TESTS")]
+    new = [name for name in moved if name not in listed(makefile, "SLOW_TESTS")]
     if new:
         makefile_path.write_text(add_to_list(makefile, new, "SLOW_TESTS"), encoding="utf-8")
         print(

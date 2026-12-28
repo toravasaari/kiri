@@ -222,8 +222,9 @@ work.
 - A new test that goes through every document and is slow goes on
   `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
   `testing::sampled_documents()`, which returns them and whether they are all
-  of them. A sampled test that is still over the limit in two sample runs in
-  a row goes on `SLOW_TESTS` by itself; a full run neither times nor moves it.
+  of them. A sampled test is never moved to `SLOW_TESTS` by the script: a
+  sample run prints it when it is over the limit, with its name and the
+  sample, and a person decides what to do. A full run prints nothing about it.
 - Tests that compare times (the growth of a parser's time, a Ctrl-C that must
   end a read early) are left out when `KIRI_NO_TIMING` is set, as it is in
   the containers, where many builds share the machine; `scripts/slow-tests.py`

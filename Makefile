@@ -243,8 +243,8 @@ SLOW_TESTS = \
 # The tests that go through every example and fixture, which take more than
 # 5 s with every document. `check-fast` and the checks and tests of one part
 # run them on a sample of four documents (see SAMPLE_SIZE and KIRI_DOCS); `check` and
-# `test-slow` run them on all. In a full run they are not timed: a sample run
-# moves one that is over the limit in two runs in a row to SLOW_TESTS.
+# `test-slow` run them on all. They are not timed for SLOW_TESTS: a sample run
+# prints one that is over the limit, and a person decides what to do.
 SAMPLED_TESTS = \
 	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
 	session::links::tests::the_stops_tab_visits_in_every_fixture_and_example_are_pinned \

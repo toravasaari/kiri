@@ -4,9 +4,10 @@
     python3 scripts/test_slow_tests.py
 """
 
+import contextlib
 import importlib.util
+import io
 import itertools
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,54 +151,78 @@ def report(directory, name, seconds):
     return junit
 
 
-class Record(unittest.TestCase):
-    def test_a_sampled_test_over_the_limit_twice_in_a_sample_goes_to_slow(self):
-        with tempfile.TemporaryDirectory() as directory:
-            makefile = Path(directory) / "Makefile"
-            makefile.write_text(MAKEFILE)
-            history = Path(directory) / "slow-tests.json"
-            sample = {"KIRI_DOCS": "4:abc", **LIMIT}
-            for _ in range(2):
-                st.record(report(directory, "s::one", 60.0), history, sample, makefile)
-            self.assertEqual(st.listed(makefile.read_text(), "SLOW_TESTS"), {"b::one", "b::two", "s::one"})
+def record_capturing(*args):
+    """Runs st.record and returns what it printed to stderr."""
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        st.record(*args)
+    return stderr.getvalue()
 
-    def test_a_sampled_test_over_the_limit_in_full_runs_stays_off_the_list(self):
+
+class Record(unittest.TestCase):
+    def test_a_sampled_test_over_the_limit_in_two_sample_runs_leaves_the_makefile_alone(self):
         with tempfile.TemporaryDirectory() as directory:
             makefile = Path(directory) / "Makefile"
             makefile.write_text(MAKEFILE)
             history = Path(directory) / "slow-tests.json"
             for _ in range(2):
-                st.record(report(directory, "s::one", 60.0), history, dict(LIMIT), makefile)
+                record_capturing(report(directory, "s::one", 60.0), history, {"KIRI_DOCS": "4:abc", **LIMIT}, makefile)
             self.assertEqual(makefile.read_text(), MAKEFILE)
 
-    def test_a_leftover_entry_and_one_slow_sample_run_do_not_move_it(self):
+    def test_a_slow_sample_run_prints_the_name_and_the_sample(self):
         with tempfile.TemporaryDirectory() as directory:
             makefile = Path(directory) / "Makefile"
             makefile.write_text(MAKEFILE)
             history = Path(directory) / "slow-tests.json"
-            history.write_text(json.dumps({"s::one": True}))
-            st.record(report(directory, "s::one", 60.0), history, {"KIRI_DOCS": "4:abc", **LIMIT}, makefile)
-            self.assertEqual(st.listed(makefile.read_text(), "SLOW_TESTS"), {"b::one", "b::two"})
+            printed = record_capturing(report(directory, "s::one", 60.0), history, {"KIRI_DOCS": "4:abc", **LIMIT}, makefile)
+            self.assertIn("s::one", printed)
+            self.assertIn("4:abc", printed)
 
-    def test_every_order_of_events_moves_it_only_on_two_slow_sample_runs_in_a_row(self):
-        # Full runs and entries from before sampling do not count: only two
-        # sample runs in a row that both measured the test over the limit.
-        for leftover, length in itertools.product((False, True), range(1, 5)):
-            for events in itertools.product(RUNS, repeat=length):
-                with self.subTest(leftover=leftover, events=events):
-                    samples = [e for e in events if e.startswith("sample")]
-                    expected = any(a == b == "sample-slow" for a, b in zip(samples, samples[1:]))
-                    with tempfile.TemporaryDirectory() as directory:
-                        makefile = Path(directory) / "Makefile"
-                        makefile.write_text(MAKEFILE)
-                        history = Path(directory) / "slow-tests.json"
-                        if leftover:
-                            history.write_text(json.dumps({"s::one": True}))
-                        for event in events:
-                            seconds, env = RUNS[event]
-                            st.record(report(directory, "s::one", seconds), history, {**env, **LIMIT}, makefile)
-                        moved = "s::one" in st.listed(makefile.read_text(), "SLOW_TESTS")
-                        self.assertEqual(moved, expected)
+    def test_a_slow_full_run_prints_nothing_about_a_sampled_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            makefile = Path(directory) / "Makefile"
+            makefile.write_text(MAKEFILE)
+            history = Path(directory) / "slow-tests.json"
+            printed = record_capturing(report(directory, "s::one", 60.0), history, dict(LIMIT), makefile)
+            self.assertEqual(printed, "")
+
+    def test_kiri_no_timing_prints_nothing_about_a_sampled_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            makefile = Path(directory) / "Makefile"
+            makefile.write_text(MAKEFILE)
+            history = Path(directory) / "slow-tests.json"
+            printed = record_capturing(
+                report(directory, "s::one", 60.0),
+                history,
+                {"KIRI_DOCS": "4:abc", "KIRI_NO_TIMING": "1", **LIMIT},
+                makefile,
+            )
+            self.assertEqual(printed, "")
+
+    def test_an_other_test_over_the_limit_in_two_runs_in_a_row_goes_to_slow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            makefile = Path(directory) / "Makefile"
+            makefile.write_text(MAKEFILE)
+            history = Path(directory) / "slow-tests.json"
+            for _ in range(2):
+                record_capturing(report(directory, "c::slow", 60.0), history, dict(LIMIT), makefile)
+            self.assertEqual(st.listed(makefile.read_text(), "SLOW_TESTS"), {"b::one", "b::two", "c::slow"})
+
+    def test_whatever_the_order_of_runs_a_sampled_test_stays_off_slow_and_each_slow_sample_run_is_printed(self):
+        for events in itertools.product(RUNS, repeat=3):
+            with self.subTest(events=events):
+                with tempfile.TemporaryDirectory() as directory:
+                    makefile = Path(directory) / "Makefile"
+                    makefile.write_text(MAKEFILE)
+                    history = Path(directory) / "slow-tests.json"
+                    printed = ""
+                    for event in events:
+                        seconds, env = RUNS[event]
+                        printed += record_capturing(
+                            report(directory, "s::one", seconds), history, {**env, **LIMIT}, makefile
+                        )
+                    self.assertEqual(makefile.read_text(), MAKEFILE)
+                    self.assertEqual(printed.count("s::one"), events.count("sample-slow"))
 
 
 if __name__ == "__main__":
