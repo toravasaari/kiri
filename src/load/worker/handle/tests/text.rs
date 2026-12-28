@@ -2,7 +2,7 @@
 //! for them, a page at a time after a slice that ended its worker, and apart
 //! from the drawing in what they cost.
 
-use super::super::text::{LEFT_BY_TEXT, Read, Texts};
+use super::super::text::{LEFT_BY_PAGE, LEFT_BY_TEXT, Read, Texts};
 use super::*;
 use crate::load::worker::pool::MOST_ALIVE;
 use crate::typeset::images::page_text::PageText;
@@ -329,18 +329,29 @@ fn a_page_past_the_heap_limit_after_others_is_read_once_more_by_a_new_worker() {
 
 #[test]
 fn a_worker_whose_texts_pass_the_mark_gives_way_to_a_new_one() {
-    // The text of a page of one digit takes 18 bytes with its places.
-    let rules = Rules {
-        mark: 2 * 18 * LEFT_BY_TEXT,
-        ..rules()
-    };
-    let fake = seated(DRAW, TEXT, rules, alone());
-    for (from, workers) in [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3)] {
-        assert!(came(&ask(&fake, from, 1)).is_ok());
-        assert_eq!(fake.pids().len(), workers, "page {from}");
+    // A page of 8,000 characters on a line, and the bytes of it and its places.
+    let long = r#"printf 'TEXT 40015 1\n8000 1\n'
+        head -c 7999 /dev/zero | tr '\0' a; echo; head -c 32008 /dev/zero"#;
+    let bytes = 8000 + 4 * 8000 + 8;
+    // Little text and none: a page counts for something by itself.
+    for (text, each) in [
+        (long, bytes * LEFT_BY_TEXT),
+        (TEXT, LEFT_BY_PAGE),
+        (r"printf 'TEXT 4 1\n0 0\n'", LEFT_BY_PAGE),
+        (r"printf 'TEXT 2 1\n-\n'", LEFT_BY_PAGE),
+    ] {
+        let rules = Rules {
+            mark: 2 * each,
+            ..rules()
+        };
+        let fake = seated(DRAW, text, rules, alone());
+        for (from, workers) in [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3)] {
+            assert!(came(&ask(&fake, from, 1)).is_ok());
+            assert_eq!(fake.pids().len(), workers, "page {from}: {text}");
+        }
+        assert_eq!(lock(&fake.handle().shared.state).ends.text, 0);
+        fake.end();
     }
-    assert_eq!(lock(&fake.handle().shared.state).ends.text, 0);
-    fake.end();
 }
 
 #[test]

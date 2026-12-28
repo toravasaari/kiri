@@ -128,8 +128,9 @@ pub(crate) struct Rules {
     /// ms in the median of 501 files and 16 ms at most, while the unwanted page
     /// may take up to the CPU limit.
     pub unwanted: Duration,
-    /// The bytes of pixels a worker may draw, and of texts it may read, times
-    /// [`LEFT_BY_TEXT`](text::LEFT_BY_TEXT), before a new one takes its
+    /// The bytes of pixels a worker may draw, and of what the texts it reads
+    /// count for ([`LEFT_BY_TEXT`](text::LEFT_BY_TEXT),
+    /// [`LEFT_BY_PAGE`](text::LEFT_BY_PAGE)), before a new one takes its
     /// place: an estimate of what drawing leaves in its heap, from the page
     /// sizes, since the worker does not report its heap. It is cautious: a
     /// worker held 4 to 30 MB after 300 pages, and 80 MB at most, when that

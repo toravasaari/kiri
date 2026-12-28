@@ -29,6 +29,18 @@ use crate::typeset::images::page_text::PageText;
 /// whose texts would else pass the heap limit at some 90,000.
 pub(super) const LEFT_BY_TEXT: usize = 4;
 
+/// What reading a page leaves in the worker's heap at least, also when it has
+/// no text or cannot be read: hayro keeps what it parsed of the page. Pages of
+/// vector drawings left 57 kB each, over 8,000 of them.
+pub(super) const LEFT_BY_PAGE: usize = 64_000;
+
+/// What reading a page that came as `text` leaves in the worker's heap, for the
+/// mark of the rules.
+fn left(text: &Option<PageText>) -> usize {
+    let bytes = text.as_ref().map_or(0, PageText::bytes);
+    bytes.saturating_mul(LEFT_BY_TEXT).max(LEFT_BY_PAGE)
+}
+
 /// The pages whose texts are asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Texts {
@@ -155,8 +167,7 @@ impl Shared {
                 if from - 1 + texts.len() > running.pages.sizes.len() {
                     return refused("the text of a page that the document does not have");
                 }
-                let bytes: usize = texts.iter().flatten().map(PageText::bytes).sum();
-                self.used(running, bytes.saturating_mul(LEFT_BY_TEXT));
+                self.used(running, texts.iter().map(left).sum());
                 Ok(texts)
             }
             (running, Answer::Error(line)) => {
