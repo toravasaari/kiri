@@ -104,9 +104,10 @@ pub(crate) fn documents() -> Vec<PathBuf> {
     found
 }
 
-/// The place of `path` in [`documents`], the list of all of them. A sample
-/// keeps each document's place, so a test that depends on a place takes it
-/// from here, and one document run alone is tested as in the full run.
+/// The place of `path` in [`documents`], the list of all of them. A document's
+/// place in a sample differs from its place here, so a test that depends on a
+/// place takes it from here, and one document run alone is tested as in the
+/// full run.
 pub(crate) fn place_in_documents(path: &Path) -> usize {
     position_in(&documents(), path)
 }
