@@ -90,9 +90,9 @@ libc = "0.2.191"
 # The PDF's file mapped into the memory of kiri's worker (feature `pdf`).
 # The font crates use it already, in every build.
 memmap2 = { version = "0.9.12", optional = true }
-merman = { version = "0.12.2", optional = true, features = ["math"] }
+merman = { version = "0.13.1", optional = true, features = ["math"] }
 # Mermaid's colour functions, which merman no longer re-exports.
-merman-markup = { version = "0.12.2", optional = true, features = ["color"] }
+merman-markup = { version = "0.13.1", optional = true, features = ["color"] }
 # Reading mode's text layout. Without its `system` feature, which would
 # link libfontconfig: the fonts come from the fontdb that resvg loads.
 parley = { version = "0.14.0", default-features = false, features = ["std"] }
