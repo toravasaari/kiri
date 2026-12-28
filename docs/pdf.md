@@ -300,7 +300,7 @@ the PDF. The pager keeps the other four.
 | CPU time | 10 seconds for each page, for opening, and for each slice of the outline or of the text | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Time on the clock | 10 seconds to open, 30 for a page, 3 for a slice of the outline or of the text | The pager ends the worker |
+| Time kiri runs | 10 seconds to open, 30 for a page, 3 for a slice of the outline or of the text | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
 | New workers for the text | Five failures, and one more for every 20 pages read | No more text is read, and the pages are drawn as before |

@@ -99,17 +99,17 @@ const TEXTS_PER_END: usize = 20;
 /// The times and the mark a handle keeps its workers to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Rules {
-    /// The most time on the clock a new worker's open may take.
+    /// The most time kiri runs for a new worker's open.
     pub open: Duration,
-    /// The most time on the clock a page may take.
+    /// The most time kiri runs for a page.
     pub page: Duration,
-    /// The most time on the clock a slice of the outline may take. The worker
+    /// The most time kiri runs for a slice of the outline. The worker
     /// ends one by itself in half a second and reads the names of the
     /// document's destinations in at most two more, so one that takes longer
     /// is in a call into hayro that has no end in sight, and the pages wait
     /// behind it.
     pub outline: Duration,
-    /// The most time on the clock the texts of one answer may take. The worker
+    /// The most time kiri runs for the texts of one answer. The worker
     /// ends them by itself in [`TEXT_SLICE`](super::protocol::TEXT_SLICE) but
     /// for the last page, and of 12,789 pages none took over 34 ms, nor did
     /// one made to be slow take over 160 ms: this leaves room for a computer
@@ -965,7 +965,10 @@ impl Shared {
     /// Sends `request` to `running` and waits for its answer, as `expect`
     /// allows, at most `limit`, a slice at a time. It is given up when the
     /// handle ends or a reload is asked for, and when it `gives_way` after
-    /// the time it has run. Whatever fails ends the worker.
+    /// the time it has run. The time counted is the time kiri ran: between
+    /// two checks at most twice a slice is counted, so a stop of kiri, while
+    /// the worker waits with its answer half written, is not. Whatever fails
+    /// ends the worker.
     fn request(
         &self,
         mut running: Running,
@@ -974,7 +977,8 @@ impl Shared {
         limit: Duration,
         gives_way: &dyn Fn(Duration) -> bool,
     ) -> Result<(Running, Answer), Failure> {
-        let start = Instant::now();
+        let mut ran = Duration::ZERO;
+        let mut mark = Instant::now();
         // What it said of earlier requests is dropped, so that what it
         // says of this one, such as the line of a heap abort, has room.
         running.living().take_said();
@@ -982,10 +986,14 @@ impl Shared {
             return Err(self.failed(running, asked));
         }
         loop {
-            match hear(running.living(), expect, SLICE) {
+            let heard = hear(running.living(), expect, SLICE);
+            // Each turn of the loop counts the time since the last count, as
+            // far as it is at most two slices: a longer gap is a stop of kiri.
+            ran += mark.elapsed().min(2 * SLICE);
+            mark = Instant::now();
+            match heard {
                 Ok(answer) => return Ok((running, answer)),
                 Err(Asked::TimedOut) => {
-                    let ran = start.elapsed();
                     if self.given_up() || gives_way(ran) {
                         running.kill();
                         return Err(Failure::Stopped);

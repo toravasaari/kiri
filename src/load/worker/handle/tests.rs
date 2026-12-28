@@ -307,6 +307,45 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
 }
 
 #[test]
+fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
+    // The worker sleeps, then writes 400,000 bytes into a pipe of 64 KiB, so
+    // it waits for kiri to read. kiri is stopped from 0.2 s to 1.7 s, longer
+    // than the page's limit of one second: the time it was stopped is not the
+    // time the page took, so the page still comes. The stop is a SIGSTOP of
+    // this process, so the test runs alone in its process, as nextest runs it.
+    let page = "sleep 0.5; n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero";
+    let rules = Rules {
+        page: Duration::from_secs(1),
+        ..rules()
+    };
+    let fake = Fake::with(page, rules, Order::default());
+    assert!(fake.open().is_ok());
+    let pid = std::process::id();
+    let mut stop = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!(
+            "sleep 0.2; kill -STOP {pid}; sleep 1.5; kill -CONT {pid}"
+        ))
+        .spawn()
+        .unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let key = ImageKey::from(String::from("wide"));
+    let page = Page {
+        number: 1,
+        width: 1000,
+        tallest: 100,
+    };
+    fake.handle()
+        .page(key, page, Arc::default(), move |result| {
+            let _ = sender.send(result);
+        });
+    let came = receiver.recv_timeout(WAIT).unwrap();
+    stop.wait().unwrap();
+    assert_eq!(came.map(|drawn| drawn.image.dimensions()), Ok((1000, 100)));
+    fake.end();
+}
+
+#[test]
 fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one() {
     let cases = [
         // A fresh worker killed is told at once: it was not there before.
