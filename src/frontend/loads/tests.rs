@@ -425,6 +425,34 @@ fn texts_that_no_worker_can_read_are_answered_as_lost() {
 }
 
 #[test]
+fn texts_whose_work_crashed_are_answered_as_lost() {
+    use crate::load::worker::handle::Rules;
+    use crate::load::worker::limits::Limits;
+
+    Sim::new(40, 10).with_files(|files, _| {
+        let source = crate::load::worker::protocol::Source::Path(PathBuf::from("doc.pdf"));
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let share = Share::fake(source, "true", rules).expect("a handle");
+        files.pdfs.draws(1, share);
+        let runner = Expecting::default();
+        let mut loads = Loads::with(Box::new(runner.clone()));
+        let texts = Texts {
+            file: 1,
+            from: 4,
+            most: 5,
+        };
+        files.read_texts(texts, &mut loads);
+        (runner.take().1).come_as(Err(ImageError::Corrupt("it crashed".to_owned())));
+        let (file, came) = files.texts_came(&mut loads).expect("an answer");
+        assert_eq!(file, 1);
+        let Err(Unread::Lost(why)) = came.read else {
+            panic!("the same texts would be asked for again: {came:?}");
+        };
+        assert!(why.contains("it crashed"), "{why}");
+    });
+}
+
+#[test]
 fn the_open_of_a_reread_that_gave_way_does_not_answer_the_newer_one() {
     use crate::load::jobs::{Answer, Loaded};
     use crate::load::worker::handle::Rules;

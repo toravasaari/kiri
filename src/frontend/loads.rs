@@ -786,16 +786,18 @@ impl PlatformFiles<'_> {
                 let read = read.and_then(|answer| answer.get::<Bookmarks>().cloned());
                 self.outline.came(document, read);
             } else if pdf::is_text(&answered.key) {
-                // Work that was stopped before it ran gives an error.
-                let read = answered.answer.ok();
-                let read = read.and_then(|answer| answer.get::<TextsCame>().cloned());
-                self.texts.came(
-                    document,
-                    read.unwrap_or(TextsCame {
-                        from: 0,
-                        read: Err(Unread::Stopped),
-                    }),
-                );
+                let came = match answered.answer {
+                    Ok(answer) => (answer.get::<TextsCame>().cloned())
+                        .ok_or_else(|| "the worker gave no texts".to_owned()),
+                    Err(error) => Err(error.to_string()),
+                };
+                // Work that was stopped gives an answer, so an error is that of
+                // work that crashed, which would crash again.
+                let came = came.unwrap_or_else(|why| TextsCame {
+                    from: 0,
+                    read: Err(Unread::Lost(why)),
+                });
+                self.texts.came(document, came);
             }
         }
     }
