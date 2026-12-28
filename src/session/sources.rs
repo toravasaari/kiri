@@ -165,6 +165,8 @@ pub enum FileKind {
     Regular,
     /// A PDF, whether it is still opening, shown, or failed.
     Pdf,
+    /// A file that could not be opened or shown, as the status line says.
+    NotOpened,
 }
 
 /// Where a document comes from: one file, or standard input.

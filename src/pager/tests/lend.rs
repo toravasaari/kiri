@@ -252,6 +252,24 @@ fn e_on_a_pdf_among_several_says_it_is_not_text_whatever_its_document_holds() {
 }
 
 #[test]
+fn e_on_a_file_that_was_not_opened_says_so_and_gives_no_work() {
+    // missing.md has no origin: it could not be opened, so it has no path.
+    let keys: [&[u8]; 2] = [b":n", EDIT];
+    let terminal = several_as(
+        [Some("a.md"), None],
+        [FileKind::Regular, FileKind::NotOpened],
+        &keys,
+        Done::Edited(0),
+    );
+    assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);
+    let status = status(&terminal);
+    assert!(
+        status.contains("nothing to edit: the file was not opened"),
+        "{status}"
+    );
+}
+
+#[test]
 fn e_without_an_editor_says_so_and_gives_no_work() {
     let terminal = edits(&[EDIT], None, Done::Edited(0));
     assert!(terminal.lent.is_empty(), "{:?}", terminal.lent);

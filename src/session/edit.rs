@@ -13,6 +13,8 @@ use crate::typeset::source_lines::line_of;
 
 /// What the status line tells of a file that is not text.
 const NOT_TEXT: &str = "nothing to edit: not a text file";
+/// What the status line tells of a file that could not be opened.
+const NOT_OPENED: &str = "nothing to edit: the file was not opened";
 
 /// What `E` does at the view's top line `top`, in file `file` of `document`,
 /// laid out as `map`: the work that gives the terminal to `editor` on the file
@@ -26,8 +28,10 @@ pub(crate) fn request(
     document: &Document,
     (map, top, file): (&Map, usize, usize),
 ) -> Result<Edit, &'static str> {
-    if kind == FileKind::Pdf {
-        return Err(NOT_TEXT);
+    match kind {
+        FileKind::NotOpened => return Err(NOT_OPENED),
+        FileKind::Pdf => return Err(NOT_TEXT),
+        FileKind::Regular => {}
     }
     let Some(path) = path else {
         return Err("nothing to edit: the document came from standard input");

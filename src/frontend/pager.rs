@@ -157,10 +157,11 @@ fn image_part<'a>(
 }
 
 /// What the file of a given file is for `E`: a PDF stays one, however it
-/// was shown.
-fn origin_kind(shown: &Shown, kind: FileKind) -> FileKind {
+/// was shown, and a file that could not be shown was not opened.
+pub(super) fn origin_kind(shown: &Shown, kind: FileKind) -> FileKind {
     match (shown, kind) {
         (Shown::Failed(_), FileKind::Pdf) => FileKind::Pdf,
+        (Shown::Failed(_), _) => FileKind::NotOpened,
         (_, kind) => kind,
     }
 }
