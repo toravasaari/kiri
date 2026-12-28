@@ -8,7 +8,8 @@ use crate::present::encoder::tests::{caps, keys, sequences};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::scene::{Area, Scene, Surface};
-use crate::typeset::images::size::{LinkFrameBox, Size};
+use crate::typeset::images::page_links::LINK_BLUE;
+use crate::typeset::images::size::{LinkFrameBox, PageBox, Size};
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::style::Line;
 
@@ -31,12 +32,18 @@ fn page(frames: &[LinkFrameBox]) -> (Images, Placement) {
     (images, placement)
 }
 
-/// The place of a link of 24 × 14 pixels at `x` on row 1, and of one of
+/// The boxes of a link of 24 × 14 pixels at `x` on row 1, and of one of
 /// 14 × 14 on row 2.
-fn two_lines(x: u32) -> LinkPlace {
+fn two_lines(x: u32) -> PageBoxes {
     let first = (x / 10) as u16;
-    LinkPlace {
-        pieces: vec![((x, 23), (24, 14)), ((22, 43), (14, 14))],
+    let one = |at, size| PageBox {
+        at,
+        size,
+        colour: LINK_BLUE,
+    };
+    PageBoxes {
+        number: 0,
+        boxes: vec![one((x, 23), (24, 14)), one((22, 43), (14, 14))],
         columns: first.min(2)..(x + 26).div_ceil(10) as u16,
         rows: 1..3,
     }
@@ -82,13 +89,13 @@ fn the_box_is_drawn_at_the_pieces_over_the_frames_of_the_page() {
 fn asked(
     encoder: &mut Encoder,
     (images, placement): (&Images, &Placement),
-    link: &LinkPlace,
+    link: &PageBoxes,
     caps: &Capabilities,
 ) -> (Option<Inset>, Vec<u8>) {
     encoder.start_frame();
     let mut out = Vec::new();
     let inset = encoder
-        .selected_inset(placement, link, images, caps, &mut out)
+        .boxed_inset(placement, link, images, caps, &mut out)
         .unwrap();
     (inset, out)
 }
@@ -204,7 +211,7 @@ fn beside_a_bar(bar: usize, caps: &Capabilities) -> String {
         .map(|row| {
             let mut line = Line::image(Rc::clone(&placement), row);
             let image = line.image.as_mut().unwrap();
-            image.selected = link.rows.contains(&row).then(|| Rc::clone(&link));
+            image.boxes = link.rows.contains(&row).then(|| Rc::clone(&link));
             line
         })
         .collect();

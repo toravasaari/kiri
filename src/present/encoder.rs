@@ -9,7 +9,7 @@
 //! adapter writes the row.
 //!
 //! The animations' frames are in `frames.rs`, reading mode's pages and bands
-//! in `pages.rs`, the box of a selected link of a PDF's page in `selected.rs`,
+//! in `pages.rs`, the boxes over a page of a PDF in `boxes.rs`,
 //! the held terminal's life (delete, answered, lost, send
 //! again) in `held.rs`, the scaled picture with its bytes in `scaled.rs`, and
 //! the stills prepared off the loop in `stills.rs`.
@@ -42,12 +42,12 @@ use crate::typeset::reading::animated::{Pic, Rect};
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
 
+mod boxes;
 mod frames;
 mod held;
 mod inline;
 mod pages;
 mod scaled;
-mod selected;
 mod stills;
 use crate::present::ledger::{Held, Kept, Ledger, Moves};
 #[cfg(test)]

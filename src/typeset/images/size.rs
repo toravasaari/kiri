@@ -698,6 +698,31 @@ pub struct LinkPlace {
     pub rows: Range<u16>,
 }
 
+/// Boxes over some cells of the picture of a page of a PDF, such as that round
+/// the selected link: those cells are drawn as an image of their own, with the
+/// boxes on them, in the place of the page's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PageBoxes {
+    /// Which of those of the page they are: they take the place of the ones of
+    /// the same number before them.
+    pub number: u16,
+    /// The columns and rows of the picture that the image covers.
+    pub columns: Range<u16>,
+    pub rows: Range<u16>,
+    /// The boxes, each drawn over those before it.
+    pub boxes: Vec<PageBox>,
+}
+
+/// One of [`PageBoxes`], in pixels of the placement's canvas.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PageBox {
+    /// The top left corner of what it is round.
+    pub at: (u32, u32),
+    pub size: (u32, u32),
+    /// Red, green and blue.
+    pub colour: [u8; 3],
+}
+
 impl LinkPlace {
     /// Takes in `other`, the place of a link that is one stop with this one.
     /// A piece at the place of another is left out, and so are those past

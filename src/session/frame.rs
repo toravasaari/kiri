@@ -27,8 +27,8 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
-use crate::typeset::images::page_links::MOST_PIECES;
-use crate::typeset::images::size::{PageRoom, Shows};
+use crate::typeset::images::page_links::{LINK_BLUE, MOST_PIECES};
+use crate::typeset::images::size::{PageBox, PageBoxes, PageRoom, Shows};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
@@ -631,7 +631,7 @@ fn painted_range(lines: &[Line], visible: std::ops::Range<usize>) -> std::ops::R
     visible.start.saturating_sub(rows)..(visible.end + rows).min(lines.len())
 }
 
-/// Puts the place of the selected stop `at`, when it is a link of a PDF's page
+/// Puts the box of the selected stop `at`, when it is a link of a PDF's page
 /// in the layout `lines`, on the rows of the page among `painted` that its box
 /// touches. They are more than those that carry the link: the box reaches past
 /// it. A page whose picture is not there has no box.
@@ -661,10 +661,22 @@ fn box_page_link(lines: &[Line], at: &links::Placed, painted: &mut [Line]) {
     for link in rest {
         place.join(&link.place);
     }
-    let place = Rc::new(place);
+    let pieces = place.pieces.iter();
+    let boxes = Rc::new(PageBoxes {
+        number: 0,
+        columns: place.columns,
+        rows: place.rows,
+        boxes: pieces
+            .map(|&(at, size)| PageBox {
+                at,
+                size,
+                colour: LINK_BLUE,
+            })
+            .collect(),
+    });
     for image in painted.iter_mut().filter_map(|line| line.image.as_mut()) {
-        if image.placement == page.placement && place.rows.contains(&image.row) {
-            image.selected = Some(Rc::clone(&place));
+        if image.placement == page.placement && boxes.rows.contains(&image.row) {
+            image.boxes = Some(Rc::clone(&boxes));
         }
     }
 }

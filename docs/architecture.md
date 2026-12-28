@@ -737,9 +737,9 @@ far the line reaches (`src/typeset/images/page_links.rs`). The frames of a
 page's links are in the placement of its picture, in pixels, and the encoder
 paints them as it makes the picture, so the kept picture stays without them.
 The box of the selected one is not painted into the page:
-`src/session/frame.rs` puts its place on the rows it touches
-(`ImageRow::selected`), and the encoder cuts those cells from the picture,
-draws the box on them (`src/present/encoder/selected.rs`) and lays them over
+`src/session/frame.rs` puts it on the rows it touches
+(`ImageRow::boxes`), and the encoder cuts those cells from the picture,
+draws the box on them (`src/present/encoder/boxes.rs`) and lays them over
 the page as an inset, as it does a picture that plays, so that moving the
 selection sends those cells alone. A stop is shown where the layout places it
 (`Map::drawn`), which is the same for a link that wraps, so there is no `Rc` to
