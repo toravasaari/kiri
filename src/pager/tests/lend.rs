@@ -373,3 +373,49 @@ fn a_late_answer_about_an_image_is_read_before_the_terminal_is_lent() {
     let reads = terminal.marks.iter().filter(|(at, _)| *at <= lent).count();
     assert_eq!(reads, 2, "{out:?}");
 }
+
+#[test]
+fn e_under_a_sticky_header_gives_the_first_line_that_is_not_covered() {
+    // Two text files of 30 lines: `:12` puts line 12 just under the name of
+    // the file, which covers line 11.
+    let text: String = (1..=30).map(|n| format!("row {n}\n")).collect();
+    let files: Vec<File> = ["a.txt", "b.txt"]
+        .into_iter()
+        .map(|name| File {
+            name: name.to_owned(),
+            document: crate::typeset::parse::file(&text, None).into(),
+        })
+        .collect();
+    let mut session = Session::new(["a.txt", "b.txt"]);
+    let ids: Vec<_> = session.sources().iter().map(|source| source.id()).collect();
+    for (id, name) in ids.into_iter().zip(["a.txt", "b.txt"]) {
+        session.came_from(id, Some(name.into()), FileKind::Regular);
+    }
+    let mut terminal = Fake::new(60, 8, &[b":12\r", EDIT]);
+    terminal.done = Some(Done::Edited(0));
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        editor: Some("vi".into()),
+        pager: PagerSettings {
+            sticky_header: true,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
+        ..Options::new(SearchCase::Smart)
+    };
+    run(
+        Content::Files(&files),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut Loads::new(),
+        &mut terminal,
+    )
+    .unwrap();
+    let want = Work::Edit(Edit {
+        editor: "vi".into(),
+        file: "a.txt".into(),
+        line: 12,
+    });
+    assert_eq!(terminal.lent, [want]);
+}

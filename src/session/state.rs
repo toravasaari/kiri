@@ -1405,6 +1405,13 @@ impl State {
     fn edit(&mut self, layout: &Layout) -> Vec<Effect> {
         let top = layout.view.top();
         let file = self.document().file_or_first(&layout.status.files, top);
+        // The line under a sticky file name is not seen. The last line of a
+        // file stays its own, though the next one starts the next file.
+        let seen = layout.view.uncovered().start;
+        let top = match self.document().file_or_first(&layout.status.files, seen) == file {
+            true => seen,
+            false => top,
+        };
         let document = documents(layout.shown.content)[file];
         let edition = self.document().edition.as_ref();
         let path =
