@@ -469,10 +469,12 @@ impl State {
     /// off the status line when it may no longer be true. The rule: it shows
     /// only while no match is known and no page is still to be read. A PDF that
     /// was read again has pages to read, and once they are the message comes
-    /// again if it is true of them.
+    /// again if it is true of them. So this comes after every change of what the
+    /// search has found or has still to read, but for a search of no PDF.
     pub(super) fn keep_nowhere(&mut self) {
         let search = self.document().search.as_ref();
-        if search.is_some_and(|search| search.total() > 0 || search.is_reading()) {
+        let open = |search: &Search| search.total() > 0 || search.is_reading();
+        if search.is_some_and(|search| search.has_pdfs() && open(search)) {
             self.nowhere = false;
         }
     }

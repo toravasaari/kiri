@@ -424,6 +424,44 @@ fn a_pdf_with_no_text_that_is_read_again_is_told_so_again_once_all_is_read() {
     assert!(line.contains("this PDF has no text to search"), "{line}");
 }
 
+/// The status lines of the frames from number `from` on.
+fn statuses(harness: &mut Harness, from: usize) -> Vec<String> {
+    let last = |seen: &Seen| seen.text().lines().last().unwrap_or_default().to_owned();
+    harness.seen()[from..].iter().map(last).collect()
+}
+
+#[test]
+fn a_term_that_a_new_version_of_the_text_beside_a_pdf_has_is_counted_at_once() {
+    let files = named(vec![text("a", 3), pages_of(&[POINTS; 2])]);
+    let worker = Worker::new(vec![vec![], vec![needles(&[]); 2]], (0, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(line.contains("not found: needle"), "{line}");
+    harness.replace(vec![replaced(0, text("needle", 1))]);
+    let line = status(&mut harness);
+    assert!(line.contains("/needle –/1 "), "{line}");
+}
+
+#[test]
+fn no_frame_of_a_pdf_read_again_shows_what_was_not_found_before() {
+    let files = named(vec![text("a", 3), pages_of(&[POINTS; 2])]);
+    let worker = Worker::new(vec![vec![], vec![needles(&[]); 2]], (3, 1, 0));
+    let mut harness = on(Harness::new("", WINDOW).stream(files), &worker);
+    harness.keys(b"/needle\r");
+    read_out(&mut harness);
+    let line = status(&mut harness);
+    assert!(line.contains("not found: needle"), "{line}");
+    let from = harness.seen().len();
+    harness.replace(vec![replaced(1, pages_of(&[POINTS; 2]))]);
+    assert!(search(&mut harness).is_reading());
+    let lines = statuses(&mut harness, from);
+    assert!(!lines.is_empty());
+    let all = lines.iter().all(|line| line.contains("searching… 0/2"));
+    assert!(all, "{lines:?}");
+}
+
 #[test]
 fn a_term_that_is_on_no_page_is_not_found_once_all_is_read() {
     let (mut harness, _) = lone(&[&[], &[30], &[]]);
@@ -634,6 +672,8 @@ enum Event {
     Idle(usize),
     /// The second file shows the other version of its pages.
     Replace,
+    /// The first file, a text, gets the term or loses it.
+    Text(bool),
 }
 
 impl Event {
@@ -672,6 +712,7 @@ impl Event {
                 }
             }
             Self::Replace => version.turn(harness),
+            Self::Text(_) => unreachable!("only `Turns` replaces the text"),
         }
     }
 }
@@ -891,14 +932,21 @@ impl Turns {
         };
     }
 
+    /// The text of the stream is another, with the term or without it.
+    fn turn_text(&mut self, found: bool) {
+        let word = if found { "needle" } else { "a" };
+        match self.alone {
+            true => self.harness.idle(),
+            false => self.harness.replace(vec![replaced(0, text(word, 3))]),
+        };
+    }
+
     /// What is told wrong after an event, whose frames are those from `before`
     /// on.
     fn wrong(&mut self, before: usize) -> Option<String> {
-        let frames = self.harness.seen()[before..].iter();
-        let told = frames.map(Seen::text).find(|text| {
-            let line = text.lines().last().unwrap_or_default();
-            line.contains("not found:") || line.contains("no text to search")
-        });
+        let told = statuses(&mut self.harness, before)
+            .into_iter()
+            .find(|line| line.contains("not found:") || line.contains("no text to search"));
         let state = self.harness.state();
         let search = state.base.search.as_ref()?;
         let open = search.total() > 0 || search.is_reading();
@@ -983,7 +1031,10 @@ proptest! {
         versions in (texts(), texts()),
         alone in any::<bool>(),
         slice in slice(),
-        events in prop::collection::vec(event(), 1..16),
+        events in prop::collection::vec(
+            prop_oneof![8 => event(), 1 => any::<bool>().prop_map(Event::Text)],
+            1..16,
+        ),
     ) {
         let mut run = Turns::new(versions, alone, slice);
         for (at, event) in events.iter().enumerate() {
@@ -995,6 +1046,7 @@ proptest! {
                         run.harness.idle();
                     }
                     Event::Replace => run.turn(),
+                    Event::Text(found) => run.turn_text(*found),
                     event => event.does(&mut run.harness, &mut Version::none()),
                 }
                 let wrong = run.wrong(before);

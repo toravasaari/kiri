@@ -1915,6 +1915,8 @@ impl State {
             drop(text);
             doc.search = Some(again);
         }
+        // Also for the PDFs that `show` found to be others.
+        self.keep_nowhere();
     }
 
     /// The layout put `view` where a jump waited to take it: the jump has
@@ -1977,7 +1979,6 @@ impl State {
         let changed: Vec<bool> = new.versions().iter().enumerate().map(is_new).collect();
         doc.edition = Some(new);
         doc.renew_pdfs(content, &changed);
-        self.keep_nowhere();
     }
 
     /// The columns the contents bar takes in a window of `columns`: none
