@@ -516,7 +516,9 @@ impl State {
     /// elsewhere. The rule: the last key that took the reader to a place
     /// decides, so a jump, a way back and a move to a file count also when the
     /// view stays on its line, as at the end of the documents: they change the
-    /// places to go back to or the file gone to.
+    /// places to go back to or the file gone to. A move to the start or the
+    /// end ends the wait in [`State::press`] itself, as it may change none of
+    /// these.
     pub(super) fn place_of_wait(&self, layout: &Layout) -> Option<impl PartialEq + use<>> {
         let doc = self.document();
         doc.search.as_ref()?.waits()?;

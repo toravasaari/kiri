@@ -696,7 +696,13 @@ impl State {
                 Some(effects) => return effects,
                 None => layout.view.scroll(Motion::Down(1)),
             },
-            Some(Action::Move(motion)) => self.travel(motion, layout),
+            Some(Action::Move(motion)) => {
+                // Also where the view is at that end and does not move.
+                if matches!(motion, Motion::Start | Motion::End) {
+                    self.stays();
+                }
+                self.travel(motion, layout);
+            }
             // The help and the prompt need a row besides the status line's.
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.

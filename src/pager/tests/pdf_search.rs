@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use proptest::prelude::*;
 
@@ -188,6 +189,27 @@ fn a_jump_or_a_way_back_that_ends_on_the_same_line_ends_the_wait_of_a_search() {
     let mut harness = waits_at_the_end(9);
     pdf_goes(&mut harness);
     assert!(sees_current(&mut harness));
+}
+
+#[test]
+fn a_move_to_an_end_that_the_view_is_at_ends_the_wait_of_a_search() {
+    // At the end of a stream: the PDF then goes, and the search has a match in
+    // the text.
+    for key in [&b"G"[..], b"\x1b[F"] {
+        let mut harness = waits_at_the_end(9);
+        let there = place(&mut harness);
+        harness.keys(key);
+        assert_eq!(place(&mut harness), there, "{key:?}");
+        pdf_goes(&mut harness);
+        assert_eq!(place(&mut harness), there, "{key:?}");
+    }
+    // At the start of a PDF: the match is on a page that is not read yet.
+    for key in [&b"g"[..], b"\x1b[H"] {
+        let (mut harness, _) = lone(&far(50, &[(39, &[150])]));
+        harness.keys(b"/needle\r").keys(key);
+        read_out(&mut harness);
+        assert_eq!(place(&mut harness), (0, Some(0), 0), "{key:?}");
+    }
 }
 
 /// Empty reads until nothing is left to read.
