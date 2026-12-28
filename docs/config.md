@@ -1284,7 +1284,7 @@ shown whole, such as a source file or a CSV table, gets the exact line of the
 text at the top. The editor comes from two
 environment variables: `VISUAL`, or `EDITOR` when `VISUAL` is not set. A
 value that is empty or only spaces counts as not set. When neither is set,
-the status line says `set EDITOR to open an editor`.
+the status line shows `set EDITOR to open an editor`.
 
 ```sh
 EDITOR=nvim kiri notes.md
@@ -1295,14 +1295,14 @@ The value may have arguments, as `"code --wait"` has. kiri waits until the
 editor closes. With one file on the command line, it then reads the file
 again and shows it at the same place, also when the editor ended with an
 error. With several files, it does not read them again while it runs: the
-status line says `restart kiri to see the changes`, and `F` says
+status line shows `restart kiri to see the changes`, and `F` shows
 `nothing to follow`. A graphical editor that opens a window of its own
 returns at once, so give it its wait flag, such as `--wait`, or, with one
 file, follow it in the pager with `F`, which shows each change as it is
 saved. The editor gets the terminal as its input, so kiri's own input may be
 `/dev/null` or a pipe.
 
-kiri tells the editor the line by the program's name:
+kiri gives the editor the line in the form that its name takes:
 
 | Editors | The line is given as |
 |---|---|
@@ -1313,7 +1313,7 @@ kiri tells the editor the line by the program's name:
 
 A value is run as one plain command: its words, quotes, backslashes and
 `$NAME` or `${NAME}` variables. Anything else is refused, and the status line
-says `the editor ended with an error (127)`. Outside quotes, that covers `;`,
+shows `the editor ended with an error (127)`. Outside quotes, that covers `;`,
 `&` (so `&&`), `|` (so `||` and pipes), `<` and `>` redirections, parentheses
 and line breaks, a `#` that starts a word (a comment), and a program word such
 as `if`, `eval` or `source`. Backquotes and `$(...)` are refused even inside

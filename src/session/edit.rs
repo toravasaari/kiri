@@ -11,9 +11,9 @@ use crate::typeset::model::{Block, Document};
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_lines::line_of;
 
-/// What the status line tells of a file that is not text.
+/// What the status line shows for a file that is not text.
 const NOT_TEXT: &str = "nothing to edit: not a text file";
-/// What the status line tells of a file that could not be opened.
+/// What the status line shows for a file that could not be opened.
 const NOT_OPENED: &str = "nothing to edit: the file was not opened";
 
 /// What `E` does at the view's top line `top`, in file `file` of `document`,

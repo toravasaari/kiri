@@ -458,7 +458,7 @@ of the window, near a picture in this document, and press `E`. Your editor
 opens this file at the line where that paragraph starts. Change a word in the
 paragraph, save and close the editor. kiri comes back at once, shows the document at the same
 place, with the top line where it was, shows your change there, and draws
-the pictures again. The status line says `reloaded`.
+the pictures again. The status line shows `reloaded`.
 
 Press Ctrl+Z to stop kiri: the shell's prompt comes back. Type `fg` and kiri
 comes back at the same place, drawn whole, pictures too. Run kiri with no
