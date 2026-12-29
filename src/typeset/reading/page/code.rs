@@ -151,6 +151,27 @@ impl CodePlace {
     }
 }
 
+impl Piece {
+    /// The rectangle of a code box on whole pixels, each of its four edges
+    /// rounded by itself: a position and a size rounded apart can end a pixel
+    /// from where their sum rounds to.
+    ///
+    /// The rule: the outline of a block without colours, the frame of the
+    /// selected block and the rows counted as touched take their edges from
+    /// here, so that the frame covers the outline exactly, and a box laid out
+    /// inside the page is drawn inside it. A click goes by the rectangle as
+    /// the layout has it, which [`CodePlace::rect`] keeps.
+    pub(in crate::typeset::reading) fn on_whole_pixels(self) -> Piece {
+        let (x, y) = (self.x.round(), self.y.round());
+        Piece {
+            x,
+            y,
+            width: (self.x + self.width).round() - x,
+            height: (self.y + self.height).round() - y,
+        }
+    }
+}
+
 /// What a code block shows: its code, whole, and what is known of it.
 #[derive(Clone, Copy)]
 pub(super) struct Source<'a> {
@@ -539,15 +560,14 @@ impl Flow<'_> {
         } else if framed {
             // On whole pixels, so that the lines are sharp. A band's items
             // are moved to its own corner, which is where it starts.
-            let left = if banded { x } else { x.round() };
-            let (from, to) = (top.round(), (top + height).round());
+            let whole = rect.on_whole_pixels();
             self.push(
-                from..to,
+                whole.y..whole.y + whole.height,
                 Shape::Frame {
-                    x: left,
-                    y: from,
-                    width: width.round(),
-                    height: to - from,
+                    x: if banded { x } else { whole.x },
+                    y: whole.y,
+                    width: whole.width,
+                    height: whole.height,
                     radius,
                     color: look.table_border,
                     open: (!first, !last),

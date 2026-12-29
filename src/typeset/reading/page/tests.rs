@@ -2906,8 +2906,14 @@ fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
     };
     let whole: Vec<_> = (rects(&page).into_iter())
         .map(|(x, y, width, height)| {
-            let (from, to) = (y.round(), (y + height).round());
-            (x.round(), from, width.round(), to - from)
+            let rect = Piece {
+                x,
+                y,
+                width,
+                height,
+            };
+            let whole = rect.on_whole_pixels();
+            (whole.x, whole.y, whole.width, whole.height)
         })
         .collect();
     assert_eq!(whole, frames(&page));
@@ -3622,3 +3628,5 @@ fn the_copy_icons_of_a_page_are_one_picture() {
     assert_eq!(icons.len(), 3);
     assert!(icons.iter().all(|icon| Rc::ptr_eq(icon, icons[0])));
 }
+
+mod props;

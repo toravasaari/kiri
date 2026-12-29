@@ -117,9 +117,8 @@ impl Page {
             Selected::Code(numbers) => (numbers.iter())
                 .filter_map(|&number| self.codes.get(number))
                 .map(|code| {
-                    let rect = code.rect;
-                    let rows = rect.y.floor() as u32..(rect.y + rect.height).ceil() as u32;
-                    (code.band, rows)
+                    let whole = code.rect.on_whole_pixels();
+                    (code.band, whole.y as u32..(whole.y + whole.height) as u32)
                 })
                 .collect(),
         }
@@ -211,16 +210,15 @@ impl Page {
         let radius = self.look.spacing.code_radius * self.look.size;
         let codes = numbers.iter().filter_map(|&number| self.codes.get(number));
         for code in codes.filter(|code| code.band == band) {
-            let rect = code.rect;
             // On whole pixels, so that the sides are sharp. The stretches of
             // a block meet on a row, which is one.
-            let (left, right) = (
-                rect.x.round(),
-                (rect.x + code.shown_width(&self.bands)).round(),
-            );
-            let (from, to) = (rect.y.round(), (rect.y + rect.height).round());
+            let shown = Piece {
+                width: code.shown_width(&self.bands),
+                ..code.rect
+            };
+            let whole = shown.on_whole_pixels();
             canvas.selected_frame(
-                (left, from - top, right - left, to - from),
+                (whole.x, whole.y - top, whole.width, whole.height),
                 radius,
                 self.look.link,
                 code.open,

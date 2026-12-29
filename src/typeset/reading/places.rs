@@ -193,8 +193,8 @@ impl Parts {
 
     /// The rows any of `code` is on, as its frame is drawn: on whole pixels.
     fn touched_rows(&self, code: &CodePlace) -> Range<usize> {
-        let (from, to) = (code.rect.y, code.rect.y + code.rect.height);
-        self.rows_between(from.round(), to.round())
+        let whole = code.rect.on_whole_pixels();
+        self.rows_between(whole.y, whole.y + whole.height)
     }
 
     /// The code boxes of `block` on the page. Where the block is among the
