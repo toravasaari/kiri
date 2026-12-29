@@ -3475,6 +3475,14 @@ fn the_copy_icon_sits_in_the_corner_with_the_same_gap_above_and_beside() {
             let room = look.spacing.code_padding * size - icon.height;
             let wanted = (0.35 * size).min(room).floor().max(3.0);
             assert_eq!(above, wanted, "{size}: {icon:?}");
+            // The gap is what gives way: only in the smallest text does the
+            // icon give up of its side.
+            let side = if size < 12.0 {
+                5.0
+            } else {
+                (0.75 * size).round()
+            };
+            assert_eq!(icon.height, side, "{size}");
             let code_top = (page.items.iter())
                 .find_map(|item| match &item.shape {
                     Shape::Text { paragraph, y, .. } if paragraph.text() == "x" => Some(*y),
