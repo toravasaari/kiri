@@ -256,8 +256,11 @@ fn c_copies_the_code_exactly_as_the_document_has_it() {
         ("```\na\n\n```\n", "a\n"),
         // The parser makes a line break of `\r\n` a `\n`, before the copy.
         ("```\na\r\nb\r\n```\n", "a\nb"),
-        // CommonMark makes a NUL a replacement character.
+        // A NUL stays as it is, though CommonMark would make it a replacement
+        // character.
         ("```\na\u{0}b\n```\n", "a\u{0}b"),
+        // A lone CR is a line break, as a CRLF is.
+        ("```\na\rb\n```\n", "a\nb"),
         // A `<pre>` block is code, its text as written and not as HTML.
         ("<pre>\nin pre\n</pre>\n", "in pre"),
     ];
