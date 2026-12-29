@@ -844,7 +844,7 @@ impl Page {
             });
         }
         if let Some(label) = &band.label {
-            let left = band.x + band.visible - 0.6 * size - label.paragraph.width();
+            let left = code::name_left((band.x, band.visible), size, &label.paragraph);
             canvas.text(&label.paragraph, left, label.y - rows.start, None);
         }
         if let Some(overlay) = overlay {

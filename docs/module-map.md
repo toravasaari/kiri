@@ -57,6 +57,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |
 | [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed, drawn or copied: its links, its embeds and its blocks of code, as stretches of its text. Tests: `tests.rs`. |
 | [`text.rs`](../src/typeset/text.rs) | The text of a document: the texts of each block, and the text of the shown documents as a whole. Tests: `props.rs`, `tests.rs`. |
+| [`top_row.rs`](../src/typeset/top_row.rs) | What the top row of a code block's box holds, decided once for both layouts, each of which places it in one function of its own. |
 | [`walk.rs`](../src/typeset/walk.rs) | The walk over the pieces of a file, as a place that can be kept, so that a walk that stops can go on where it stopped. |
 | [`wrap.rs`](../src/typeset/wrap.rs) | Word wrapping for styled text. Tests: `props.rs`, `tests.rs`. |
 

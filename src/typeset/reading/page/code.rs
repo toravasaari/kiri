@@ -20,6 +20,7 @@ use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Run};
 use crate::typeset::style::{Origin, Origins};
 use crate::typeset::text::without_last_break;
+use crate::typeset::top_row::TopRow;
 
 /// The last row of the code of a paragraph: where it starts in the
 /// paragraph's text, whether what is drawn of it carries a place, and the
@@ -206,6 +207,13 @@ fn upper_columns(line: &str) -> usize {
         })
         .collect();
     columns(&runs.join("\t"))
+}
+
+/// Where the name on the top row of a code box starts, whose left edge and
+/// width, as far as it shows, are `left` and `width`: a little inside the
+/// right edge, at the size of the text `size`.
+pub(super) fn name_left((left, width): (f32, f32), size: f32, name: &text::Paragraph) -> f32 {
+    left + width - 0.6 * size - name.width()
 }
 
 #[cfg(test)]
@@ -485,9 +493,12 @@ impl Flow<'_> {
                 band,
             });
         }
-        let named = (source.language).filter(|name| first && !name.is_empty() && !frameless);
-        let label = match (named, look.label) {
-            (Some(language), Some(color)) => self.label(language, color, (x, top, width), banded),
+        // Only the first stretch of a block has its top row, and a whole
+        // file without a background has no box to have one.
+        let language = source.language.filter(|_| first && !frameless);
+        let name = TopRow::of(language, look.label.is_some()).name;
+        let label = match (name, look.label) {
+            (Some(name), Some(color)) => self.label(name, color, (x, top, width), banded),
             _ => None,
         };
         self.y = top + height;
@@ -592,7 +603,7 @@ impl Flow<'_> {
                 y: label_y,
             });
         }
-        let label_x = x + block_width - 0.6 * size - label.width();
+        let label_x = name_left((x, block_width), size, &label);
         let label_height = label.height();
         self.push(
             label_y..label_y + label_height,

@@ -15,9 +15,12 @@ use crate::typeset::layout::table::border_line;
 use crate::typeset::layout::{Cells, Layout, stamp, with_margin};
 use crate::typeset::model::Block;
 use crate::typeset::stretch::Stretch;
-use crate::typeset::style::{Aside, CodeRow, Line, Measured, Origin, Origins, Span, Style, push};
+use crate::typeset::style::{
+    Aside, CodeRow, Line, Measured, Origin, Origins, Span, Style, push, push_span,
+};
 use crate::typeset::text::{self, Part};
 use crate::typeset::theme::LabelColor;
+use crate::typeset::top_row::TopRow;
 use crate::typeset::wrap;
 
 /// What a code block keeps from one of its stretches to the next: how it is
@@ -238,12 +241,7 @@ impl Layout<'_> {
         if ends.first {
             match kind {
                 CodeBox::Frame => lines.push(self.frame_top(language, width)),
-                CodeBox::Coloured => {
-                    let label = language
-                        .filter(|language| self.shows_name(language))
-                        .and_then(|language| self.language_label(language, background, width));
-                    lines.push(label.unwrap_or_else(|| padded_line(Vec::new(), width, background)));
-                }
+                CodeBox::Coloured => lines.push(self.coloured_top(language, background, width)),
                 _ => {}
             }
         }
@@ -305,20 +303,10 @@ impl Layout<'_> {
     /// block has a name and it fits; otherwise only rules.
     fn frame_top(&self, language: Option<&str>, width: usize) -> Line {
         let border = self.frame_border();
-        let name = language
-            .filter(|language| self.shows_name(language))
-            .map(|language| self.label_name(language, None));
-        match name {
-            Some(name) if wrap::width(&name) + 6 <= width => {
-                let rules = width - 5 - wrap::width(&name);
-                let mut spans = Vec::new();
-                push(&mut spans, &format!("╭{} ", "─".repeat(rules)), &border);
-                spans.extend(name);
-                push(&mut spans, " ─╮", &border);
-                Line::new(spans)
-            }
-            _ => border_line(&[width - FRAME_CELLS], ["╭", "", "╮"], &border),
-        }
+        let ends = [("╭", "─", " "), (" ─╮", "", "")];
+        let styles = [&border, &border];
+        self.top_row(language, None, width, ends, styles)
+            .unwrap_or_else(|| border_line(&[width - FRAME_CELLS], ["╭", "", "╮"], &border))
     }
 
     /// The bottom line of a frame `width` cells wide.
@@ -366,37 +354,57 @@ impl Layout<'_> {
         lines.extend(self.code_notices(code, whole_file, width));
     }
 
-    /// Whether a block in `language` shows its name: the look shows names,
-    /// and the block has one.
-    fn shows_name(&self, language: &str) -> bool {
-        self.look.code.show_language_label && !language.is_empty()
-    }
-
-    /// The top padding line of a code block `width` cells wide, with
-    /// `language`, its hidden characters marked as in code, at its right end,
-    /// one cell from the edge as the code is at the left. `None` when the
-    /// name does not fit with a cell on each side.
-    fn language_label(
+    /// The top padding line of a coloured box `width` cells wide, with the
+    /// name of `language` at its right end, one cell from the edge as the
+    /// code is at the left, when the block has a name and it fits.
+    fn coloured_top(
         &self,
-        language: &str,
-        box_background: Option<Color>,
+        language: Option<&str>,
+        background: Option<Color>,
         width: usize,
-    ) -> Option<Line> {
-        let background = Style {
-            bg: box_background,
+    ) -> Line {
+        let style = Style {
+            bg: background,
             ..Style::default()
         };
-        let name = self.label_name(language, box_background);
-        let used = wrap::width(&name) + 2;
-        if used > width {
-            return None;
-        }
+        let ends = [("", " ", ""), (" ", "", "")];
+        self.top_row(language, background, width, ends, [&style, &style])
+            .unwrap_or_else(|| padded_line(Vec::new(), width, background))
+    }
+
+    /// The top row of a box `width` cells wide, on `background`, with what it
+    /// holds, its hidden characters marked as in code, at its right end.
+    /// Before the pieces are the first of `ends` in the first of `styles`: a
+    /// start, what fills the row from there up to them, and what goes right
+    /// before them. After them is the second, in the second. `None` when the
+    /// row holds nothing, or there is not a cell of the filling left beside
+    /// what it holds.
+    fn top_row(
+        &self,
+        language: Option<&str>,
+        background: Option<Color>,
+        width: usize,
+        [(start, fill, gap), (end, ..)]: [(&str, &str, &str); 2],
+        [before, after]: [&Style; 2],
+    ) -> Option<Line> {
+        let name = TopRow::of(language, self.look.code.show_language_label).name?;
+        let pieces = self.label_name(name, background);
+        let taken = wrap::width(&pieces)
+            + [start, gap, end]
+                .iter()
+                .map(|end| end.width())
+                .sum::<usize>();
+        let filling = width.checked_sub(taken).filter(|&cells| cells > 0)?;
         let mut spans = Vec::new();
-        push(&mut spans, &" ".repeat(width - used + 1), &background);
-        for part in &name {
-            push(&mut spans, &part.text, &part.style);
+        push(
+            &mut spans,
+            &format!("{start}{}{gap}", fill.repeat(filling)),
+            before,
+        );
+        for piece in pieces {
+            push_span(&mut spans, piece);
         }
-        push(&mut spans, " ", &background);
+        push(&mut spans, end, after);
         Some(Line::new(spans))
     }
 
