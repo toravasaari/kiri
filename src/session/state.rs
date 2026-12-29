@@ -10,7 +10,6 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use crate::present::clipboard;
 use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
@@ -795,14 +794,7 @@ impl State {
                     .as_ref()
                     .map_or(&[][..], |edition| edition.paths());
                 match follow::follow((&url, &goes), from, paths) {
-                    follow::Follow::Copy(address) if clipboard::fits(&address) => {
-                        self.told = Some(Told::fading("link copied", now));
-                        vec![Effect::Copy(address)]
-                    }
-                    follow::Follow::Copy(_) => {
-                        self.told = Some(Told::new(clipboard::TOO_LONG.to_owned()));
-                        Vec::new()
-                    }
+                    follow::Follow::Copy(address) => self.send(address, "link copied", now),
                     follow::Follow::Jump { file, id } => {
                         self.go_to_target((file, id.as_deref()), from, layout);
                         Vec::new()

@@ -81,7 +81,7 @@ impl State {
 
     /// Puts `text` on the clipboard and says `said`, or says that it is too
     /// long, and puts nothing there.
-    fn send(&mut self, text: String, said: &str, now: Instant) -> Vec<Effect> {
+    pub(super) fn send(&mut self, text: String, said: &str, now: Instant) -> Vec<Effect> {
         if !clipboard::fits(&text) {
             self.told = Some(Told::new(clipboard::TOO_LONG.to_owned()));
             return Vec::new();
