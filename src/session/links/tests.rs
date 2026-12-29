@@ -181,7 +181,7 @@ fn shown_on(
     (all, edition, lines.len())
 }
 
-fn selected_url(links: &Links, edition: &Edition, all: &[Placed]) -> Option<String> {
+fn selected_url(links: &StopSelection, edition: &Edition, all: &[Placed]) -> Option<String> {
     links.selected(edition, all).map(|at| match &at.stop.kind {
         Kind::Link { url, .. } => url.clone(),
         Kind::Picture { name, .. } => name.clone(),
@@ -194,7 +194,7 @@ const DOCUMENT: &str = "A [one](u1) and [two](u2) on a line.\n\nBetween.\n\n- a 
 fn tab_selects_the_next_stop_and_shift_tab_the_one_before_and_goes_round() {
     for reading in [false, true] {
         let (all, edition, count) = shown(&parse(DOCUMENT), reading, 80);
-        let mut links = Links::default();
+        let mut links = StopSelection::default();
         assert_eq!(selected_url(&links, &edition, &all), None);
         // From none: the first, or backwards the last; and on round.
         assert!(links.select_next(&edition, &all, 0..count, false));
@@ -225,21 +225,21 @@ fn with_none_selected_tab_takes_the_first_stop_on_the_screen_or_else_the_first_a
     // backwards too.
     let window = line_of("u3")..line_of("u3") + 1;
     for back in [false, true] {
-        let mut links = Links::default();
+        let mut links = StopSelection::default();
         links.select_next(&edition, &all, window.clone(), back);
         assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u3"));
     }
     // With none on the screen, the first after it, and backwards the
     // last before it.
     let between = line_of("u2") + 1..line_of("u3");
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, between.clone(), false);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u3"));
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, between, true);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u2"));
     // Past the last, round to the first.
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, count..count, false);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u1"));
 }
@@ -248,7 +248,7 @@ fn with_none_selected_tab_takes_the_first_stop_on_the_screen_or_else_the_first_a
 fn a_selected_stop_is_found_again_in_another_layout_of_the_same_document() {
     let document = parse(DOCUMENT);
     let (wide, edition, count) = shown(&document, false, 80);
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &wide, 0..count, false);
     links.select_next(&edition, &wide, 0..count, false);
     assert_eq!(selected_url(&links, &edition, &wide).as_deref(), Some("u2"));

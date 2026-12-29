@@ -28,7 +28,7 @@ use crate::session::fade::{
 use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
-use crate::session::links::{Kind, Links};
+use crate::session::links::{Kind, StopSelection};
 use crate::session::page_texts::{NO_TEXT, UNREAD, from_top, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
@@ -755,7 +755,7 @@ impl State {
             Some(Action::Background) => return self.flip_background(),
             Some(Action::PdfLinks) => return self.cycle_pdf_links(run, now),
             Some(Action::Sideways(step)) => self.sideways(step, layout),
-            Some(Action::SelectLink { back }) => self.select_link(layout, back),
+            Some(Action::SelectLink { back }) => self.select_stop(layout, back),
             Some(Action::Back) => return self.back(layout),
             Some(Action::Forward) => return self.forward(layout, now),
             Some(
@@ -784,7 +784,7 @@ impl State {
     /// selected on the screen.
     fn enter(&mut self, layout: &mut Layout, now: Instant) -> Option<Vec<Effect>> {
         let doc = doc!(self);
-        let at = doc.link_on_screen(layout)?;
+        let at = doc.stop_on_screen(layout)?;
         Some(match at.stop.kind {
             Kind::Picture { key, .. } => self.press_animation(&key, now),
             Kind::Link { url, goes, .. } => {
@@ -830,7 +830,7 @@ impl State {
         let at = (doc.stops(layout).into_iter()).find(|at| {
             matches!(at.stop.kind, Kind::Link { .. }) && at.stop.range.contains(&place)
         })?;
-        doc.links.selected = Some(Held::new(edition, at.stop.range));
+        doc.stop_selection.selected = Some(Held::new(edition, at.stop.range));
         self.enter(layout, now)
     }
 
@@ -941,7 +941,7 @@ impl State {
         // As in a browser, Tab goes on from the target, not from the link
         // that was followed: the first stop on the screen is the next.
         let doc = doc!(self);
-        doc.links.selected = None;
+        doc.stop_selection.selected = None;
         // Nor is a place kept for the next layout, as Esc from a preview
         // keeps one: this is where the reader is now.
         doc.next.page = None;
@@ -1210,15 +1210,15 @@ impl State {
 
     /// Answers Tab, or Shift+Tab when `back`: selects the next stop, shows
     /// it whole and scrolls the band it is in to it.
-    fn select_link(&mut self, layout: &mut Layout, back: bool) {
+    fn select_stop(&mut self, layout: &mut Layout, back: bool) {
         let doc = doc!(self);
         let all = doc.stops(layout);
         let Some(edition) = &doc.edition else {
             return;
         };
         let visible = layout.view.uncovered();
-        doc.links.select_next(edition, &all, visible, back);
-        let range = (doc.links.selected(edition, &all)).map(|at| at.stop.range.clone());
+        doc.stop_selection.select_next(edition, &all, visible, back);
+        let range = (doc.stop_selection.selected(edition, &all)).map(|at| at.stop.range.clone());
         if let Some(range) = range {
             doc.show_stop(&range, layout);
         }
@@ -1261,7 +1261,7 @@ impl State {
     /// Answers `p`: the animation selected, link or not, starts or stops.
     fn pause(&mut self, now: Instant, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
-        let selected = doc.link_on_screen(layout);
+        let selected = doc.stop_on_screen(layout);
         let key = match selected {
             Some(found) => match found.stop.kind {
                 Kind::Picture { key, .. } => Some(key),
@@ -1351,8 +1351,13 @@ impl State {
         let line = animation::first_line_of(layout.lines, &doc.animation, &key)?;
         let all = doc.stops(layout);
         let range = doc.edition.as_ref().and_then(|edition| {
-            let selected = doc.links.select_picture(edition, &all, (line, &key));
-            let at = doc.links.selected(edition, &all).filter(|_| selected)?;
+            let selected = doc
+                .stop_selection
+                .select_picture(edition, &all, (line, &key));
+            let at = doc
+                .stop_selection
+                .selected(edition, &all)
+                .filter(|_| selected)?;
             Some(at.stop.range.clone())
         });
         match (range, &doc.edition) {
@@ -1587,7 +1592,7 @@ impl State {
             Topic::Contents
         } else if self.document().shown {
             Topic::Searching
-        } else if self.document().links.selected.is_some() {
+        } else if self.document().stop_selection.selected.is_some() {
             Topic::Links
         } else if layout.status.files.several() {
             Topic::Files
@@ -1626,7 +1631,7 @@ impl State {
         if marked {
             self.stop_search();
         }
-        let selected = doc!(self).links.clear();
+        let selected = doc!(self).stop_selection.clear();
         if !marked && !selected {
             doc!(self).animation.hide_pill();
         }
@@ -2078,7 +2083,7 @@ impl State {
         *need = need.take().and_then(|held| held.align(moves, edition));
         let page_held = page.take().filter(|held| !held.value().is_gone(moves));
         *page = page_held.and_then(|held| held.align(moves, edition));
-        let Links { selected } = &mut doc.links;
+        let StopSelection { selected } = &mut doc.stop_selection;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));

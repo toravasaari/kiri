@@ -112,7 +112,7 @@ impl State {
         let anchor = || Spot::Anchor(Held::new(edition, layout.view.aim(layout.map)));
         let place = spot.map(|back| back.place).unwrap_or_else(anchor);
         let anchored = is_pdf(layout.shown.content).then(anchor);
-        let (went, link) = (doc.went, doc.links.selected.clone());
+        let (went, link) = (doc.went, doc.stop_selection.selected.clone());
         doc.bar
             .save_view((place, anchored, layout.view.top()), went, link);
     }
@@ -152,7 +152,7 @@ impl State {
         if effects.is_empty() {
             doc.leave_unseen(layout);
         }
-        doc.links.selected = restored.link;
+        doc.stop_selection.selected = restored.link;
         effects
     }
 

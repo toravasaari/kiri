@@ -355,7 +355,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |
 | [`contents_bar.rs`](../src/session/contents_bar.rs) | The contents bar's side of the state: its keys, what its entries do, the place that its selection previews and goes back to, and its scrolling and dragging. |
 | [`deck.rs`](../src/session/deck.rs) | The deck of cards over the document: which is on top, where a key and the pointer go, what Escape closes and what the status line shows. Tests: `tests.rs`. |
-| [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected link, its bands, its warnings and its animations. |
+| [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected stop, its bands, its warnings and its animations. |
 | [`edit.rs`](../src/session/edit.rs) | What `E` opens: the line of the place at the top of the view, in the file that the status line names, as `:12` takes a line. |
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
 | [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |

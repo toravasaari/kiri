@@ -194,12 +194,12 @@ fn place(stop: Stop, seen: Seen) -> Option<Placed> {
 
 /// Which stop is selected.
 #[derive(Debug, Default)]
-pub(crate) struct Links {
+pub(crate) struct StopSelection {
     /// The range of the stop, in the version it was selected in.
     pub(crate) selected: Option<Held<Range<Pos>>>,
 }
 
-impl Links {
+impl StopSelection {
     /// Selects the next stop in the whole document, or the one before it when
     /// `back`, from the selected one, and round at the ends; with none
     /// selected, the first one on the lines `visible`, or the last when
@@ -283,8 +283,8 @@ impl Links {
             .map(|(at, _)| at)
     }
 
-    /// [`Links::selected`] among `stops` with their lines looked for, where
-    /// only the selected one's are looked for.
+    /// [`StopSelection::selected`] among `stops` with their lines looked for,
+    /// where only the selected one's are looked for.
     pub fn selected_of(&self, edition: &Edition, stops: Vec<Stop>, seen: Seen) -> Option<Placed> {
         let range = self.selected.as_ref()?.get(edition)?;
         chosen(range, &stops, |stop| stop).find_map(|(_, stop)| place(stop.clone(), seen))

@@ -1,7 +1,7 @@
 use super::*;
 use crate::session::bands::Bands;
 use crate::session::edition::Edition;
-use crate::session::links::{Links, placed, stops};
+use crate::session::links::{StopSelection, placed, stops};
 use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::sources::Session;
 use crate::session::view::View;
@@ -1289,7 +1289,7 @@ fn tabbed_of(
     let mut view = View::new(vec![1; lines.len()], 20);
     view.go_to(top(&picture));
     // Without a selection, Tab starts from what is on the screen.
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, view.visible(), back);
     let range = links.selected(&edition, &all).unwrap().stop.range.clone();
     let bands = (&mut Bands::default(), &edition);

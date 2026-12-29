@@ -15,7 +15,7 @@ use crate::session::animation::{Animator, Pacing};
 use crate::session::document::Changed;
 use crate::session::edition::Edition;
 use crate::session::edition::Held;
-use crate::session::links::{Kind, Links, Placed, on_layout};
+use crate::session::links::{Kind, Placed, StopSelection, on_layout};
 use crate::session::reveal::Seen;
 use crate::session::search::{self, InView, Moved, Search};
 use crate::session::settings::SearchCase;
@@ -425,7 +425,7 @@ fn tabbed(
     visible: Range<usize>,
     (presses, back): (usize, bool),
 ) -> Vec<Range<Pos>> {
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     let mut found = Vec::new();
     for _ in 0..presses {
         links.select_next(edition, all, visible.clone(), back);

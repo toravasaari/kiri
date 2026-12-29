@@ -298,7 +298,7 @@ fn the_selected_link_stays_selected_unless_its_file_is_replaced() {
     harness.keys(b"\t").keys(b"\t");
     let selected = |harness: &mut Harness| {
         let document = harness.state().document();
-        let held = document.links.selected.as_ref()?;
+        let held = document.stop_selection.selected.as_ref()?;
         held.get(document.edition.as_ref()?).cloned()
     };
     let link = selected(&mut harness);

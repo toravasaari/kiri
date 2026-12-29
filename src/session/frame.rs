@@ -757,7 +757,7 @@ impl Layout<'_> {
         let visible = self.view.visible();
         let fade = state.document().fade(now, self.rgb);
         let out = state.fade_out(now, self.rgb);
-        let link = state.document().link_on_screen(self);
+        let link = state.document().stop_on_screen(self);
         let named = state
             .document()
             .file_or_first(&self.status.files, self.view.top());
