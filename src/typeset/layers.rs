@@ -23,7 +23,7 @@
 
 use std::ops::Range;
 
-use crate::typeset::color::Rgb;
+use crate::typeset::color::{Color, Rgb};
 use crate::typeset::layout::layers::{self as text, Marks};
 use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
@@ -122,10 +122,17 @@ pub fn paint(
 /// they show behind the image, unless the image is of an opaque page, which
 /// would hide it. `line` as it is where the colours are not known as RGB.
 pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
-    let width = reach.columns;
     let Some(page) = rgb.tinted(None, amount) else {
         return line.clone();
     };
+    let mut line = mixed(line, rgb, amount);
+    fill_to_edge(&mut line, page, rgb, amount, reach);
+    line
+}
+
+/// `line` with the background of each of its spans mixed `amount` of the way
+/// toward the text colour.
+fn mixed(line: &Line, rgb: &Rgb, amount: f32) -> Line {
     let spans = |spans: &[Span]| -> Vec<Span> {
         spans
             .iter()
@@ -135,12 +142,19 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
             })
             .collect()
     };
-    let mut line = Line {
+    Line {
         lead: spans(&line.lead),
         spans: spans(&line.spans),
         trail: spans(&line.trail),
         ..line.clone()
-    };
+    }
+}
+
+/// Gives the cells of `line` that are not spans of its own, its image and
+/// the rest of the row up to the edge of the text area, the tint: `page` is
+/// the page's background mixed as the spans are.
+fn fill_to_edge(line: &mut Line, page: Color, rgb: &Rgb, amount: f32, reach: Reach) {
+    let width = reach.columns;
     // The cells the line fills: what is repeated on every row, the text,
     // as scaled, an image row and the trail. A part of a page may be
     // narrower than the page, whose cells it stands for: the gap up to the
@@ -173,7 +187,6 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
         };
         line.trail.push(Span::new(&" ".repeat(width - used), rest));
     }
-    line
 }
 
 /// `style` with its background, or the page's where it has none, mixed
@@ -197,7 +210,6 @@ mod tests {
 
     use super::*;
     use crate::typeset::caps::Capabilities;
-    use crate::typeset::color::Color;
     use crate::typeset::driver::{Content, Stream, content};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::layout::page_boxes::BoxColors;
