@@ -519,12 +519,6 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`watch.rs`](../src/load/watch.rs) | What the pager asks of the file behind a document: to read it again, to look at it, and when to look. |
 | [`worker.rs`](../src/load/worker.rs) | kiri's worker: kiri started again as a child, `kiri --worker`, to do work on a file that cannot be bounded before it is done. Tests: `tests.rs`. |
 
-### `src/load/editor/`
-
-| File | What it does |
-|---|---|
-| [`command_word.rs`](../src/load/editor/command_word.rs) | Which program the editor's command starts, read as `sh` reads it, without running anything. |
-
 ### `src/load/lane/`
 
 | File | What it does |

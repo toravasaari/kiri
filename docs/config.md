@@ -1359,28 +1359,19 @@ kiri gives the editor the line in the form that its name takes:
 | `code` | `--goto file:12` |
 | Any other | the file alone |
 
-A value is run as one plain command: its words, quotes, backslashes and
-`$NAME` or `${NAME}` variables. Anything else is refused, and the status line
-shows `the editor ended with an error (127)`. Outside quotes, that covers `;`,
-`&` (so `&&`), `|` (so `||` and pipes), `<` and `>` redirections, parentheses
-and line breaks, a `#` that starts a word (a comment), and a program word such
-as `if`, `eval` or `source`. Backquotes and `$(...)` are refused even inside
-double quotes. Line breaks at either end of the value are trimmed. Put such a
-command in a script and give kiri the script:
+The value is given to the shell as git does it: `sh` runs it with the file
+after it, so quotes, variables, redirections, `&&` and `;` work as they do
+there. The file is added after the last command of the value. A value that the
+shell runs without a command of its own, such as `FOO=1` alone, leaves the
+file as the command, and it is run. White space at the end of the value is
+left out.
 
-```sh
-#!/bin/sh
-# ~/bin/edit: starts VS Code and waits for it to close
-code --wait "$@"
-```
-
-```sh
-EDITOR="$HOME/bin/edit" kiri notes.md
-```
-
-The script is given the file alone, since its name `edit` is not in the
-table. A script named for an editor in the table, such as `vi`, is given
-that editor's arguments, so it must take them.
+To find the name for the table, kiri takes the first word that sets no
+variable, without its quotes and directories: `FOO=1 /usr/bin/vim -n` is
+`vim`. A name that is not in the table is given the file alone. So is an
+editor started through a script or another program: `~/bin/edit`, whose name
+is `edit`, is given only the file. A script named for an editor in the table,
+such as `vi`, is given that editor's arguments, so it must take them.
 
 ## Environment variables
 
