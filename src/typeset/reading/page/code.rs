@@ -120,6 +120,25 @@ pub struct CodePlace {
 #[derive(Clone, Default)]
 pub(super) struct CopyIcons(Rc<RefCell<Vec<Drawn>>>);
 
+/// How far the copy icon is from the top and the right edge of its box, as a
+/// share of the text's size, where the padding above the code has room.
+const ICON_GAP: f32 = 0.35;
+
+/// The least gap that keeps the icon clear of the frame round the selected
+/// block, in pixels.
+const ICON_CLEAR: f32 = 3.0;
+
+/// The side of the copy icon and its gap, in whole pixels, in a box with
+/// `padding` above its code, at the size of the text `size`, where the icon
+/// would be `side` wide: the gap is what keeps the icon out of the first line
+/// of code, if that is less than [`ICON_GAP`], and no less than
+/// [`ICON_CLEAR`], for which a small icon gives up of its side.
+fn icon_fit(size: f32, padding: f32, side: f32) -> (f32, f32) {
+    let gap = (ICON_GAP * size).min(padding - side);
+    let gap = gap.floor().max(ICON_CLEAR);
+    (side.min((padding - gap).floor()).max(1.0), gap)
+}
+
 /// The side and the colour of a picture, and the picture.
 type Drawn = ((u32, Brush), Rc<Pixels>);
 
@@ -260,21 +279,21 @@ fn upper_columns(line: &str) -> usize {
 
 /// Where the pieces on the top row of a code box start, whose left edge and
 /// width, as far as it shows, are `left` and `width`, at the size of the text
-/// `size`: the icon, `icon` wide, a little inside the right edge, and the
-/// name, `name` wide, before it, the icon's width apart. A piece that is not
-/// there, or has no room beside the icon, has no place: the name goes first.
-/// Without an icon the name stays, however narrow the box.
+/// `size`: the icon, which is as wide as `icon` says first and as far from the
+/// right edge as it says second, and the name, `name` wide, before it, the
+/// icon's width apart. A piece that is not there, or has no room beside the
+/// icon, has no place: the name goes first. Without an icon the name stays,
+/// however narrow the box.
 pub(super) fn top_row_places(
     (left, width): (f32, f32),
     size: f32,
-    (name, icon): (Option<f32>, Option<f32>),
+    (name, icon): (Option<f32>, Option<(f32, f32)>),
 ) -> (Option<f32>, Option<f32>) {
     let inset = 0.6 * size;
-    let right = left + width - inset;
-    let Some(icon) = icon else {
-        return (name.map(|name| right - name), None);
+    let Some((icon, gap)) = icon else {
+        return (name.map(|name| left + width - inset - name), None);
     };
-    let at = right - icon;
+    let at = left + width - gap - icon;
     if at < left + inset {
         return (None, None);
     }
@@ -299,7 +318,7 @@ impl Label {
     fn below(self, top: f32) -> Self {
         Self {
             name: self.name.map(|(name, y)| (name, y - top)),
-            icon: self.icon.map(|(icon, y)| (icon, y - top)),
+            icon: self.icon.map(|(icon, y, gap)| (icon, y - top, gap)),
         }
     }
 
@@ -317,13 +336,13 @@ impl Label {
     ) {
         let widths = (
             self.name.as_ref().map(|(name, _)| name.width()),
-            self.icon.as_ref().map(|(icon, _)| icon.width() as f32),
+            (self.icon.as_ref()).map(|(icon, _, gap)| (icon.width() as f32, *gap)),
         );
         let (name, icon) = top_row_places(shown, size, widths);
         if let (Some(x), Some((paragraph, y))) = (name, &self.name) {
             canvas.text(paragraph, x, y - from, None);
         }
-        if let (Some(x), Some((pixels, y))) = (icon, &self.icon) {
+        if let (Some(x), Some((pixels, y, _))) = (icon, &self.icon) {
             canvas.picture(check.unwrap_or(pixels), x.round(), y - from);
         }
     }
@@ -684,7 +703,13 @@ impl Flow<'_> {
         let size = self.look.size;
         let padding = self.look.spacing.code_padding * size;
         let label_size = size * self.look.spacing.label_size;
-        let middle = |height: f32| top + ((padding - height) / 2.0).max(0.0);
+        // With an icon, in the corner, the name is centred on it; alone, in
+        // the padding above the code.
+        let fit = icon.map(|_| icon_fit(size, padding, label_size.round().max(1.0)));
+        let middle = |height: f32| match fit {
+            Some((side, gap)) => top + gap + (side - height) / 2.0,
+            None => top + ((padding - height) / 2.0).max(0.0),
+        };
         let name = row.name.zip(self.look.label).map(|(language, color)| {
             let style = text::Look {
                 size: label_size,
@@ -697,16 +722,16 @@ impl Flow<'_> {
             let y = middle(name.height());
             (Box::new(name), y)
         });
-        let icon = icon.map(|color| {
-            let side = label_size.round().max(1.0);
+        let icon = icon.zip(fit).map(|(color, (side, gap))| {
             (
                 self.copy_icons.get(side as u32, color),
                 middle(side).round(),
+                gap,
             )
         });
         let widths = (
             name.as_ref().map(|(name, _)| name.width()),
-            icon.as_ref().map(|(icon, _)| icon.width() as f32),
+            (icon.as_ref()).map(|(icon, _, gap)| (icon.width() as f32, *gap)),
         );
         // A band shows as much of the box as fits in the room.
         let shown = match banded {
@@ -714,7 +739,7 @@ impl Flow<'_> {
             false => block_width,
         };
         let (name_x, icon_x) = top_row_places((x, shown), size, widths);
-        let place = icon_x.zip(icon.as_ref()).map(|(x, (pixels, y))| Piece {
+        let place = icon_x.zip(icon.as_ref()).map(|(x, (pixels, y, _))| Piece {
             x: x.round(),
             y: *y,
             width: pixels.width() as f32,
@@ -735,7 +760,7 @@ impl Flow<'_> {
                 },
             );
         }
-        if let (Some(place), Some((pixels, _))) = (place, icon) {
+        if let (Some(place), Some((pixels, ..))) = (place, icon) {
             let Piece { x, y, height, .. } = place;
             self.push(y..y + height, Shape::Picture { x, y, pixels });
         }

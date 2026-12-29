@@ -349,10 +349,10 @@ pub struct Band {
 }
 
 /// A band's label: the name and the copy icon, each with its top from the
-/// band's.
+/// band's, and the icon with its gap to the right edge.
 struct Label {
     name: Option<(Box<Paragraph>, f32)>,
-    icon: Option<(Rc<Pixels>, f32)>,
+    icon: Option<(Rc<Pixels>, f32, f32)>,
 }
 
 impl Band {

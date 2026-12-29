@@ -3361,6 +3361,9 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
             .collect()
     };
     let inset = 0.6 * 16.0;
+    // The gap beside and above the icon: a quarter of the text's size, which
+    // the padding leaves room for.
+    let gap = 0.25 * 16.0;
     for look in [icon_look(&LOOK), icon_look(&FRAMED)] {
         // With a name and without, the icon ends a little inside the box, and
         // the name before it.
@@ -3369,7 +3372,7 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
             let [(x, size)] = icons(&page.items)[..] else {
                 panic!("one icon: {source}");
             };
-            assert!((x + size - (672.0 - inset)).abs() <= 1.0, "{x} {size}");
+            assert!((x + size - (672.0 - gap)).abs() <= 1.0, "{x} {size}");
             if let Some(label) = texts(&page).iter().find(|text| text.0 == "rust") {
                 assert!(label.1 + label.3 < x - 4.0, "{label:?} {x}");
             }
@@ -3415,7 +3418,7 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
         page.bands[0].label = None;
         let unnamed = draw(&page, &mut glyphs, 0.0);
         let band = &page.bands[0];
-        let right = band.x + band.visible - inset;
+        let right = band.x + band.visible - gap;
         let ink: Vec<_> = changed(&unnamed, &named)
             .into_iter()
             .filter(|at| at.0 as f32 > right - 12.0)
@@ -3451,6 +3454,53 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
 }
 
 #[test]
+fn the_copy_icon_sits_in_the_corner_with_the_same_gap_above_and_beside() {
+    // The text's size at zoom 50, 75, 100, 150 and 300 %.
+    for size in [8.0_f32, 12.0, 16.0, 24.0, 48.0] {
+        for look in [LOOK, FRAMED] {
+            let look = Look {
+                icon: Some([0x80; 3]),
+                size,
+                ..look
+            };
+            let page = framed("```rust\nx\n```\n", &look, Wide::Wrap, None);
+            let code = &page.codes[0];
+            let outer = code.rect.on_whole_pixels();
+            let icon = code.icon.expect("the icon's place");
+            let above = icon.y - outer.y;
+            let beside = outer.x + outer.width - (icon.x + icon.width);
+            assert_eq!(above, beside, "{size}: {outer:?} {icon:?}");
+            // Clear of the selected block's frame, which is two pixels, and
+            // as near 0.35 of the text's size as the padding leaves room for.
+            let room = look.spacing.code_padding * size - icon.height;
+            let wanted = (0.35 * size).min(room).floor().max(3.0);
+            assert_eq!(above, wanted, "{size}: {icon:?}");
+            let code_top = (page.items.iter())
+                .find_map(|item| match &item.shape {
+                    Shape::Text { paragraph, y, .. } if paragraph.text() == "x" => Some(*y),
+                    _ => None,
+                })
+                .expect("the code");
+            assert!(icon.y + icon.height <= code_top + 0.5, "{size}: {icon:?}");
+            // The name is centred on the icon.
+            let (top, height) = (page.items.iter())
+                .find_map(|item| match &item.shape {
+                    Shape::Text { paragraph, y, .. } if paragraph.text() == "rust" => {
+                        Some((*y, paragraph.height()))
+                    }
+                    _ => None,
+                })
+                .expect("the name");
+            let middle = top + height / 2.0;
+            assert!(
+                (middle - (icon.y + icon.height / 2.0)).abs() <= 0.5,
+                "{size}: {middle} {icon:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_line_as_long_as_its_box_does_not_run_under_the_copy_icon() {
     let source = format!("```rust\n{}\n```\n", "a".repeat(200));
     // The text's size at zoom 50, 100 and 300 %.
@@ -3473,7 +3523,8 @@ fn a_line_as_long_as_its_box_does_not_run_under_the_copy_icon() {
                 _ => None,
             })
             .expect("the code");
-        assert!(bottom - top >= 0.7 * size, "{size}: {top} {bottom}");
+        // In the smallest text the icon gives up a pixel to clear the frame.
+        assert!(bottom - top >= 0.6 * size, "{size}: {top} {bottom}");
         assert!(bottom <= code, "{size}: {bottom} {code}");
     }
 }
