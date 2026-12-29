@@ -61,6 +61,7 @@ kiri stays at 0.x until its command line settles.
 - Jumping around many files with large pictures is faster in reading mode.
 - The text you are reading stays in place when you resize the window, zoom or
   change the mode.
+- Paging up in a PDF no longer skips a row at a page that cannot be drawn.
 
 ### Security
 
