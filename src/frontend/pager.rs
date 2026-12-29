@@ -765,6 +765,7 @@ fn page(
         inputs,
         crate::pager::Options {
             width: context.width,
+            wraps_copy: platform.ready_copy(context.mode, settings.passthrough),
             ..options
         },
         &mut loads,

@@ -182,6 +182,10 @@ impl Platform for Real {
         kiri::term::window_size(io::stdout())
     }
 
+    fn ready_copy(&self, mode: Mode, passthrough: Passthrough) -> bool {
+        kiri::term::ready_copy(mode, &self.env, passthrough)
+    }
+
     fn pane_place(&self) -> Option<kiri::typeset::caps::PaneView> {
         kiri::term::tmux::place(&self.env, &kiri::term::tmux::run)
     }

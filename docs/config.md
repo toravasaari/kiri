@@ -752,9 +752,10 @@ default; xterm does not. zellij copies the text itself.
 Inside tmux, kiri wraps the sequence in tmux's passthrough as it does the images
 (see [Passthrough](#passthrough)). The terminal then gets it however tmux's
 `set-clipboard` option is set, if the pane's `allow-passthrough` is `on` or `all`;
-if it is `off`, tmux drops it. kiri does not wrap the sequence with
-`--passthrough none` or `--mode ansi`: tmux then gets the sequence itself, and
-passes it on only when `set-clipboard` is `on`, not with `external` or `off`.
+if it is `off`, tmux drops it, so the pager turns it on, in `--mode ansi` too.
+kiri does not wrap the sequence with `--passthrough none`: tmux then gets the
+sequence itself, and passes it on only when `set-clipboard` is `on`, not with
+`external` or `off`.
 
 ## Contents bar
 

@@ -2377,3 +2377,39 @@ fn doctor_says_blocks_were_chosen_and_why_the_set_is_what_it_is() {
         "{report}"
     );
 }
+
+#[test]
+fn readying_a_copy_turns_passthrough_on_in_ansi_mode_alone() {
+    use std::cell::RefCell;
+    let readied = |mode, env: &Environment, passthrough| {
+        let calls = RefCell::new(Vec::new());
+        let run = |args: &[&str]| {
+            calls.borrow_mut().push(args.join(" "));
+            Some("kitty(0.47.1)|off".to_owned())
+        };
+        let wraps = crate::term::ready_copy_with(mode, env, passthrough, &run);
+        (wraps, calls.into_inner())
+    };
+    let set = "set-option -p -t %3 allow-passthrough on".to_owned();
+    let (wraps, calls) = readied(Mode::Ansi, &in_tmux(), Passthrough::Detect);
+    assert!(wraps && calls.contains(&set), "{wraps} {calls:?}");
+    // Forced, or refused, tmux is left alone.
+    for (passthrough, wraps) in [(Passthrough::Tmux, true), (Passthrough::None, false)] {
+        assert_eq!(
+            readied(Mode::Ansi, &in_tmux(), passthrough),
+            (wraps, Vec::new())
+        );
+    }
+    let outside = Environment::default();
+    assert_eq!(
+        readied(Mode::Ansi, &outside, Passthrough::Detect),
+        (false, Vec::new())
+    );
+    // The other modes have asked tmux already, or ask nothing.
+    for mode in [Mode::Auto, Mode::Kitty, Mode::Plain] {
+        assert_eq!(
+            readied(mode, &in_tmux(), Passthrough::Detect),
+            (false, Vec::new())
+        );
+    }
+}

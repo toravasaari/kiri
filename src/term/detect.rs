@@ -142,6 +142,34 @@ pub fn capabilities(
     (found.caps, found.sending)
 }
 
+/// Readies tmux for what the pager copies in ansi mode, where [`detect`] asks
+/// tmux nothing, and returns whether the copy is to be wrapped in tmux's
+/// passthrough. As the other modes do, it turns the pane's
+/// `allow-passthrough` on when it is off, and leaves it so; `passthrough`
+/// says whether it does, as it says for them. `false` in the other modes,
+/// whose capabilities say how a copy is sent.
+pub fn ready_copy(mode: Mode, env: &Environment, passthrough: Passthrough) -> bool {
+    ready_copy_with(mode, env, passthrough, &tmux::run)
+}
+
+/// [`ready_copy`] with tmux's commands run by `tmux`.
+pub(crate) fn ready_copy_with(
+    mode: Mode,
+    env: &Environment,
+    passthrough: Passthrough,
+    tmux: Run,
+) -> bool {
+    mode == Mode::Ansi
+        && match passthrough {
+            Passthrough::Detect if tmux::in_tmux(env) => {
+                tmux::prepare(env, tmux);
+                true
+            }
+            Passthrough::Tmux => true,
+            Passthrough::Detect | Passthrough::None => false,
+        }
+}
+
 /// What kiri finds out in `mode` about the controlling terminal, whatever
 /// stdout is, so a report written to a file still tells of the terminal.
 /// Without a controlling terminal, it tells what [`capabilities`] sees.

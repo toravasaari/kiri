@@ -258,6 +258,10 @@ impl Platform for SimPlatform {
         (caps, sending)
     }
 
+    fn ready_copy(&self, mode: Mode, passthrough: Passthrough) -> bool {
+        (self.recorded).is_some_and(|recorded| recorded.ready_copy(mode, passthrough))
+    }
+
     fn window(&self) -> Option<WindowSize> {
         Some(self.world.size.get())
     }

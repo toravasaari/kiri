@@ -469,6 +469,7 @@ mod tests {
             place: None,
             missing_fonts: None,
             hidden: false,
+            wraps_copy: false,
             planned: Vec::new(),
             planned_for: None,
             planned_room: None,

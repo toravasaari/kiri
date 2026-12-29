@@ -31,7 +31,9 @@ mod window;
 pub use check::lost_images;
 #[cfg(test)]
 pub(crate) use detect::detect;
-pub use detect::{CellSize, Detection, Mode, capabilities, examine};
+#[cfg(test)]
+pub(crate) use detect::ready_copy_with;
+pub use detect::{CellSize, Detection, Mode, capabilities, examine, ready_copy};
 pub use interrupt::{Interrupt, end_by, ignore_usr1};
 pub use keys::WaitKeys;
 #[cfg(test)]

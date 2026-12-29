@@ -268,6 +268,17 @@ impl Recorded {
         (found, asked.get())
     }
 
+    /// [`crate::term::ready_copy`] in the recording's environment, with tmux
+    /// as the recording has it.
+    pub(crate) fn ready_copy(
+        self,
+        mode: crate::term::Mode,
+        passthrough: crate::config::Passthrough,
+    ) -> bool {
+        let run = |args: &[&str]| self.tmux(args);
+        crate::term::ready_copy_with(mode, &self.environment(), passthrough, &run)
+    }
+
     /// Runs a tmux command as the recording has it: the question about the
     /// client gets its answer, every other command succeeds.
     fn tmux(self, args: &[&str]) -> Option<String> {

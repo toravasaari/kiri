@@ -616,3 +616,33 @@ fn with_no_images_nothing_is_drawn_in_blocks_either() {
     assert!(!ran.out.contains("\x1b[48;2"), "{:?}", ran.out);
     assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
 }
+
+/// What kiri writes in `mode` behind tmux when Tab and Enter copy a code
+/// block, and then a link's address.
+fn copied_behind_tmux(mode: crate::term::Mode) -> String {
+    Sim::new(40, 12)
+        .terminal(crate::term::testing::Recorded::TmuxKitty)
+        .file("doc.md", "```\nhi\n```\n\n[a](https://a.example/)\n")
+        .settings(move |settings| {
+            settings.mode = mode;
+            settings.paging = crate::session::settings::Paging::Always;
+        })
+        .keys(1000, "\t")
+        .keys(1500, "\r")
+        .keys(2000, "\t")
+        .keys(2500, "\r")
+        .keys(3000, "q")
+        .kiri(&["doc.md"])
+        .out
+}
+
+#[test]
+fn a_copy_behind_tmux_goes_through_its_passthrough_in_ansi_mode_too() {
+    // `hi`, wrapped.
+    let code = "\x1bPtmux;\x1b\x1b]52;c;aGk=\x1b\x1b\\\x1b\\";
+    for mode in [crate::term::Mode::Auto, crate::term::Mode::Ansi] {
+        let out = copied_behind_tmux(mode);
+        assert!(out.contains(code), "{mode:?}: {out:?}");
+        assert_eq!(out.matches("\x1bPtmux;\x1b\x1b]52;").count(), 2, "{mode:?}");
+    }
+}

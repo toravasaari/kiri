@@ -1174,7 +1174,9 @@ for the terminal outside, the pane's `allow-passthrough`, whether
 tmux passes OSC 8 links on (the `hyperlinks` terminal feature) and where the
 pane starts on the client's screen (`Carrier::place`; none in a popup,
 which has no `TMUX_PANE`), and turns
-`allow-passthrough` on when it is `off`, as `kitten icat` does. Links
+`allow-passthrough` on when it is `off`, as `kitten icat` does. In ansi mode
+detection asks tmux nothing, and the pager readies it for a copy alone
+(`term::ready_copy`). Links
 are then drawn exactly when tmux passes them, whatever the terminal
 answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux show
 nothing about tmux. The capabilities then carry a `Carrier` for tmux, which
