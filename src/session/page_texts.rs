@@ -536,7 +536,7 @@ impl State {
         let doc = self.document();
         doc.search.as_ref()?.waits()?;
         let need = layout.view.need().cloned();
-        let there = (doc.view, layout.view.top(), need, doc.next.page.clone());
+        let there = (doc.view, layout.view.top(), need, doc.place.clone());
         let went = doc.went.map(|went| went.file);
         Some((there, went, self.history.clone()))
     }

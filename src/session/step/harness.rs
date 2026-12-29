@@ -579,8 +579,8 @@ impl World {
         let (has_bar, rows) = rows_of(&self.inputs.caps);
         let shown = self.session.view(view_id).map(|shown| shown.document(0));
         let first = shown.expect("a view on the deck is open");
-        let next = &mut self.state.document_mut().next;
-        next.scale_place(content, &self.inputs, first);
+        let doc = self.state.document_mut();
+        doc.scale_place(content, &self.inputs, first);
         let _stops = self.views.take_stops();
         let place = self.views.place_of(sheet);
         let layouts = (&mut self.layouts, &mut self.views);

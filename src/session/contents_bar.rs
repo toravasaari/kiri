@@ -160,7 +160,7 @@ impl State {
     /// `jump`: a jump that did not come to a place leaves the place that
     /// `restore` puts back still to be laid out.
     pub(super) fn jumped(&self, jump: Vec<Effect>, restore: Vec<Effect>) -> Vec<Effect> {
-        match jump.is_empty() && self.document().next.page.is_some() {
+        match jump.is_empty() && self.document().place.is_some() {
             true => restore,
             false => jump,
         }

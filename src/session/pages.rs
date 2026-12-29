@@ -51,7 +51,7 @@ impl State {
         match motion {
             Motion::End => self.document_mut().go_to_end(layout),
             // The next layout reads the start off the view.
-            Motion::Start => self.document_mut().next.page = None,
+            Motion::Start => self.document_mut().place = None,
             _ => {}
         }
     }
@@ -166,7 +166,7 @@ impl DocumentState {
             self.bar.keep_reached(layout.view.top());
         }
         let anchor = held.as_ref().map(|held| held.value().anchor());
-        self.next.page = held;
+        self.place = held;
         anchor
     }
 
@@ -179,7 +179,7 @@ impl DocumentState {
         }
         if let Some(edition) = &self.edition {
             let place = ReaderPlace::top_of(at, layout.view.top());
-            self.next.page = Some(Held::new(edition, place));
+            self.place = Some(Held::new(edition, place));
             self.bar.leave_reached();
         }
     }
@@ -245,7 +245,7 @@ impl DocumentState {
         if let Some(edition) = &self.edition
             && let Some(place) = ReaderPlace::on_page_row(at, row, layout)
         {
-            self.next.page = Some(Held::new(edition, place));
+            self.place = Some(Held::new(edition, place));
         }
     }
 
@@ -257,7 +257,7 @@ impl DocumentState {
             && layout.shown.lone_pdf().is_some()
         {
             let end = ReaderPlace::end(layout.view.top());
-            self.next.page = Some(Held::new(edition, end));
+            self.place = Some(Held::new(edition, end));
             self.bar.leave_reached();
         }
     }

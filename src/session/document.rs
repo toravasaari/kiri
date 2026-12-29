@@ -31,9 +31,7 @@ use crate::session::view::{Anchor, Need, View};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
-use crate::typeset::driver::Content;
 use crate::typeset::images::ImageKey;
-use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -89,6 +87,9 @@ pub(crate) struct DocumentState {
     pub(crate) bands: bands::Bands,
     /// What the next layout keeps from this one.
     pub(crate) next: Next,
+    /// The reader's place in the pages of a PDF, kept from layout to layout
+    /// while the reader does not move (`src/session/reader_place.rs`).
+    pub(crate) place: Option<Held<ReaderPlace>>,
     /// The animated images of the layout shown.
     pub(crate) animation: Animator,
     /// The pictures whose frames were to be built before the places they
@@ -125,9 +126,6 @@ pub(crate) struct Next {
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
-    /// The reader's place in the pages of a PDF, which `anchor` was made
-    /// from. It stays from layout to layout while the reader does not move.
-    pub(crate) page: Option<Held<ReaderPlace>>,
     /// The range of the search's current match then, until the search is
     /// made again.
     pub(crate) current: Option<Held<Range<Pos>>>,
@@ -142,27 +140,6 @@ impl Next {
     /// again.
     pub(crate) fn place(&self) -> Option<&Anchor> {
         self.anchor.as_ref().map(Held::value)
-    }
-
-    /// Makes the place fit a layout of `content` with `inputs`, the document
-    /// numbered `first`: inside a page of a PDF it is as far into the page, in
-    /// proportion, as it was, and on the reason of one that failed. Called
-    /// before anything reads [`Next::place`] for the new layout.
-    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs, first: usize) {
-        if let Some(page) = &mut self.page
-            && let Some(anchor) = &mut self.anchor
-        {
-            page.value_mut()
-                .scale(anchor.value_mut(), content, inputs, first);
-        }
-    }
-
-    /// Notes that the view of the new layout, put at the place, has the top
-    /// line `top`.
-    pub(crate) fn put_at(&mut self, top: usize) {
-        if let Some(page) = &mut self.page {
-            page.value_mut().put(top);
-        }
     }
 }
 
@@ -512,6 +489,7 @@ impl DocumentState {
             counted: None,
             bands: bands::Bands::default(),
             next: Next::default(),
+            place: None,
             animation,
             deferred: Vec::new(),
             arrive: None,
@@ -757,7 +735,7 @@ impl DocumentState {
     /// it.
     pub(crate) fn moved(&mut self, view: &View) {
         self.went = self.went.filter(|went| stands(went.top, view));
-        self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
+        self.place = (self.place.take()).filter(|held| held.value().stays_in(view));
         self.bar.moved(view);
     }
 

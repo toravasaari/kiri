@@ -154,7 +154,7 @@ impl State {
         let anchor = page.as_ref().map(ReaderPlace::anchor);
         let anchor = anchor.unwrap_or_else(|| far_pages::anchor_of(layout, true));
         doc.next.anchor = Some(Held::new(edition, anchor));
-        doc.next.page = page.map(|page| Held::new(edition, page));
+        doc.place = page.map(|page| Held::new(edition, page));
         // The end is a place only as a layout of the old files had it.
         if let Some(end) = doc.end.take().filter(|end| end.is_of(edition)) {
             self.history.pin_end(edition, &end);
@@ -169,7 +169,7 @@ impl State {
             }
             if goes_back || next.place() == Some(&Anchor::End) {
                 next.anchor = Some(end.anchor());
-                next.page = match end {
+                doc.place = match end {
                     Spot::Page(page) => Some(page),
                     Spot::Anchor(_) => None,
                 };

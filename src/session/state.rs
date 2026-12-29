@@ -519,7 +519,7 @@ impl State {
         // Lines made again for the same content keep a blank top line as it
         // is, as does the reader's place in a PDF; otherwise it goes to the
         // start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top) || doc.next.page.is_some();
+        let exact = std::mem::take(&mut doc.next.keep_top) || doc.place.is_some();
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -530,7 +530,7 @@ impl State {
         view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
-            doc.next.put_at(view.top());
+            doc.put_at(view.top());
         }
         // A jump the layout was still reaching names a place, which the old
         // lines do not say: it goes on in the new one, and ends here when
@@ -556,7 +556,7 @@ impl State {
         let Some(edition) = &doc.edition else {
             return view;
         };
-        if self.follow.mode != settings::Follow::Auto || doc.next.page.is_some() {
+        if self.follow.mode != settings::Follow::Auto || doc.place.is_some() {
             return view;
         }
         let align = Align::new(0, &changes, &edition.text);
@@ -939,7 +939,7 @@ impl State {
         doc.links.selected = None;
         // Nor is a place kept for the next layout, as Esc from a preview
         // keeps one: this is where the reader is now.
-        doc.next.page = None;
+        doc.place = None;
         if layout.status.files.several() {
             doc.went_to(file, layout.view);
         }
@@ -1058,11 +1058,11 @@ impl State {
     /// on, also when that is a blank one between blocks.
     pub(crate) fn returned(&mut self, place: Option<Held<Anchor>>) {
         if place.is_some() {
-            let next = &mut doc!(self).next;
-            next.anchor = place;
-            next.keep_top = true;
+            let doc = doc!(self);
+            doc.next.anchor = place;
+            doc.next.keep_top = true;
             // The history's place is not the one the reader was at here.
-            next.page = None;
+            doc.place = None;
         }
     }
 
@@ -1193,7 +1193,7 @@ impl State {
                     // A move: a `G` that still waits for pages is done waiting.
                     layout.view.settled();
                     page.put(layout.view.top());
-                    doc.next.page = Some(held.map(|_| page));
+                    doc.place = Some(held.map(|_| page));
                     doc.bar.note_move();
                     vec![Effect::Relayout {
                         lines: Lines::Pictures,
@@ -2067,12 +2067,11 @@ impl State {
             changes: _,
             hashes: _,
             replaced: _,
-            page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
-        let page_held = page.take().filter(|held| !held.value().is_gone(moves));
-        *page = page_held.and_then(|held| held.align(moves, edition));
+        let place = doc.place.take().filter(|held| !held.value().is_gone(moves));
+        doc.place = place.and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

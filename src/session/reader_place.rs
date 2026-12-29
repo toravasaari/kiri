@@ -225,12 +225,33 @@ impl ReaderPlace {
 }
 
 impl DocumentState {
+    /// Notes that the view of the new layout, put at the place, has the top
+    /// line `top`.
+    pub(crate) fn put_at(&mut self, top: usize) {
+        if let Some(place) = &mut self.place {
+            place.value_mut().put(top);
+        }
+    }
+
+    /// Makes the place fit a layout of `content` with `inputs`, the document
+    /// numbered `first`: inside a page of a PDF it is as far into the page, in
+    /// proportion, as it was, and on the reason of one that failed. Called
+    /// before anything reads the place of the next layout (`Next::place`).
+    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs, first: usize) {
+        if let Some(page) = &mut self.place
+            && let Some(anchor) = &mut self.next.anchor
+        {
+            page.value_mut()
+                .scale(anchor.value_mut(), content, inputs, first);
+        }
+    }
+
     /// The reader's place in the pages of a PDF that `layout` shows: the one
     /// they came to, or where the view is when they have moved since. `None`
     /// without pages of a PDF, and in a stream where the top is on none.
     pub(super) fn page_held(&self, layout: &Layout) -> Option<Held<ReaderPlace>> {
         let edition = self.edition.as_ref()?;
-        let kept = (self.next.page.as_ref()).filter(|held| {
+        let kept = (self.place.as_ref()).filter(|held| {
             held.get(edition)
                 .is_some_and(|page| page.stays_in(layout.view))
         });

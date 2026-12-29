@@ -2988,8 +2988,8 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
             let (_, inputs) = linked_pages(None);
             let Stream { lines, blocks } = content(content_of, &inputs);
             let map = Map::new(&lines, &blocks);
-            let next = &mut pager.state.document_mut().next;
-            next.scale_place(content_of, &inputs, 0);
+            let doc = pager.state.document_mut();
+            doc.scale_place(content_of, &inputs, 0);
             let view = pager.state.view_for(
                 Some(pager.layout.view.clone()),
                 (heights(&lines), (&lines, &map), (rows, true)),
