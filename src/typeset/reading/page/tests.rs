@@ -3373,6 +3373,22 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
                 .count();
             assert_eq!(names, 0, "{width}");
         }
+        // At the widest page on which a short name is dropped, the name
+        // alone would still fit in the box: it is the icon that takes its
+        // room.
+        let source = "```a-name\nx\n```\n";
+        let at = |width: f32| {
+            let page = framed(source, &look, Wide::Wrap, Some(width));
+            let name = (texts(&page).iter())
+                .find(|text| text.0 == "a-name")
+                .map(|text| text.3);
+            (name, icons(&page.items).len())
+        };
+        let fits = (20..300).find(|&width| at(width as f32).0.is_some());
+        let fits = fits.expect("a width for both") as f32;
+        let name = at(fits).0.expect("the name");
+        assert_eq!(at(fits - 1.0), (None, 1));
+        assert!(name + 2.0 * inset < fits - 1.0, "{name} in {fits}");
         // In a band the icon is in the label, which does not scroll.
         let source = format!("```rust\n{}\n```\n", "a".repeat(200));
         let mut page = framed(&source, &look, Wide::Scroll, None);
@@ -3412,7 +3428,11 @@ fn the_top_row_of_a_page_ends_in_the_copy_icon() {
         ..FRAME
     };
     let page = lay_out(&blocks, &look, &Fonts::fixture(), (&Plain, &Plain), frame);
-    assert!(!texts(&page).is_empty() || !page.items.is_empty());
+    assert!(
+        texts(&page).iter().any(|text| text.0.contains("title: x")),
+        "{:?}",
+        texts(&page)
+    );
     assert!(icons(&page.items).is_empty());
     let page = framed("```rust\nx\n```\n", &LOOK, Wide::Wrap, None);
     assert!(icons(&page.items).is_empty());
