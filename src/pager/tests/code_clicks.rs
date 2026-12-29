@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::reading::reading;
+use super::sidebar::click;
 use super::*;
 use crate::session::fade::{FADE_OUT, STAY};
 use crate::session::step::harness::Harness;
@@ -24,12 +25,6 @@ fn harness(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
     }
     harness.seen();
     harness
-}
-
-/// A press and a release of the left button at `column` and `row`, both
-/// counted from 1.
-fn click(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m").into_bytes()
 }
 
 /// The rows of the box of top-level block `number`, and the columns of the
