@@ -258,6 +258,8 @@ fn c_copies_the_code_exactly_as_the_document_has_it() {
         ("```\na\r\nb\r\n```\n", "a\nb"),
         // CommonMark makes a NUL a replacement character.
         ("```\na\u{0}b\n```\n", "a\u{0}b"),
+        // A `<pre>` block is code, its text as written and not as HTML.
+        ("<pre>\nin pre\n</pre>\n", "in pre"),
     ];
     for (source, expected) in cases {
         assert_eq!(copied_by_c(source), expected, "{source:?}");
