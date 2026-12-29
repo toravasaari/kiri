@@ -44,6 +44,7 @@ mod budget;
 mod code_stops;
 mod commands;
 mod copy_budget;
+mod copy_first;
 mod files;
 mod first_showing;
 mod following;

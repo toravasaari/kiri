@@ -91,29 +91,36 @@ impl State {
     }
 }
 
-/// The range of the first code block on the screen, a whole file included:
-/// the first whose box or, for a whole file, whose text shows on a line that
-/// is not covered.
+/// The range of the first code block on the screen, a whole file included,
+/// and whether it is one.
+///
+/// The rule: it is the first, in document order, of the blocks and whole
+/// files of which some row is in the window, on a line that is not covered.
+/// The rows of a block are those of its box, and the rows of a whole file
+/// every row that shows it, a blank one at its start or end too.
 fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<Pos>, bool)> {
     let edition = doc.edition.as_ref()?;
     let seen = layout.seen();
     let visible = layout.view.uncovered();
     let shows = |rows: &Range<usize>| rows.start < visible.end && rows.end > visible.start;
-    // A whole file has no box. It is on the screen when its range may be shown
-    // on the visible lines (`Map::near`), which does not walk its text.
+    // A whole file has no box. It is on the screen when the block it is may be
+    // shown on the visible lines (`Map::near`), which does not walk its text.
+    // The range of the block, not of the code: the blank rows of a text layout
+    // are at the place of the block, before its text.
     let shown = seen.map.span_of(visible.clone());
     edition
         .targets
         .codes
         .iter()
-        .find(|code| match code.whole_file {
-            true => shown
-                .as_ref()
-                .is_some_and(|span| Map::near(span, &code.range)),
-            false => seen
-                .map
-                .code_box(seen.lines, &code.range.start)
-                .is_some_and(|rows| shows(&rows)),
+        .find(|code| {
+            let at = &code.range.start;
+            match code.whole_file {
+                true => shown.as_ref().is_some_and(|span| {
+                    let block = Pos::block(at.file, &at.path)..Pos::end(at.file, &at.path);
+                    Map::near(span, &block)
+                }),
+                false => (seen.map.code_box(seen.lines, at)).is_some_and(|rows| shows(&rows)),
+            }
         })
         .map(|code| (code.range.clone(), code.whole_file))
 }
