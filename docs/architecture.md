@@ -738,8 +738,8 @@ kitty opens as it does a link in text; in a band the cells move with the
 scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
 links of the document and its blocks of code, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
-the order of the document, and the status line shows where a link goes and the
-first line of a block of code. A block of code is a stop whether or not the
+the order of the document, and the status line shows where a link goes; a
+selected block of code has its highlight alone. A block of code is a stop whether or not the
 terminal shows links, its lines are the rows of its box (`Map::code_box`), so
 one that a picture stands in the place of is none, and a frame finds them
 without walking its code. Two
@@ -797,7 +797,8 @@ place in its pages instead, which survives a zoom. Enter on any other link
 copies its URL, and `c`, Enter or a click copies a code block's text
 (`src/session/copy_code.rs`), with OSC 52 (`src/present/clipboard.rs`),
 wrapped in tmux's passthrough where the images are. While the status line shows
-that the selected block was copied, the block is painted as copied.
+that the selected block was copied, the block is painted as copied. A click's
+selection of a block lasts as long as that message (`StopSelection`).
 `Reading` also holds a cache of the pictures scaled for the
 layout, by image, its pixels and size, so that a layout scales only what is
 new. It holds what the pages laid out use; a page let go as the layout goes on
