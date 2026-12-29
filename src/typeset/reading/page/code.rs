@@ -113,6 +113,13 @@ impl CodePlace {
         self.band = self.band.map(|band| band + bands);
         self
     }
+
+    /// How wide the box is where it shows: all of it, or in one of the
+    /// page's `bands` no more than the band shows at a time.
+    pub(in crate::typeset::reading) fn shown_width(&self, bands: &[Band]) -> f32 {
+        (self.band.and_then(|band| bands.get(band)))
+            .map_or(self.rect.width, |band| self.rect.width.min(band.visible))
+    }
 }
 
 /// What a code block shows: its code, whole, and what is known of it.

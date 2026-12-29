@@ -629,8 +629,32 @@ impl<'a> Canvas<'a> {
     /// side: at an open end the two sides run straight to the edge.
     pub fn round_frame(
         &mut self,
+        rect: (f32, f32, f32, f32),
+        radius: f32,
+        color: Brush,
+        open: (bool, bool),
+    ) {
+        self.ring(rect, radius, 1.0, color, open);
+    }
+
+    /// The frame of a selected block of code: [`Canvas::round_frame`] as
+    /// thick as that of a selected link.
+    pub fn selected_frame(
+        &mut self,
+        rect: (f32, f32, f32, f32),
+        radius: f32,
+        color: Brush,
+        open: (bool, bool),
+    ) {
+        self.ring(rect, radius, FRAME, color, open);
+    }
+
+    /// The outline of [`Canvas::round_frame`], `thickness` thick.
+    fn ring(
+        &mut self,
         (x, y, width, height): (f32, f32, f32, f32),
         radius: f32,
+        thickness: f32,
         color: Brush,
         (open_top, open_bottom): (bool, bool),
     ) {
@@ -640,15 +664,15 @@ impl<'a> Canvas<'a> {
             [top, top, bottom, bottom]
         };
         // The inside reaches an open edge, so that no line is left there.
-        let above = if open_top { 0.0 } else { 1.0 };
-        let below = if open_bottom { 0.0 } else { 1.0 };
+        let above = if open_top { 0.0 } else { thickness };
+        let below = if open_bottom { 0.0 } else { thickness };
         let outer = rounded_path(x, y, width, height, radii(radius));
         let inner = rounded_path(
-            x + 1.0,
+            x + thickness,
             y + above,
-            width - 2.0,
+            width - 2.0 * thickness,
             height - above - below,
-            radii((radius - 1.0).max(0.0)),
+            radii((radius - thickness).max(0.0)),
         );
         let (Some(outer), Some(inner)) = (outer, inner) else {
             return;

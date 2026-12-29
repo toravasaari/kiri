@@ -57,7 +57,7 @@ impl Encoder {
 #[test]
 fn the_overlays_of_frames_gone_by_are_dropped() {
     use crate::typeset::inputs::Inputs;
-    use crate::typeset::reading::page::{MarkColors, Overlay};
+    use crate::typeset::reading::page::{MarkColors, Overlay, Selected};
     // A page of reading mode, to register overlays against.
     let inputs = Inputs {
         reading: Some(crate::typeset::reading::engine::Reading {
@@ -95,9 +95,9 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
         let overlay = Rc::new(Overlay {
             colors,
             marks: Vec::new(),
-            link: Some(hash as usize),
+            selected: Some(Selected::Link(hash as usize)),
             rows: Vec::new(),
-            link_rows: None,
+            selected_rows: None,
         });
         let key = ReadingKey::Page {
             document,
@@ -118,7 +118,7 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
 #[test]
 fn two_pages_with_the_same_hash_have_their_own_overlays() {
     use crate::typeset::inputs::Inputs;
-    use crate::typeset::reading::page::{MarkColors, Overlay};
+    use crate::typeset::reading::page::{MarkColors, Overlay, Selected};
     let inputs = Inputs {
         reading: Some(crate::typeset::reading::engine::Reading {
             pictures: Default::default(),
@@ -158,9 +158,9 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
         Rc::new(Overlay {
             colors,
             marks: Vec::new(),
-            link: Some(link),
+            selected: Some(Selected::Link(link)),
             rows: Vec::new(),
-            link_rows: None,
+            selected_rows: None,
         })
     };
     let (a, b) = (overlay(1), overlay(2));
@@ -177,12 +177,12 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
     encoder.page(&key(page_a).into(), &parts_a, Some(&a));
     encoder.page(&key(page_b).into(), &parts_b, Some(&b));
     assert_eq!(
-        encoder.overlay_of(page_a, 77).map(|o| o.link),
-        Some(Some(1))
+        encoder.overlay_of(page_a, 77).map(|o| o.selected.clone()),
+        Some(Some(Selected::Link(1)))
     );
     assert_eq!(
-        encoder.overlay_of(page_b, 77).map(|o| o.link),
-        Some(Some(2))
+        encoder.overlay_of(page_b, 77).map(|o| o.selected.clone()),
+        Some(Some(Selected::Link(2)))
     );
 }
 

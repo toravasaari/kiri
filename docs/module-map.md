@@ -209,7 +209,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`glyph_cache.rs`](../src/typeset/reading/glyph_cache.rs) | Glyphs drawn once, in a cache, since drawing a glyph's outline is most of what drawing text costs and the same glyph comes again and again. Tests: `tests.rs`. |
 | [`hashes.rs`](../src/typeset/reading/hashes.rs) | The hashes that name a reading-mode page's pixels to the terminal: the inputs its parts share, the page's id made from them, and each part's own. Tests: `tests.rs`. |
 | [`inlines.rs`](../src/typeset/reading/inlines.rs) | The inline layout of reading mode: the runs of styled text that a paragraph's inlines make, with the pictures that stand in them. Tests: `tests.rs`. |
-| [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, made of the boxes of the matches and the frame of the selected link. |
+| [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, with the boxes of matches and a frame round what is selected. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
 | [`marking.rs`](../src/typeset/reading/marking.rs) | The marks of hidden characters in reading mode: their colours, and the runs that they cut. Tests: `tests.rs`. |
 | [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts, drawn as pictures: reading mode's text has no symbols font to take them from. |
@@ -234,7 +234,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`html.rs`](../src/typeset/reading/page/html.rs) | Raw HTML in reading mode's page, which is shown as its source until there is an HTML backend. |
 | [`list.rs`](../src/typeset/reading/page/list.rs) | Lists in reading mode's page: their items, markers and task boxes. |
 | [`origins.rs`](../src/typeset/reading/page/origins.rs) | What of the document a page's texts and pictures show: the bookkeeping of the flow that the map in `places.rs` reads. |
-| [`overlay.rs`](../src/typeset/reading/page/overlay.rs) | What is drawn over a reading-mode page without laying it out again: the marks of a search and the box round the selected link. |
+| [`overlay.rs`](../src/typeset/reading/page/overlay.rs) | What is drawn over a reading-mode page without laying it out again: the marks of a search and what is round the selected link or block of code. |
 | [`picture.rs`](../src/typeset/reading/page/picture.rs) | Pictures in reading mode's flow: images, diagrams and formulas, placed at the left or centred, and what a picture that is not ready shows instead. |
 | [`quote.rs`](../src/typeset/reading/page/quote.rs) | Block quotes and GitHub alerts in reading mode's page: the blocks of a quote indented past a bar, and an alert with its title in the kind's colour. |
 | [`reach.rs`](../src/typeset/reading/page/reach.rs) | How far right a reading-mode page draws, part by part (30 rows each). |

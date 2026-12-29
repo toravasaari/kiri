@@ -23,7 +23,7 @@ use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, ReadingKey};
 use crate::typeset::model::Block;
 use crate::typeset::reading::engine::{PART_ROWS, Parts};
-use crate::typeset::reading::page::{CodePlace, Item, ItemRef, Page, Shape};
+use crate::typeset::reading::page::{CodePlace, Item, ItemRef, Page, Selected, Shape};
 use crate::typeset::style::{ImageRow, Line, Origin, Span};
 
 /// What of the document a text or a picture on a page shows: the text of
@@ -192,7 +192,7 @@ impl Parts {
     /// The code boxes of `block` on the page. Where the block is among the
     /// page's blocks is looked up once, as this is asked at every frame and a
     /// page may have many boxes.
-    fn codes_of(&self, block: BlockId) -> impl Iterator<Item = &CodePlace> {
+    fn codes_of(&self, block: BlockId) -> impl Iterator<Item = (usize, &CodePlace)> {
         // A block that is a centred wrapper's is both the page's block and
         // the one inside it.
         let at: Vec<(usize, &[usize])> = (self.ids.iter().enumerate())
@@ -203,8 +203,14 @@ impl Parts {
                     .chain(inside.map(move |(path, _)| (number, path.as_slice())))
             })
             .collect();
-        (self.page.codes.iter())
-            .filter(move |code| at.contains(&(code.at.block, code.at.path.as_slice())))
+        (self.page.codes.iter().enumerate())
+            .filter(move |(_, code)| at.contains(&(code.at.block, code.at.path.as_slice())))
+    }
+
+    /// What selects the code box of `block` on the page, when it has one.
+    pub fn code_selected(&self, block: BlockId) -> Option<Selected> {
+        let numbers: Vec<usize> = self.codes_of(block).map(|(number, _)| number).collect();
+        (!numbers.is_empty()).then_some(Selected::Code(numbers))
     }
 
     /// The rows of the page that the code box of `block` is on, those whose
@@ -212,7 +218,7 @@ impl Parts {
     pub fn code_rows(&self, block: BlockId) -> Option<Range<usize>> {
         let height = f32::from(self.cell.1);
         (self.codes_of(block))
-            .map(|code| covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height))
+            .map(|(_, code)| covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height))
             .map(|(first, end)| first..end)
             .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
     }
@@ -224,10 +230,9 @@ impl Parts {
         let (width, height) = (f32::from(self.cell.0), f32::from(self.cell.1));
         let x = (f32::from(column) + 0.5) * width;
         let y = (row as f32 + 0.5) * height;
-        self.codes_of(block).any(|code| {
+        self.codes_of(block).any(|(_, code)| {
             let rect = code.rect;
-            let shown = (code.band.and_then(|band| self.page.bands.get(band)))
-                .map_or(rect.width, |band| rect.width.min(band.visible));
+            let shown = code.shown_width(&self.page.bands);
             (rect.x..rect.x + shown).contains(&x) && (rect.y..rect.y + rect.height).contains(&y)
         })
     }

@@ -39,7 +39,7 @@ use crate::typeset::reading::look::mark_colors;
 use crate::typeset::reading::page::LinkPlace;
 use crate::typeset::reading::page::centred::Laid;
 use crate::typeset::reading::page::{
-    self, Frame, Highlight, ItemRef, MarkColors, Overlay, Page, Plain, Wide,
+    self, Frame, Highlight, ItemRef, MarkColors, Overlay, Page, Plain, Selected, Wide,
 };
 use crate::typeset::reading::pen::Setting;
 use crate::typeset::reading::places::{self, Ids, Shown};
@@ -193,23 +193,24 @@ impl Parts {
     }
 
     /// An overlay of `marks`, each with whether it is the current one, and
-    /// the selected link, in the page's colours for them; `None` when
+    /// what is selected, in the page's colours for them; `None` when
     /// there is nothing to draw.
     pub fn overlay(
         &self,
         marks: Vec<(ItemRef, std::ops::Range<usize>, bool)>,
-        link: Option<usize>,
+        selected: Option<Selected>,
     ) -> Option<Rc<Overlay>> {
-        (!marks.is_empty() || link.is_some()).then(|| {
+        (!marks.is_empty() || selected.is_some()).then(|| {
             let rows = (marks.iter())
                 .map(|(item, range, _)| self.page.mark_rows(*item, range.clone()))
                 .collect();
+            let selected_rows = selected.as_ref().map(|it| self.page.selected_rows(it));
             Rc::new(Overlay {
                 colors: self.marks,
                 marks,
-                link,
+                selected,
                 rows,
-                link_rows: link.map(|number| self.page.link_rows(number)),
+                selected_rows,
             })
         })
     }
@@ -247,7 +248,7 @@ pub fn pages(lines: &[Line]) -> Vec<PageRows> {
 
 /// Draws `overlay` over the rows `lines` of a page, or nothing over them
 /// when it is `None`: their keys name what is drawn over each part by a
-/// hash of the marks and the link in that part alone, so that a part with
+/// hash of the marks and the selection in that part alone, so that a part with
 /// none is the one it was, and what was drawn without it, or with another,
 /// is not what is shown.
 pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {

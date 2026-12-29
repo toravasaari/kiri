@@ -2,12 +2,18 @@ use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::ReadingKey;
 use crate::typeset::inputs::Inputs;
+use crate::typeset::layers::{self as highlights, Paint};
+use crate::typeset::locate::Map;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::{self, Reading};
 use crate::typeset::reading::inlines::runs;
+use crate::typeset::reading::layers;
 use crate::typeset::reading::text::Script;
+use crate::typeset::style::Line;
+use crate::typeset::targets::targets;
 
 /// The drawing the tests ask for, with a cache of its own that nothing
 /// else shares: production draws through `draw_with` and the engine's.
@@ -1093,9 +1099,9 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
             (hits[0].item, hits[0].range.clone(), false),
             (hits[1].item, hits[1].range.clone(), true),
         ],
-        link: Some(0),
+        selected: Some(Selected::Link(0)),
         rows: Vec::new(),
-        link_rows: None,
+        selected_rows: None,
     };
     let plain = page.draw(0, 672, 24);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&overlay));
@@ -1112,9 +1118,9 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
     };
     assert!(colored(&marked, Piece { y: link.y, ..top }, LOOK.link) > 10);
     let unselected = Overlay {
-        link: None,
+        selected: None,
         rows: Vec::new(),
-        link_rows: None,
+        selected_rows: None,
         ..overlay
     };
     let image = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&unselected));
@@ -1127,9 +1133,9 @@ fn the_box_of_the_selected_link_reaches_a_little_past_it_on_a_light_ground() {
     let overlay = Overlay {
         colors: MARKS,
         marks: Vec::new(),
-        link: Some(0),
+        selected: Some(Selected::Link(0)),
         rows: Vec::new(),
-        link_rows: None,
+        selected_rows: None,
     };
     let plain = page.draw(0, 672, 40);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 40, Some(&overlay));
@@ -1164,9 +1170,9 @@ fn a_mark_in_a_band_is_drawn_where_the_band_shows_it() {
     let overlay = Overlay {
         colors: MARKS,
         marks: vec![(hits[0].item, hits[0].range.clone(), true)],
-        link: None,
+        selected: None,
         rows: Vec::new(),
-        link_rows: None,
+        selected_rows: None,
     };
     let rows = 0.0..page.bands[0].height;
     let shown = |offset| {
@@ -2867,4 +2873,231 @@ fn the_box_of_a_block_cut_in_stretches_is_open_where_it_goes_on() {
     let (last, between) = rest.split_last().unwrap();
     assert_eq!((*first, *last), ((false, true), (true, false)));
     assert!(between.iter().all(|&open| open == (true, true)), "{open:?}");
+}
+
+/// `source` laid out as reading mode does, `wide` for its long lines: the
+/// lines, and the same with its first code block that can be copied
+/// highlighted as selected.
+fn with_selected_code(source: &str, wide: Wide) -> (Vec<Line>, Vec<Line>) {
+    let document = parse(source);
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(60)
+    });
+    inputs.reading = Some(Reading {
+        wide,
+        ..Reading::fixture()
+    });
+    let stream = driver::content(Content::Document(&document), &inputs);
+    let map = Map::new(&stream.lines, &stream.blocks);
+    let selected = highlights::Highlight {
+        range: targets([&document]).codes.remove(0).range,
+        paint: Paint::SelectedCode,
+        z: 1,
+    };
+    let mut painted = stream.lines.clone();
+    layers::paint(&mut painted, &map, &[&selected]);
+    (stream.lines, painted)
+}
+
+/// The pixels of a part of a page of reading mode: the pixel row of the page
+/// it starts on, what the page draws and what it draws with its overlay.
+fn drawn_part(line: &Line) -> (f32, RgbaImage, RgbaImage) {
+    let image = line.image.as_deref().expect("a row of a page");
+    let parts = image.page.as_ref().expect("a page");
+    let overlay = image.overlay.as_deref();
+    let (slice, plain, marked) = match image.placement.key.reading() {
+        Some(&ReadingKey::Page { slice, .. }) => {
+            (slice, parts.draw(slice, None), parts.draw(slice, overlay))
+        }
+        Some(&ReadingKey::Band {
+            band,
+            slice,
+            offset,
+            selected,
+            ..
+        }) => (
+            slice,
+            parts.draw_band(band, slice, offset, selected, None),
+            parts.draw_band(band, slice, offset, selected, overlay),
+        ),
+        None => panic!("a row of a page"),
+    };
+    let top = (slice * u32::from(engine::PART_ROWS)) as f32 * f32::from(parts.cells().1.1);
+    (top, plain, marked)
+}
+
+/// The pixels that are not the same in `plain` and in `marked`.
+fn changed(plain: &RgbaImage, marked: &RgbaImage) -> Vec<(u32, u32)> {
+    (0..plain.width())
+        .flat_map(|x| (0..plain.height()).map(move |y| (x, y)))
+        .filter(|&(x, y)| plain.get_pixel(x, y) != marked.get_pixel(x, y))
+        .collect()
+}
+
+#[test]
+fn a_selected_code_block_has_a_frame_on_its_page() {
+    let text = |name: &str| -> String { (0..40).map(|n| format!("{name} {n}\n\n")).collect() };
+    let source = format!(
+        "{}```\nfn main() {{}}\n```\n\n{}",
+        text("above"),
+        text("below")
+    );
+    let (plain, painted) = with_selected_code(&source, Wide::Wrap);
+    let (mut on, mut off) = (Vec::new(), 0);
+    for (before, after) in plain.iter().zip(&painted) {
+        let Some(image) = &after.image else { continue };
+        let parts = image.page.as_ref().expect("a page");
+        let Some(&ReadingKey::Page { slice, overlay, .. }) = image.placement.key.reading() else {
+            continue;
+        };
+        let height = f32::from(engine::PART_ROWS) * f32::from(parts.cells().1.1);
+        let rows = slice as f32 * height..(slice + 1) as f32 * height;
+        let boxed = parts
+            .page
+            .codes
+            .iter()
+            .any(|code| code.rect.y < rows.end && rows.start < code.rect.y + code.rect.height);
+        let old = &before.image.as_deref().expect("a part").placement.key;
+        assert_eq!(overlay != 0, boxed, "part {slice}");
+        assert_eq!(&image.placement.key != old, boxed, "part {slice}");
+        match boxed {
+            true => on.push(after),
+            false => off += 1,
+        }
+    }
+    assert!(!on.is_empty() && off > 0, "{} {off}", on.len());
+
+    let (top, before, after) = drawn_part(on[0]);
+    let parts = on[0]
+        .image
+        .as_ref()
+        .and_then(|image| image.page.clone())
+        .unwrap();
+    let rect = parts.page.codes[0].rect;
+    let link = parts.page.look().link;
+    let differ = changed(&before, &after);
+    assert!(!differ.is_empty());
+    // All of what differs is the box's edge: no fill, and nothing beside it.
+    let (left, right) = (rect.x, rect.x + rect.width);
+    let (from, to) = (rect.y - top, rect.y + rect.height - top);
+    for (x, y) in differ {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        assert!(
+            (left - 1.0..right + 1.0).contains(&x) && (from - 1.0..to + 1.0).contains(&y),
+            "({x}, {y}) is beside {rect:?}"
+        );
+        let edge = (x - left).min(right - x).min(y - from).min(to - y);
+        assert!(edge < 6.0, "({x}, {y}) is inside {rect:?}");
+    }
+    // Two pixels thick, in the colour of a link, as a link's frame is.
+    let across = Piece {
+        x: (left + rect.width / 2.0).round(),
+        y: from.round(),
+        width: 1.0,
+        height: 2.0,
+    };
+    let down = Piece {
+        x: left.round(),
+        y: (from + rect.height / 2.0).round(),
+        width: 2.0,
+        height: 1.0,
+    };
+    assert_eq!(
+        (colored(&after, across, link), colored(&after, down, link)),
+        (2, 2)
+    );
+}
+
+#[test]
+fn a_selected_block_cut_in_stretches_has_one_frame() {
+    let code: String = (0..9_000).map(|n| format!("line {n}\n")).collect();
+    let (_, painted) = with_selected_code(&format!("```\n{code}```\n"), Wide::Wrap);
+    let pages = engine::pages(&painted);
+    assert!(pages.len() > 2);
+    let last = pages.len() - 1;
+    for (number, page) in pages.iter().enumerate() {
+        let code = &page.parts.page.codes[0];
+        let (rect, open) = (code.rect, code.open);
+        // The parts that the box starts and ends on.
+        for (end, line) in [page.lines.start, page.lines.end - 1]
+            .into_iter()
+            .enumerate()
+        {
+            let (top, before, after) = drawn_part(&painted[line]);
+            let differ = changed(&before, &after);
+            let column = |x: f32| -> Vec<f32> {
+                (differ.iter())
+                    .filter(|&&(at, _)| at == x as u32)
+                    .map(|&(_, y)| y as f32 + top)
+                    .collect()
+            };
+            let (from, to) = (rect.y.round(), (rect.y + rect.height).round());
+            // A rule across only where the block starts and ends.
+            let rule = match (number, end) {
+                (0, 0) => vec![from, from + 1.0],
+                (n, 1) if n == last => vec![to - 2.0, to - 1.0],
+                _ => Vec::new(),
+            };
+            let middle = column((rect.x + rect.width / 2.0).round());
+            assert_eq!(middle, rule, "page {number}, end {end}");
+            // The sides reach the rows where it goes on.
+            let side = column(rect.x.round());
+            let (open_end, row) = [(open.0, from), (open.1, to - 1.0)][end];
+            assert_eq!(open_end, rule.is_empty(), "page {number}, end {end}");
+            assert!(
+                !open_end || side.contains(&row),
+                "page {number}, end {end}: {row} not in {side:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_frame_of_a_block_that_scrolls_sideways_is_round_what_shows() {
+    let wide = "x".repeat(200);
+    let (_, painted) = with_selected_code(&format!("```\n{wide}\n```\n"), Wide::Scroll);
+    let line = (painted.iter())
+        .find(|line| line.image.as_ref().is_some_and(|i| i.overlay.is_some()))
+        .expect("a part with the frame");
+    let image = line.image.as_deref().expect("a part");
+    let parts = image.page.as_ref().expect("a page");
+    let Some(&ReadingKey::Band {
+        band,
+        slice,
+        selected,
+        ..
+    }) = image.placement.key.reading()
+    else {
+        panic!("a band: {:?}", image.placement.key);
+    };
+    let laid = &parts.page.bands[band as usize];
+    assert!(parts.band_most(band) > 0 && laid.visible < laid.width);
+    let link = parts.page.look().link;
+    let rect = parts.page.codes[0].rect;
+    let (from, to) = (
+        rect.y.round() - laid.top,
+        (rect.y + rect.height).round() - laid.top,
+    );
+    let frame_at = |offset: u32| {
+        let plain = parts.draw_band(band, slice, offset, selected, None);
+        let marked = parts.draw_band(band, slice, offset, selected, image.overlay.as_deref());
+        let differ = changed(&plain, &marked);
+        // Both sides are at the ends of what the band shows, two pixels
+        // thick in the link's colour.
+        let row = ((from + to) / 2.0).round();
+        for x in [laid.x.round(), (laid.x + laid.visible).round() - 2.0] {
+            let side = Piece {
+                x,
+                y: row,
+                width: 2.0,
+                height: 1.0,
+            };
+            assert_eq!(colored(&marked, side, link), 2, "offset {offset}, x {x}");
+        }
+        // The frame is above the scroll bar.
+        assert!(differ.iter().all(|&(_, y)| (y as f32) < to), "{to}");
+        differ
+    };
+    assert_eq!(frame_at(0), frame_at(parts.band_most(band)));
 }

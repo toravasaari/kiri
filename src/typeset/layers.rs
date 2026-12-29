@@ -11,8 +11,7 @@
 //!
 //! A tint is a background mixed into the lines of its range, whole, and the
 //! same for both layouts, so it is painted here. The selected block of code
-//! is painted by its box and not by its range, so far in the text layout
-//! only. Where two highlights paint
+//! is painted by its box and not by its range. Where two highlights paint
 //! the same text with the same ink, the higher `z` wins; a background is
 //! mixed whatever its `z`.
 //!
@@ -227,7 +226,7 @@ mod tests {
     use crate::typeset::parse::parse;
     use crate::typeset::reading::Fonts;
     use crate::typeset::reading::engine::{self, Reading};
-    use crate::typeset::reading::page::Wide;
+    use crate::typeset::reading::page::{Selected, Wide};
     use crate::typeset::targets::targets;
     use crate::typeset::text::DocumentText;
     use crate::typeset::theme::Theme;
@@ -529,7 +528,7 @@ mod tests {
         let overlay = (lines[page.lines].iter())
             .find_map(|line| line.image.as_ref()?.overlay.clone())
             .expect("an overlay");
-        assert_eq!(overlay.link, Some(0));
+        assert_eq!(overlay.selected, Some(Selected::Link(0)));
         assert_eq!(overlay.marks.len(), 1);
     }
 

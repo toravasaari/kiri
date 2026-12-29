@@ -720,9 +720,11 @@ the page records on which rows each match is shown, and where across a band,
 so a match is on the row of its line of text, and a match in a band scrolls
 the band to it and selects it. The marks are drawn into the page's image, a
 box in the theme's match colours with the text drawn over it, and so is a box
-round the selected link: what is drawn over a part is an overlay, named by a
-hash of the marks and the link in that part alone, in the key of the rows it
-is on, and kept by the encoder under its page and that hash, so that the
+round the selected link, or a frame of the same thickness and colour round the
+selected block of code, which in a block that scrolls sideways is round what
+shows. What is drawn over a part is an overlay, named by a hash of the marks
+and the selection in that part alone, in the key of the rows it is on, and
+kept by the encoder under its page and that hash, so that the
 terminal keeps the part with it and the part without and moving the current
 match draws only the parts it leaves and enters. A link is an OSC 8 hyperlink
 round the placeholders it covers (written by `src/present/cells.rs`), which

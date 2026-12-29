@@ -37,7 +37,7 @@ mod reach;
 pub(crate) mod table;
 
 pub use self::code::{CodePlace, Open, Slice};
-pub use self::overlay::{MarkColors, Overlay};
+pub use self::overlay::{MarkColors, Overlay, Selected};
 pub use self::picture::{Loading, PictureAt};
 
 use std::cell::Cell as Shared;
@@ -770,8 +770,8 @@ impl Page {
 
     /// The part of the page from `top`, `height` pixels tall and as wide as
     /// `width`, transparent where nothing is drawn unless the page is
-    /// opaque, with `overlay`'s marks and selected link on it. Bands are
-    /// not drawn.
+    /// opaque, with `overlay`'s marks and selection on it. Bands are not
+    /// drawn.
     pub fn draw_with(
         &self,
         glyphs: &mut GlyphCache,
@@ -790,6 +790,7 @@ impl Page {
         );
         if let Some(overlay) = overlay {
             self.draw_link(&mut canvas, None, at, overlay);
+            self.draw_code_frame(&mut canvas, None, at.1, overlay);
         }
         canvas.into_image()
     }
@@ -798,8 +799,7 @@ impl Page {
     /// as the page: what the page has beside it, and the part of its
     /// content `offset` pixels from its left edge, faded on each edge with
     /// more beyond it, above its scroll bar, which is brighter and thicker
-    /// when it is `selected`, with `overlay`'s marks and selected link on
-    /// it.
+    /// when it is `selected`, with `overlay`'s marks and selection on it.
     pub fn draw_band_with(
         &self,
         glyphs: &mut GlyphCache,
@@ -846,6 +846,10 @@ impl Page {
         if let Some(label) = &band.label {
             let left = band.x + band.visible - 0.6 * size - label.paragraph.width();
             canvas.text(&label.paragraph, left, label.y - rows.start, None);
+        }
+        if let Some(overlay) = overlay {
+            let top = band.top + rows.start;
+            self.draw_code_frame(&mut canvas, Some(number), top, overlay);
         }
         if band.bar {
             let thickness = if selected { BAR_SELECTED } else { BAR };

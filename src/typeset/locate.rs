@@ -1250,6 +1250,11 @@ impl Map {
         }
     }
 
+    /// The block that `at` is in, by the table of the layout.
+    pub(crate) fn block_of(&self, at: &Pos) -> Option<BlockId> {
+        self.blocks.find(at.file, &at.path)
+    }
+
     /// The first and the last stretch of the text of the block of `at` that
     /// are on a line.
     fn block_text(&self, at: &Pos) -> Option<(&Shown, &Shown)> {
