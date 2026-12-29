@@ -126,6 +126,7 @@ SLOW_TESTS = \
 	pager::tests::waited_jumps::a_jump_that_waits_ends_where_it_would_on_a_whole_layout \
 	typeset::in_place::props::files_laid_out_again_in_place_are_as_laid_out_anew_in_reading_mode \
 	pager::tests::restored_props::a_restored_place_lands_where_it_does_in_the_whole_layout \
+	pager::tests::reader_place_props::any_order_of_changes_ends_as_their_sum_also_while_g_waits \
 	load::worker::handle::tests::pool::props::every_request_of_ten_documents_is_told_with_four_workers_alive_at_most \
 	pager::tests::kept_place::the_kept_place_follows_the_rule_in_any_order_of_events \
 	typeset::reading::paint::tests::bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range \
