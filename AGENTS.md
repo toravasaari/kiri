@@ -206,13 +206,12 @@ work.
   new code first if needed. The test and the change go in one commit. The
   history cannot show the failing run, so show it in the session, or in
   your report when nobody is watching.
-- Before each commit, `make fmt-check` and `make clippy` pass, and so do the
-  tests that your change adds or touches (`make test-<area>` runs the tests
-  of one part of kiri). `make check-fast` passes at the
-  end of each step of the plan you work from and at the tip of the branch,
-  and `make check` runs at the tip of the branch before the merge. A commit
-  in the middle of a step may therefore fail a test elsewhere. When one
-  does, write a ledger entry (above) and fix it in the next commit; the
+- Before each commit, `make fmt-check` and `make clippy` pass. Tests need not
+  run for each commit: `make check-fast` passes at the end of each step of the
+  plan you work from and at the tip of the branch, and `make check` runs at the
+  tip of the branch before the merge. `make test-<area>` runs the tests of one
+  part of kiri. A commit in the middle of a step may therefore fail a test.
+  When one does, write a ledger entry (above) and fix it in a later commit; the
   history is not rewritten.
 - A test that takes more than 5 s (10 s in a container) in two runs in a
   row goes on the `SLOW_TESTS` list in the Makefile by itself: `make
@@ -221,7 +220,7 @@ work.
   that change on its own. The list also has tests of 1 to 5 s, which were put
   there once by hand. `check-fast` and the targets of one part leave out
   every test on the list, so run one that your change adds or touches by its
-  name: `cargo nextest run <name>`.
+  name at the end of the step: `cargo nextest run <name>`.
 - A new test that goes through every document and is slow goes on
   `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
   `testing::sampled_documents()`, which returns them and whether they are all
