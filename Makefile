@@ -406,7 +406,6 @@ SLOW_TESTS = \
 	typeset::size::tests::no_gap_shows_inside_a_word_that_two_groups_hold \
 	typeset::size::tests::the_width_of_every_short_text_is_pinned \
 	typeset::source_lines::tests::the_first_word_of_every_line_is_in_the_block_that_the_line_is_in \
-	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document \
 	typeset::wrap::props::fill_appends_the_spaces_the_reference_does_at_a_small_fraction \
 	typeset::wrap::tests::filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces \
 	typeset::wrap::tests::wrapping_text_at_a_fraction_takes_time_in_line_with_its_length
