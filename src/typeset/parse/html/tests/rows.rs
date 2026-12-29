@@ -3074,6 +3074,15 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
+        name: "a thead of td cells is the header row too",
+        source: "<table>\n<thead><tr><td>h</td></tr></thead>\n<tbody><tr><td>b</td></tr></tbody>\n</table>\n",
+        blocks: r#"
+            table [Left] @1=0..86
+              head [p "h"]
+              row [p "b"]
+        "#,
+    },
+    Row {
         name: "a table whose first row holds only th has a header row",
         source: "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>\n",
         blocks: r#"

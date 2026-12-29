@@ -2158,6 +2158,7 @@ go.
   this is worth depends on what resvg and tiny-skia fix. To be looked at again
   before remote images (4.12.8). Mermaid and external diagrams are SVGs
   too, and are left out of the first step.
+- A click elsewhere lets the selection go, as Esc does.
 
 ## Bugs
 
