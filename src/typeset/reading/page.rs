@@ -30,12 +30,15 @@ mod heading;
 mod html;
 mod list;
 mod origins;
+mod overlay;
 mod picture;
 mod quote;
 mod reach;
 pub(crate) mod table;
 
-pub use self::code::{Open, Slice};
+pub use self::code::{CodePlace, Open, Slice};
+use self::overlay::Check;
+pub use self::overlay::{MarkColors, Overlay, Selected};
 pub use self::picture::{Loading, PictureAt};
 
 use std::cell::Cell as Shared;
@@ -52,7 +55,7 @@ use crate::typeset::model::{AlertKind, Block, Image, Inline};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::glyph_cache::GlyphCache;
 use crate::typeset::reading::marking::MarkedLook;
-use crate::typeset::reading::paint::{Canvas, LINK_RADIUS, TextMark};
+use crate::typeset::reading::paint::Canvas;
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Paragraph, Run};
@@ -101,6 +104,9 @@ pub struct Look {
     pub code_frame: bool,
     /// The colour of a code block's language label; `None` for no label.
     pub label: Option<Brush>,
+    /// The colour of the copy icon on the top row of a code block that can be
+    /// copied; `None` for no icon.
+    pub icon: Option<Brush>,
     /// The colour of a table's borders, and of every second body row;
     /// `None` for no shading.
     pub table_border: Brush,
@@ -335,17 +341,18 @@ pub struct Band {
     /// Whether it goes on from the band before it: a stretch of a code block
     /// after its first scrolls with the stretches before it, as one band.
     pub continues: bool,
-    /// A code block's language, which stays at the band's top right corner
-    /// as the code scrolls under it.
+    /// What stands on a code block's top row, which stays at the band's top
+    /// right corner as the code scrolls under it.
     label: Option<Label>,
     /// What it draws, from its own top left.
     pub(super) items: Vec<Item>,
 }
 
-/// A band's label, and its top from the band's.
+/// A band's label: the name and the copy icon, each with its top from the
+/// band's, and the icon with its gap to the right edge.
 struct Label {
-    paragraph: Box<Paragraph>,
-    y: f32,
+    name: Option<(Box<Paragraph>, f32)>,
+    icon: Option<(Rc<Pixels>, f32, f32)>,
 }
 
 impl Band {
@@ -382,6 +389,8 @@ pub struct Page {
     look: Look,
     /// Its links, from the top down.
     links: Vec<LinkPlace>,
+    /// The boxes of its code blocks that can be copied, from the top down.
+    pub(super) codes: Vec<CodePlace>,
     /// The bottom margin of its last block, which the page after it starts
     /// with when the run of blocks goes on.
     pub margin: Option<f32>,
@@ -408,67 +417,6 @@ pub struct LinkPlace {
     pub pieces: Vec<Piece>,
     /// The band it is in, whose pixels the pieces are in, if it is in one.
     pub band: Option<usize>,
-}
-
-/// The colours of a search's marks: foreground and background of a match,
-/// and of the current one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct MarkColors {
-    pub found: (Option<Brush>, Option<Brush>),
-    pub current: (Option<Brush>, Option<Brush>),
-}
-
-/// What is drawn over a page: the places of a search, one of them the
-/// current, and the selected link, as its number among the page's links.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Overlay {
-    pub colors: MarkColors,
-    pub marks: Vec<(ItemRef, Range<usize>, bool)>,
-    pub link: Option<usize>,
-    /// The pixel rows from the top of the page that each mark covers, and
-    /// the selected link.
-    pub rows: Vec<Range<u32>>,
-    pub link_rows: Option<Range<u32>>,
-}
-
-impl Overlay {
-    /// A hash of what the overlay draws over the pixel rows `rows` of the
-    /// page, and 0 when it draws nothing there: a part with no mark in it
-    /// is the part it was.
-    pub fn hash_over(&self, rows: Range<u32>) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let over = |covered: &Range<u32>| covered.start < rows.end && rows.start < covered.end;
-        let marks: Vec<_> = (self.marks.iter().zip(&self.rows))
-            .filter(|(_, covered)| over(covered))
-            .map(|(mark, _)| mark)
-            .collect();
-        let link = self
-            .link
-            .filter(|_| self.link_rows.as_ref().is_some_and(over));
-        if marks.is_empty() && link.is_none() {
-            return 0;
-        }
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        format!("{:?} {marks:?} {link:?}", self.colors).hash(&mut hasher);
-        hasher.finish().max(1)
-    }
-
-    fn marks_in(&self, at: ItemRef) -> Vec<TextMark> {
-        (self.marks.iter())
-            .filter(|(item, ..)| *item == at)
-            .map(|(_, range, current)| {
-                let (foreground, background) = match current {
-                    true => self.colors.current,
-                    false => self.colors.found,
-                };
-                TextMark {
-                    range: range.clone(),
-                    foreground,
-                    background,
-                }
-            })
-            .collect()
-    }
 }
 
 /// Text and pictures of one link: where the last ends, where it links to,
@@ -752,6 +700,8 @@ pub fn lay_out_from(
         bands: Vec::new(),
         loading: Vec::new(),
         linked: Vec::new(),
+        codes: Vec::new(),
+        copy_icons: Default::default(),
         ids: Vec::new(),
         path: Vec::new(),
         extents: Vec::new(),
@@ -770,9 +720,9 @@ pub fn lay_out_from(
         if frame.snap && heading::snaps(block.block()) {
             top = flow.snap(above);
         }
-        let (items, bands) = (flow.items.len(), flow.bands.len());
+        let made = (flow.items.len(), flow.bands.len(), flow.codes.len());
         flow.laid(block, width);
-        let inner = flow.closed(number, (items, bands));
+        let inner = flow.closed(number, made);
         placed.push(Placed {
             rows: top..flow.y,
             inner,
@@ -792,6 +742,7 @@ pub fn lay_out_from(
         items: flow.items,
         look: *look,
         links: Vec::new(),
+        codes: flow.codes,
         margin: flow.margin,
         open: flow.open,
     };
@@ -825,8 +776,8 @@ impl Page {
 
     /// The part of the page from `top`, `height` pixels tall and as wide as
     /// `width`, transparent where nothing is drawn unless the page is
-    /// opaque, with `overlay`'s marks and selected link on it. Bands are
-    /// not drawn.
+    /// opaque, with `overlay`'s marks and selection on it. Bands are not
+    /// drawn.
     pub fn draw_with(
         &self,
         glyphs: &mut GlyphCache,
@@ -837,48 +788,26 @@ impl Page {
     ) -> RgbaImage {
         let mut canvas = Canvas::on(width, height, self.background(), glyphs);
         let at = (0.0, top as f32);
+        let check = overlay.and_then(|overlay| self.check(None, overlay));
         draw_items(
             &mut canvas,
             &self.items,
             at,
             overlay.map(|overlay| (None, overlay)),
+            check.as_ref(),
         );
         if let Some(overlay) = overlay {
             self.draw_link(&mut canvas, None, at, overlay);
+            self.draw_code_frame(&mut canvas, None, at.1, overlay);
         }
         canvas.into_image()
-    }
-
-    /// The box round the selected link of `overlay`, where it is in the
-    /// page (`band` is `None`) or in a band, with the point `at` of their
-    /// coordinates at the canvas's top left.
-    fn draw_link(
-        &self,
-        canvas: &mut Canvas,
-        band: Option<usize>,
-        at: (f32, f32),
-        overlay: &Overlay,
-    ) {
-        let Some(link) = overlay.link.and_then(|number| self.links.get(number)) else {
-            return;
-        };
-        if link.band != band {
-            return;
-        }
-        let size = self.look.size;
-        for piece in &link.pieces {
-            let at = (piece.x - at.0, piece.y - at.1);
-            let size_of = (piece.width, piece.height);
-            canvas.link_box(at, size_of, LINK_RADIUS * size, self.look.link);
-        }
     }
 
     /// The pixel rows `rows` of band `band`, counted from its top, as wide
     /// as the page: what the page has beside it, and the part of its
     /// content `offset` pixels from its left edge, faded on each edge with
     /// more beyond it, above its scroll bar, which is brighter and thicker
-    /// when it is `selected`, with `overlay`'s marks and selected link on
-    /// it.
+    /// when it is `selected`, with `overlay`'s marks and selection on it.
     pub fn draw_band_with(
         &self,
         glyphs: &mut GlyphCache,
@@ -900,6 +829,7 @@ impl Page {
             &self.items,
             (0.0, band.top + rows.start),
             overlay.map(|overlay| (None, overlay)),
+            None,
         );
         let offset = offset.clamp(0.0, band.most());
         // The content is above the scroll bar, which may be below this
@@ -909,7 +839,8 @@ impl Page {
             let at = (offset, rows.start);
             let shown = (band.visible.ceil() as u32, content.ceil() as u32);
             canvas.layer(shown, (band.x, 0.0), |shown| {
-                draw_items(shown, &band.items, at, overlay.map(|o| (Some(number), o)));
+                let marked = overlay.map(|o| (Some(number), o));
+                draw_items(shown, &band.items, at, marked, None);
                 if let Some(overlay) = overlay {
                     self.draw_link(shown, Some(number), at, overlay);
                 }
@@ -923,8 +854,13 @@ impl Page {
             });
         }
         if let Some(label) = &band.label {
-            let left = band.x + band.visible - 0.6 * size - label.paragraph.width();
-            canvas.text(&label.paragraph, left, label.y - rows.start, None);
+            let check = overlay.and_then(|overlay| self.check(Some(number), overlay));
+            let check = check.as_ref().map(|check| &check.pixels);
+            label.draw(&mut canvas, (band.x, band.visible), size, rows.start, check);
+        }
+        if let Some(overlay) = overlay {
+            let top = band.top + rows.start;
+            self.draw_code_frame(&mut canvas, Some(number), top, overlay);
         }
         if band.bar {
             let thickness = if selected { BAR_SELECTED } else { BAR };
@@ -953,12 +889,14 @@ impl Page {
 }
 
 /// Draws the `items` that reach the canvas, with the point (`x`, `y`) of
-/// their coordinates at its top left.
+/// their coordinates at its top left, with the marks of `overlay` on their
+/// texts and `check` in the place of the copy icon it is for.
 fn draw_items(
     canvas: &mut Canvas,
     items: &[Item],
     (x, y): (f32, f32),
     overlay: Option<(Option<usize>, &Overlay)>,
+    check: Option<&Check>,
 ) {
     let (from, to) = (y, y + canvas.height() as f32);
     for (number, item) in items.iter().enumerate() {
@@ -1015,7 +953,13 @@ fn draw_items(
                 radius,
                 color,
             } => canvas.round_rect(x + dx, y + dy, *width, *height, *radius, *color),
-            Shape::Picture { x, y, pixels } => canvas.picture(pixels, x + dx, y + dy),
+            Shape::Picture { x, y, pixels } => {
+                let shown = match check {
+                    Some(check) if (check.icon.x, check.icon.y) == (*x, *y) => &check.pixels,
+                    _ => pixels,
+                };
+                canvas.picture(shown, x + dx, y + dy);
+            }
             Shape::Task {
                 x,
                 y,
@@ -1045,6 +989,10 @@ struct Flow<'a> {
     loading: Vec<Loading>,
     /// The links that are pictures on their own, in the page's pixels.
     linked: Vec<LinkPlace>,
+    /// The boxes of the code blocks laid out that can be copied.
+    codes: Vec<CodePlace>,
+    /// The copy icons drawn for them.
+    copy_icons: code::CopyIcons,
     /// The pictures laid out, with their rows.
     ids: Vec<PictureAt>,
     /// Where the block being laid out is in the block of the page that it is
@@ -1104,6 +1052,8 @@ impl<'a> Flow<'a> {
             bands: Vec::new(),
             loading: Vec::new(),
             linked: Vec::new(),
+            codes: Vec::new(),
+            copy_icons: self.copy_icons.clone(),
             ids: Vec::new(),
             path: self.path.clone(),
             extents: Vec::new(),
@@ -1129,6 +1079,9 @@ impl<'a> Flow<'a> {
     /// Takes what `inner` laid out, which is where it put it.
     fn take(&mut self, inner: &mut Flow) {
         self.items.append(&mut inner.items);
+        let bands = self.bands.len();
+        let codes = inner.codes.drain(..).map(|code| code.after_bands(bands));
+        self.codes.extend(codes);
         self.bands.append(&mut inner.bands);
         self.loading.append(&mut inner.loading);
         self.linked.append(&mut inner.linked);

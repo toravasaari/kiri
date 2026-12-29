@@ -938,6 +938,20 @@ fn in_tmux_with_passthrough_the_copy_goes_through_to_kitty() {
 }
 
 #[test]
+fn in_tmux_c_writes_the_code_once_through_the_passthrough() {
+    let document = crate::typeset::parse::parse("```\nmake build\n```\n");
+    let caps = Capabilities {
+        carrier: crate::typeset::caps::Carrier::tmux(),
+        ..screen()
+    };
+    let out = written(&document, caps, &[b"c", b""]);
+    let mut sent = Vec::new();
+    crate::present::clipboard::copy("make build", true, &mut sent).unwrap();
+    let wrapped = String::from_utf8(sent).unwrap();
+    assert_eq!(out.matches(&wrapped).count(), 1, "{out:?}");
+}
+
+#[test]
 fn tab_selects_a_link_in_a_band_scrolled_out_of_view_and_scrolls_the_band_to_it() {
     on_both(|| {
         let long = "x".repeat(150);

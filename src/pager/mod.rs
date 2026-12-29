@@ -398,6 +398,8 @@ const DEFAULT_ROWS: u16 = 24;
 
 /// Where the pager gets the document and its images again.
 struct Origin<'r, 'l> {
+    /// [`Options::wraps_copy`].
+    wraps_copy: bool,
     /// The files behind the sources; `None` when no source has one.
     files: Option<&'r mut dyn SourceFiles>,
     /// The images loading in the background after a reload.
@@ -781,7 +783,7 @@ fn carry(
         Effect::Lose => presenter.lost(writer),
         Effect::LoseAway => away::lose(pager, writer, presenter),
         Effect::Copy(text) => {
-            clipboard::copy(&text, writer.through_tmux(), terminal)?;
+            clipboard::copy(&text, writer.through_tmux() || source.wraps_copy, terminal)?;
             terminal.flush()?;
         }
         _ => unreachable!("an effect that ends the layout"),

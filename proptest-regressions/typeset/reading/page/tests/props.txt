@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 57b2280377a22b25f7444c1cd8c40abeffd65bea6113459c25790080648fe782 # shrinks to size = 8.0, (columns, cell_width, cell_height) = (40, 7, 10), spare = 0, wide = Wrap, lengths = [1, 1, 1, 1]
+cc ca3753073ff0aa8ff386a3de6c4e19c33ad8866044ad921e6c50ef7917b8e853 # shrinks to (columns, cell_width, cell_height) = (42, 16, 10), zoom = 60, wide = Wrap, lengths = [1, 1, 1, 1]

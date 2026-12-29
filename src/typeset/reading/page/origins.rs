@@ -88,12 +88,13 @@ impl Flow<'_> {
     }
 
     /// The blocks laid out inside the block just laid out, with their
-    /// pixels, to be kept with the page's block; and the items and bands it
-    /// made, from the numbers `items` and `bands`, are the block `number`'s.
+    /// pixels, to be kept with the page's block; and the items, bands and
+    /// code boxes it made, from the numbers `items`, `bands` and `codes`, are
+    /// the block `number`'s.
     pub(super) fn closed(
         &mut self,
         number: usize,
-        (items, bands): (usize, usize),
+        (items, bands, codes): (usize, usize, usize),
     ) -> Vec<(Vec<usize>, Range<f32>)> {
         for item in &mut self.items[items..] {
             if let Some(at) = &mut item.at {
@@ -107,6 +108,9 @@ impl Flow<'_> {
             if let Some(at) = &mut item.at {
                 at.block = number;
             }
+        }
+        for code in &mut self.codes[codes..] {
+            code.at.block = number;
         }
         std::mem::take(&mut self.extents)
     }

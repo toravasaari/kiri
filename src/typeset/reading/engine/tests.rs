@@ -382,7 +382,7 @@ fn mark_boxes(theme: Theme, caps: Capabilities, colours: [[u8; 3]; 2]) -> [usize
         (hits[0].item, hits[0].range.clone(), false),
         (hits[1].item, hits[1].range.clone(), true),
     ];
-    let drawn = parts.draw(0, parts.overlay(marks, None).as_deref());
+    let drawn = parts.draw(0, parts.overlay(marks, None, false).as_deref());
     colours.map(|colour| {
         drawn
             .pixels()
@@ -450,7 +450,7 @@ fn an_overlay_changes_the_key_of_the_rows_it_is_drawn_on_and_what_is_drawn() {
     });
     assert_eq!(hits.len(), 2);
     let marks = vec![(hits[0].item, hits[0].range.clone(), true)];
-    let overlay = parts.overlay(marks, None).expect("an overlay");
+    let overlay = parts.overlay(marks, None, false).expect("an overlay");
     let key = |lines: &[Line]| lines[0].image.as_ref().unwrap().placement.key.clone();
     let before = key(&lines);
     set_overlay(&mut lines[page.lines.clone()], Some(&overlay));
@@ -461,7 +461,7 @@ fn an_overlay_changes_the_key_of_the_rows_it_is_drawn_on_and_what_is_drawn() {
     assert_eq!(key(&lines), marked);
     set_overlay(&mut lines, None);
     assert_eq!(key(&lines), before);
-    assert!(parts.overlay(Vec::new(), None).is_none());
+    assert!(parts.overlay(Vec::new(), None, false).is_none());
     // The default theme's `auto` is the browsers' orange for the
     // current match.
     let plain = parts.draw(0, None);
@@ -671,7 +671,7 @@ fn moving_the_current_match_redraws_only_the_parts_it_leaves_and_enters() {
         let marks = (hits.iter().enumerate())
             .map(|(number, hit)| (hit.item, hit.range.clone(), number == current))
             .collect();
-        parts.overlay(marks, None)
+        parts.overlay(marks, None, false)
     };
     let keys = |lines: &[Line]| -> Vec<_> {
         (lines[rows.clone()].iter())
@@ -1245,6 +1245,7 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
         label: None,
         frame: false,
         named: false,
+        icon: false,
     };
     let mut reading = inputs(caps.clone()).reading.expect("reading mode");
     reading.wide = wide;
@@ -1908,4 +1909,16 @@ fn a_page_of_one_block_of_more_than_65_535_rows_is_not_cut_off() {
     // The last line is there, with its link.
     let linked = rows.iter().rposition(|row| !row.links.is_empty());
     assert!(linked.is_some_and(|at| at > 70_000), "{linked:?}");
+}
+
+#[test]
+fn the_copy_icon_is_in_the_page_s_key() {
+    let key = |copy_icon| {
+        let mut inputs = inputs(kitty(80));
+        inputs.copy_icon = copy_icon;
+        let lines = driver::layout(&parse("```\nx\n```\n"), &inputs);
+        lines[0].image.as_ref().unwrap().placement.key.clone()
+    };
+    assert_eq!(key(true), key(true));
+    assert_ne!(key(true), key(false));
 }

@@ -55,8 +55,9 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |
 | [`stretch.rs`](../src/typeset/stretch.rs) | Where a large block is cut: its lines in stretches, each a range of whole lines that the layout lays out on its own. |
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |
-| [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed or drawn: its links and its embeds, as stretches of its text. Tests: `tests.rs`. |
+| [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed, drawn or copied: its links, its embeds and its blocks of code, as stretches of its text. Tests: `tests.rs`. |
 | [`text.rs`](../src/typeset/text.rs) | The text of a document: the texts of each block, and the text of the shown documents as a whole. Tests: `props.rs`, `tests.rs`. |
+| [`top_row.rs`](../src/typeset/top_row.rs) | What the top row of a code block's box holds, decided once for both layouts, each of which places it in one function of its own. |
 | [`walk.rs`](../src/typeset/walk.rs) | The walk over the pieces of a file, as a place that can be kept, so that a walk that stops can go on where it stopped. |
 | [`wrap.rs`](../src/typeset/wrap.rs) | Word wrapping for styled text. Tests: `props.rs`, `tests.rs`. |
 
@@ -209,10 +210,10 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`glyph_cache.rs`](../src/typeset/reading/glyph_cache.rs) | Glyphs drawn once, in a cache, since drawing a glyph's outline is most of what drawing text costs and the same glyph comes again and again. Tests: `tests.rs`. |
 | [`hashes.rs`](../src/typeset/reading/hashes.rs) | The hashes that name a reading-mode page's pixels to the terminal: the inputs its parts share, the page's id made from them, and each part's own. Tests: `tests.rs`. |
 | [`inlines.rs`](../src/typeset/reading/inlines.rs) | The inline layout of reading mode: the runs of styled text that a paragraph's inlines make, with the pictures that stand in them. Tests: `tests.rs`. |
-| [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, made of the boxes of the matches and the frame of the selected link. |
+| [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, with the boxes of matches and a frame round what is selected. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
 | [`marking.rs`](../src/typeset/reading/marking.rs) | The marks of hidden characters in reading mode: their colours, and the runs that they cut. Tests: `tests.rs`. |
-| [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts, drawn as pictures: reading mode's text has no symbols font to take them from. |
+| [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts and on a block of code to copy, drawn as pictures: reading mode's text has no symbols font to take them from. |
 | [`page.rs`](../src/typeset/reading/page.rs) | A run of a document's text blocks laid out as a page, as GitHub sets them, with their margins collapsing between blocks as in CSS. Tests: `finds.rs`, `summary.rs`, `tests.rs`. |
 | [`paint.rs`](../src/typeset/reading/paint.rs) | Laid-out text drawn as pixels: its glyphs' outlines, through skrifa, filled with tiny-skia. Tests: `tests.rs`. |
 | [`parts_draw.rs`](../src/typeset/reading/parts_draw.rs) | Drawing the parts of a reading-mode page: the pixels of a part, and of a slice of a band, through the glyphs every part shares. |
@@ -234,6 +235,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`html.rs`](../src/typeset/reading/page/html.rs) | Raw HTML in reading mode's page, which is shown as its source until there is an HTML backend. |
 | [`list.rs`](../src/typeset/reading/page/list.rs) | Lists in reading mode's page: their items, markers and task boxes. |
 | [`origins.rs`](../src/typeset/reading/page/origins.rs) | What of the document a page's texts and pictures show: the bookkeeping of the flow that the map in `places.rs` reads. |
+| [`overlay.rs`](../src/typeset/reading/page/overlay.rs) | What is drawn over a reading-mode page without laying it out again: the marks of a search and what shows the selected link or block of code. |
 | [`picture.rs`](../src/typeset/reading/page/picture.rs) | Pictures in reading mode's flow: images, diagrams and formulas, placed at the left or centred, and what a picture that is not ready shows instead. |
 | [`quote.rs`](../src/typeset/reading/page/quote.rs) | Block quotes and GitHub alerts in reading mode's page: the blocks of a quote indented past a bar, and an alert with its title in the kind's colour. |
 | [`reach.rs`](../src/typeset/reading/page/reach.rs) | How far right a reading-mode page draws, part by part (30 rows each). |
@@ -353,8 +355,9 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`changes.rs`](../src/session/changes.rs) | Where a reload changed the document, as ranges of the new version, and which of the changes auto-follow moves the view to. |
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |
 | [`contents_bar.rs`](../src/session/contents_bar.rs) | The contents bar's side of the state: its keys, what its entries do, the place that its selection previews and goes back to, and its scrolling and dragging. |
+| [`copy_code.rs`](../src/session/copy_code.rs) | Copying with `c`, Enter and a click. |
 | [`deck.rs`](../src/session/deck.rs) | The deck of cards over the document: which is on top, where a key and the pointer go, what Escape closes and what the status line shows. Tests: `tests.rs`. |
-| [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected link, its bands, its warnings and its animations. |
+| [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected stop, its bands, its warnings and its animations. |
 | [`edit.rs`](../src/session/edit.rs) | What `E` opens: the line of the place at the top of the view, in the file that the status line names, as `:12` takes a line. |
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
 | [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |
@@ -366,7 +369,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`go_to.rs`](../src/session/go_to.rs) | Going to a number typed after a colon: page 12 of a PDF, or line 12 of a file. |
 | [`history.rs`](../src/session/history.rs) | The places to go back to, as in a browser: where the reader was before they jumped, by a link or a typed number, so that Backspace brings them back. |
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
-| [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
+| [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, the pictures that play and the blocks of code, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |

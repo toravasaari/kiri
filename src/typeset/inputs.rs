@@ -65,6 +65,9 @@ pub struct Inputs {
     pub near_pages: Option<NearPages>,
     /// The frames drawn on the links of a PDF's pages.
     pub link_marks: LinkMarks,
+    /// Whether the top row of a code block that can be copied ends in the
+    /// copy icon: the pager's, when the mouse is on, as a click copies there.
+    pub copy_icon: bool,
 }
 
 /// Which pages of a PDF the pager lays out as the rows of their pictures: the
@@ -331,6 +334,7 @@ impl Inputs {
             near_pages: None,
             link_marks: LinkMarks::default(),
             fonts: None,
+            copy_icon: false,
         }
     }
 

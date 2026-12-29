@@ -44,7 +44,6 @@ use crate::typeset::grid::{self, Cell, Grid, Leaves};
 use crate::typeset::hidden::{Base, starts_with_selector};
 use crate::typeset::model::{Block, Document, Image, Inline, Own};
 pub use crate::typeset::model::{FrontMatterTexts, front_matter_texts};
-#[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_rows::SourceRows;
 
@@ -879,7 +878,6 @@ impl DocumentText {
     /// is empty or backwards gives nothing. A place that is in the middle of
     /// a character, or past the end of a text, is moved to the nearest
     /// place there is.
-    #[cfg(test)]
     pub fn text(&self, range: &Range<Pos>) -> String {
         let mut out = String::new();
         let mut started = false;
@@ -929,7 +927,6 @@ impl DocumentText {
 
     /// The byte of `text` that `at` names, moved back to a character, if
     /// `at` is a place in the text whose first place is `first`.
-    #[cfg(test)]
     fn offset(at: &Pos, first: &Pos, text: &str) -> Option<usize> {
         match (&at.within, &first.within) {
             (
@@ -988,7 +985,6 @@ impl DocumentText {
 
 /// The first of `0..len` for which `holds` is true, or `len`; `holds` is
 /// false and then true, once, along `0..len`.
-#[cfg(test)]
 fn first_where(len: usize, holds: impl Fn(usize) -> bool) -> usize {
     let (mut low, mut high) = (0, len);
     while low < high {

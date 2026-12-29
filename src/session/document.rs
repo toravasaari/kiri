@@ -1,5 +1,5 @@
 //! The state of one document, which each view has of its own: its edition,
-//! its search, the selected link, its bands, its warnings and its
+//! its search, the selected stop, its bands, its warnings and its
 //! animations. What the views share, such as the message on the status
 //! line, stays in the state engine's `State`.
 //!
@@ -20,7 +20,7 @@ use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
-use crate::session::links::{self, Links, Placed};
+use crate::session::links::{self, Placed, StopSelection};
 use crate::session::page_texts::PageTexts;
 use crate::session::reader_place::ReaderPlace;
 use crate::session::reveal::Seen;
@@ -32,6 +32,7 @@ use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
+use crate::typeset::layers::Paint;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -54,8 +55,8 @@ pub(crate) struct DocumentState {
     pub(crate) search: Option<Search>,
     /// The texts of the pages of its PDFs, for the search.
     pub(crate) texts: PageTexts,
-    /// The selected link.
-    pub(crate) links: Links,
+    /// The selected stop.
+    pub(crate) stop_selection: StopSelection,
     /// Whether a jump to a match scrolled or selected a band, which is
     /// shown anew once the key is done.
     pub(crate) bands_moved: bool,
@@ -479,7 +480,7 @@ impl DocumentState {
             edition: None,
             search: None,
             texts: PageTexts::default(),
-            links: Links::default(),
+            stop_selection: StopSelection::default(),
             bands_moved: false,
             shown: false,
             jumped: None,
@@ -699,14 +700,14 @@ impl DocumentState {
 
     /// The lines `window` of `layout` with the highlights over them: the
     /// matches of the last search while it is shown, the current one faded
-    /// by `fade`, the range of the change tinted at `now`, and the range of
-    /// the `selected` link.
+    /// by `fade`, the range of the change tinted at `now`, and the
+    /// `selected` link or block of code, its range and paint.
     pub(crate) fn marked(
         &self,
         layout: &Layout,
         window: Range<usize>,
         (now, fade): (Instant, Option<Fade>),
-        selected: Option<Range<Pos>>,
+        selected: Option<(Range<Pos>, Paint)>,
     ) -> Vec<Line> {
         let highlights = Highlights {
             tint: layout.rgb.and_then(|_| self.tint(now)),
@@ -801,8 +802,9 @@ impl DocumentState {
         }
     }
 
-    /// The stops of the layout, in the order of the document: the links
-    /// and the animations that no link has, which some line shows.
+    /// The stops of the layout, in the order of the document: the links, the
+    /// animations that no link has and the blocks of code, which some line
+    /// shows.
     pub(crate) fn stops(&self, layout: &Layout) -> Vec<Placed> {
         let seen = layout.seen();
         links::placed(self.unplaced_stops(layout), seen)
@@ -828,15 +830,21 @@ impl DocumentState {
 
     /// The selected stop, when it is on the screen. A link without an
     /// address is never one, so a link has one to copy.
-    pub(crate) fn link_on_screen(&self, layout: &Layout) -> Option<Placed> {
+    pub(crate) fn stop_on_screen(&self, layout: &Layout) -> Option<Placed> {
         let edition = self.edition.as_ref()?;
-        self.links.selected.as_ref()?;
+        self.stop_selection.selected.as_ref()?;
         // Only the selected stop's lines are looked for: this is asked at
         // every frame, and a PDF may have thousands of links.
         let all = self.unplaced_stops(layout);
-        let found = self.links.selected_of(edition, all, layout.seen())?;
+        let found = self
+            .stop_selection
+            .selected_of(edition, all, layout.seen())?;
         if !found.is_on(&layout.view.uncovered()) {
             return None;
+        }
+        // The box of a block of code shows at any offset of a band it is in.
+        if found.stop.kind == links::Kind::Code {
+            return Some(found);
         }
         // In a band that is scrolled clear of it, a stop has nothing to show.
         let seen = layout.seen();
@@ -995,7 +1003,7 @@ mod tests {
         assert_eq!(document.view, ViewId::BASE);
         assert!(document.edition.is_none());
         assert!(document.search.is_none());
-        assert!(document.links.selected.is_none());
+        assert!(document.stop_selection.selected.is_none());
         assert!(!document.bands_moved && !document.shown);
         assert!(document.jumped.is_none() && document.went.is_none());
         assert!(document.changed.is_none());
@@ -1010,7 +1018,10 @@ mod tests {
         // set, and the animator of the quick pacing.
         let debug = |value: &dyn std::fmt::Debug| format!("{value:?}");
         assert_eq!(debug(&document.bands), debug(&bands::Bands::default()));
-        assert_eq!(debug(&document.links), debug(&Links::default()));
+        assert_eq!(
+            debug(&document.stop_selection),
+            debug(&StopSelection::default())
+        );
         let quick = Animator::new(crate::session::animation::Pacing::quick());
         assert_eq!(debug(&document.animation), debug(&quick));
         let state = State::new(SearchCase::Smart);

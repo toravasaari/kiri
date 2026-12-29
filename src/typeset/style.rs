@@ -1,6 +1,7 @@
 //! Styled text: the unit between layout and output.
 
 use crate::typeset::controls::{Special, shown};
+use std::num::NonZeroU16;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -18,6 +19,7 @@ use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::Theme;
+use crate::typeset::wrap;
 
 /// How the wrapper treats spaces in a span, much like CSS `white-space`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -88,6 +90,9 @@ pub struct Span {
     /// What the document has before the span, until its hidden characters are
     /// marked and where it starts with a variation selector.
     pub before: Option<Base>,
+    /// Whether it is the copy icon of a code block, which a painter may draw
+    /// another in the place of.
+    pub icon: bool,
 }
 
 /// What of the document's text some bytes of a span show: the bytes `shown`
@@ -336,6 +341,7 @@ impl Span {
             embed: None,
             origins: Origins::default(),
             before: None,
+            icon: false,
         }
     }
 
@@ -381,6 +387,7 @@ impl Span {
             text: self.text[bytes].to_owned(),
             style: self.style.clone(),
             embed: self.embed.clone(),
+            icon: self.icon,
         }
     }
 
@@ -560,6 +567,30 @@ pub struct Line {
     /// What the line shows besides its spans and its image, which few lines
     /// do.
     pub aside: Option<Box<Aside>>,
+    /// Set on a row of the box of a code block that can be copied: the top
+    /// and bottom rows too, and not what is below the box.
+    pub code_row: Option<CodeRow>,
+}
+
+/// What a row of a code block's box records of where the box is on it: the
+/// box is as wide as `width` cells and starts where the row's own cells do,
+/// which are its last `own`: whatever is put in front of the row, such as a
+/// margin or a quote's bar, comes before them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeRow {
+    /// The cells of the row as the block laid it out.
+    pub own: u16,
+    /// The width of the box, in cells.
+    pub width: NonZeroU16,
+}
+
+impl CodeRow {
+    /// The columns of the box on `line`, the row that records this.
+    pub fn columns(self, line: &Line) -> Range<usize> {
+        let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
+        let left = cells.saturating_sub(usize::from(self.own));
+        left..left + usize::from(self.width.get())
+    }
 }
 
 /// What a line shows besides its spans and its image. No line has both: the
@@ -690,6 +721,7 @@ impl Line {
             measured: None,
             stand_in: 0,
             aside: None,
+            code_row: None,
         }
     }
 
@@ -898,11 +930,14 @@ pub fn push_span(spans: &mut Vec<Span>, span: Span) {
 }
 
 /// Whether `span` merges into `last`, which it follows: both are text in the
-/// same style, and `span` does not have to tell what is before it.
+/// same style, neither is a copy icon, and `span` does not have to tell what
+/// is before it.
 pub fn merges(last: &Span, span: &Span) -> bool {
     last.embed.is_none()
         && span.embed.is_none()
         && span.before.is_none()
+        && !last.icon
+        && !span.icon
         && last.style == span.style
 }
 

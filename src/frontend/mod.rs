@@ -105,6 +105,9 @@ pub trait Platform {
         passthrough: Passthrough,
         colours: Option<Depth>,
     ) -> (Capabilities, Sending);
+    /// Readies tmux for what the pager copies, and whether the copy is then
+    /// to be wrapped, as [`crate::term::ready_copy`].
+    fn ready_copy(&self, mode: Mode, passthrough: Passthrough) -> bool;
     /// The window's size, as standard output's terminal tells it.
     fn window(&self) -> Option<WindowSize>;
     /// Where kiri's tmux pane starts on the client's screen, asked of tmux

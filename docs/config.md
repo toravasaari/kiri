@@ -689,8 +689,9 @@ While the pager has the mouse, a click on a link follows it at once, as
 a browser does and as Enter does on a selected link: a link to a place in
 the document jumps there (Backspace comes back), a link to a Markdown file
 opens it, and any other address is copied. A click on a picture that is in
-a link follows the link. A click on a picture that plays starts it, and
-a click on text with no link does nothing. Kitty selects text when you
+a link follows the link. A click on a picture that plays starts it, a click
+on a code block copies it, and a click on other text with no link does
+nothing. Kitty selects text when you
 hold Shift as you drag, and a click with Shift is kitty's, not the
 pager's. With more than one view open, the status line shows the path of their
 file names, without directories (`start.md › other.md`), and a click on a name
@@ -715,6 +716,46 @@ the mouse off, kitty turns the wheel into arrow keys in the pager, and inside
 tmux with `mouse on` the wheel does not scroll the pager: tmux 3.6 drops it,
 and older tmux may go into its copy mode. A printed document leaves the mouse
 alone either way.
+
+## Copying
+
+In the pager, `c` copies what is selected: the code of a code block, or the
+address of a link as it is written. Enter copies a selected code block too, and
+a click anywhere in a block's box copies the block and selects it. A click's
+selection lasts as long as the `copied` message does: it goes when the message
+fades or with the next key or turn of the wheel, unless that key is Tab or
+Shift+Tab, or Enter or `c` while the block is on the screen: these act on the
+block and leave it selected until Esc. With nothing selected on the screen, `c`
+takes the first code block on the screen. A file shown as code, such as `kiri
+main.rs`, is not selected and a click does not copy it, but `c` does. A selected
+animation and a link to a page of a PDF have no text to copy.
+
+With the mouse on, the top row of a box ends in a copy icon: `⧉` as text, and
+GitHub's icon in reading mode. In a narrow block the language's name goes
+first, then the icon. It is a check mark for as long as the status line shows
+`copied`. There is no icon with `--no-mouse`, with the margins left out (see
+[Margins](#margins)), on a file shown as code or on front matter, nor in
+print.
+
+The code is copied as it is in the document, without the wrapping, the frame,
+the name or the warning lines, and without the last line break, so that a
+one-line command waits for Enter where you paste it. Hidden characters and
+direction controls are copied too, and a `\r\n` or a lone `\r` becomes a line
+break. A text over 512 KiB is not copied, and the status line shows
+`too long to copy (over 512 KiB)`.
+
+kiri puts the text on the clipboard with the terminal's OSC 52 sequence, so it
+works over SSH too. A terminal gives no answer to it, so kiri shows `copied`
+also where the terminal ignores it. kitty, Ghostty and foot take it by
+default; xterm does not. zellij copies the text itself.
+
+Inside tmux, kiri wraps the sequence in tmux's passthrough as it does the images
+(see [Passthrough](#passthrough)). The terminal then gets it however tmux's
+`set-clipboard` option is set, if the pane's `allow-passthrough` is `on` or `all`;
+if it is `off`, tmux drops it, so the pager turns it on, in `--mode ansi` too.
+kiri does not wrap the sequence with `--passthrough none`: tmux then gets the
+sequence itself, and passes it on only when `set-clipboard` is `on`, not with
+`external` or `off`.
 
 ## Contents bar
 
@@ -853,10 +894,10 @@ its right edge: a mark (▶ playing, ■ stopped or ended), the picture's alt te
 animation under a minute and `1:03 / 2:10` from a minute on. It appears with
 the first start, stays when its picture is off the screen, and is drawn four
 times a second while the animation plays, its time moving in quarter-second
-steps. The animation or link Tab selected is shown after the file's name, an
-animation in the yellow of its frame and a link in blue, whole when the line
-has room and cut with `…` when it has not; it stays there while its frame is
-shown, also for the animation in the pill. While the pill is on the line the
+steps. The animation, link or code block Tab selected is shown after the
+file's name, an animation in the yellow of its frame and a link or a code block
+in blue, whole when the line has room and cut with `…` when it has not; it stays
+there while its frame is shown, also for the animation in the pill. While the pill is on the line the
 key hints (`? help`, `q quit`) are not shown; they return when the pill goes.
 When the window narrows, the file's name goes first, then the pill's time,
 then half its bar, then the words and the position, the selected animation or
@@ -865,9 +906,15 @@ a selected link or animation stays longer than the pill's time; with a search,
 a long selected piece is cut to the room that is left beside the search and
 the pill.
 
-Tab selects the first animation or link on the screen, and goes on to the next
-in the whole document, round at the end; Shift+Tab goes back. The view
-scrolls to show the selected piece whole. A piece cut at an edge of the window
+Tab selects the first animation, link or code block on the screen, and goes on
+to the next in the whole document, round at the end; Shift+Tab goes back. A code
+block is one that is fenced, indented or written as `<pre>`, or a diagram or
+formula block shown as its source; a file shown as code, front matter and a
+block of blank lines are not selected. A selected block has its highlight alone,
+with nothing about it on the status line, and `c` or Enter copies it (see
+[Copying](#copying)). The view
+scrolls to show the selected piece whole, a code block with its top row, and a
+block that scrolls sideways is not scrolled. A piece cut at an edge of the window
 moves as little as it takes: a picture that is partly below the window comes up
 until its bottom edge is at the bottom, and one partly above goes down until
 its top edge is at the top. A piece that is wholly out of the window is shown

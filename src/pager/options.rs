@@ -46,6 +46,10 @@ pub struct Options<'a> {
     /// What the pager's encoder sends by: the sending half of the profile
     /// that goes with the capabilities in the inputs.
     pub sending: Sending,
+    /// Whether a copy is wrapped in tmux's passthrough although the
+    /// capabilities do not say so: in ansi mode, where the frontend readied
+    /// tmux for it (`term::ready_copy`).
+    pub wraps_copy: bool,
     /// Resolves the settings again; `None` when the settings are not
     /// watched.
     pub settings: Option<SettingsCheck<'a>>,
@@ -99,6 +103,7 @@ impl Options<'_> {
             image_memory: ImageMemory::<false>(DEFAULT_IMAGE_MEMORY_MB).bytes(),
             image_budget: ImageMemory::<true>(DEFAULT_IMAGE_BUDGET_MB).bytes(),
             sending: Sending::default(),
+            wraps_copy: false,
             settings: None,
             place: None,
             missing_fonts: None,

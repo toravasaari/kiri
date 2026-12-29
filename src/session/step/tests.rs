@@ -1216,6 +1216,29 @@ fn enter_on_a_markdown_link_asks_to_open_it_with_the_place_to_come_back_to() {
     assert_eq!(state.told.as_ref().unwrap().message, "opening docs/b.md…");
 }
 
+#[test]
+fn enter_on_a_link_too_long_to_copy_shows_that() {
+    let now = Instant::now();
+    let limit = crate::present::clipboard::LIMIT;
+    let address = format!("https://a.example/{}", "a".repeat(limit));
+    let document = crate::typeset::parse::parse(&format!("[go]({address}) here\n"));
+    let mut state = state_over(&document);
+    with_document(&document, 5, (&mut state, run(now), now), |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "\t", now);
+        let effects = typed(pager, "\r", now);
+        assert!(
+            !kinds(&effects).contains(&"copy"),
+            "no copy of an address over the limit: {:?}",
+            kinds(&effects)
+        );
+    });
+    assert_eq!(
+        state.told.as_ref().unwrap().message,
+        "too long to copy (over 512 KiB)"
+    );
+}
+
 fn opening(state: &State, path: &str, id: Option<&str>) -> Opening {
     Opening {
         path: path.into(),
@@ -2982,7 +3005,8 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
                 lines.iter().map(|line| usize::from(line.rows())).collect()
             };
             *pager.layout.view = View::new(heights(pager.layout.lines), rows);
-            pager.state.document_mut().show_stop(&range, pager.layout);
+            let document = pager.state.document_mut();
+            document.show_stop(&range, crate::session::reveal::Show::Whole, pager.layout);
             pager.state.document_mut().keep_place(pager.layout, false);
             // The layout that follows has the page as its rows.
             let (_, inputs) = linked_pages(None);

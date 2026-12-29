@@ -10,20 +10,21 @@
 //! range is painted wherever either layout shows it.
 //!
 //! A tint is a background mixed into the lines of its range, whole, and the
-//! same for both layouts, so it is painted here. Where two highlights paint
+//! same for both layouts, so it is painted here. The selected block of code
+//! is painted by its box and not by its range. Where two highlights paint
 //! the same text with the same ink, the higher `z` wins; a background is
 //! mixed whatever its `z`.
 //!
-//! The types are `Highlight`, `Paint` (`Tint`, `Match` and `Selected`) and
-//! `Look`. `paint` paints the lines of a layout with a list of highlights,
+//! The types are `Highlight`, `Paint` (`Tint`, `Match`, `Selected` and
+//! `SelectedCode`) and `Look`. `paint` paints the lines of a layout with a list of highlights,
 //! found from the layout's `Map`: first the tint, which is the same for both
 //! layouts, and then each layout's own. The state engine makes the list in
 //! `src/session/layers.rs`, with `stack`, from the tint, the search and the
-//! selected link.
+//! selected link or block.
 
 use std::ops::Range;
 
-use crate::typeset::color::Rgb;
+use crate::typeset::color::{Color, Rgb};
 use crate::typeset::layout::layers::{self as text, Marks};
 use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
@@ -52,6 +53,9 @@ pub enum Paint {
     Match { current: bool, fade: Option<f32> },
     /// The selected link or picture.
     Selected,
+    /// The selected block of code, which the range is the code of. Its copy
+    /// icon is a check mark when the block was `copied` just now.
+    SelectedCode { copied: bool },
 }
 
 /// What a layout needs to paint: how a match looks in text, the colours that
@@ -101,15 +105,20 @@ pub fn paint(
     // the places the window shows.
     let shown = map.span_of(window.clone());
     let near: Vec<&Highlight> = (highlights.iter())
-        .filter(|highlight| !matches!(highlight.paint, Paint::Tint { .. }))
-        .filter(|highlight| {
-            (shown.as_ref()).is_some_and(|shown| Map::near(shown, &highlight.range))
+        .filter(|highlight| match highlight.paint {
+            Paint::Tint { .. } => false,
+            // The top and the bottom row of its box show no place of the
+            // range, and may be all of it that the window has.
+            Paint::SelectedCode { .. } => true,
+            Paint::Match { .. } | Paint::Selected => {
+                (shown.as_ref()).is_some_and(|shown| Map::near(shown, &highlight.range))
+            }
         })
         .collect();
     if near.is_empty() {
         return painted;
     }
-    text::paint(&mut painted, window.start, map, &near, look);
+    text::paint(&mut painted, window.start, (map, lines), &near, look);
     text::share_marks(&lines[window], &mut painted);
     pages::paint(&mut painted, map, &near);
     painted
@@ -122,10 +131,17 @@ pub fn paint(
 /// they show behind the image, unless the image is of an opaque page, which
 /// would hide it. `line` as it is where the colours are not known as RGB.
 pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
-    let width = reach.columns;
     let Some(page) = rgb.tinted(None, amount) else {
         return line.clone();
     };
+    let mut line = mixed(line, rgb, amount);
+    fill_to_edge(&mut line, page, rgb, amount, reach);
+    line
+}
+
+/// `line` with the background of each of its spans mixed `amount` of the way
+/// toward the text colour.
+fn mixed(line: &Line, rgb: &Rgb, amount: f32) -> Line {
     let spans = |spans: &[Span]| -> Vec<Span> {
         spans
             .iter()
@@ -135,12 +151,19 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
             })
             .collect()
     };
-    let mut line = Line {
+    Line {
         lead: spans(&line.lead),
         spans: spans(&line.spans),
         trail: spans(&line.trail),
         ..line.clone()
-    };
+    }
+}
+
+/// Gives the cells of `line` that are not spans of its own, its image and
+/// the rest of the row up to the edge of the text area, the tint: `page` is
+/// the page's background mixed as the spans are.
+fn fill_to_edge(line: &mut Line, page: Color, rgb: &Rgb, amount: f32, reach: Reach) {
+    let width = reach.columns;
     // The cells the line fills: what is repeated on every row, the text,
     // as scaled, an image row and the trail. A part of a page may be
     // narrower than the page, whose cells it stands for: the gap up to the
@@ -173,12 +196,11 @@ pub fn tint(line: &Line, rgb: &Rgb, amount: f32, reach: Reach) -> Line {
         };
         line.trail.push(Span::new(&" ".repeat(width - used), rest));
     }
-    line
 }
 
 /// `style` with its background, or the page's where it has none, mixed
 /// toward the text colour.
-fn tinted(style: &Style, rgb: &Rgb, amount: f32) -> Style {
+pub(crate) fn tinted(style: &Style, rgb: &Rgb, amount: f32) -> Style {
     if style.reverse {
         return style.clone();
     }
@@ -195,16 +217,17 @@ fn tinted(style: &Style, rgb: &Rgb, amount: f32) -> Style {
 mod tests {
     use std::rc::Rc;
 
+    use unicode_width::UnicodeWidthChar;
+
     use super::*;
     use crate::typeset::caps::Capabilities;
-    use crate::typeset::color::Color;
     use crate::typeset::driver::{Content, Stream, content};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::layout::page_boxes::BoxColors;
     use crate::typeset::parse::parse;
     use crate::typeset::reading::Fonts;
     use crate::typeset::reading::engine::{self, Reading};
-    use crate::typeset::reading::page::Wide;
+    use crate::typeset::reading::page::{Selected, Wide};
     use crate::typeset::targets::targets;
     use crate::typeset::text::DocumentText;
     use crate::typeset::theme::Theme;
@@ -506,7 +529,282 @@ mod tests {
         let overlay = (lines[page.lines].iter())
             .find_map(|line| line.image.as_ref()?.overlay.clone())
             .expect("an overlay");
-        assert_eq!(overlay.link, Some(0));
+        assert_eq!(overlay.selected, Some(Selected::Link(0)));
         assert_eq!(overlay.marks.len(), 1);
+    }
+
+    /// The cells of `line`, whose characters take one cell or none: the
+    /// character and the style of each cell.
+    fn cells(line: &Line) -> Vec<(char, Style)> {
+        (line.lead.iter().chain(&line.spans).chain(&line.trail))
+            .flat_map(|span| span.text.chars().map(|c| (c, span.style.clone())))
+            // The mark of a direction control takes no cell.
+            .filter(|(c, _)| c.width() != Some(0))
+            .collect()
+    }
+
+    /// `source`, whose only code block is selected, painted in the text
+    /// layout of `inputs` with `rgb`, beside what it is with `more` alone;
+    /// the columns and the rows of the block's box.
+    struct SelectedBlock {
+        before: Vec<Line>,
+        after: Vec<Line>,
+        rows: Range<usize>,
+        columns: Range<usize>,
+    }
+
+    fn selected_block(
+        source: &str,
+        inputs: &Inputs,
+        rgb: Option<&Rgb>,
+        more: &[Highlight],
+    ) -> SelectedBlock {
+        let document = parse(source);
+        let stream = content(Content::Document(&document), inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let code = targets([&document]).codes.remove(0).range;
+        let rows = map.code_box(&stream.lines, &code.start).expect("a box");
+        // The box, by a row of it that has cells of its own.
+        let columns = (rows.clone())
+            .find_map(|row| {
+                let line = &stream.lines[row];
+                let own = line.code_row.filter(|row| row.own > 0)?;
+                let left = cells(line).len() - usize::from(own.own);
+                Some(left..left + usize::from(own.width.get()))
+            })
+            .expect("a row with cells");
+        let mut set = more.to_vec();
+        let marks = marks();
+        let look = Look {
+            marks: &marks,
+            rgb,
+            reach: Reach {
+                columns: usize::from(inputs.caps.width),
+                behind_images: true,
+            },
+        };
+        let before = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
+        set.push(Highlight {
+            range: code,
+            paint: Paint::SelectedCode { copied: false },
+            z: 1,
+        });
+        let after = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
+        SelectedBlock {
+            before,
+            after,
+            rows,
+            columns,
+        }
+    }
+
+    impl SelectedBlock {
+        /// Checks that each cell of the box has the background it had, or the
+        /// box's own where it had none, mixed toward the text colour, with its
+        /// character and text colour as they were, and that nothing else
+        /// changed.
+        fn assert_lighter(&self, rgb: &Rgb) {
+            let background = (self.before[self.rows.clone()].iter()).find_map(|line| {
+                line.code_row
+                    .and_then(|_| cells(line)[self.columns.start].1.bg)
+            });
+            for (row, (before, after)) in self.before.iter().zip(&self.after).enumerate() {
+                if !self.rows.contains(&row) {
+                    assert_eq!(after, before, "row {row}, beside the box");
+                    continue;
+                }
+                let (before, after) = (cells(before), cells(after));
+                assert_eq!(
+                    after.len(),
+                    before.len().max(self.columns.end),
+                    "row {row}: {after:?}"
+                );
+                for (column, (c, style)) in after.iter().enumerate() {
+                    let was = before.get(column).cloned();
+                    let was = was.unwrap_or((' ', Style::default()));
+                    if !self.columns.contains(&column) {
+                        assert_eq!((*c, style), (was.0, &was.1), "row {row} column {column}");
+                        continue;
+                    }
+                    assert_eq!(
+                        (*c, style.fg),
+                        (was.0, was.1.fg),
+                        "row {row} column {column}"
+                    );
+                    let lighter = rgb.tinted(was.1.bg.or(background), 0.15);
+                    assert_eq!(style.bg, lighter, "row {row} column {column}");
+                    assert!(!style.reverse, "row {row} column {column}");
+                }
+            }
+        }
+    }
+
+    /// The lines of `source`, whose first code block is selected, with its
+    /// copy icon and `copied` or not, as text.
+    fn with_selected(source: &str, inputs: &Inputs, rgb: Option<&Rgb>, copied: bool) -> Vec<Line> {
+        let document = parse(source);
+        let stream = content(Content::Document(&document), inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let range = targets([&document]).codes.remove(0).range;
+        let set = [Highlight {
+            range,
+            paint: Paint::SelectedCode { copied },
+            z: 1,
+        }];
+        let look = Look {
+            marks: &marks(),
+            rgb,
+            reach: Reach {
+                columns: usize::from(inputs.caps.width),
+                behind_images: true,
+            },
+        };
+        paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look)
+    }
+
+    /// The icon's place is what the layout marks and not the character, as a
+    /// language may be named `⧉`. With colours off the frame's end after the
+    /// icon has the same style as the icon, which stays a span of its own.
+    #[test]
+    fn a_copied_block_has_a_check_mark_in_the_place_of_its_icon() {
+        let text = |lines: &[Line]| -> Vec<String> {
+            (lines.iter())
+                .map(|line| cells(line).into_iter().map(|(c, _)| c).collect())
+                .collect()
+        };
+        let rgb = rgb();
+        let source = "- item\n\n  > ```⧉\n  > let x = 1;\n  > ```\n";
+        for (mut inputs, rgb) in [
+            (inputs(false, 30), Some(&rgb)),
+            (Inputs::new(Capabilities::plain(30)), None),
+        ] {
+            inputs.copy_icon = true;
+            let selected = text(&with_selected(source, &inputs, rgb, false));
+            let copied = text(&with_selected(source, &inputs, rgb, true));
+            let top = (selected.iter())
+                .position(|row| row.contains("⧉  ⧉"))
+                .unwrap_or_else(|| panic!("a name and an icon: {selected:#?}"));
+            let mut expected = selected.clone();
+            expected[top] = selected[top].replacen("⧉  ⧉", "⧉  ✓", 1);
+            assert_eq!(copied, expected);
+        }
+    }
+
+    /// A list item whose code has a hidden character, so that a notice is
+    /// below its box, and a paragraph after it.
+    const CODE: &str = "- item\n\n  ```rust\n  let x = 1;\n\n  // \u{202e}\n  ```\n\nafter\n";
+
+    #[test]
+    fn a_selected_code_block_has_a_lighter_box_and_nothing_beside_it() {
+        let rgb = rgb();
+        let block = selected_block(CODE, &inputs(false, 30), Some(&rgb), &[]);
+        assert!(block.columns.start > 0, "in a list: {:?}", block.columns);
+        assert!(block.rows.end < block.before.len(), "a notice below");
+        let colours: Vec<_> = (block.before[block.rows.clone()].iter())
+            .flat_map(|line| line.spans.iter().filter_map(|span| span.style.fg))
+            .collect();
+        assert!(colours.windows(2).any(|pair| pair[0] != pair[1]), "syntax");
+        block.assert_lighter(&rgb);
+    }
+
+    #[test]
+    fn a_window_with_only_the_top_row_of_the_selected_box_is_lighter() {
+        let inputs = inputs(false, 30);
+        let document = parse(CODE);
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let range = targets([&document]).codes.remove(0).range;
+        let top = map
+            .code_box(&stream.lines, &range.start)
+            .expect("a box")
+            .start;
+        let set = [Highlight {
+            range,
+            paint: Paint::SelectedCode { copied: false },
+            z: 1,
+        }];
+        let lines = painted(&stream, &map, top..top + 1, &set);
+        assert_ne!(lines[0], stream.lines[top]);
+    }
+
+    /// The cell layout without code padding, and as `-M` sets it, without
+    /// margins too.
+    fn unpadded() -> [(Inputs, Range<usize>); 2] {
+        let mut padding = inputs(false, 30);
+        padding.theme.code_padding = false;
+        let mut margins = inputs(false, 30);
+        margins.theme = margins.theme.without_margins();
+        // The margins and the list's indent are beside the box.
+        [(padding, 4..28), (margins, 2..30)]
+    }
+
+    #[test]
+    fn a_selected_block_without_padding_is_lighter_as_wide_as_the_text() {
+        let rgb = rgb();
+        for (inputs, columns) in unpadded() {
+            let block = selected_block(CODE, &inputs, Some(&rgb), &[]);
+            assert_eq!(block.columns, columns);
+            block.assert_lighter(&rgb);
+        }
+    }
+
+    /// It pins a known unevenness too: with `-M` the cells after the code's
+    /// text mix the page's colour and not the block's, so the box has two
+    /// tones while the change is tinted.
+    #[test]
+    fn a_selected_block_in_a_changed_range_is_mixed_twice() {
+        let rgb = rgb();
+        let tint = [Highlight {
+            range: targets([&parse(CODE)]).codes.remove(0).range,
+            paint: Paint::Tint { amount: 0.15 },
+            z: 0,
+        }];
+        let [_, (without_margins, _)] = unpadded();
+        for inputs in [inputs(false, 30), without_margins] {
+            let plain = selected_block(CODE, &inputs, Some(&rgb), &[]);
+            let changed = selected_block(CODE, &inputs, Some(&rgb), &tint);
+            assert_ne!(changed.before, plain.before, "tinted");
+            changed.assert_lighter(&rgb);
+        }
+    }
+
+    #[test]
+    fn a_match_in_a_selected_code_block_stays_a_match() {
+        let rgb = rgb();
+        let found = DocumentText::new([&parse(CODE)])
+            .find("let", false)
+            .remove(0);
+        let inputs = inputs(false, 30);
+        let block = selected_block(CODE, &inputs, Some(&rgb), &[matched(found, false, 2)]);
+        let marked: String = (block.after.iter())
+            .flat_map(cells)
+            .filter(|(_, style)| style.bg == Some(Color::Palette(1)))
+            .map(|(c, _)| c)
+            .collect();
+        assert_eq!(marked, "let");
+    }
+
+    #[test]
+    fn a_selected_block_without_a_background_or_colours_has_its_code_reversed() {
+        let mut plain = inputs(false, 30);
+        plain.caps.color = false;
+        let coloured = inputs(false, 30);
+        // Without colours, and with colours that are not known as RGB.
+        for (inputs, rgb) in [(&plain, None), (&coloured, None)] {
+            let block = selected_block(CODE, inputs, rgb, &[]);
+            // The mark of the hidden character is in reverse video as it is.
+            let reversed: Vec<String> = (block.before.iter().zip(&block.after))
+                .map(|(before, after)| {
+                    (cells(before).into_iter().zip(cells(after)))
+                        .filter(|((_, before), (_, after))| after.reverse && !before.reverse)
+                        .map(|(_, (c, _))| c)
+                        .collect()
+                })
+                .filter(|text: &String| !text.is_empty())
+                .collect();
+            assert_eq!(reversed.len(), 2, "{reversed:?}");
+            assert_eq!(reversed[0], "let x = 1;", "{reversed:?}");
+            assert!(reversed[1].starts_with("// "), "{reversed:?}");
+        }
     }
 }

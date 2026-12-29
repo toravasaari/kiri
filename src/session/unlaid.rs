@@ -1,7 +1,8 @@
 //! What search, Tab and a change do while a part of the layout is not laid
 //! out: a match, a stop and a change that no line shows yet are kept without
 //! a line, in the order of their place in the document, and get their line
-//! when the layout reaches them, so that the answer is the whole layout's.
+//! when the layout reaches them, so that the answer is the whole layout's. A
+//! block of code that is laid out in part has the rows of its box so far.
 //!
 //! Every test lays a document out in the first of its pieces only (the cell
 //! layout: the first stretch of a code block or the first blocks; reading
@@ -15,7 +16,7 @@ use crate::session::animation::{Animator, Pacing};
 use crate::session::document::Changed;
 use crate::session::edition::Edition;
 use crate::session::edition::Held;
-use crate::session::links::{Kind, Links, Placed, on_layout};
+use crate::session::links::{Kind, Placed, StopSelection, on_layout};
 use crate::session::reveal::Seen;
 use crate::session::search::{self, InView, Moved, Search};
 use crate::session::settings::SearchCase;
@@ -425,7 +426,7 @@ fn tabbed(
     visible: Range<usize>,
     (presses, back): (usize, bool),
 ) -> Vec<Range<Pos>> {
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     let mut found = Vec::new();
     for _ in 0..presses {
         links.select_next(edition, all, visible.clone(), back);
@@ -441,6 +442,7 @@ fn urls(all: &[Placed]) -> Vec<String> {
         .map(|placed| match &placed.stop.kind {
             Kind::Link { url, .. } => url.clone(),
             Kind::Picture { name, .. } => name.clone(),
+            Kind::Code => "code".to_owned(),
         })
         .collect()
 }
@@ -484,7 +486,15 @@ fn the_stops_of_tab_over_a_layout_with_a_part_not_laid_out_are_the_whole_layouts
             let at = at(part.len());
             assert_eq!(urls(&lazy), urls(&want), "{at}, step {steps}");
             for (found, whole) in lazy.iter().zip(&want) {
-                assert!(found.lines.is_none() || found.lines == whole.lines, "{at}");
+                match (&found.stop.kind, &found.lines, &whole.lines) {
+                    // A block of code that is laid out in part has the rows
+                    // of its box so far.
+                    (Kind::Code, Some(found), Some(whole)) => assert!(
+                        found.start == whole.start && found.end <= whole.end,
+                        "{at}: {found:?} of {whole:?}"
+                    ),
+                    _ => assert!(found.lines.is_none() || found.lines == whole.lines, "{at}"),
+                }
             }
         }
         assert_eq!(stops_in(&part, &document).0, want, "{what}: whole");

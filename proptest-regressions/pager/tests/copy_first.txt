@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bd6f62169f9047c5ab81620bbf5874a244b1d93b9613dd8212bea0aacd7b42c4 # shrinks to shown = [Whole(Source { before: 0, lines: 2, after: 1, marked: true })]

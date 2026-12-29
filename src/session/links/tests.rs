@@ -23,6 +23,7 @@ fn urls(found: &[Stop]) -> Vec<&str> {
         .map(|stop| match &stop.kind {
             Kind::Link { url, .. } => url.as_str(),
             Kind::Picture { name, .. } => name.as_str(),
+            Kind::Code => "code",
         })
         .collect()
 }
@@ -181,10 +182,11 @@ fn shown_on(
     (all, edition, lines.len())
 }
 
-fn selected_url(links: &Links, edition: &Edition, all: &[Placed]) -> Option<String> {
+fn selected_url(links: &StopSelection, edition: &Edition, all: &[Placed]) -> Option<String> {
     links.selected(edition, all).map(|at| match &at.stop.kind {
         Kind::Link { url, .. } => url.clone(),
         Kind::Picture { name, .. } => name.clone(),
+        Kind::Code => "code".to_owned(),
     })
 }
 
@@ -194,7 +196,7 @@ const DOCUMENT: &str = "A [one](u1) and [two](u2) on a line.\n\nBetween.\n\n- a 
 fn tab_selects_the_next_stop_and_shift_tab_the_one_before_and_goes_round() {
     for reading in [false, true] {
         let (all, edition, count) = shown(&parse(DOCUMENT), reading, 80);
-        let mut links = Links::default();
+        let mut links = StopSelection::default();
         assert_eq!(selected_url(&links, &edition, &all), None);
         // From none: the first, or backwards the last; and on round.
         assert!(links.select_next(&edition, &all, 0..count, false));
@@ -225,21 +227,21 @@ fn with_none_selected_tab_takes_the_first_stop_on_the_screen_or_else_the_first_a
     // backwards too.
     let window = line_of("u3")..line_of("u3") + 1;
     for back in [false, true] {
-        let mut links = Links::default();
+        let mut links = StopSelection::default();
         links.select_next(&edition, &all, window.clone(), back);
         assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u3"));
     }
     // With none on the screen, the first after it, and backwards the
     // last before it.
     let between = line_of("u2") + 1..line_of("u3");
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, between.clone(), false);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u3"));
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, between, true);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u2"));
     // Past the last, round to the first.
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &all, count..count, false);
     assert_eq!(selected_url(&links, &edition, &all).as_deref(), Some("u1"));
 }
@@ -248,7 +250,7 @@ fn with_none_selected_tab_takes_the_first_stop_on_the_screen_or_else_the_first_a
 fn a_selected_stop_is_found_again_in_another_layout_of_the_same_document() {
     let document = parse(DOCUMENT);
     let (wide, edition, count) = shown(&document, false, 80);
-    let mut links = Links::default();
+    let mut links = StopSelection::default();
     links.select_next(&edition, &wide, 0..count, false);
     links.select_next(&edition, &wide, 0..count, false);
     assert_eq!(selected_url(&links, &edition, &wide).as_deref(), Some("u2"));
@@ -294,6 +296,7 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
                     .map(|at| match &at.stop.kind {
                         Kind::Link { url, .. } => url.clone(),
                         Kind::Picture { name, .. } => name.clone(),
+                        Kind::Code => "code".to_owned(),
                     })
                     .collect();
                 if !urls.is_empty() {
@@ -319,5 +322,53 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
             }
         }
         assert_eq!(out, expected, "the sampled documents {sampled:?}");
+    }
+}
+
+#[test]
+fn a_block_of_code_is_a_stop_on_the_rows_of_its_box() {
+    // A diagram that is drawn stands in the place of its code, and is no
+    // stop; a block of blank lines and a whole file are none either.
+    let diagram = "graph TD; A-->B\n";
+    let source = format!("```\nalpha\n```\n\n```mermaid\n{diagram}```\n\n```\n\n```\n");
+    let document = parse(&source);
+    for reading in [false, true] {
+        let mut inputs = Inputs::new(Capabilities::kitty_with_cells(80));
+        if reading {
+            inputs.reading = Some(Reading {
+                pictures: Default::default(),
+                glyphs: Default::default(),
+                fonts: Rc::new(Fonts::fixture()),
+                wide: Wide::Wrap,
+                snap: false,
+            });
+        }
+        let key = inputs.drawn(ImageKey::rendered("mermaid", diagram));
+        let picture = image::RgbaImage::from_pixel(40, 40, image::Rgba([9; 4]));
+        inputs.images.insert(
+            key,
+            Ok(crate::typeset::images::Source::Raster(picture.into())),
+        );
+        let Stream { lines, blocks } = content(Content::Document(&document), &inputs);
+        let map = Map::new(&lines, &blocks);
+        let seen = Seen {
+            map: &map,
+            lines: &lines,
+        };
+        let session = Session::new(["a.md"]);
+        let edition = Edition::new(
+            Content::Document(&document),
+            &session,
+            session.base().id(),
+            None,
+        );
+        let all = on_layout(&edition, &Animator::new(Pacing::new(0)), seen, true);
+        let code = map.code_box(&lines, &Pos::block(0, &[0]));
+        assert!(
+            code.as_ref().is_some_and(|rows| rows.len() == 3),
+            "{code:?}"
+        );
+        let found: Vec<_> = all.iter().map(|placed| placed.lines.clone()).collect();
+        assert_eq!(found, [code], "{reading}");
     }
 }

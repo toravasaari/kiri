@@ -5,7 +5,7 @@ use crate::typeset::color::Color;
 use crate::typeset::theme::Theme;
 
 /// The look of a version of a document, told apart by `length`.
-fn look(length: u64) -> Change {
+pub(super) fn look(length: u64) -> Change {
     Change::Changed(Look {
         modified: None,
         length,

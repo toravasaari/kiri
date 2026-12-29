@@ -1,8 +1,9 @@
 //! Which cells pixels cover: the rules by which links, in reading mode and on a
 //! PDF's pages, and the pictures that play in reading mode find theirs. The
 //! rules are functions of pixels and the size of a cell. Which of two links
-//! gets a cell that both claim is defined here too. Pure arithmetic, with no
-//! page or terminal in it. Tests: `props.rs`, `tests.rs`.
+//! gets a cell that both claim is defined here too, as is the range of rows
+//! from the first of several ranges to the end of the last ([`hull`]). Pure
+//! arithmetic, with no page or terminal in it. Tests: `props.rs`, `tests.rs`.
 
 #[cfg(test)]
 mod props;
@@ -16,6 +17,12 @@ use std::ops::Range;
 pub fn cells_over(pixels: Range<u32>, cell: u32, most: u16) -> Range<u16> {
     let cells = |at: u32| u16::try_from(at).unwrap_or(u16::MAX).min(most);
     cells(pixels.start / cell)..cells(pixels.end.div_ceil(cell))
+}
+
+/// From the first row of several ranges of rows to the end of the last; none
+/// when there is no range.
+pub fn hull(rows: impl Iterator<Item = Range<usize>>) -> Option<Range<usize>> {
+    rows.reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
 }
 
 /// The columns a piece covers, `left..right` in pixels, with cells `cell_width`

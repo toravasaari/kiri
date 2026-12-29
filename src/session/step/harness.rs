@@ -75,7 +75,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::input::Input;
-use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::{FrontMatterStyle, Inputs};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::{Document, File};
 use crate::typeset::parse::parse;
@@ -155,9 +155,20 @@ impl Harness {
         self.set_up(|setup| setup.inputs.caps = caps)
     }
 
+    /// As `self`, with the copy icon on the code blocks that can be copied,
+    /// as the pager has it with the mouse on.
+    pub(crate) fn copy_icon(self) -> Self {
+        self.set_up(|setup| setup.inputs.copy_icon = true)
+    }
+
     /// As `self`, with `theme`.
     pub(crate) fn theme(self, theme: Theme) -> Self {
         self.set_up(|setup| setup.inputs.theme = theme)
+    }
+
+    /// As `self`, with front matter shown in `style`.
+    pub(crate) fn front_matter(self, style: FrontMatterStyle) -> Self {
+        self.set_up(|setup| setup.inputs.front_matter = style)
     }
 
     /// As `self`, with the settings the reader's choices make for the pager.
@@ -320,6 +331,11 @@ impl Harness {
             ..world.window
         });
         self
+    }
+
+    /// The last frame drawn, with the lines it was drawn from.
+    pub(crate) fn frame(&mut self) -> Rc<Frame> {
+        Rc::clone(self.world().shown.as_ref().expect("a frame"))
     }
 
     /// The screen each frame drawn showed, in order.
@@ -1113,6 +1129,18 @@ mod tests {
         let mut harness = Harness::new("A [first](https://one.example/) link.\n", (40, 6));
         harness.keys(b"\t").keys(b"\r");
         assert_eq!(harness.copied(), ["https://one.example/"]);
+    }
+
+    #[test]
+    fn c_on_a_link_copies_its_address_as_written() {
+        let mut harness = Harness::new(
+            "A [first](https://one.example/) and [second](b.md) link.\n",
+            (60, 6),
+        );
+        harness.keys(b"\t").keys(b"c");
+        assert_eq!(harness.copied(), ["https://one.example/"]);
+        harness.keys(b"\t").keys(b"c");
+        assert_eq!(harness.copied(), ["https://one.example/", "b.md"]);
     }
 
     #[test]

@@ -30,6 +30,7 @@ impl Flow<'_> {
                     language: Some(&front_matter.language),
                     code: &front_matter.source,
                     whole_file: false,
+                    copyable: false,
                 };
                 self.code(source, x, width);
                 self.text_is(None);

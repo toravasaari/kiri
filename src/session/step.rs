@@ -426,6 +426,14 @@ impl Effect {
 
 /// Takes `msg` in `pager`, and says what is to be done.
 pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
+    let effects = take(pager, msg);
+    // Whatever the message did, it may have replaced that of a click's copy.
+    pager.state.settle_click();
+    effects
+}
+
+/// [`step`] before the selection is matched to what the status line shows.
+fn take(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
     match msg {
         Msg::Shown(now) => shown(pager, now),
         Msg::Input(bytes, now) => input(pager, &bytes, now),
@@ -1003,7 +1011,7 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             // A page of the same size counts as unchanged in a PDF, and the
             // link of the same number on it may be another one.
             if pager.layout.shown.pages.is_some() {
-                pager.state.document_mut().links.clear();
+                pager.state.document_mut().stop_selection.clear();
                 pager.state.document_mut().bar.forget_link();
             }
             pager.state.document_mut().next.changes = changes;

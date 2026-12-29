@@ -179,6 +179,27 @@ fn p_with_nothing_selected_starts_the_first_animation_on_the_screen() {
 }
 
 #[test]
+fn p_with_a_code_block_selected_starts_the_first_animation() {
+    let (_, inputs) = stops();
+    let document = crate::typeset::parse::parse(
+        "```sh\nmake build\n```\n\n![first](anim.gif)\n\n![second](other.gif)\n",
+    );
+    let reads: [&[u8]; 5] = [b"\t", b"", b"p", b"\r", b"q"];
+    let (out, _) = played_in(14, (document, inputs), &reads);
+    // The block is selected, and `p` leaves it so: Enter copies it.
+    let copy = "\x1b]52;c;bWFrZSBidWlsZA==\x1b\\";
+    assert!(out.contains(copy), "{out:?}");
+    // The first of the two, and not the second.
+    assert_eq!(told(&out), ["c=1,s=3,v=4"], "{out:?}");
+    let starts = controlled(&out)
+        .into_iter()
+        .filter(|(_, keys)| keys.starts_with("c=1,s=3"))
+        .map(|(id, _)| id)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(starts.len(), 1, "{starts:?}");
+}
+
+#[test]
 fn p_with_no_animation_on_the_screen_says_so() {
     // Twelve lines of text, and the window shows the end of them.
     let (document, inputs) = animated(12, Plays::Forever);
@@ -3108,4 +3129,18 @@ fn a_picture_in_a_line_and_the_same_one_below_it_play_apart() {
     let after = shown.updates() - 2;
     assert_eq!(frames_on(&shown, after, 2), 3, "the block plays");
     assert_eq!(frames_on(&shown, after, 0), 1, "the one in the line");
+}
+
+#[test]
+fn c_on_an_animation_reports_no_text_to_copy() {
+    let (_, inputs) = stops();
+    let document = crate::typeset::parse::parse("![first](anim.gif)\n");
+    let reads: [&[u8]; 4] = [b"\t", b"", b"c", b"q"];
+    let (out, terminal) = played_in(14, (document, inputs), &reads);
+    assert!(!out.contains("\x1b]52;"), "{out:?}");
+    let statuses = statuses(&terminal);
+    assert!(
+        statuses.iter().any(|line| line.contains("no text to copy")),
+        "{statuses:?}"
+    );
 }

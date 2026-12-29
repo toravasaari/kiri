@@ -27,7 +27,7 @@ use crate::session::fade::{
 use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History, Spot};
-use crate::session::links::{Kind, Links};
+use crate::session::links::{Kind, StopSelection};
 use crate::session::page_texts::{NO_TEXT, UNREAD, from_top, in_view};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
@@ -291,6 +291,12 @@ pub(crate) struct Told {
     pub(crate) message: String,
     /// When it was told, for a message that fades out.
     pub(crate) fades: Option<Instant>,
+    /// The view whose selected block of code the message reports as copied,
+    /// while it is one.
+    pub(crate) copied_in: Option<ViewId>,
+    /// Whether it reports what a click on a block of code copied, or did
+    /// not: the click's selection lasts as long as the message.
+    pub(crate) of_click: bool,
 }
 
 impl Told {
@@ -300,6 +306,8 @@ impl Told {
         Self {
             message: disarmed(&message.into()).into_owned(),
             fades: None,
+            copied_in: None,
+            of_click: false,
         }
     }
 
@@ -655,6 +663,13 @@ impl State {
         layout: &mut Layout,
         run: &Run,
     ) -> Vec<Effect> {
+        let effects = self.pressed(key, now, layout, run);
+        self.settle_click();
+        effects
+    }
+
+    /// [`State::press`] before the selection is matched to the message.
+    fn pressed(&mut self, key: Key, now: Instant, layout: &mut Layout, run: &Run) -> Vec<Effect> {
         self.end_drag(key);
         if self.panel_pointer(key, layout) {
             return Vec::new();
@@ -677,6 +692,7 @@ impl State {
         }
         self.nowhere = false;
         self.told = None;
+        self.click_selection_at_key(action, layout);
         if let Some(effects) = self.first_answer(action, layout) {
             return effects;
         }
@@ -755,9 +771,8 @@ impl State {
             Some(Action::Follow) => self.cycle_follow(run),
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),
-            Some(Action::Wide) => {
-                return vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }];
-            }
+            Some(Action::Copy) => return self.copy(layout, now),
+            Some(Action::Wide) => return self.flip_wide(),
             Some(Action::Snap) => return self.flip_snap(now),
             Some(Action::FitPage) => return self.zoom_to_page(layout, now),
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
@@ -765,7 +780,7 @@ impl State {
             Some(Action::Background) => return self.flip_background(),
             Some(Action::PdfLinks) => return self.cycle_pdf_links(run, now),
             Some(Action::Sideways(step)) => self.sideways(step, layout),
-            Some(Action::SelectLink { back }) => self.select_link(layout, back),
+            Some(Action::SelectLink { back }) => self.select_stop(layout, back),
             Some(Action::Back) => return self.back(layout),
             Some(Action::Forward) => return self.forward(layout, now),
             Some(
@@ -776,6 +791,21 @@ impl State {
             Some(Action::Click { .. } | Action::Scroll { .. } | Action::Wheel { .. }) => {}
         }
         Vec::new()
+    }
+
+    /// What the key that asks `action` does to a click's selection, before
+    /// it is answered: it goes with its message, unless the key uses or
+    /// moves it, which Enter and `c` do only to a block on the screen. Esc
+    /// takes any selection itself.
+    fn click_selection_at_key(&mut self, action: Option<Action>, layout: &Layout) {
+        match action {
+            Some(Action::SelectLink { .. }) => doc!(self).stop_selection.keep(),
+            Some(Action::Enter | Action::Copy) if doc!(self).stop_on_screen(layout).is_some() => {
+                doc!(self).stop_selection.keep();
+            }
+            Some(Action::Dismiss) => {}
+            _ => self.settle_click(),
+        }
     }
 
     /// Scrolls a wide block sideways, as the bands of the layout allow.
@@ -790,12 +820,14 @@ impl State {
     /// Answers Enter on the stop selected on the screen: an animation
     /// starts or stops, a link to a place in a file shown goes there, a
     /// link to a Markdown file that is not shown opens it as a view, and
-    /// the address of any other link is copied. `None` when no stop is
-    /// selected on the screen.
+    /// the address of any other link is copied, and a block of code is copied
+    /// (`copy_code.rs`). `None` when no stop is selected on the screen, so
+    /// that Enter goes down a line.
     fn enter(&mut self, layout: &mut Layout, now: Instant) -> Option<Vec<Effect>> {
         let doc = doc!(self);
-        let at = doc.link_on_screen(layout)?;
+        let at = doc.stop_on_screen(layout)?;
         Some(match at.stop.kind {
+            Kind::Code => self.copy_stop(at, now),
             Kind::Picture { key, .. } => self.press_animation(&key, now),
             Kind::Link { url, goes, .. } => {
                 let from = at.stop.range.start.file;
@@ -804,10 +836,7 @@ impl State {
                     .as_ref()
                     .map_or(&[][..], |edition| edition.paths());
                 match follow::follow((&url, &goes), from, paths) {
-                    follow::Follow::Copy(address) => {
-                        self.told = Some(Told::fading("link copied", now));
-                        vec![Effect::Copy(address)]
-                    }
+                    follow::Follow::Copy(address) => self.send(address, "link copied", None, now),
                     follow::Follow::Jump { file, id } => {
                         self.go_to_target((file, id.as_deref()), from, layout);
                         Vec::new()
@@ -836,8 +865,29 @@ impl State {
         let at = (doc.stops(layout).into_iter()).find(|at| {
             matches!(at.stop.kind, Kind::Link { .. }) && at.stop.range.contains(&place)
         })?;
-        doc.links.selected = Some(Held::new(edition, at.stop.range));
+        doc.stop_selection.select(Held::new(edition, at.stop.range));
         self.enter(layout, now)
+    }
+
+    /// Starts or stops the animation on line `line`, as a click there does.
+    /// `None` when no animation is on the line, or the click does nothing to
+    /// it.
+    fn click_animation(
+        &mut self,
+        line: usize,
+        layout: &mut Layout,
+        now: Instant,
+    ) -> Option<Vec<Effect>> {
+        let key = (doc!(self).stops(layout).into_iter()).find_map(|at| match at.stop.kind {
+            Kind::Picture { key, .. }
+                if (at.lines.as_ref()).is_some_and(|lines| lines.contains(&line)) =>
+            {
+                Some(key)
+            }
+            _ => None,
+        })?;
+        let effects = self.press_animation(&key, now);
+        (!effects.is_empty()).then_some(effects)
     }
 
     /// Moves the view to the place named `id` in file `file`, as a browser
@@ -947,7 +997,7 @@ impl State {
         // As in a browser, Tab goes on from the target, not from the link
         // that was followed: the first stop on the screen is the next.
         let doc = doc!(self);
-        doc.links.selected = None;
+        doc.stop_selection.clear();
         // Nor is a place kept for the next layout, as Esc from a preview
         // keeps one: this is where the reader is now.
         doc.place = None;
@@ -1218,17 +1268,17 @@ impl State {
 
     /// Answers Tab, or Shift+Tab when `back`: selects the next stop, shows
     /// it whole and scrolls the band it is in to it.
-    fn select_link(&mut self, layout: &mut Layout, back: bool) {
+    fn select_stop(&mut self, layout: &mut Layout, back: bool) {
         let doc = doc!(self);
         let all = doc.stops(layout);
         let Some(edition) = &doc.edition else {
             return;
         };
         let visible = layout.view.uncovered();
-        doc.links.select_next(edition, &all, visible, back);
-        let range = (doc.links.selected(edition, &all)).map(|at| at.stop.range.clone());
-        if let Some(range) = range {
-            doc.show_stop(&range, layout);
+        doc.stop_selection.select_next(edition, &all, visible, back);
+        let stop = (doc.stop_selection.selected(edition, &all)).map(|at| at.stop.clone());
+        if let Some(stop) = stop {
+            doc.show_stop(&stop.range, stop.kind.show(), layout);
         }
     }
 
@@ -1269,20 +1319,17 @@ impl State {
     /// Answers `p`: the animation selected, link or not, starts or stops.
     fn pause(&mut self, now: Instant, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
-        let selected = doc.link_on_screen(layout);
-        let key = match selected {
-            Some(found) => match found.stop.kind {
-                Kind::Picture { key, .. } => Some(key),
-                // A picture in a link: the link is the stop, and the
-                // animation is on its lines.
-                Kind::Link { .. } => (found.lines.and_then(|lines| layout.lines.get(lines)))
-                    .and_then(|lines| {
-                        (animation::keys_in(lines, &doc.animation).into_iter()).next()
-                    }),
-            },
-            // Nothing selected: the first animation on the screen, or else
-            // the one the pill tells of, which the window then goes to.
-            None => {
+        let selected = doc.stop_on_screen(layout);
+        let key = match selected.map(|found| (found.stop.kind, found.lines)) {
+            Some((Kind::Picture { key, .. }, _)) => Some(key),
+            // A picture in a link: the link is the stop, and the animation
+            // is on its lines.
+            Some((Kind::Link { .. }, lines)) => (lines.and_then(|lines| layout.lines.get(lines)))
+                .and_then(|lines| (animation::keys_in(lines, &doc.animation).into_iter()).next()),
+            // Nothing selected, or a block of code, which is no picture: the
+            // first animation on the screen, or else the one the pill tells
+            // of, which the window then goes to.
+            Some((Kind::Code, _)) | None => {
                 let lines = layout
                     .lines
                     .get(layout.view.uncovered())
@@ -1359,8 +1406,13 @@ impl State {
         let line = animation::first_line_of(layout.lines, &doc.animation, &key)?;
         let all = doc.stops(layout);
         let range = doc.edition.as_ref().and_then(|edition| {
-            let selected = doc.links.select_picture(edition, &all, (line, &key));
-            let at = doc.links.selected(edition, &all).filter(|_| selected)?;
+            let selected = doc
+                .stop_selection
+                .select_picture(edition, &all, (line, &key));
+            let at = doc
+                .stop_selection
+                .selected(edition, &all)
+                .filter(|_| selected)?;
             Some(at.stop.range.clone())
         });
         match (range, &doc.edition) {
@@ -1457,6 +1509,12 @@ impl State {
             return vec![Effect::Relayout { lines: Lines::Anew }];
         }
         vec![Effect::SwapReading, Effect::Relayout { lines: Lines::Anew }]
+    }
+
+    /// Switches wide blocks between wrapping and scrolling, and lays the
+    /// document out again.
+    fn flip_wide(&self) -> Vec<Effect> {
+        vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// Answers `:s`: headings on whole rows in reading mode, or off them,
@@ -1595,7 +1653,7 @@ impl State {
             Topic::Contents
         } else if self.document().shown {
             Topic::Searching
-        } else if self.document().links.selected.is_some() {
+        } else if self.document().stop_selection.selected.is_some() {
             Topic::Links
         } else if layout.status.files.several() {
             Topic::Files
@@ -1634,7 +1692,7 @@ impl State {
         if marked {
             self.stop_search();
         }
-        let selected = doc!(self).links.clear();
+        let selected = doc!(self).stop_selection.clear();
         if !marked && !selected {
             doc!(self).animation.hide_pill();
         }
@@ -1759,28 +1817,23 @@ impl State {
                     return Ok(effects);
                 }
                 // An animation on the row starts, or stops.
-                if let Some(line) = line {
-                    let key =
-                        (doc!(self).stops(layout).into_iter()).find_map(|at| match at.stop.kind {
-                            Kind::Picture { key, .. }
-                                if (at.lines.as_ref())
-                                    .is_some_and(|lines| lines.contains(&line)) =>
-                            {
-                                Some(key)
-                            }
-                            _ => None,
-                        });
-                    if let Some(key) = key {
-                        let effects = self.press_animation(&key, now);
-                        if !effects.is_empty() {
-                            return Ok(effects);
-                        }
-                    }
+                if let Some(line) = line
+                    && let Some(effects) = self.click_animation(line, layout, now)
+                {
+                    return Ok(effects);
                 }
+                // A click in the box of a code block copies it, and selects
+                // the band the block is in, as any click on a band does.
+                let copied = line.and_then(|line| self.click_code(line, column, layout, now));
                 let doc = doc!(self);
                 let edition = doc.edition.as_ref();
                 let shown = layout.map;
-                edition.is_some_and(|edition| doc.bands.click(edition, shown, raw))
+                let banded = edition.is_some_and(|edition| doc.bands.click(edition, shown, raw));
+                if let Some(effects) = copied {
+                    doc.bands_moved |= banded;
+                    return Ok(effects);
+                }
+                banded
             }
             Action::Wheel {
                 right,
@@ -2095,7 +2148,7 @@ impl State {
         *need = need.take().and_then(|held| held.align(moves, edition));
         let place = doc.place.take().filter(|held| !held.value().is_gone(moves));
         doc.place = place.and_then(|held| held.align(moves, edition));
-        let Links { selected } = &mut doc.links;
+        let StopSelection { selected, .. } = &mut doc.stop_selection;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
@@ -2154,6 +2207,15 @@ impl State {
             told.fades
                 .is_none_or(|at| now.saturating_duration_since(at) < STAY + FADE_OUT)
         });
+        self.settle_click();
+    }
+
+    /// Lets go of a click's selection once the message of its copy is not
+    /// the one shown: the rule in `copy_code.rs`.
+    pub(crate) fn settle_click(&mut self) {
+        if !self.told.as_ref().is_some_and(|told| told.of_click) {
+            doc!(self).stop_selection.let_go_click();
+        }
     }
 
     /// The fade out of the message under way at `now`, mixing colours

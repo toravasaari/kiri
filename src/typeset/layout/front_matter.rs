@@ -16,7 +16,9 @@ impl Layout<'_> {
         // shows none of them.
         let code = || {
             let source = &front_matter.source;
-            let mut lines = self.code_block(Some(&front_matter.language), source, false, width);
+            // Front matter is no code block to copy, whatever it shows as.
+            let language = Some(front_matter.language.as_str());
+            let mut lines = self.code_block(language, source, (false, false), width);
             lines.extend(self.code_notices(source, false, width));
             lines
         };

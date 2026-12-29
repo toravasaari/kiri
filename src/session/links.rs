@@ -1,20 +1,22 @@
-//! What Tab stops at: the links of the document, and the pictures that
-//! play, as ranges of its text in the order of the document.
+//! What Tab stops at: the links of the document, the pictures that play and
+//! the blocks of code, as ranges of its text in the order of the document.
 //!
 //! The model lists the links as they are written (`typeset::targets`), and
 //! this keeps what a terminal makes of them: a link without an address is no
 //! stop, and two links with one address that touch (`[a](u)**[b](u)**`) are
 //! one, as the terminal shows them as one hyperlink. A picture that is in a
-//! link is not a stop of its own: the link is. Where a stop is shown is the
-//! layout's answer (`Seen::shown`), so a stop that no line shows is not one
-//! in that layout, and the selection is a range, which is the same stop in
-//! either layout and, with `Held`, after a reload.
+//! link is not a stop of its own: the link is. A block of code is a stop
+//! whether or not the terminal shows links. Where a stop is shown is the
+//! layout's answer (`Seen::shown`, and for a block of code the rows of its box,
+//! `Map::code_box`), so a stop that no line shows is not one in that layout,
+//! and the selection is a range, which is the same stop in either layout and,
+//! with `Held`, after a reload.
 
 use std::ops::Range;
 
 use crate::session::animation::Animator;
 use crate::session::edition::{Edition, Held};
-use crate::session::reveal::Seen;
+use crate::session::reveal::{Seen, Show};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::page_links::LinkTarget;
 use crate::typeset::locate::Hidden;
@@ -40,6 +42,18 @@ pub(crate) enum Kind {
     },
     /// A picture that plays, by its key and the name the status line tells.
     Picture { key: ImageKey, name: String },
+    /// A block of code that can be copied. It holds none of the code.
+    Code,
+}
+
+impl Kind {
+    /// How Tab brings a stop of this kind into view.
+    pub(crate) fn show(&self) -> Show {
+        match self {
+            Self::Code => Show::Box,
+            Self::Link { .. } | Self::Picture { .. } => Show::Whole,
+        }
+    }
 }
 
 /// The stops of `targets` in the order of the document: the links, with
@@ -48,7 +62,8 @@ pub(crate) enum Kind {
 /// each embed. `links` says whether a range has a link's cells on the lines
 /// that show it: where it has not, as in text on a terminal that shows no
 /// hyperlinks or for an image drawn as rows, a link there is no stop, and a
-/// picture in it is not in a link.
+/// picture in it is not in a link. The blocks of code are stops too, but not
+/// the files shown as code.
 pub(crate) fn stops(
     targets: &Targets,
     links: impl Fn(&Range<Pos>) -> bool,
@@ -97,6 +112,11 @@ pub(crate) fn stops(
             });
         }
     }
+    let codes = targets.codes.iter().filter(|code| !code.whole_file);
+    found.extend(codes.map(|code| Stop {
+        range: code.range.clone(),
+        kind: Kind::Code,
+    }));
     found.sort_by(|a, b| a.range.start.cmp(&b.range.start));
     found
 }
@@ -122,8 +142,8 @@ pub(crate) fn page_stops(seen: Seen) -> Vec<Stop> {
 }
 
 /// The stops of the document `edition` is of that the lines of `seen` show:
-/// the links, unless `links` says the lines have none to select, and the
-/// animations that `animator` knows and no link has.
+/// the links, unless `links` says the lines have none to select, the
+/// animations that `animator` knows and no link has, and the blocks of code.
 #[cfg(test)]
 pub(crate) fn on_layout(
     edition: &Edition,
@@ -166,9 +186,13 @@ pub(crate) struct Placed {
 impl Placed {
     /// Whether any of its lines is among `visible`.
     pub(crate) fn is_on(&self, visible: &Range<usize>) -> bool {
-        (self.lines.as_ref())
-            .is_some_and(|lines| lines.start < visible.end && lines.end > visible.start)
+        (self.lines.as_ref()).is_some_and(|lines| overlap(lines, visible))
     }
+}
+
+/// Whether any line of `lines` is among `visible`.
+pub(crate) fn overlap(lines: &Range<usize>, visible: &Range<usize>) -> bool {
+    lines.start < visible.end && lines.end > visible.start
 }
 
 /// The stops among `stops` that the lines of `seen` show, with the lines,
@@ -182,6 +206,14 @@ pub(crate) fn placed(stops: Vec<Stop>, seen: Seen) -> Vec<Placed> {
 /// `stop` with the lines of `seen` that show it, or with none while they are
 /// not laid out; `None` when no line shows it.
 fn place(stop: Stop, seen: Seen) -> Option<Placed> {
+    // A block of code is shown on the rows of its box, which the map finds
+    // without walking its code; one that a picture stands in the place of has
+    // none.
+    if stop.kind == Kind::Code {
+        let lines = seen.map.code_box(seen.lines, &stop.range.start);
+        let shown = lines.is_some() || seen.map.not_laid_out(&stop.range);
+        return shown.then_some(Placed { stop, lines });
+    }
     match seen.shown(&stop.range) {
         Ok((_, lines)) => (!lines.is_empty()).then_some(Placed {
             stop,
@@ -194,12 +226,15 @@ fn place(stop: Stop, seen: Seen) -> Option<Placed> {
 
 /// Which stop is selected.
 #[derive(Debug, Default)]
-pub(crate) struct Links {
+pub(crate) struct StopSelection {
     /// The range of the stop, in the version it was selected in.
     pub(crate) selected: Option<Held<Range<Pos>>>,
+    /// Whether a click on a block of code made the selection, which then
+    /// lasts only as long as the message of the copy (`copy_code.rs`).
+    of_click: bool,
 }
 
-impl Links {
+impl StopSelection {
     /// Selects the next stop in the whole document, or the one before it when
     /// `back`, from the selected one, and round at the ends; with none
     /// selected, the first one on the lines `visible`, or the last when
@@ -244,7 +279,7 @@ impl Links {
             }
         };
         let changed = at != Some(next);
-        self.selected = Some(Held::new(edition, all[next].stop.range.clone()));
+        self.select(Held::new(edition, all[next].stop.range.clone()));
         changed
     }
 
@@ -264,12 +299,38 @@ impl Links {
                 })
             });
         let Some(placed) = chosen else { return false };
-        self.selected = Some(Held::new(edition, placed.stop.range.clone()));
+        self.select(Held::new(edition, placed.stop.range.clone()));
         true
+    }
+
+    /// Selects the stop of `range`, until something else takes it away.
+    pub fn select(&mut self, range: Held<Range<Pos>>) {
+        self.selected = Some(range);
+        self.of_click = false;
+    }
+
+    /// Selects the block of `range`, which a click copied.
+    pub fn select_by_click(&mut self, range: Held<Range<Pos>>) {
+        self.selected = Some(range);
+        self.of_click = true;
+    }
+
+    /// Makes a click's selection one that stays, as a key that uses or moves
+    /// the selection does.
+    pub fn keep(&mut self) {
+        self.of_click = false;
+    }
+
+    /// Selects no stop, when a click made the selection.
+    pub fn let_go_click(&mut self) {
+        if std::mem::take(&mut self.of_click) {
+            self.selected = None;
+        }
     }
 
     /// Selects no stop.
     pub fn clear(&mut self) -> bool {
+        self.of_click = false;
         self.selected.take().is_some()
     }
 
@@ -283,8 +344,8 @@ impl Links {
             .map(|(at, _)| at)
     }
 
-    /// [`Links::selected`] among `stops` with their lines looked for, where
-    /// only the selected one's are looked for.
+    /// [`StopSelection::selected`] among `stops` with their lines looked for,
+    /// where only the selected one's are looked for.
     pub fn selected_of(&self, edition: &Edition, stops: Vec<Stop>, seen: Seen) -> Option<Placed> {
         let range = self.selected.as_ref()?.get(edition)?;
         chosen(range, &stops, |stop| stop).find_map(|(_, stop)| place(stop.clone(), seen))

@@ -664,3 +664,47 @@ fn an_address_is_never_read_as_a_page_of_a_pdf() {
         }
     );
 }
+
+#[test]
+fn the_code_blocks_are_listed_where_they_are() {
+    let codes = |found: &Targets| -> Vec<(String, bool)> {
+        (found.codes.iter())
+            .map(|code| (shown(&code.range), code.whole_file))
+            .collect()
+    };
+    let listed = |range: &str| (range.to_owned(), false);
+    // Fenced, indented, `<pre>`, in a list, in a quote and a diagram, whose
+    // picture may stand in its place, each as far as its last line break.
+    let source = "```sh\nfenced\n```\n\n    indented\n\n<pre>\nin pre\n</pre>\n\n\
+                  - item\n\n  ```\n  in list\n  ```\n\n> ```\n> in quote\n> ```\n\n\
+                  ```mermaid\ngraph TD\n```\n";
+    assert_eq!(
+        codes(&of(source)),
+        [
+            listed("[0]:0@0..6"),
+            listed("[1]:0@0..8"),
+            listed("[2]:0@0..6"),
+            listed("[3, 0, 1]:0@0..7"),
+            listed("[4, 0]:0@0..8"),
+            listed("[5]:0@0..8"),
+        ]
+    );
+    // Nothing to copy: an empty block and one of blank lines alone, and code
+    // in a line of text.
+    assert_eq!(
+        codes(&of("```\n```\n\n```\n\n  \n```\n\nsome `code`\n")),
+        []
+    );
+    // Front matter is no code block, also when it is shown as its source.
+    assert_eq!(codes(&of("---\na: 1\n---\n")), []);
+    // A whole file is listed, marked so that Tab leaves it out.
+    let whole = Document::new(vec![Block::CodeBlock {
+        language: Some("rust".into()),
+        code: "fn main() {}\n".into(),
+        whole_file: true,
+    }]);
+    assert_eq!(
+        codes(&targets([&whole])),
+        [("[0]:0@0..12".to_owned(), true)]
+    );
+}

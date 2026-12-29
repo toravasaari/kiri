@@ -9,6 +9,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
+- Copy a code block with a click, or with Tab and `c`.
 - Go to a line by its number, or to a page of a PDF: `:12` and Enter.
 - Open the document in your editor at the line you are reading, with `E`.
 - Ctrl+Z puts kiri in the background.

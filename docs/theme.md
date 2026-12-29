@@ -118,9 +118,9 @@ code_padding = true
 code_theme_dark = "OneHalfDark"
 code_theme_light = "OneHalfLight"
 
-# The language of a code block, named in its top right corner: on the
-# padding line above the code, or in the top line of a frame. It needs
-# code_padding.
+# The language of a code block, named at the right end of its top row: the
+# padding line above the code, or the top line of a frame. In the pager,
+# with the mouse on, the copy icon follows it. It needs code_padding.
 show_language_label = true
 # A colour, none, or code-block for halfway between the code block
 # theme's text and background.

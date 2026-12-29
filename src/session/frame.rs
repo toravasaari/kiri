@@ -16,7 +16,7 @@ use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
-use crate::session::links::{self, Kind};
+use crate::session::links::{self, Kind, Stop};
 use crate::session::pages::{PageAt, has_drawn_pages, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
@@ -31,7 +31,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::page_links::MOST_PIECES;
 use crate::typeset::images::size::{LinkPlace, PageRoom, Placement, Shows};
 use crate::typeset::inputs::Inputs;
-use crate::typeset::layers::Reach;
+use crate::typeset::layers::{Paint, Reach};
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
@@ -159,7 +159,7 @@ impl Status<'_> {
         (view, position): (&View, Position),
         state: &State,
         (fade, out, counted): (Option<Fade>, Option<Fade>, Option<Fade>),
-        (selected, frame): (Option<&Kind>, Color),
+        (selected, frame): (Option<&Stop>, Color),
         now: Instant,
     ) -> (Vec<Span>, Vec<Named>) {
         if !self.bar {
@@ -213,7 +213,7 @@ impl Status<'_> {
                     pill: state.document().animation.pill_drawn(now),
                     // The picture Tab selected, also when it is the one the
                     // pill tells of: the text goes with the frame.
-                    selected: match selected {
+                    selected: match selected.map(|stop| &stop.kind) {
                         // The animation Tab selected, in the colour of its
                         // frame.
                         Some(Kind::Picture { name, .. }) => Some(status::Selected {
@@ -233,7 +233,8 @@ impl Status<'_> {
                             style: self.chrome.styles.link.clone(),
                             url: title.is_none(),
                         }),
-                        None => None,
+                        // A selected block of code has its highlight alone.
+                        Some(Kind::Code) | None => None,
                     },
                 };
                 status::spans_named(
@@ -757,7 +758,7 @@ impl Layout<'_> {
         let visible = self.view.visible();
         let fade = state.document().fade(now, self.rgb);
         let out = state.fade_out(now, self.rgb);
-        let link = state.document().link_on_screen(self);
+        let link = state.document().stop_on_screen(self);
         let named = state
             .document()
             .file_or_first(&self.status.files, self.view.top());
@@ -766,10 +767,7 @@ impl Layout<'_> {
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.
-            (
-                link.as_ref().map(|at| &at.stop.kind),
-                selected_frame(self.marks),
-            ),
+            (link.as_ref().map(|at| &at.stop), selected_frame(self.marks)),
             now,
         );
         let panel = self.panel_rows(state);
@@ -779,11 +777,19 @@ impl Layout<'_> {
                 // too, so that a mark on the image's text row shows on its
                 // rows in view.
                 let wide = painted_range(self.lines, visible.clone());
-                // A link is highlighted; the frame of an animation selected
-                // is drawn below.
-                let selected = link.as_ref().and_then(|at| match at.stop.kind {
-                    Kind::Link { .. } => Some(at.stop.range.clone()),
-                    Kind::Picture { .. } => None,
+                // A link is highlighted, and a block of code; the frame
+                // of an animation selected is drawn below.
+                let selected = link.as_ref().and_then(|at| {
+                    let paint = match at.stop.kind {
+                        Kind::Link { .. } => Paint::Selected,
+                        Kind::Code => Paint::SelectedCode {
+                            // While the status line shows the message.
+                            copied: (state.told.as_ref())
+                                .is_some_and(|told| told.copied_in == Some(state.document().view)),
+                        },
+                        Kind::Picture { .. } => return None,
+                    };
+                    Some((at.stop.range.clone(), paint))
                 });
                 let mut painted =
                     state

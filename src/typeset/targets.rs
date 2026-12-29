@@ -1,5 +1,5 @@
-//! What a document has that can be followed or drawn: its links and its
-//! embeds, as stretches of its text.
+//! What a document has that can be followed, drawn or copied: its links, its
+//! embeds and its blocks of code, as stretches of its text.
 //!
 //! What a document holds is asked of the model, and where it is shown is
 //! asked of a layout. A link or an embed is a range of places in the text of
@@ -14,8 +14,8 @@
 //! a code block in a language that kiri can draw, whether or not a
 //! program for it is at hand.
 //!
-//! `targets` makes them: the links and embeds of the shown documents as ranges
-//! of their text.
+//! `targets` makes them: the links, embeds and code of the shown documents as
+//! ranges of their text.
 
 use std::ops::Range;
 use std::path::Path;
@@ -168,6 +168,15 @@ pub enum EmbedKind {
     ImageFile { name: String },
 }
 
+/// A block of code that can be copied, or a whole file shown as code, and
+/// where its code is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    pub range: Range<Pos>,
+    /// Whether it is a whole file and no block of a document.
+    pub whole_file: bool,
+}
+
 /// The links and the embeds of the shown documents, each in the order of
 /// the documents by where it starts. An image in a link is both, and the
 /// ranges are the same stretch of text.
@@ -175,6 +184,8 @@ pub enum EmbedKind {
 pub struct Targets {
     pub links: Vec<Link>,
     pub embeds: Vec<Embed>,
+    /// The blocks of code, in the order of the documents.
+    pub codes: Vec<Code>,
     /// The places that have an id, in the order of the documents:
     /// `range.start.file` is the file.
     pub named: Vec<Named>,
@@ -286,6 +297,14 @@ pub fn targets<'a>(files: impl IntoIterator<Item = &'a Document>) -> Targets {
                 inline_targets(&mut found, inline, (text, bytes), &at);
             });
             let whole = || Pos::block(file, &path)..Pos::end(file, &path);
+            // Also a block in a diagram language, which the embeds list too.
+            if let Some(whole_file) = block.code_to_copy() {
+                let code = pieces.first().map_or("", |piece| &*piece.text);
+                found.codes.push(Code {
+                    range: at(0, 0..code.len()),
+                    whole_file,
+                });
+            }
             match block {
                 Block::Heading { content, id, .. } => found.named.push(Named {
                     range: whole(),
@@ -336,6 +355,9 @@ pub fn targets<'a>(files: impl IntoIterator<Item = &'a Document>) -> Targets {
         .sort_by(|a, b| a.range.start.cmp(&b.range.start));
     found
         .embeds
+        .sort_by(|a, b| a.range.start.cmp(&b.range.start));
+    found
+        .codes
         .sort_by(|a, b| a.range.start.cmp(&b.range.start));
     found
         .named

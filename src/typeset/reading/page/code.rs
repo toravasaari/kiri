@@ -1,9 +1,11 @@
 //! Code blocks and diagrams in reading mode's page, and the bands that a long
 //! one is cut into.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -13,12 +15,17 @@ use crate::typeset::marking::starts_file;
 use crate::typeset::model::Block;
 use crate::typeset::reading::inlines::push_run;
 use crate::typeset::reading::marking::Ground;
+use crate::typeset::reading::octicons::{self, Icon};
 use crate::typeset::reading::page::{
-    BAR_ROOM, Band, FITS, Flow, Label, Picture, Shape, UNBOUNDED, Wide, push_with,
+    BAR_ROOM, Band, FITS, Flow, Label, Picture, Piece, Shape, UNBOUNDED, Wide, push_with,
 };
+use crate::typeset::reading::paint::Canvas;
+use crate::typeset::reading::pixels::Pixels;
+use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Run};
 use crate::typeset::style::{Origin, Origins};
 use crate::typeset::text::without_last_break;
+use crate::typeset::top_row::TopRow;
 
 /// The last row of the code of a paragraph: where it starts in the
 /// paragraph's text, whether what is drawn of it carries a place, and the
@@ -89,6 +96,101 @@ impl Open {
     }
 }
 
+/// Where the box of a code block that can be copied, or of a stretch of one,
+/// is on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodePlace {
+    /// What of the document it is the box of.
+    pub(in crate::typeset::reading) at: ItemAt,
+    /// The rectangle, in the page's pixels. A band shows as much of its width
+    /// as the band shows at a time.
+    pub rect: Piece,
+    /// Whether its top and its bottom side are open: a block cut in stretches
+    /// goes on there.
+    pub open: (bool, bool),
+    /// The band it is in, if it is in one.
+    pub band: Option<usize>,
+    /// Where its copy icon is, in the page's pixels, on the stretch that has
+    /// its top row. It does not scroll with a band.
+    pub icon: Option<Piece>,
+}
+
+/// The copy icon's pictures drawn so far for a page, one for each side and
+/// colour: the blocks of the page, those inside others too, share them.
+#[derive(Clone, Default)]
+pub(super) struct CopyIcons(Rc<RefCell<Vec<Drawn>>>);
+
+/// How far the copy icon is from the top and the right edge of its box, as a
+/// share of the text's size, where the padding above the code has room.
+const ICON_GAP: f32 = 0.35;
+
+/// The least gap that keeps the icon clear of the frame round the selected
+/// block, in pixels.
+const ICON_CLEAR: f32 = 3.0;
+
+/// The side of the copy icon and its gap, in whole pixels, in a box with
+/// `padding` above its code, at the size of the text `size`, where the icon
+/// would be `side` wide: the gap is what keeps the icon out of the first line
+/// of code, if that is less than [`ICON_GAP`], and no less than
+/// [`ICON_CLEAR`], for which a small icon gives up of its side.
+fn icon_fit(size: f32, padding: f32, side: f32) -> (f32, f32) {
+    let gap = (ICON_GAP * size).min(padding - side);
+    let gap = gap.floor().max(ICON_CLEAR);
+    (side.min((padding - gap).floor()).max(1.0), gap)
+}
+
+/// The side and the colour of a picture, and the picture.
+type Drawn = ((u32, Brush), Rc<Pixels>);
+
+impl CopyIcons {
+    fn get(&self, side: u32, color: Brush) -> Rc<Pixels> {
+        let mut drawn = self.0.borrow_mut();
+        if let Some((_, pixels)) = drawn.iter().find(|(of, _)| *of == (side, color)) {
+            return Rc::clone(pixels);
+        }
+        let pixels = Rc::new(Pixels::new(octicons::icon(Icon::Copy, side, color)));
+        drawn.push(((side, color), Rc::clone(&pixels)));
+        pixels
+    }
+}
+
+impl CodePlace {
+    /// The same place among the bands of a flow that has `bands` of them
+    /// before its own.
+    pub(super) fn after_bands(mut self, bands: usize) -> Self {
+        self.band = self.band.map(|band| band + bands);
+        self
+    }
+
+    /// How wide the box is where it shows: all of it, or in one of the
+    /// page's `bands` no more than the band shows at a time.
+    pub(in crate::typeset::reading) fn shown_width(&self, bands: &[Band]) -> f32 {
+        (self.band.and_then(|band| bands.get(band)))
+            .map_or(self.rect.width, |band| self.rect.width.min(band.visible))
+    }
+}
+
+impl Piece {
+    /// The rectangle of a code box on whole pixels, each of its four edges
+    /// rounded by itself: a position and a size rounded apart can end a pixel
+    /// from where their sum rounds to.
+    ///
+    /// The rule: the outline of a block without colours, the frame of the
+    /// selected block and the rows counted as touched take their edges from
+    /// here, so that the frame covers the outline exactly, and a box laid out
+    /// inside the page is drawn inside it. A click goes by the rectangle as
+    /// the layout has it, which [`CodePlace::rect`] keeps.
+    pub(in crate::typeset::reading) fn on_whole_pixels(self) -> Piece {
+        let (x, y) = (self.x.round(), self.y.round());
+        Piece {
+            x,
+            y,
+            width: (self.x + self.width).round() - x,
+            height: (self.y + self.height).round() - y,
+        }
+    }
+}
+
 /// What a code block shows: its code, whole, and what is known of it.
 #[derive(Clone, Copy)]
 pub(super) struct Source<'a> {
@@ -97,6 +199,8 @@ pub(super) struct Source<'a> {
     /// Whether it is a whole file, whose first line may start with a byte
     /// order mark.
     pub(super) whole_file: bool,
+    /// Whether it can be copied, so that the page keeps where its box is.
+    pub(super) copyable: bool,
 }
 
 impl<'a> Source<'a> {
@@ -111,6 +215,7 @@ impl<'a> Source<'a> {
                 language: language.as_deref(),
                 code,
                 whole_file: *whole_file,
+                copyable: block.copyable(),
             }),
             _ => None,
         }
@@ -172,6 +277,30 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
+/// Where the pieces on the top row of a code box start, whose left edge and
+/// width, as far as it shows, are `left` and `width`, at the size of the text
+/// `size`: the icon, which is as wide as `icon` says first and as far from the
+/// right edge as it says second, and the name, `name` wide, before it, the
+/// icon's width apart. A piece that is not there, or has no room beside the
+/// icon, has no place: the name goes first. Without an icon the name stays,
+/// however narrow the box.
+pub(super) fn top_row_places(
+    (left, width): (f32, f32),
+    size: f32,
+    (name, icon): (Option<f32>, Option<(f32, f32)>),
+) -> (Option<f32>, Option<f32>) {
+    let inset = 0.6 * size;
+    let Some((icon, gap)) = icon else {
+        return (name.map(|name| left + width - inset - name), None);
+    };
+    let at = left + width - gap - icon;
+    if at < left + inset {
+        return (None, None);
+    }
+    let name = name.map(|name| at - icon - name);
+    (name.filter(|&name| name >= left + inset), Some(at))
+}
+
 #[cfg(test)]
 impl Band {
     /// What `of` makes of the label of the block in it, when it has one.
@@ -179,7 +308,43 @@ impl Band {
         &self,
         of: impl Fn(&text::Paragraph) -> T,
     ) -> Option<T> {
-        self.label.as_ref().map(|label| of(&label.paragraph))
+        let label = self.label.as_ref()?;
+        label.name.as_ref().map(|(name, _)| of(name))
+    }
+}
+
+impl Label {
+    /// The same label with its tops from `top`, the band's.
+    fn below(self, top: f32) -> Self {
+        Self {
+            name: self.name.map(|(name, y)| (name, y - top)),
+            icon: self.icon.map(|(icon, y, gap)| (icon, y - top, gap)),
+        }
+    }
+
+    /// Draws the label of a band whose left edge and width, as far as it
+    /// shows, are `shown`, on a canvas whose top is `from` pixels below the
+    /// band's, at the size of the text `size`, with `check` in the place of
+    /// the icon when the block was just copied.
+    pub(super) fn draw(
+        &self,
+        canvas: &mut Canvas,
+        shown: (f32, f32),
+        size: f32,
+        from: f32,
+        check: Option<&Pixels>,
+    ) {
+        let widths = (
+            self.name.as_ref().map(|(name, _)| name.width()),
+            (self.icon.as_ref()).map(|(icon, _, gap)| (icon.width() as f32, *gap)),
+        );
+        let (name, icon) = top_row_places(shown, size, widths);
+        if let (Some(x), Some((paragraph, y))) = (name, &self.name) {
+            canvas.text(paragraph, x, y - from, None);
+        }
+        if let (Some(x), Some((pixels, y, _))) = (icon, &self.icon) {
+            canvas.picture(check.unwrap_or(pixels), x.round(), y - from);
+        }
     }
 }
 
@@ -381,6 +546,12 @@ impl Flow<'_> {
         // name.
         let frameless = look.code_frame && source.whole_file;
         let framed = look.code_frame && !frameless;
+        let rect = Piece {
+            x,
+            y: top,
+            width,
+            height,
+        };
         if let Some(color) = look.code_block {
             let fill = match cut {
                 None => Shape::RoundRect {
@@ -408,15 +579,14 @@ impl Flow<'_> {
         } else if framed {
             // On whole pixels, so that the lines are sharp. A band's items
             // are moved to its own corner, which is where it starts.
-            let left = if banded { x } else { x.round() };
-            let (from, to) = (top.round(), (top + height).round());
+            let whole = rect.on_whole_pixels();
             self.push(
-                from..to,
+                whole.y..whole.y + whole.height,
                 Shape::Frame {
-                    x: left,
-                    y: from,
-                    width: width.round(),
-                    height: to - from,
+                    x: if banded { x } else { whole.x },
+                    y: whole.y,
+                    width: whole.width,
+                    height: whole.height,
                     radius,
                     color: look.table_border,
                     open: (!first, !last),
@@ -425,11 +595,24 @@ impl Flow<'_> {
         }
         self.y += above;
         self.text(paragraph, x + padding);
-        let named = (source.language).filter(|name| first && !name.is_empty() && !frameless);
-        let label = match (named, look.label) {
-            (Some(language), Some(color)) => self.label(language, color, (x, top, width), banded),
-            _ => None,
-        };
+        let place = self.item_at().filter(|_| source.copyable);
+        // Only the first stretch of a block has its top row, and a whole
+        // file without a background has no box to have one.
+        let language = source.language.filter(|_| first && !frameless);
+        let icon = look.icon.filter(|_| source.copyable && first && !frameless);
+        let row = TopRow::of(language, look.label.is_some(), icon.is_some());
+        let (label, icon) = self.top_row(row, icon, (x, top, width), banded);
+        if let Some(at) = place {
+            // The bands before this one are laid out, so it is the next.
+            let band = banded.then_some(self.bands.len());
+            self.codes.push(CodePlace {
+                at,
+                rect,
+                open: (!first, !last),
+                band,
+                icon,
+            });
+        }
         self.y = top + height;
         label
     }
@@ -502,48 +685,91 @@ impl Flow<'_> {
         }
     }
 
-    /// The language label of a code block `block_width` pixels wide whose
-    /// box starts at `top`, its hidden characters marked as in code, in the
-    /// padding above the code, in one line of its own height, so that a long
-    /// first line never runs under it. A band draws it at its own corner,
-    /// whatever the offset, and not scrolled with the code: it is given back
-    /// then.
-    fn label(
+    /// What stands on the top row of a code block `block_width` pixels wide
+    /// whose box starts at `top`, in the padding above the code: the name of
+    /// its language, in one line of its own height, so that a long first line
+    /// never runs under it, its hidden characters marked as in code, and the
+    /// copy icon in the colour `icon`, as high as the name is large. A band
+    /// draws them at its own corner, whatever the offset, and not scrolled
+    /// with the code: they are given back then. With them, where the icon is
+    /// drawn, in the page's pixels.
+    fn top_row(
         &mut self,
-        language: &str,
-        color: Brush,
+        row: TopRow,
+        icon: Option<Brush>,
         (x, top, block_width): (f32, f32, f32),
         banded: bool,
-    ) -> Option<Label> {
+    ) -> (Option<Label>, Option<Piece>) {
         let size = self.look.size;
         let padding = self.look.spacing.code_padding * size;
-        let style = text::Look {
-            size: size * self.look.spacing.label_size,
-            line_height: 1.0,
-            color,
-            ..text::Look::PLAIN
+        let label_size = size * self.look.spacing.label_size;
+        // With an icon, in the corner, the name is centred on it; alone, in
+        // the padding above the code.
+        let fit = icon.map(|_| icon_fit(size, padding, label_size.round().max(1.0)));
+        let middle = |height: f32| match fit {
+            Some((side, gap)) => top + gap + (side - height) / 2.0,
+            None => top + ((padding - height) / 2.0).max(0.0),
         };
-        let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
-        let label = text::lay_out(self.fonts, &runs, &style, block_width);
-        let label_y = top + ((padding - label.height()) / 2.0).max(0.0);
-        if banded {
-            return Some(Label {
-                paragraph: Box::new(label),
-                y: label_y,
-            });
-        }
-        let label_x = x + block_width - 0.6 * size - label.width();
-        let label_height = label.height();
-        self.push(
-            label_y..label_y + label_height,
-            Shape::Text {
-                paragraph: Box::new(label),
-                x: label_x,
-                y: label_y,
-                chip: None,
-            },
+        let name = row.name.zip(self.look.label).map(|(language, color)| {
+            let style = text::Look {
+                size: label_size,
+                line_height: 1.0,
+                color,
+                ..text::Look::PLAIN
+            };
+            let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
+            let name = text::lay_out(self.fonts, &runs, &style, block_width);
+            let y = middle(name.height());
+            (Box::new(name), y)
+        });
+        let icon = icon.zip(fit).map(|(color, (side, gap))| {
+            (
+                self.copy_icons.get(side as u32, color),
+                middle(side).round(),
+                gap,
+            )
+        });
+        let widths = (
+            name.as_ref().map(|(name, _)| name.width()),
+            (icon.as_ref()).map(|(icon, _, gap)| (icon.width() as f32, *gap)),
         );
-        None
+        // A band shows as much of the box as fits in the room.
+        let shown = match banded {
+            true => self.visible_from(x),
+            false => block_width,
+        };
+        let (name_x, icon_x) = top_row_places((x, shown), size, widths);
+        let place = icon_x.zip(icon.as_ref()).map(|(x, (pixels, y, _))| Piece {
+            x: x.round(),
+            y: *y,
+            width: pixels.width() as f32,
+            height: pixels.height() as f32,
+        });
+        if banded {
+            let label = (name.is_some() || icon.is_some()).then_some(Label { name, icon });
+            return (label, place);
+        }
+        if let (Some(x), Some((name, y))) = (name_x, name) {
+            self.push(
+                y..y + name.height(),
+                Shape::Text {
+                    paragraph: name,
+                    x,
+                    y,
+                    chip: None,
+                },
+            );
+        }
+        if let (Some(place), Some((pixels, ..))) = (place, icon) {
+            let Piece { x, y, height, .. } = place;
+            self.push(y..y + height, Shape::Picture { x, y, pixels });
+        }
+        (None, place)
+    }
+
+    /// How many pixels of a band that starts at `x` show at a time.
+    fn visible_from(&self, x: f32) -> f32 {
+        (self.area - x).max(1.0)
     }
 
     /// How wide the longest line of the code of `source` is, in pixels, as
@@ -620,14 +846,11 @@ impl Flow<'_> {
             height: rows * row,
             x,
             width,
-            visible: (self.area - x).max(1.0),
+            visible: self.visible_from(x),
             content,
             bar,
             continues,
-            label: label.map(|label| Label {
-                y: label.y - top,
-                ..label
-            }),
+            label: label.map(|label| label.below(top)),
             items,
         });
         self.y = top + rows * row;
