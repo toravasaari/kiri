@@ -6,6 +6,7 @@
 //! terminal holds, and this file moves it there and back.
 
 use std::io::{self, Write};
+use std::time::Instant;
 
 use super::{Encoder, Scaled, frame_of, held_of};
 use crate::present::adapter::{Adapter, Cells, Identity};
@@ -52,6 +53,26 @@ impl Encoder {
     pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
         let ids = self.ledger.answered(id);
         self.delete(&ids, out)
+    }
+
+    /// Asks the terminal at `now` whether it holds image `id`, which covers
+    /// `cells`; where the adapter writes a query, its answer is owed.
+    pub(crate) fn check(
+        &mut self,
+        id: Identity,
+        cells: Cells,
+        now: Instant,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        if held_of(&mut self.adapter)?.check(id, cells, out)? {
+            self.ledger.asked(id, now);
+        }
+        Ok(())
+    }
+
+    /// Whether an answer to a check of an image may still arrive at `now`.
+    pub fn owes_answers(&self, now: Instant) -> bool {
+        self.ledger.owes_answers(now)
     }
 
     /// Tells the encoder that kitty answered it holds image `id`: the

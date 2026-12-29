@@ -550,6 +550,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             settings,
             place,
             missing_fonts,
+            editor,
         } = options;
         assert!(
             session.reread(base).is_none() || files.is_some(),
@@ -558,7 +559,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let reads = session.reread(base).is_some();
         let copied = Copied::of(inputs.reading.as_ref().or(reading.as_ref()));
         let setup = (reading.as_ref(), warnings, reads);
-        let state = ready::state_for(&pager, inputs, setup, terminal.now());
+        let mut state = ready::state_for(&pager, inputs, setup, terminal.now());
+        state.editor = editor;
         let size = terminal.size();
         let mut encoder = Encoder::with(sending, &inputs.caps);
         encoder.set_budget(Some(image_memory));

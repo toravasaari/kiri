@@ -1,4 +1,11 @@
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use proptest::prelude::*;
+
 use super::*;
+use crate::present::keys::LOST;
+use crate::testing::props_config;
 use crate::typeset::images::size::{Shows, Size};
 
 fn placement(name: &str) -> Placement {
@@ -350,6 +357,122 @@ fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_che
     assert!(ledger.lose_away());
     let sent: Vec<bool> = (1..=4).map(|n| ledger.holds_sent(id(n))).collect();
     assert_eq!(sent, [false, true, false, true]);
+}
+
+#[test]
+fn two_checks_of_an_image_owe_two_answers_also_after_the_pane_was_away() {
+    let now = Instant::now();
+    let losses: [fn(&mut Ledger); 3] = [
+        |_| {},
+        |ledger| ledger.lost(),
+        // The pane can come back before the answers do.
+        |ledger| assert!(ledger.lose_away()),
+    ];
+    for (at, lose) in losses.into_iter().enumerate() {
+        let mut ledger = Ledger::default();
+        ledger.put_still(placement("a"), held(1));
+        assert!(!ledger.owes_answers(now));
+        ledger.awaiting([id(1)]);
+        ledger.asked(id(1), now);
+        ledger.asked(id(1), now);
+        lose(&mut ledger);
+        ledger.answered(id(1));
+        assert!(ledger.owes_answers(now), "loss {at}");
+        ledger.answered(id(1));
+        assert!(!ledger.owes_answers(now), "loss {at}");
+    }
+}
+
+#[test]
+fn an_image_checked_again_is_not_taken_for_lost() {
+    // It was held before the check.
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    ledger.asked(id(1), Instant::now());
+    assert!(!ledger.lose_away());
+    assert!(ledger.holds_sent(id(1)));
+}
+
+/// What happens between kiri and the terminal, for the property below.
+#[derive(Debug, Clone, Copy)]
+enum Event {
+    /// The image is checked, after it was sent or with the reader at rest.
+    Check {
+        image: u8,
+        sent: bool,
+    },
+    /// The answer to the oldest check on its way comes, or tmux drops it.
+    Answer,
+    Drop,
+    Lost,
+    PaneBack,
+    Later(Duration),
+}
+
+fn event() -> impl Strategy<Value = Event> {
+    prop_oneof![
+        4 => (1u8..4, any::<bool>()).prop_map(|(image, sent)| Event::Check { image, sent }),
+        3 => Just(Event::Answer),
+        1 => Just(Event::Drop),
+        1 => Just(Event::Lost),
+        1 => Just(Event::PaneBack),
+        2 => (0u64..4000).prop_map(|ms| Event::Later(Duration::from_millis(ms))),
+    ]
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// While an answer may still arrive, it is owed, whatever was lost; and
+    /// when none was dropped, nothing else is.
+    #[test]
+    fn props_an_answer_that_may_still_arrive_is_owed(
+        events in proptest::collection::vec(event(), 1..40)
+    ) {
+        let mut ledger = Ledger::default();
+        for n in 1..4 {
+            ledger.put_still(placement(&n.to_string()), held(n));
+        }
+        let mut now = Instant::now();
+        // The checks whose answers are on their way, in the order asked.
+        let mut coming: VecDeque<(u8, Instant)> = VecDeque::new();
+        let mut dropped = false;
+        for event in events {
+            match event {
+                Event::Check { image, sent } => {
+                    if sent {
+                        ledger.awaiting([id(image)]);
+                    }
+                    ledger.asked(id(image), now);
+                    coming.push_back((image, now));
+                }
+                Event::Answer => {
+                    if let Some((image, _)) = coming.pop_front() {
+                        ledger.answered(id(image));
+                    }
+                }
+                Event::Drop => dropped |= coming.pop_front().is_some(),
+                Event::Lost => ledger.lost(),
+                Event::PaneBack => {
+                    ledger.lose_away();
+                }
+                Event::Later(time) => {
+                    now += time;
+                    // One that takes longer than `LOST` never comes.
+                    let before = coming.len();
+                    coming.retain(|&(_, asked)| now - asked <= LOST);
+                    dropped |= coming.len() < before;
+                }
+            }
+            if !coming.is_empty() {
+                prop_assert!(ledger.owes_answers(now), "{event:?}: {coming:?}");
+            } else if !dropped {
+                prop_assert!(!ledger.owes_answers(now), "{event:?}");
+            }
+        }
+        // One that was dropped is not waited for in every later quit.
+        prop_assert!(!ledger.owes_answers(now + LOST + Duration::from_millis(1)));
+    }
 }
 
 #[test]

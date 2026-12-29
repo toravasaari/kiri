@@ -64,6 +64,11 @@ impl Document {
         matches!(self.blocks.first(), Some(Block::PdfPage(_)))
     }
 
+    /// Whether it is that of an image file, shown on its own.
+    pub fn is_image_file(&self) -> bool {
+        matches!(self.blocks.as_slice(), [Block::ImageFile(_)])
+    }
+
     /// Numbers the images of the document by the places that show each, in
     /// the order of the document.
     pub(crate) fn number_images(&mut self) {
@@ -210,6 +215,14 @@ impl SourceMap {
         self.places.values().map(|place| place.bytes.end).max()
     }
 
+    /// Where the block at `path` was written, or the nearest block above it
+    /// when it has no place of its own.
+    pub(crate) fn nearest(&self, path: &[usize]) -> Option<&Place> {
+        (1..=path.len())
+            .rev()
+            .find_map(|steps| self.places.get(&path[..steps]))
+    }
+
     /// The byte of the source that the block at `path` starts at, or that
     /// the nearest block above it does when it has no place of its own;
     /// `offset` bytes further in, but not past where the place ends. The
@@ -223,10 +236,7 @@ impl SourceMap {
     /// For that it is never before where an earlier block starts, and in
     /// the footnotes never before where a block of the text ends.
     pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
-        let place = (1..=path.len())
-            .rev()
-            .find_map(|steps| self.places.get(&path[..steps]));
-        match place {
+        match self.nearest(path) {
             Some(place) => {
                 let up_to = (Bound::Unbounded, Bound::Included(path));
                 let earlier = self.places.range::<[usize], _>(up_to);

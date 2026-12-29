@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
@@ -1111,23 +1111,28 @@ impl Writer<'_> {
     /// Asks kitty whether it holds the images sent through tmux since the
     /// last check, as tmux drops output for a client that cannot keep
     /// up; it answers each as the adapter's `read_answer` reads, and the
-    /// encoder waits for the answers. None without tmux.
-    pub fn check(&mut self, out: &mut impl Write) -> io::Result<()> {
+    /// encoder waits for the answers, asked for at `now`. None without tmux.
+    pub fn check(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
-            (self.encoder.held_part()?).check(id, cells, out)?;
+            self.encoder.check(id, cells, now, out)?;
         }
         self.encoder.awaiting(&sent);
         Ok(())
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are
-    /// on the screen, as the reader has stopped; nothing on sixel.
-    pub fn check_view(&mut self, lines: &[Line], out: &mut impl Write) -> io::Result<()> {
+    /// on the screen at `now`, as the reader has stopped; nothing on sixel.
+    pub fn check_view(
+        &mut self,
+        lines: &[Line],
+        now: Instant,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         if !self.holds_images() {
             return Ok(());
         }
-        (self.encoder).check_view(lines, self.images, self.caps, out)
+        (self.encoder).check_view(lines, self.images, self.caps, now, out)
     }
 
     /// Writes the cursor move that makes kitty show an image sent again

@@ -173,9 +173,10 @@ impl Held for Stored {
         write!(out, "delete {}", image.value())
     }
 
-    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<()> {
+    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<bool> {
         self.log.push(Call::Check(image, cells));
-        write!(out, "check {}", image.value())
+        write!(out, "check {}", image.value())?;
+        Ok(true)
     }
 
     fn read_answer(&self, bytes: &[u8]) -> Option<Answer> {
@@ -241,8 +242,8 @@ impl Held for Bare {
         Ok(())
     }
 
-    fn check(&mut self, _image: Identity, _cells: Cells, _out: &mut dyn Write) -> io::Result<()> {
-        Ok(())
+    fn check(&mut self, _image: Identity, _cells: Cells, _out: &mut dyn Write) -> io::Result<bool> {
+        Ok(false)
     }
 
     fn read_answer(&self, _bytes: &[u8]) -> Option<Answer> {
@@ -683,7 +684,7 @@ fn a_check_is_asked_and_its_answer_read() {
     };
     let mut out = Vec::new();
     let held = adapter.held().unwrap();
-    held.check(image, cells, &mut out).unwrap();
+    assert!(held.check(image, cells, &mut out).unwrap());
     held.delete(image, &mut out).unwrap();
     held.nudge(&mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "check 12delete 12nudge");

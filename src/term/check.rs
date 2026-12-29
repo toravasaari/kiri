@@ -49,7 +49,7 @@ fn ask(tty: &File, sent: &[(Identity, Cells)], timeout: Duration) -> Vec<u8> {
     let mut out = Wrapping::new(tty, true);
     let mut kitty = Kitty::default();
     let asked = (sent.iter())
-        .try_for_each(|&(id, cells)| kitty.check(id, cells, &mut out))
+        .try_for_each(|&(id, cells)| kitty.check(id, cells, &mut out).map(drop))
         .and_then(|()| out.write_all(query::GRAPHICS.as_bytes()))
         .and_then(|()| out.flush());
     if asked.is_err() {

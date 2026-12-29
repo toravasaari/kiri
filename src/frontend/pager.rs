@@ -14,12 +14,15 @@
 //! key does (`src/session/`).
 
 use std::cell::Cell;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::config::Environment;
 use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
+use crate::load::editor;
 use crate::load::watch::SourceFiles;
 use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
@@ -28,6 +31,7 @@ use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
 use crate::session::sources::{Session, SettingsFile, SourceFile};
+use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
@@ -85,6 +89,10 @@ impl Terminal for Box<dyn Screen + '_> {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         (**self).drew(scene, rows);
+    }
+
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        (**self).lend(work)
     }
 }
 
@@ -149,10 +157,10 @@ fn image_part<'a>(
     }
 }
 
-/// Whether `document` is an image file named on the command line. A PDF is
-/// not: it is a document of one block a page, which its worker draws.
-fn is_image_file(document: &Document) -> bool {
-    matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
+/// The editor that `E` starts, from the environment: `VISUAL`, else `EDITOR`,
+/// with blank values left out.
+pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
+    editor::command(env.visual.as_deref(), env.editor.as_deref()).map(OsStr::to_os_string)
 }
 
 /// The warnings about `images` of `parts`, documents among `files`, under
@@ -237,9 +245,12 @@ pub(super) fn page_files(
     let mut alone = None;
     // The path each file was read from, which a link between them follows.
     let mut origins = Vec::new();
+    // What each file is for `E`, by the same numbers.
+    let mut kinds = Vec::new();
     for (number, given) in given.into_iter().enumerate() {
         drawn.push(given.drawn);
         origins.push(given.file.clone());
+        kinds.push(given.kind);
         if let Shown::Document { images: true, .. } | Shown::Pdf(_) = given.shown
             && later
             && settings.images.shown()
@@ -318,10 +329,8 @@ pub(super) fn page_files(
     // The pager's status line names a lone file, and each of several, after
     // its source in the session.
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
-    for (number, path) in origins.into_iter().enumerate() {
-        if let Some(path) = path {
-            session.came_from(session.sources()[number].id(), path);
-        }
+    for (number, (path, kind)) in origins.into_iter().zip(kinds).enumerate() {
+        session.came_from(session.sources()[number].id(), path, kind);
     }
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.
@@ -439,6 +448,8 @@ pub(super) fn page_files(
         image_budget: settings.image_budget.bytes(),
         sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
+        // `E` starts the editor the variables name, `VISUAL` first.
+        editor: editor_of(platform.environment()),
         files: source_files
             .as_mut()
             .map(|files| files as &mut dyn SourceFiles),
@@ -467,7 +478,7 @@ pub(super) fn page_files(
             // line is still read, as it is when it is printed. A PDF is not
             // shown then, so it has no pages.
             if !images_wanted(settings.images, caps) {
-                parts.retain(|part| is_image_file(part.document));
+                parts.retain(|part| part.document.is_image_file());
             }
             let loading = loading(context, settings, adjusted, caps);
             let workers = pdfs.workers().among_files(!one);
@@ -768,12 +779,12 @@ fn page(
         // Its failure is told here, not as a warning of the images. A page of
         // a PDF that failed is a warning of the document's images.
         let named = |key: &ImageKey| {
-            (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
+            (files.get(key.document())).is_some_and(|file| file.document.is_image_file())
         };
         inputs.images.shown.retain(|key| !named(key));
         for (number, file) in files.iter().enumerate() {
             let key = ImageKey::from(file.name.as_str()).in_document(number);
-            if is_image_file(&file.document)
+            if file.document.is_image_file()
                 && let Some(Err(error)) = inputs.images.get(&key)
             {
                 let path = std::path::Path::new(&file.name);

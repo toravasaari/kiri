@@ -103,6 +103,15 @@ fn place_after(
 }
 
 #[test]
+fn after_a_lend_the_place_of_the_pane_is_asked_again() {
+    // The pane may have moved while the shell or the editor had it.
+    let before = PanePlace { row: 1, column: 1 };
+    let moved = PanePlace { row: 1, column: 42 };
+    let (place, calls) = place_after(&[b"\x1a"], Some(before), Some(moved));
+    assert_eq!((place, calls), (Some(moved), 1));
+}
+
+#[test]
 fn a_failed_ask_keeps_the_last_place_and_without_one_nothing_is_asked() {
     let before = PanePlace { row: 2, column: 1 };
     let (place, calls) = place_after(&[b"\x0c"], Some(before), None);

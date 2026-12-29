@@ -810,8 +810,9 @@ pub trait Held: Adapter {
 
     /// Asks whether the terminal holds an image that covers `cells`; the
     /// answer comes back among the terminal's keys, for
-    /// [`Held::read_answer`].
-    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<()>;
+    /// [`Held::read_answer`]. Whether a query was written: without one no
+    /// answer comes.
+    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<bool>;
 
     /// Reads the answer to a [`Held::check`], or `None` for bytes that are
     /// not one.

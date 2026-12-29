@@ -1757,3 +1757,88 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
         "no page drawn at the new width: {sent:?}"
     );
 }
+
+/// A stand-in `vi` in `bin/` of the scratch directory, which kiri starts
+/// as `EDITOR="./bin/vi"`: it writes its arguments to `args.txt`, exits
+/// with status 1 unless its standard input is a terminal, and changes
+/// `Line 9` of the file it is given (its last argument) to `Edited 9`.
+/// The change goes to a file of its own that is then moved over the
+/// original, as `sed -i` is not the same on every system.
+fn editing_vi(dir: &std::path::Path) {
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n\
+         [ -t 0 ] || exit 1\n\
+         sed 's/^Line 9$/Edited 9/' \"$2\" > \"$2.new\" && mv \"$2.new\" \"$2\"",
+        dir.join("args.txt").display()
+    );
+    crate::common::executable(&dir.join("bin/vi"), &script);
+}
+
+/// The text of the top row of `frame`, which is drawn at row 1, the last
+/// time that row is written in it.
+fn top_row(frame: &str) -> String {
+    let at = frame.rfind("\x1b[1;1H").map_or("", |at| &frame[at + 6..]);
+    at.split('\x1b')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn e_opens_the_editor_at_the_top_line_and_shows_its_change() {
+    let dir = std::cell::RefCell::new(std::path::PathBuf::new());
+    let prepare = |scratch: &std::path::Path| {
+        *dir.borrow_mut() = scratch.to_owned();
+        editing_vi(scratch);
+        let document: String = (1..=30).map(|n| format!("Line {n}\n\n")).collect();
+        std::fs::write(scratch.join("doc.md"), document).unwrap();
+    };
+    let setup = Setup {
+        env: &[("EDITOR", "./bin/vi")],
+        ..Setup::default()
+    };
+    // Each space moves the top two paragraphs down, so the fifth frame has
+    // `Line 9` at the top, and `E` is typed there. Once the reloaded frame
+    // is drawn, the test reads what the editor was given and quits. No
+    // standard input is piped in, so kiri's input is /dev/null; the editor
+    // must get the terminal instead, which its `[ -t 0 ]` checks.
+    let (mut pressed, mut editing) = (0, false);
+    let before = std::cell::RefCell::new(String::new());
+    let after = std::cell::RefCell::new((String::new(), String::new()));
+    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
+        let frames = whole_frames(&text(seen));
+        if editing {
+            if let Some(last) = frames
+                .last()
+                .filter(|frame| text_of(frame).contains("reloaded"))
+            {
+                let args = std::fs::read_to_string(dir.borrow().join("args.txt")).unwrap();
+                *after.borrow_mut() = (args, top_row(last));
+                press(terminal, b"q");
+                editing = false;
+            }
+        } else if pressed < 4 {
+            if frames.len() > pressed {
+                press(terminal, b" ");
+                pressed += 1;
+            }
+        } else if pressed == 4 && frames.len() == 5 {
+            *before.borrow_mut() = top_row(&frames[4]);
+            press(terminal, b"E");
+            editing = true;
+            pressed += 1;
+        }
+    };
+    let (status, seen, stderr) =
+        in_terminal_seeing("pager-editor", prepare, &["doc.md"], 5, None, setup, act);
+    assert!(status.success(), "{stderr}");
+    assert_eq!(*before.borrow(), "Line 9");
+    let (args, top) = after.borrow().clone();
+    // The editor is told the line of the top, 17, as `+17` before the file.
+    assert_eq!(args.lines().next(), Some("+17"), "{args:?}");
+    assert!(args.lines().nth(1).unwrap().ends_with("doc.md"), "{args:?}");
+    // The place stays, and the change the editor made shows at the top.
+    assert_eq!(top, "Edited 9", "{seen:?}");
+    assert!(text_of(whole_frames(&seen).last().unwrap()).contains("reloaded"));
+}

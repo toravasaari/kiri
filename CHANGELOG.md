@@ -10,6 +10,8 @@ kiri stays at 0.x until its command line settles.
 ### Added
 
 - Go to a line by its number, or to a page of a PDF: `:12` and Enter.
+- Open the document in your editor at the line you are reading, with `E`.
+- Ctrl+Z puts kiri in the background.
 - Links in a PDF: click them or choose them with Tab, and `A` changes how they
   are marked.
 - The bookmarks of a PDF in the contents bar.

@@ -19,7 +19,8 @@ use crate::session::commands::Topic;
 use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
 use crate::session::document::{Changed, DocumentState, Jump, Next};
-use crate::session::edition::{self, Edition, Held, Moves};
+use crate::session::edit;
+use crate::session::edition::{self, Edition, Held, Moves, documents};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
 };
@@ -38,8 +39,8 @@ use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::settings_change;
 use crate::session::sidebar::Sidebar;
-use crate::session::sources::{Session, ViewId};
-use crate::session::step::{Effect, Lines, Run};
+use crate::session::sources::{FileKind, Session, ViewId};
+use crate::session::step::{Effect, Lines, Run, Work};
 use crate::session::view::{Anchor, Motion, Need, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
@@ -54,6 +55,7 @@ use crate::typeset::model::PdfPage;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
 use crate::typeset::style::{Line, Style};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -129,8 +131,14 @@ pub(crate) struct State {
     /// What the status line tells about the last key until the next one,
     /// such as that there is no next file, or until it has faded out.
     pub(crate) told: Option<Told>,
+    /// What the status line tells once the document has been read again, in
+    /// place of `reloaded`: how the editor failed.
+    pub(crate) after_reload: Option<Told>,
     /// Whether a reread waits for the files' answer (`pager/reread.rs`).
     pub(crate) rereading: Waiting,
+    /// The reader's editor, from `VISUAL` or else `EDITOR`, as the platform
+    /// gives it; `None` when neither is set. `E` starts it.
+    pub(crate) editor: Option<OsString>,
     /// The files of the stream that came late and are not taken in yet.
     pub(crate) arrivals: Arrivals,
     /// Whether more of the outline of a PDF came since the step last looked.
@@ -278,7 +286,7 @@ pub(super) fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mu
 }
 
 /// A message on the status line.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Told {
     pub(crate) message: String,
     /// When it was told, for a message that fades out.
@@ -367,7 +375,9 @@ impl State {
             history: History::default(),
             ahead: Vec::new(),
             told: None,
+            after_reload: None,
             rereading: Waiting::No,
+            editor: None,
             arrivals: Arrivals::default(),
             outline_grew: false,
             follow: Follow::default(),
@@ -656,8 +666,8 @@ impl State {
         }
         self.nowhere = false;
         self.told = None;
-        if action == Some(Action::Dismiss) {
-            return self.dismiss_key(layout);
+        if let Some(effects) = self.first_answer(action, layout) {
+            return effects;
         }
         // A card on the deck answers the key first. The key after a colon
         // is a command's. A lone document has no files to move between, so
@@ -727,6 +737,7 @@ impl State {
             Some(Action::NextFile) => self.step_file(true, layout),
             Some(Action::PreviousFile) => self.step_file(false, layout),
             Some(Action::Reload) => return self.reload(layout, run, now),
+            Some(Action::Edit) => return self.edit(layout),
             // As `less` repaints, also the images, which the terminal may
             // have lost.
             Some(Action::Redraw) => return self.redraw(run),
@@ -750,7 +761,7 @@ impl State {
                 action @ (Action::ToggleContents | Action::FocusContents | Action::FocusDocument),
             ) => return self.contents_action(action, layout),
             // Answered above, or in `pointed`.
-            Some(Action::Dismiss | Action::Bar) | None => {}
+            Some(Action::Dismiss | Action::Bar | Action::Suspend) | None => {}
             Some(Action::Click { .. } | Action::Scroll { .. } | Action::Wheel { .. }) => {}
         }
         Vec::new()
@@ -1384,6 +1395,45 @@ impl State {
     fn redraw(&mut self, run: &Run) -> Vec<Effect> {
         self.place |= run.wants_place();
         vec![Effect::Lose]
+    }
+
+    /// Answers the keys that come before the deck's cards: Escape closes the
+    /// innermost thing open, and Ctrl+Z stops kiri, the help and the prompt
+    /// open or not. `None` for any other action.
+    fn first_answer(&mut self, action: Option<Action>, layout: &mut Layout) -> Option<Vec<Effect>> {
+        match action {
+            Some(Action::Dismiss) => Some(self.dismiss_key(layout)),
+            Some(Action::Suspend) => Some(vec![Effect::Lend(Work::Stop)]),
+            _ => None,
+        }
+    }
+
+    /// Answers `E`: gives the terminal to the editor at the first line of the
+    /// view that can be seen, in the file the status line names, or tells why that cannot be
+    /// done, with nothing else.
+    fn edit(&mut self, layout: &Layout) -> Vec<Effect> {
+        let file = (self.document()).file_or_first(&layout.status.files, layout.view.top());
+        // The line under a sticky file name is not seen.
+        let top = layout.view.uncovered().start;
+        let document = documents(layout.shown.content)[file];
+        let edition = self.document().edition.as_ref();
+        let path =
+            (edition.and_then(|edition| edition.paths().get(file))).and_then(Option::as_deref);
+        let kind = edition.map_or(FileKind::default(), |edition| edition.kind(file));
+        let request = edit::request(
+            self.editor.as_deref(),
+            path,
+            kind,
+            document,
+            (layout.map, top, file),
+        );
+        match request {
+            Ok(edit) => vec![Effect::Lend(Work::Edit(edit))],
+            Err(message) => {
+                self.told = Some(Told::new(message));
+                Vec::new()
+            }
+        }
     }
 
     /// Answers `M`: reading mode goes on or off. The loop loads what it

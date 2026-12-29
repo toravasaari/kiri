@@ -1019,6 +1019,9 @@ impl Tools<'_> {
                         closed.end.lines = Lines::Same;
                         return closed;
                     }
+                    Effect::Lend(_) => {
+                        panic!("the harness has no terminal to give away: a lend stays on the loop")
+                    }
                     Effect::Widths => closed.widths = true,
                     Effect::Reload { .. } => {
                         onward = Some(self.reload(pager, &mut closed));

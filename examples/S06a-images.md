@@ -458,3 +458,19 @@ natural size in CSS pixels, shrunk to the column when it is wider. An image
 in the middle of a line stands on its baseline, as the badge here does:
 <img src="S06b-pattern.png" width="16" alt="a badge">. An image that cannot
 be shown is its alt text in grey.
+
+## Editing and stopping
+
+Run this in kitty with `$VISUAL` or `$EDITOR` set (see
+[Editor](../docs/config.md#editor)). Scroll so that a paragraph is at the top
+of the window, near a picture in this document, and press `E`. Your editor
+opens this file at the line where that paragraph starts. Change a word in the
+paragraph, save and close the editor. kiri comes back at once, shows the document at the same
+place, with the top line where it was, shows your change there, and draws
+the pictures again. The status line shows `reloaded`.
+
+Press Ctrl+Z to stop kiri: the shell's prompt comes back. Type `fg` and kiri
+comes back at the same place, drawn whole, pictures too. Run kiri with no
+shell to go back to, as `kitty kiri S06a-images.md` does, and Ctrl+Z does
+nothing but show `no shell to go back to` on the status line; kiri stays on
+the screen.

@@ -355,6 +355,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`contents_bar.rs`](../src/session/contents_bar.rs) | The contents bar's side of the state: its keys, what its entries do, the place that its selection previews and goes back to, and its scrolling and dragging. |
 | [`deck.rs`](../src/session/deck.rs) | The deck of cards over the document: which is on top, where a key and the pointer go, what Escape closes and what the status line shows. Tests: `tests.rs`. |
 | [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected link, its bands, its warnings and its animations. |
+| [`edit.rs`](../src/session/edit.rs) | What `E` opens: the line of the place at the top of the view, in the file that the status line names, as `:12` takes a line. |
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
 | [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |
 | [`fade.rs`](../src/session/fade.rs) | A style that fades into another over a moment. |
@@ -500,6 +501,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | File | What it does |
 |---|---|
 | [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result or a piece at a time. |
+| [`editor.rs`](../src/load/editor.rs) | Starting the reader's editor: the table of editors and how each one is told a line, and the run of the editor's command. |
 | [`fonts.rs`](../src/load/fonts.rs) | The system's fonts: the one place that scans them. |
 | [`jobs.rs`](../src/load/jobs.rs) | The kinds of work the loads do: what is fetched, what is computed from it, and how an image is loaded from a job. |
 | [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, such as the frames of an animated picture and the stills prepared ahead. Tests: `tests.rs`. |
@@ -555,9 +557,11 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
+| [`lend.rs`](../src/pager/lend.rs) | Giving the terminal away and taking it back: what the pager does when a layout ends with `Effect::Lend`. |
 | [`options.rs`](../src/pager/options.rs) | What the pager is told besides the document: its options, and the types of what it asks the frontend for, such as the jobs of the images. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`reread.rs`](../src/pager/reread.rs) | Reading the document again: what the pager does when a layout ends with `Effect::Reload`. |
+| [`terminal.rs`](../src/pager/terminal.rs) | What the pager needs of the terminal it shows a document on, and the screen's side of it. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and passes the step what it found. |
 
 ### `src/pager/layouts/`
@@ -581,5 +585,6 @@ The terminal itself: finding out what it can do, its window and the pager's scre
 | [`probe.rs`](../src/term/probe.rs) | Sending escape-sequence queries to the terminal and reading its answers. Tests: `tests.rs`. |
 | [`progress.rs`](../src/term/progress.rs) | The line that shows how far loading a document's images has got, such as `kiri: loading images 2/5…`. |
 | [`screen.rs`](../src/term/screen.rs) | The pager's screen: the alternate screen, and raw mode for keys. Tests: `tests.rs`. |
+| [`stop.rs`](../src/term/stop.rs) | Stopping kiri as Ctrl+Z stops a program, and learning whether it stopped. |
 | [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it reports about the pane kiri runs in, its place on the screen among it: the platform side of running inside tmux. Tests: `tests.rs`. |
 | [`window.rs`](../src/term/window.rs) | The size of a terminal window. |

@@ -401,7 +401,11 @@ fn a_marks_the_links_of_a_stream_from_a_view_that_a_link_opened_over_it() {
         ..Options::new(SearchCase::Smart)
     };
     let mut session = Session::new(["a.md", "p.pdf"]);
-    session.came_from(session.sources()[0].id(), "a.md".into());
+    session.came_from(
+        session.sources()[0].id(),
+        Some("a.md".into()),
+        FileKind::Regular,
+    );
     // The link of the first file, and `A` in the view it opens, which has no
     // PDF of its own.
     let keys: [&[u8]; 5] = [b"x", b"\t", b"\r", b"A", b"q"];

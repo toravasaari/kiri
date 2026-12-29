@@ -1280,6 +1280,56 @@ nothing.
 links = "all"
 ```
 
+## Editor
+
+`E` in the pager opens the file that the status line names in your editor,
+at the line where the block at the top of the view starts: in a Markdown
+document, the first line of a paragraph or a code block, for example. A file
+shown whole, such as a source file or a CSV table, gets the exact line of the
+text at the top. The editor comes from two
+environment variables: `VISUAL`, or `EDITOR` when `VISUAL` is not set. A
+value that is empty or only spaces counts as not set. When neither is set,
+the status line shows `set EDITOR to open an editor`.
+
+```sh
+EDITOR=nvim kiri notes.md
+EDITOR="code --wait" kiri notes.md
+```
+
+The value may have arguments, as `"code --wait"` has. kiri waits until the
+editor closes. With one file on the command line, it then reads the file
+again and shows it at the same place, also when the editor ended with an
+error. With several files, it does not read them again while it runs: the
+status line shows `restart kiri to see the changes`, and `F` shows
+`nothing to follow`. A graphical editor that opens a window of its own
+returns at once, so give it its wait flag, such as `--wait`, or, with one
+file, follow it in the pager with `F`, which shows each change as it is
+saved. The editor gets the terminal as its input, so kiri's own input may be
+`/dev/null` or a pipe.
+
+kiri gives the editor the line in the form that its name takes:
+
+| Editors | The line is given as |
+|---|---|
+| `vi`, `vim`, `nvim`, `nano`, `emacs`, `emacsclient`, `micro`, `kak`, `joe`, `ne` | `+12 file` |
+| `hx`, `zed` | `file:12` |
+| `code` | `--goto file:12` |
+| Any other | the file alone |
+
+The value is given to the shell as git does it: `sh` runs it with the file
+after it, so quotes, variables, redirections, `&&` and `;` work as they do
+there. The file is added after the last command of the value. A value that the
+shell runs without a command of its own, such as `FOO=1` alone, leaves the
+file as the command, and it is run. White space at the end of the value is
+left out.
+
+To find the name for the table, kiri takes the first word that sets no
+variable, without its quotes and directories: `FOO=1 /usr/bin/vim -n` is
+`vim`. A name that is not in the table is given the file alone. So is an
+editor started through a script or another program: `~/bin/edit`, whose name
+is `edit`, is given only the file. A script named for an editor in the table,
+such as `vi`, is given that editor's arguments, so it must take them.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -1321,6 +1371,8 @@ links = "all"
 | `HOME` | Your home directory, `~`, for the default configuration and cache directories, a theme under `~/` and programs found under it; ignored when empty or not an absolute path |
 | `XDG_CONFIG_HOME` | Where the configuration directory is; `~/.config` when unset or not an absolute path |
 | `XDG_CACHE_HOME` | Where kiri's cache directory is, for the files of [diagram commands](diagrams.md#diagram-commands); `~/.cache` when unset or not an absolute path |
+| `VISUAL` | The editor that `E` starts in the pager, with its arguments if it has any; see [Editor](#editor) |
+| `EDITOR` | The editor that `E` starts when `VISUAL` is not set; see [Editor](#editor) |
 | `TMUX` | Set and not empty inside tmux; see [Passthrough](#passthrough) |
 | `TMUX_PANE` | The tmux pane whose `allow-passthrough` kiri turns on; see [Passthrough](#passthrough) |
 | `TMPDIR` | The temporary directory, for the files of [diagram commands](diagrams.md#diagram-commands) when the cache directory cannot be used; `/tmp` when unset or empty |

@@ -329,7 +329,11 @@ only when it is a regular file or not there. The resolver's answer carries the
 new list, so the watch follows the `theme` key; the theme loaded is compared
 with the one in effect, which is how a change in the file shows as the key
 `theme`. The terminal itself, the alternate screen, raw mode and reading keys
-from the controlling terminal, is opened in `src/term/screen.rs`.
+from the controlling terminal, belong to `Screen` in `src/term/screen.rs`,
+which opens them and gives them back when it is dropped. `Screen::lend` gives
+the terminal away for one piece of work, an editor or a stop: it leaves the
+screen, runs the work and enters the screen again, then gives back what the
+work returned. The pager asks for it with `Effect::Lend`.
 
 A reload shows the new text at once. `SourceFiles` looks at the file, which is
 before it reads it, so that a change made meanwhile counts, then reads and

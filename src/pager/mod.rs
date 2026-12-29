@@ -34,6 +34,9 @@
 //! and the `Watcher` in `Origin` for the looks due, and `Effect::CheckSettings`
 //! with `watching::check_settings`, which resolves the settings again.
 //!
+//! `Effect::Lend` ends one too: the terminal is given away for an editor or
+//! a stop and taken back (`lend.rs`).
+//!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
 //! from the session and `Tools::reread` (`reread.rs`, which also waits for a
 //! reread that answers later) runs it through `SourceFiles`, in the loop and
@@ -43,9 +46,9 @@
 //! decisions, what a key, a poll, a resize, a load or a reload's result asks
 //! for, are in `src/session/step.rs`.
 
-use std::io::{self, Write};
+use std::io;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use self::copies::Copied;
 use self::idle::{Again, Before};
@@ -65,7 +68,7 @@ use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Lines, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
-use crate::term::{Screen, WindowSize};
+use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, cell_size};
@@ -74,45 +77,6 @@ use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::style::Line;
-
-/// The terminal the pager shows a document on.
-pub trait Terminal: Write {
-    /// The size of the window now.
-    fn size(&self) -> Option<WindowSize>;
-    /// The bytes of the keys pressed, waiting at most `timeout` for the
-    /// first; empty when none came.
-    fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>>;
-    /// Whether tmux told, since the last time it was asked, that the pane
-    /// may have moved or lost its pictures; only a screen behind tmux with
-    /// hooks set tells.
-    fn moved(&mut self) -> bool {
-        false
-    }
-    /// The time now.
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-    /// Told what a frame shows before it is written; only tests use it.
-    fn drew(&mut self, _: &crate::present::scene::Scene<'_>, _: &dyn Fn(&Line) -> u8) {}
-    /// Told what the store of pictures holds once a frame is drawn, and
-    /// what reading mode's copies are, called only when it is wanted; only
-    /// tests use it.
-    fn holds(&mut self, _: &crate::images::Images, _: &dyn Fn() -> Copies) {}
-}
-
-impl<W: Write> Terminal for Screen<W> {
-    fn size(&self) -> Option<WindowSize> {
-        Screen::size(self)
-    }
-
-    fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>> {
-        Screen::read(self, timeout)
-    }
-
-    fn moved(&mut self) -> bool {
-        Screen::moved(self)
-    }
-}
 
 /// Shows `content` on `terminal` until the reader quits, laid out with
 /// `inputs` for the window's size, or `options.width` columns when it is
@@ -360,10 +324,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // The caller waits for the programs, once the
                         // screen is left.
                         self.source.loads.halt();
+                        animate::read_owed(pager, &mut self.encoder, self.terminal);
                         self.presenter.close(&mut self.encoder, self.terminal)?;
                         self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
-                        animate::read_owed(pager, self.terminal);
                         closed.quit = true;
                         return Ok(closed);
                     }
@@ -387,11 +351,15 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         onward = Some(step(pager, Msg::Reloaded(reply, now)));
                         break;
                     }
+                    Effect::Lend(work) => {
+                        onward = Some(self.lend(pager, &work)?);
+                        break;
+                    }
                     effect => {
                         let mode = ready::set_mode(&effect, self.inputs, &mut self.other);
                         closed.end.modes |= mode;
                         if !mode {
-                            self.close_with(effect)?;
+                            self.close_with(effect, pager)?;
                         }
                     }
                 }
@@ -402,13 +370,14 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
 
     /// Carries out `effect`, one of those that end a layout, which needs
     /// nothing of the document's source.
-    fn close_with(&mut self, effect: Effect) -> io::Result<()> {
+    fn close_with(&mut self, effect: Effect, pager: &mut Pager) -> io::Result<()> {
         let inputs = &mut *self.inputs;
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
                 cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
+                pager.state.decoder.owe_cells(self.terminal.now());
             }
             // The place is kept when tmux does not tell: only a run that has
             // one asks, and it has none to lose at run time.
@@ -785,18 +754,18 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            writer.check(terminal)?;
+            writer.check(terminal.now(), terminal)?;
             terminal.flush()?;
             let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
             source.moved(writer.images(), lines, visible);
         }
         Effect::Check => {
-            writer.check(terminal)?;
+            writer.check(terminal.now(), terminal)?;
             terminal.flush()?;
         }
         Effect::CheckView(frame) => {
             // The lines as drawn: a part with a highlight is another image.
-            writer.check_view(&frame.lines, terminal)?;
+            writer.check_view(&frame.lines, terminal.now(), terminal)?;
             terminal.flush()?;
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
@@ -826,11 +795,14 @@ mod copies;
 pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
+mod lend;
 mod options;
 pub(crate) mod ready;
 mod reread;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod watching;
 pub use options::{MissingFonts, Options, PaneAsk, Planned, Planner};
+pub use terminal::Terminal;
 pub use watching::SettingsCheck;

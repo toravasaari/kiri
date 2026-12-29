@@ -13,15 +13,19 @@ use rustix::termios::{OptionalActions, Termios, tcgetattr, tcsetattr};
 
 use super::tmux::Hooks;
 use super::window::{WindowSize, window_size};
-use super::{interrupt, probe};
+use super::{interrupt, probe, stop};
 use crate::present::tmux::Wrapping;
 
 /// The signals that would end kiri, caught while the pager's screen is
 /// open unless they are ignored: one that comes sets a flag instead.
 /// Dropping it takes the handlers away.
 struct Signals {
-    /// The signal that came, 0 before one did.
-    came: Arc<AtomicUsize>,
+    /// The SIGTERM or SIGHUP that came, 0 before one did.
+    ended: Arc<AtomicUsize>,
+    /// The SIGINT or SIGQUIT that came, 0 before one did. The keyboard sends
+    /// these to every program in the foreground, and a flag of their own
+    /// keeps one from hiding a SIGTERM that came before it.
+    typed: Arc<AtomicUsize>,
     /// The signals caught.
     caught: Vec<i32>,
     handlers: Vec<SigId>,
@@ -34,7 +38,8 @@ impl Signals {
     /// None caught.
     fn none() -> Self {
         Signals {
-            came: Arc::new(AtomicUsize::new(0)),
+            ended: Arc::new(AtomicUsize::new(0)),
+            typed: Arc::new(AtomicUsize::new(0)),
             caught: Vec::new(),
             handlers: Vec::new(),
             moved: Arc::new(AtomicBool::new(false)),
@@ -52,13 +57,22 @@ impl Signals {
             if interrupt::ignored(signal) {
                 continue;
             }
-            let flag = Arc::clone(&signals.came);
+            let flag = match signal {
+                SIGINT | SIGQUIT => Arc::clone(&signals.typed),
+                _ => Arc::clone(&signals.ended),
+            };
             if let Ok(id) = signal_hook::flag::register_usize(signal, flag, signal as usize) {
                 signals.caught.push(signal);
                 signals.handlers.push(id);
             }
         }
         signals
+    }
+
+    /// The signal that kiri is to end by, if one came: a SIGTERM or SIGHUP
+    /// before a SIGINT or SIGQUIT, whichever came first.
+    fn came(&self) -> Option<i32> {
+        interrupt::came(&self.ended).or_else(|| interrupt::came(&self.typed))
     }
 
     /// Makes the signals end kiri again, as they do by default, for a
@@ -72,7 +86,7 @@ impl Signals {
         for &signal in &self.caught {
             let _ = signal_hook::flag::register_conditional_default(signal, Arc::clone(&ends));
         }
-        if let Some(signal) = interrupt::came(&self.came) {
+        if let Some(signal) = self.came() {
             interrupt::end_by(signal);
         }
     }
@@ -92,20 +106,34 @@ impl Drop for Signals {
 pub(crate) struct RawMode {
     tty: File,
     original: Termios,
+    /// Whether the terminal is raw, to be restored when this is dropped.
+    raw: AtomicBool,
 }
 
 impl RawMode {
     pub(crate) fn enter(tty: &File) -> Option<Self> {
-        let original = tcgetattr(tty).ok()?;
-        let mut raw = original.clone();
-        raw.make_raw();
-        tcsetattr(tty, OptionalActions::Now, &raw).ok()?;
-        let tty = tty.try_clone().ok()?;
-        Some(Self { tty, original })
+        let mode = Self {
+            original: tcgetattr(tty).ok()?,
+            tty: tty.try_clone().ok()?,
+            raw: AtomicBool::new(false),
+        };
+        mode.set().ok()?;
+        Some(mode)
     }
 
-    /// Ends raw mode.
+    /// Makes the terminal raw, also again after [`restore`](Self::restore):
+    /// from the modes it had at first, whatever a program has set since.
+    fn set(&self) -> io::Result<()> {
+        let mut raw = self.original.clone();
+        raw.make_raw();
+        tcsetattr(&self.tty, OptionalActions::Now, &raw)?;
+        self.raw.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Ends raw mode, until [`set`](Self::set) again.
     fn restore(&self) {
+        self.raw.store(false, Ordering::SeqCst);
         // Input that arrived but was not read goes too, such as probe
         // answers after the timeout, so they do not show up at the shell
         // prompt. Keys typed meanwhile go with them. Answers that arrive
@@ -117,24 +145,55 @@ impl RawMode {
 
 impl Drop for RawMode {
     fn drop(&mut self) {
-        self.restore();
+        // Once restored, the terminal is not touched again: from the
+        // background that would stop kiri.
+        if self.raw.load(Ordering::SeqCst) {
+            self.restore();
+        }
     }
 }
 
-/// Leaving the pager's screen: the alternate screen and raw mode end once,
-/// when the screen is dropped or, before that, when a panic hook runs.
+/// Entering and leaving the pager's screen, as many times as needed: the
+/// alternate screen and raw mode end once for each time they began, when the
+/// screen is dropped or, before that, when a panic hook runs.
 struct Leave {
     raw: RawMode,
-    /// Whether the screen turned mouse reporting on.
+    /// Whether the screen turns mouse reporting on.
     mouse: bool,
-    done: AtomicBool,
+    /// Whether the screen is away: not entered yet, or left.
+    away: AtomicBool,
 }
 
 impl Leave {
-    /// Leaves the alternate screen on `out` and ends raw mode, unless that
-    /// has been done.
+    /// Makes the terminal raw and enters the alternate screen on `out`, at
+    /// first and again after [`run`](Self::run). After an error the terminal
+    /// is as `run` leaves it; when it could not be made raw, nothing is
+    /// written, as the main screen was never left.
+    fn enter(&self, out: &mut impl Write) -> io::Result<()> {
+        if let Err(error) = self.raw.set() {
+            self.raw.restore();
+            return Err(error);
+        }
+        // Before the first byte, so that a panic on the way leaves the
+        // screen.
+        self.away.store(false, Ordering::SeqCst);
+        let mouse_on: &[u8] = if self.mouse { MOUSE_ON } else { b"" };
+        let entered = out
+            .write_all(&[ENTER_SCREEN, mouse_on].concat())
+            .and_then(|()| out.flush());
+        // And after, as a panic on another thread may have left the screen
+        // in between, while it was being entered.
+        self.away.store(false, Ordering::SeqCst);
+        if entered.is_err() {
+            self.run(out);
+        }
+        entered
+    }
+
+    /// Leaves the alternate screen on `out` and ends raw mode, unless the
+    /// screen is away.
     fn run(&self, out: &mut impl Write) {
-        if self.done.swap(true, Ordering::SeqCst) {
+        if self.away.swap(true, Ordering::SeqCst) {
             return;
         }
         if self.mouse {
@@ -145,8 +204,8 @@ impl Leave {
         self.raw.restore();
     }
 
-    fn is_done(&self) -> bool {
-        self.done.load(Ordering::SeqCst)
+    fn is_away(&self) -> bool {
+        self.away.load(Ordering::SeqCst)
     }
 }
 
@@ -225,14 +284,14 @@ impl<W: Write> Screen<W> {
             signals.give_back();
             return None;
         };
-        let mouse_on: &[u8] = if mouse { MOUSE_ON } else { b"" };
-        if out
-            .write_all(&[ENTER_SCREEN, mouse_on].concat())
-            .and_then(|()| out.flush())
-            .is_err()
-        {
-            // The terminal restored before a signal that came ends kiri.
-            drop(raw);
+        let leave = Leave {
+            raw,
+            mouse,
+            away: AtomicBool::new(true),
+        };
+        if leave.enter(&mut out).is_err() {
+            // `enter` restored the terminal, before a signal that came ends
+            // kiri.
             signals.give_back();
             return None;
         }
@@ -240,11 +299,7 @@ impl<W: Write> Screen<W> {
             tty,
             out,
             buffer: Vec::new(),
-            leave: Arc::new(Leave {
-                raw,
-                mouse,
-                done: AtomicBool::new(false),
-            }),
+            leave: Arc::new(leave),
             hooked: false,
             hooks: None,
             signals,
@@ -290,7 +345,7 @@ impl<W: Write> Screen<W> {
 
     /// The signal that asked kiri to end, if one came.
     fn signal(&self) -> Option<i32> {
-        interrupt::came(&self.signals.came)
+        self.signals.came()
     }
 
     /// Restores the terminal, and then ends kiri with the signal that
@@ -310,8 +365,53 @@ impl<W: Write> Screen<W> {
         // The hooks go with the screen, before `after` waits for programs.
         drop(self);
         after();
-        if let Some(signal) = interrupt::came(&signals.came) {
+        if let Some(signal) = signals.came() {
             interrupt::end_by(signal);
+        }
+    }
+
+    /// Gives the terminal away for `work`, such as an editor or a stop:
+    /// leaves the screen, runs it and enters the screen again, and gives
+    /// what `work` returned. What was written before is flushed first.
+    ///
+    /// A SIGINT or SIGQUIT that comes meanwhile is dropped, as Ctrl+C in an
+    /// editor sends one to kiri too. After an error the screen stays away,
+    /// with the terminal as it is, and the pager is to end: a signal asked
+    /// kiri to end, or the screen could not be entered. `work` does not run
+    /// when a signal came before.
+    pub fn lend<R>(&mut self, work: impl FnOnce() -> R) -> io::Result<R> {
+        if self.signal().is_some() {
+            return Err(ended_by_signal());
+        }
+        self.flush()?;
+        self.leave.run(&mut self.out);
+        let done = work();
+        let back = (self.await_foreground()).and_then(|()| self.leave.enter(&mut self.out));
+        // Also after an error, or the Ctrl+\ of an editor would end kiri as
+        // its own, with a core dump.
+        self.signals.typed.store(0, Ordering::SeqCst);
+        back.map(|()| done)
+    }
+
+    /// Waits, stopped, until kiri is in the foreground, where the screen can
+    /// be entered. An error when it stays in the background without being
+    /// stopped, and when a SIGTERM or SIGHUP came, as from `kill %1`, which
+    /// continues a stopped kiri where it is, in the background: there SIGTTOU
+    /// would stop it for good once it touches the terminal.
+    fn await_foreground(&self) -> io::Result<()> {
+        loop {
+            if interrupt::came(&self.signals.ended).is_some() {
+                return Err(ended_by_signal());
+            }
+            if !probe::runs_in_background(&self.tty) {
+                return Ok(());
+            }
+            // Kiri does not stop where nothing can continue it, or with
+            // SIGTTOU ignored or blocked, which would also let it write to
+            // the shell's terminal.
+            if !stop::stop_for_output() && probe::runs_in_background(&self.tty) {
+                return Err(io::Error::other("kiri is in the background"));
+            }
         }
     }
 
@@ -326,10 +426,7 @@ impl<W: Write> Screen<W> {
     pub fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>> {
         let ready = super::readable(&self.tty, timeout);
         if self.signal().is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "ended by a signal",
-            ));
+            return Err(ended_by_signal());
         }
         match ready {
             Ok(false) | Err(rustix::io::Errno::INTR) => return Ok(Vec::new()),
@@ -352,6 +449,11 @@ impl<W: Write> Write for Screen<W> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        // The terminal is not the screen's to write to.
+        if self.leave.is_away() {
+            self.buffer.clear();
+            return Ok(());
+        }
         self.out.write_all(&self.buffer)?;
         self.buffer.clear();
         self.out.flush()
@@ -360,9 +462,7 @@ impl<W: Write> Write for Screen<W> {
 
 impl<W: Write> Drop for Screen<W> {
     fn drop(&mut self) {
-        if !self.leave.is_done() {
-            let _ = self.flush();
-        }
+        let _ = self.flush();
         self.leave.run(&mut self.out);
         // Back to the default hook, as kiri sets no other. The hook cannot
         // be taken back while a panic runs it.
@@ -370,6 +470,11 @@ impl<W: Write> Drop for Screen<W> {
             let _ = std::panic::take_hook();
         }
     }
+}
+
+/// What the screen fails with once a signal asked kiri to end.
+fn ended_by_signal() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "ended by a signal")
 }
 
 /// The alternate screen, with the cursor hidden, and focus reporting,

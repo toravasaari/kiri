@@ -27,7 +27,7 @@ pub(crate) enum Failure {
     /// The file changed under the worker, or a new worker found another
     /// document than the first one did.
     Changed,
-    /// The request passed its time on the clock.
+    /// The request passed its time of running.
     Slow,
     /// The worker could not do it: its error answer, the first line of its
     /// panic, or how it ended otherwise, as one printable line.
@@ -70,7 +70,7 @@ pub(crate) enum How {
     Answered(String),
     /// The worker said what the protocol does not allow: why.
     Refused(String),
-    /// Its time on the clock ran out.
+    /// Its time of running ran out.
     TimedOut,
     /// The worker ended: how, and what it said on standard error while the
     /// request was at work.

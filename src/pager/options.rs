@@ -1,6 +1,7 @@
 //! What the pager is told besides the document: its options, and the types
 //! of what it asks the frontend for, such as the jobs of the images.
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use super::SettingsCheck;
@@ -55,6 +56,9 @@ pub struct Options<'a> {
     /// The warnings of the fonts that the pages of the PDFs shown lack,
     /// which leaves their text out; `None` when no PDF is.
     pub missing_fonts: Option<MissingFonts<'a>>,
+    /// The reader's editor, `VISUAL` or else `EDITOR`, which `E` starts; `None`
+    /// when neither is set.
+    pub editor: Option<OsString>,
 }
 
 /// What asks for the place of kiri's pane again: `term::tmux::place`, which
@@ -98,6 +102,7 @@ impl Options<'_> {
             settings: None,
             place: None,
             missing_fonts: None,
+            editor: None,
         }
     }
 }

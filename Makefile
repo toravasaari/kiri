@@ -114,6 +114,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # through $(NEXTEST); commit the change. The tests that take their documents
 # from `testing::sampled_documents()` are on SAMPLED_TESTS, not here.
 SLOW_TESTS = \
+	frontend::tests::pdf_open::a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing \
 	session::page_texts::tests::a_term_goes_over_the_kept_texts_a_slice_at_a_time_and_keys_come_between \
 	typeset::reading::engine::tests::a_long_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
 	pager::tests::copy_budget::at_the_largest_zoom_few_copies_are_held \

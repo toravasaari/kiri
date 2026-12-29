@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::*;
 use crate::images::{ImageError, ImageKey, Images};
@@ -10,8 +12,9 @@ use crate::session::animation::Pacing;
 use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, FollowJump, PagerSettings, SearchCase};
-use crate::session::sources::{Session, SourceFile};
+use crate::session::sources::{FileKind, Session, SourceFile};
 use crate::session::state::{FRAME, POLL, Told};
+use crate::session::step::{Done, Work};
 use crate::typeset::caps::Depth;
 use crate::typeset::color::Color;
 use crate::typeset::input::Input;
@@ -56,6 +59,7 @@ mod images;
 mod in_place;
 mod kept_place;
 mod layers;
+mod lend;
 mod links;
 mod loading;
 mod long_blocks;
@@ -246,6 +250,10 @@ struct Fake {
     moves: VecDeque<usize>,
     /// Set when a signal was told, for a test to answer as tmux would.
     signalled: std::rc::Rc<std::cell::Cell<bool>>,
+    /// What the terminal was lent for, in order.
+    lent: Vec<Work>,
+    /// What comes of each lend; `None` when the terminal does not come back.
+    done: Option<Done>,
 }
 
 impl Fake {
@@ -267,6 +275,8 @@ impl Fake {
             copied: Vec::new(),
             moves: VecDeque::new(),
             signalled: Default::default(),
+            lent: Vec::new(),
+            done: Some(Done::Stopped(true)),
         }
     }
 
@@ -438,6 +448,14 @@ impl Terminal for Fake {
         self.clock
     }
 
+    /// Notes the work, and writes [`LENT`] where it would run.
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        self.lent.push(work.clone());
+        self.out.extend_from_slice(LENT.as_bytes());
+        self.done
+            .ok_or_else(|| io::Error::other("the terminal did not come back"))
+    }
+
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         self.seen.push(Seen::of(scene, rows));
         if let Some(reads) = &self.reads {
@@ -452,6 +470,9 @@ impl Terminal for Fake {
         self.copied.push(copied);
     }
 }
+
+/// What [`Fake`] writes where the work of a lend would run.
+const LENT: &str = "[lent]";
 
 fn numbers(count: usize) -> Document {
     let source: String = (1..=count).map(|n| format!("Line {n}\n\n")).collect();

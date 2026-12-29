@@ -215,7 +215,7 @@ fn the_held_calls_write_what_graphics_writes() {
             bytes(|out| graphics::delete(out, IMAGE)),
         ),
         (
-            bytes(|out| kitty.check(IMAGE, cells(4, 2), out)),
+            bytes(|out| kitty.check(IMAGE, cells(4, 2), out).map(drop)),
             bytes(|out| graphics::check(out, IMAGE, cells(4, 2))),
         ),
         (

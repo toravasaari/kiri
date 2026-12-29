@@ -187,9 +187,14 @@ pub(super) struct World {
     /// How much had been written to standard error when the screen was
     /// left.
     pub(super) told_before_leaving: Cell<Option<usize>>,
-    /// How long the terminal takes to answer a query for the cursor's
-    /// position; `None` when it never answers.
+    /// How long the terminal takes to answer a query; `None` when it never
+    /// answers.
     pub(super) answering: Cell<Option<Duration>>,
+    /// The size of a cell that it answers with; `None` when it does not
+    /// answer that query.
+    pub(super) cell: Cell<Option<(u16, u16)>>,
+    /// The end of what was written to it that may be the start of a query.
+    pub(super) unheard: RefCell<Vec<u8>>,
     /// One query for the cursor's position, by its place among them from 0,
     /// whose answer goes wrong as the script says.
     pub(super) mangled: Cell<Option<(usize, Mangle)>>,
@@ -197,7 +202,7 @@ pub(super) struct World {
     pub(super) asked: Cell<usize>,
     /// When each answer on its way comes, in order, with its bytes: a whole
     /// answer, or a piece of one that was cut.
-    pub(super) answers: RefCell<VecDeque<(Duration, &'static [u8])>>,
+    pub(super) answers: RefCell<VecDeque<(Duration, Vec<u8>)>>,
     /// How many queries were asked that are never answered, or answered
     /// only in pieces.
     pub(super) unanswered: Cell<usize>,
@@ -247,6 +252,8 @@ impl World {
             left: Cell::new(None),
             told_before_leaving: Cell::new(None),
             answering: Cell::new(Some(Duration::ZERO)),
+            cell: Cell::new(None),
+            unheard: RefCell::new(Vec::new()),
             mangled: Cell::new(None),
             asked: Cell::new(0),
             answers: RefCell::new(VecDeque::new()),
@@ -280,19 +287,25 @@ impl World {
             .insert(ImageKey::from(url), error);
     }
 
-    /// The terminal answers queries for the cursor's position after
-    /// `answering`, or never with `None`, with the one `mangled` names gone
-    /// wrong.
-    pub(super) fn answer_as(&self, answering: Option<Duration>, mangled: Option<(usize, Mangle)>) {
+    /// The terminal answers queries after `answering`, or never with `None`,
+    /// the one for its cells with `cell`, and with the query for the
+    /// cursor's position that `mangled` names gone wrong.
+    pub(super) fn answer_as(
+        &self,
+        answering: Option<Duration>,
+        cell: Option<(u16, u16)>,
+        mangled: Option<(usize, Mangle)>,
+    ) {
         self.answering.set(answering);
+        self.cell.set(cell);
         self.mangled.set(mangled);
     }
 
-    /// How many answers to queries for the cursor's position are on their
-    /// way.
+    /// How many answers are on their way; one that was cut counts by its
+    /// last piece.
     pub(super) fn answers_owed(&self) -> usize {
         (self.answers.borrow().iter())
-            .filter(|(_, bytes)| bytes.ends_with(b"R"))
+            .filter(|(_, bytes)| matches!(bytes.last(), Some(b'R' | b't' | b'\\')))
             .count()
     }
 

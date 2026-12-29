@@ -824,18 +824,37 @@ fn the_focus_coming_back_outside_tmux_changes_nothing() {
 }
 
 #[test]
-fn on_sixel_the_focus_coming_back_draws_the_screen_anew_with_its_sixel() {
+fn on_sixel_the_focus_coming_back_and_a_lend_draw_the_screen_anew_with_its_sixel() {
     // xterm keeps only some of the sixels it drew when it redraws its
-    // window, as it does when it gets the focus back.
+    // window, as it does when it gets the focus back. Ctrl+Z lends the
+    // terminal for a stop.
+    for key in [b"\x1b[I".as_slice(), b"\x1a"] {
+        let (document, mut inputs) = pictured([255, 0, 0, 255]);
+        inputs.caps = Capabilities::sixel(80);
+        let mut terminal = Fake::new(60, 6, &[key]);
+        let out = written(&document, inputs, &mut terminal, None);
+        let frames = terminal.frames();
+        assert_eq!(frames.len(), 2, "{out:?}");
+        let last = frames.last().unwrap();
+        assert!(last.contains("\x1b[2J"), "{out:?}");
+        assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
+    }
+}
+
+#[test]
+fn placed_pictures_are_sent_and_placed_again_after_a_lend() {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps = Capabilities::sixel(80);
-    let mut terminal = Fake::new(60, 6, &[b"\x1b[I"]);
+    inputs.caps = super::placed::caps(80);
+    let mut terminal = Fake::new(60, 6, &[b"\x1a"]);
     let out = written(&document, inputs, &mut terminal, None);
-    let frames = terminal.frames();
-    assert_eq!(frames.len(), 2, "{out:?}");
-    let last = frames.last().unwrap();
+    let (before, after) = out.split_once(LENT).expect("lent");
+    let sent = |out: &str| out.matches("\x1b_Ga=t,").count();
+    let placed = |out: &str| out.matches("\x1b_Ga=p,").count();
+    assert_eq!((sent(before), placed(before)), (1, 1), "{out:?}");
+    assert!(before.contains("\x1b_Ga=d,d=I,"), "{out:?}");
+    assert_eq!((sent(after), placed(after)), (1, 1), "{out:?}");
+    let last = terminal.frames().pop().unwrap();
     assert!(last.contains("\x1b[2J"), "{out:?}");
-    assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
 }
 
 #[test]
@@ -848,10 +867,22 @@ fn the_focus_going_and_coming_back_leaves_the_help_open() {
 }
 
 #[test]
-fn ctrl_l_draws_the_screen_and_sends_its_images_again() {
-    for tmux in [false, true] {
-        let (out, frames) = pictured_with(tmux, &[b"\x0c"]);
-        assert_eq!(frames.len(), 2, "{out:?}");
+fn ctrl_l_and_a_lend_draw_the_screen_and_send_its_images_again() {
+    // Ctrl+L, and Ctrl+Z, which lends the terminal for a stop.
+    for (tmux, key) in [
+        (false, b"\x0c"),
+        (true, b"\x0c"),
+        (false, b"\x1a"),
+        (true, b"\x1a"),
+    ] {
+        let (out, frames) = pictured_with(tmux, &[key]);
+        assert_eq!(frames.len(), 2, "{key:?} {out:?}");
+        assert!(frames[1].contains("\x1b[2J"), "{key:?} {out:?}");
+        // Before a lend the picture is deleted, and after it sent again.
+        if let Some((before, after)) = out.split_once(LENT) {
+            assert_eq!(deleted_ids(before), sent_ids(before), "{out:?}");
+            assert_eq!(sent_ids(after), sent_ids(before), "{out:?}");
+        }
         let sent = sent_ids(&out);
         assert_eq!(sent.len(), 2, "{out:?}");
         assert_eq!(sent[0], sent[1]);
@@ -969,9 +1000,10 @@ fn under_tmux_a_changed_image_is_deleted_once_kitty_answers_for_the_new_one() {
     // its cells, and a blue one it lacks is sent again.
     for held in [true, false] {
         let (out, terminal, [red, _]) = recoloured(true, &[&answer(blue, held)], &[]);
-        // Read after the `r`, then the answer, then the end of the keys.
+        // Read after the `r`, then the answer, then the end of the keys, and
+        // then for the answer about the red one, which never comes.
         let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-        assert_eq!(marks.len(), 3, "{out:?}");
+        assert_eq!(marks.len(), 4, "{out:?}");
         assert!(deleted_ids(&out[..marks[1]]).is_empty(), "{out:?}");
         let answered = &out[marks[1]..marks[2]];
         assert_eq!(deleted_ids(answered), [red], "{held}: {answered:?}");
@@ -1037,6 +1069,23 @@ fn under_tmux_four_answers_that_kitty_lacks_the_image_give_three_sends_again() {
     let (out, _) = pictured_with(true, &[&lost, &lost, &lost, &lost]);
     // The first send, and three tries.
     assert_eq!(transmits(&out), 4, "{out:?}");
+}
+
+#[test]
+fn an_answer_behind_a_key_that_ends_the_layout_in_the_same_read_is_not_waited_for() {
+    let held = checked(true);
+    let behind = |key: &[u8]| [key, &held].concat();
+    let (quit, relaid) = (behind(b"q"), behind(b"W"));
+    let cases: [&[&[u8]]; 2] = [&[&quit], &[&relaid, b"q"]];
+    for keys in cases {
+        let (document, mut inputs) = pictured([255, 0, 0, 255]);
+        inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+        let mut terminal = Fake::new(60, 6, keys);
+        let out = written(&document, inputs, &mut terminal, None);
+        assert!(out.contains(CHECK), "{out:?}");
+        // No read after the quit, for an answer that has come.
+        assert_eq!(terminal.waits.len(), keys.len(), "{keys:?}");
+    }
 }
 
 #[test]

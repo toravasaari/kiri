@@ -93,6 +93,10 @@ environment! {
     tmux: "TMUX",
     /// `TMUX_PANE`: the tmux pane kiri runs in, such as `%3`.
     tmux_pane: "TMUX_PANE",
+    /// `VISUAL`: the editor that `E` starts, before `EDITOR`.
+    visual: "VISUAL",
+    /// `EDITOR`: the editor that `E` starts when `VISUAL` is not set.
+    editor: "EDITOR",
 }
 
 impl Environment {

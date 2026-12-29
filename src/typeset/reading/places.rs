@@ -412,6 +412,15 @@ impl Parts {
     /// page, which are every row it touches, as [`Parts::rows_of`] has them.
     /// None for an item that is no text.
     pub fn text_lines(&self, item: ItemRef) -> Vec<(Range<usize>, Range<usize>)> {
+        (self.line_pixels(item).into_iter())
+            .map(|(bytes, pixels)| (bytes, self.rows_between(pixels.start, pixels.end)))
+            .collect()
+    }
+
+    /// The lines of the text `item`, in order: each the bytes of the text it
+    /// shows and the pixels from the top of the page that it takes down the
+    /// page. None for an item that is no text.
+    pub(crate) fn line_pixels(&self, item: ItemRef) -> Vec<(Range<usize>, Range<f32>)> {
         let Some((laid, top)) = self.item_with_top(item) else {
             return Vec::new();
         };
@@ -423,7 +432,7 @@ impl Parts {
             .filter_map(|(line, bytes)| {
                 let laid = paragraph.line(line)?;
                 let pixels = top + y + laid.top;
-                Some((bytes, self.rows_between(pixels, pixels + laid.height)))
+                Some((bytes, pixels..pixels + laid.height))
             })
             .collect()
     }

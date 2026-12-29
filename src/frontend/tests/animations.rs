@@ -7,6 +7,7 @@ use super::{paged, pictured};
 use crate::frontend::sim::Sim;
 use crate::images::Source;
 use crate::session::settings::InitialLoad;
+use crate::session::state::REST;
 use crate::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback, Showing};
 use crate::typeset::images::animation::{Animation, Frame, Plays};
 
@@ -374,6 +375,54 @@ fn every_answer_owed_is_read_before_the_pager_quits() {
         "{:?}",
         ran.elapsed
     );
+}
+
+#[test]
+fn an_answer_for_an_image_or_the_cells_is_read_before_the_pager_quits() {
+    // kitty answers 500 ms late. Each quit comes after a query and before
+    // its answer: behind tmux the check of the image that was sent, without
+    // it the check of the view once the reader is at rest, and the size of
+    // the cells, which a window that does not tell its pixels asks for.
+    let kitty = |tmux| Capabilities {
+        cell_pixels: Some((10, 20)),
+        carrier: crate::typeset::caps::Carrier::tmux_if(tmux),
+        ..Capabilities::kitty(40)
+    };
+    const LATE: Duration = Duration::from_millis(500);
+    type Script = fn(Sim) -> Sim;
+    let ran = |tmux, quit, script: Script, answers: Script| {
+        let sim = Sim::new(40, 12)
+            .caps(kitty(tmux))
+            .file("doc.md", &pictured("red.png"))
+            .loads("red.png", Duration::ZERO, Ok(ten_frames()));
+        let sim = answers(script(paged(sim, InitialLoad::Wait)));
+        let ran = sim.keys(quit, "q").kiri(&["doc.md"]).quiet();
+        assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+        ran
+    };
+    let rest = u64::try_from(REST.as_millis()).unwrap();
+    let cases: [(&str, bool, u64, Script, &str); 3] = [
+        ("sent", true, 100, |sim| sim, "\x1b_Ga=p,U=1,"),
+        ("at rest", false, rest + 200, |sim| sim, "\x1b_Ga=p,U=1,"),
+        (
+            "cells",
+            false,
+            1300,
+            |sim| sim.resize(1000, 30, 12),
+            "\x1b[16t",
+        ),
+    ];
+    for (name, tmux, quit, script, query) in cases {
+        let answers = ran(tmux, quit, script, |sim| sim.answers_after(LATE));
+        assert!(answers.out.contains(query), "{name}: {:?}", answers.out);
+        assert_eq!(answers.answers_left, 0, "{name}");
+        let most = Duration::from_millis(quit) + LATE;
+        assert!(answers.elapsed <= most, "{name}: {:?}", answers.elapsed);
+        // An answer that never comes is waited for a second at most.
+        let never = ran(tmux, quit, script, |sim| sim.never_answers());
+        let most = Duration::from_millis(quit + 1000);
+        assert!(never.elapsed <= most, "{name}: {:?}", never.elapsed);
+    }
 }
 
 #[test]

@@ -17,6 +17,8 @@
 //! theme file that changed asks for [`Effect::CheckSettings`]: the loop
 //! resolves the settings again, which comes back as [`Msg::Settings`].
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -167,6 +169,9 @@ pub(crate) enum Msg {
     /// hook of kiri's runs `kill -USR1`: [`Effect::PollWindow`] found it
     /// with the window's size unchanged. Handled as Ctrl+L is.
     Moved,
+    /// The terminal is back from the lend that [`Effect::Lend`] asked for,
+    /// with what came of the work, at `now`.
+    Returned(Done, Instant),
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
@@ -220,6 +225,35 @@ impl Reply {
             hashes,
         }
     }
+}
+
+/// What the terminal is given away for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Work {
+    /// Stop kiri, as Ctrl+Z stops a program.
+    Stop,
+    /// Run the reader's editor.
+    Edit(Edit),
+}
+
+/// What the editor is to open, and which editor.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Edit {
+    /// The command as the reader's environment has it, with its arguments.
+    pub editor: OsString,
+    /// The file to open.
+    pub file: PathBuf,
+    /// The line to open it at, from 1.
+    pub line: usize,
+}
+
+/// What came of a [`Work`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Done {
+    /// Whether kiri was stopped: not when no shell could continue it.
+    Stopped(bool),
+    /// The status the editor ended with, 127 when it did not start.
+    Edited(i32),
 }
 
 /// What goes out. The loop carries the effects out in order. The last one
@@ -308,6 +342,9 @@ pub(crate) enum Effect {
     /// Open a Markdown file as a view over the top one, or go back to a
     /// view below, between layouts.
     Turn(Turn),
+    /// Give the terminal away for this work, between layouts, and take it
+    /// back; what came of it is [`Msg::Returned`].
+    Lend(Work),
 }
 
 /// The lines of the layout that follows one that ended.
@@ -344,6 +381,7 @@ impl Effect {
                 | Self::Widths
                 | Self::Relayout { .. }
                 | Self::Turn(_)
+                | Self::Lend(_)
         )
     }
 
@@ -381,6 +419,7 @@ impl Effect {
             Effect::Widths => "widths",
             Effect::Relayout { .. } => "relayout",
             Effect::Turn(_) => "turn",
+            Effect::Lend(_) => "lend",
         }
     }
 }
@@ -433,6 +472,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         }
         Msg::Window { resized, bands } => window(pager, resized, bands),
         Msg::Moved => moved(pager),
+        Msg::Returned(done, now) => returned(pager, done, now),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
         // What ends the layout for any reload: the tint of a change is
         // cleared, the place is kept, and the watches start afresh.
@@ -642,7 +682,11 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         let closes = |effect: &Effect| {
             matches!(
                 effect,
-                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload { .. } | Effect::Quit
+                Effect::Relayout { .. }
+                    | Effect::Turn(_)
+                    | Effect::Reload { .. }
+                    | Effect::Quit
+                    | Effect::Lend(_)
             )
         };
         match effects.iter().position(Effect::ends) {
@@ -907,10 +951,50 @@ fn moved(pager: &mut Pager) -> Vec<Effect> {
     finish(pager, effects)
 }
 
+/// The terminal is back from a lend, at `now`, with what came of the work.
+/// It has nothing of what kiri drew, and the next layout is drawn on it: what
+/// played stands on its first frame, and where the focus is is not known, as
+/// behind a tmux pane that comes back. The file is read again after the
+/// editor, also after one that ended with an error, which may have saved.
+fn returned(pager: &mut Pager, done: Done, now: Instant) -> Vec<Effect> {
+    pager.now = now;
+    let edited = matches!(done, Done::Edited(_));
+    let word = match done {
+        Done::Stopped(true) => None,
+        Done::Stopped(false) => Some("no shell to go back to".to_owned()),
+        Done::Edited(0) if pager.run.can_reload => None,
+        // Several files, which are not read again while kiri runs.
+        Done::Edited(0) => Some("restart kiri to see the changes".to_owned()),
+        Done::Edited(status) => Some(format!("the editor ended with an error ({status})")),
+    };
+    let state = &mut *pager.state;
+    state.told = word.map(Told::new);
+    state.focus = Focus::Unknown;
+    state.place |= pager.run.wants_place();
+    state.document_mut().animation.reset();
+    let mut effects = Vec::new();
+    // The font may have changed while the window kept its size.
+    if pager.run.carrier.guesses_cells {
+        effects.push(Effect::AskCells);
+    }
+    if edited && pager.run.can_reload {
+        state.after_reload = state.told.clone();
+        effects.push(Effect::Reload { answer: false });
+    } else {
+        // The top line stays, a blank one too.
+        state.document_mut().next.keep_top = true;
+        effects.push(Effect::Relayout { lines: Lines::Same });
+    }
+    finish(pager, effects)
+}
+
 /// The document was read again, or could not be, at `now`.
 fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
     match reply {
-        Reply::Failed(why) => pager.state.told = Some(Told::new(why)),
+        Reply::Failed(why) => {
+            pager.state.after_reload = None;
+            pager.state.told = Some(Told::new(why));
+        }
         Reply::Read {
             warnings,
             changes,
@@ -925,7 +1009,8 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
             pager.state.document_mut().next.changes = changes;
             pager.state.document_mut().next.hashes = Some(hashes);
             pager.state.document_mut().warn(warnings, now);
-            pager.state.told = Some(Told::fading("reloaded", now));
+            let word = pager.state.after_reload.take();
+            pager.state.told = word.or_else(|| Some(Told::fading("reloaded", now)));
             // Every animation goes back to its first frame, ended ones too.
             pager.state.document_mut().animation.reset();
         }
@@ -935,8 +1020,8 @@ fn reloaded(pager: &mut Pager, reply: Reply, now: Instant) -> Vec<Effect> {
 
 /// The effects of `keys`, read at `now`, in the order of the keys. A key
 /// that ends the layout ends them: the keys after it are dropped, but the
-/// last cell size answer among them is kept, and so is the end of a drag
-/// of the contents bar's border.
+/// last cell size answer among them is kept, and so are the answers about
+/// images and the end of a drag of the contents bar's border.
 fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
     let mut effects = Vec::new();
     let mut keys = keys.into_iter();
@@ -976,6 +1061,17 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
                 .state
                 .keep_drag(keys.as_slice(), pager.layout.status.width);
             let quit = matches!(effects.last(), Some(Effect::Quit));
+            // What the terminal answered about its images has come, and is
+            // not waited for; the pager that quits sends none again.
+            let mut answers = Vec::new();
+            for key in keys.filter(|key| matches!(key, Key::Checked(..))) {
+                report(pager, key, &mut answers);
+            }
+            answers.retain(|answer| !quit || matches!(answer, Effect::Answered(..)));
+            // Before the first effect that ends the layout, as several may.
+            let ends = effects.iter().position(Effect::ends);
+            let at = ends.unwrap_or(effects.len());
+            effects.splice(at..at, answers);
             return if quit {
                 effects
             } else {

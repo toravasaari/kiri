@@ -306,6 +306,12 @@ impl SourceRows {
         row * self.stride
     }
 
+    /// The row, the header's 0, that the text `text` is a cell of: the
+    /// inverse of [`SourceRows::first_text`].
+    pub(crate) fn row_of(&self, text: usize) -> usize {
+        (text / self.stride.max(1)).min(self.len().saturating_sub(1))
+    }
+
     /// The row, the header's 0, whose stretch of the source has the byte
     /// `byte`, the blank lines before a row included; past the end of the
     /// rows, the last.
@@ -317,6 +323,12 @@ impl SourceRows {
     /// The bytes of the source that the rows are, up to the end of the last.
     pub(crate) fn bytes(&self) -> &str {
         &self.source[..self.starts[self.starts.len() - 1]]
+    }
+
+    /// The byte of the source that the stretch of the row `row` starts at,
+    /// the blank lines before it included.
+    pub(crate) fn row_start(&self, row: usize) -> usize {
+        self.starts[row]
     }
 
     /// How many rows there are, the header's included.

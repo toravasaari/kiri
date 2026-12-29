@@ -1,10 +1,11 @@
 //! The simulated terminal, its pause for loads and the close over a screen.
 //!
-//! The terminal answers each query for the cursor's position that the pager
-//! writes, as a terminal does once it has handled what came before: after the
-//! delay the script gives ([`Sim::answers_after`](super::Sim::answers_after)),
+//! The terminal answers each query that the pager writes, for the cursor's
+//! position, for an image or for the size of its cells, as a terminal does
+//! once it has handled what came before: after the delay the script gives
+//! ([`Sim::answers_after`](super::Sim::answers_after)),
 //! at once by default, or never ([`Sim::never_answers`](super::Sim::never_answers)).
-//! One answer can be lost ([`Sim::loses_answer`](super::Sim::loses_answer)) or
+//! One answer for the cursor's position can be lost ([`Sim::loses_answer`](super::Sim::loses_answer)) or
 //! come cut in two ([`Sim::cuts_answer`](super::Sim::cuts_answer)).
 
 use super::platform::{Raise, SimPlatform};
@@ -14,8 +15,10 @@ use crate::frontend::{Pause, Screen};
 use crate::images::Loads;
 use crate::pager::Terminal;
 use crate::present::answers::CURSOR_POSITION;
+use crate::present::kitty::query::CELL_SIZE;
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
+use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::style::Line;
@@ -123,7 +126,7 @@ impl SimTerminal {
             let mut answers = self.world.answers.borrow_mut();
             while answers.front().is_some_and(|(when, _)| *when <= at) {
                 let (_, bytes) = answers.pop_front().expect("an answer that is due");
-                keys.extend_from_slice(bytes);
+                keys.extend(bytes);
             }
             drop(answers);
             while self.script.front().is_some_and(|(when, _)| *when <= at) {
@@ -142,40 +145,95 @@ impl SimTerminal {
 /// modifier.
 const ANSWER: &[u8] = b"\x1b[1;1R";
 
+/// A query the pager writes to the terminal.
+#[derive(Debug, PartialEq, Eq)]
+enum Query {
+    Cursor,
+    Cell,
+    /// Whether the terminal holds an image: the keys that name it, which
+    /// the answer repeats.
+    Image(String),
+}
+
+/// The first query in `text` and where it ends, if there is a whole one.
+fn query_in(text: &[u8]) -> Option<(Query, usize)> {
+    let find = |of: &[u8], from: usize| {
+        let at = text[from..].windows(of.len()).position(|w| w == of);
+        at.map(|at| from + at)
+    };
+    let whole = |query: &str| find(query.as_bytes(), 0).map(|at| at + query.len());
+    let image = || {
+        const CHECK: &[u8] = b"\x1b_Ga=p,U=1,";
+        let start = find(CHECK, 0)? + CHECK.len();
+        let end = find(b"\x1b\\", start)?;
+        let keys = std::str::from_utf8(&text[start..end]).ok()?;
+        // The image and the placement; the cells it covers are not answered.
+        let named = keys.split(',').take(2).collect::<Vec<_>>().join(",");
+        Some((Query::Image(named), end))
+    };
+    let cursor = whole(CURSOR_POSITION).map(|end| (Query::Cursor, end));
+    let cell = whole(CELL_SIZE).map(|end| (Query::Cell, end));
+    ([cursor, cell, image()].into_iter().flatten()).min_by_key(|(_, end)| *end)
+}
+
+/// The most bytes of a query, those of one for an image with room to spare.
+const LONGEST: usize = 128;
+
+impl SimTerminal {
+    /// Has `query` answered as the script says: after its delay, or never,
+    /// and the one for the cursor's position that it mangles lost or cut in
+    /// two.
+    fn answer(&self, query: &Query) {
+        let mangle = match query {
+            Query::Cursor => {
+                let index = self.world.asked.get();
+                self.world.asked.set(index + 1);
+                (self.world.mangled.get()).filter(|(which, _)| *which == index)
+            }
+            _ => None,
+        };
+        let bytes = match query {
+            Query::Cursor => Some(ANSWER.to_vec()),
+            Query::Cell => (self.world.cell.get())
+                .map(|(width, height)| format!("\x1b[6;{height};{width}t").into_bytes()),
+            Query::Image(named) => Some(format!("\x1b_G{named};OK\x1b\\").into_bytes()),
+        };
+        let unanswered = || (self.world.unanswered).set(self.world.unanswered.get() + 1);
+        let (Some(delay), Some(mut bytes)) = (self.world.answering.get(), bytes) else {
+            return unanswered();
+        };
+        let at = self.world.elapsed.get() + delay;
+        let mut answers = self.world.answers.borrow_mut();
+        match mangle.map(|(_, mangle)| mangle) {
+            None => answers.push_back((at, bytes)),
+            Some(Mangle::Lost) => unanswered(),
+            // The pager never reads it as an answer: it is lost to it too.
+            Some(Mangle::Cut(gap)) => {
+                unanswered();
+                let tail = bytes.split_off(bytes.len() - 1);
+                answers.push_back((at, bytes));
+                answers.push_back((at + gap, tail));
+            }
+        }
+    }
+}
+
 impl Write for SimTerminal {
-    /// Keeps `buf`, and has each query for the cursor's position in it
-    /// answered as the script says: after its delay, or never, and the one
-    /// it mangles lost or cut in two.
+    /// Keeps `buf`, and has each query that it ends answered; one may be
+    /// written in several pieces.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let start = self.world.log.written(Stream::Out);
         (self.world.written_at.borrow_mut()).push((start, self.world.elapsed.get()));
         self.world.log.write(Stream::Out, buf);
-        let query = CURSOR_POSITION.as_bytes();
-        let asked = buf.windows(query.len()).filter(|w| *w == query).count();
-        for _ in 0..asked {
-            let index = self.world.asked.get();
-            self.world.asked.set(index + 1);
-            let mangle = (self.world.mangled.get())
-                .filter(|(which, _)| *which == index)
-                .map(|(_, mangle)| mangle);
-            let mut answers = self.world.answers.borrow_mut();
-            match (self.world.answering.get(), mangle) {
-                (None, _) | (Some(_), Some(Mangle::Lost)) => {
-                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
-                }
-                (Some(delay), None) => {
-                    answers.push_back((self.world.elapsed.get() + delay, ANSWER));
-                }
-                // The pager never reads it as an answer: it is lost to it too.
-                (Some(delay), Some(Mangle::Cut(gap))) => {
-                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
-                    let at = self.world.elapsed.get() + delay;
-                    let (head, tail) = ANSWER.split_at(ANSWER.len() - 1);
-                    answers.push_back((at, head));
-                    answers.push_back((at + gap, tail));
-                }
-            }
+        let mut unheard = self.world.unheard.take();
+        unheard.extend_from_slice(buf);
+        let mut rest = &unheard[..];
+        while let Some((query, end)) = query_in(rest) {
+            self.answer(&query);
+            rest = &rest[end..];
         }
+        let kept = rest[rest.len().saturating_sub(LONGEST)..].to_vec();
+        self.world.unheard.replace(kept);
         Ok(buf.len())
     }
 
@@ -212,6 +270,14 @@ impl Terminal for SimTerminal {
 
     fn now(&self) -> Instant {
         self.world.start + self.world.elapsed.get()
+    }
+
+    /// Starts no editor and stops nothing: the work comes back done at once.
+    fn lend(&mut self, work: &Work) -> io::Result<Done> {
+        Ok(match work {
+            Work::Stop => Done::Stopped(true),
+            Work::Edit(_) => Done::Edited(0),
+        })
     }
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {

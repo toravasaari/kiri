@@ -1319,6 +1319,103 @@ impl Map {
         (line..self.rows).find_map(|line| self.first_on(line))
     }
 
+    /// The first place that `keep` takes among what is read on the first row
+    /// from `line` on that has any, as a reader whose screen starts at `line`
+    /// sees it; when no row from there on has any, on the nearest row above.
+    ///
+    /// On a page of reading mode a line of text takes pixels, not rows: it is
+    /// read on a row when its middle is not above the row's top edge, so that
+    /// the foot of a line that has scrolled off is not read. On any other line
+    /// the places are its smallest and the place after its last one, which is
+    /// a place of the line too, as a line of a CSV that starts with a label
+    /// of its header shows the value after it.
+    pub(crate) fn text_near(&self, line: usize, keep: impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let read = |line: usize| self.read_on(line, &keep);
+        (line..self.rows)
+            .find_map(read)
+            .or_else(|| (0..line.min(self.rows)).rev().find_map(read))
+    }
+
+    /// The first place that `keep` takes among what is read on row `line`.
+    fn read_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let at = self.pages.partition_point(|page| page.rows.end <= line);
+        match self.pages.get(at).filter(|page| page.rows.start <= line) {
+            Some(page) => self.read_on_page(page, line, keep),
+            None => self.kept_on(line, keep).cloned(),
+        }
+    }
+
+    /// [`Map::read_on`] for a row of `page`: the smallest place that `keep`
+    /// takes among the starts of the lines of text read on the row, and the
+    /// pictures on it.
+    fn read_on_page(&self, page: &Page, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<Pos> {
+        let height = page.parts.cell_height();
+        let top = (line - page.rows.start) as f32 * height;
+        let mut best: Option<Pos> = None;
+        let mut take = |pos: Pos| {
+            if keep(&pos) && best.as_ref().is_none_or(|best| pos < *best) {
+                best = Some(pos);
+            }
+        };
+        for shown in &self.texts {
+            let item = match &shown.at {
+                At::Item { page: first, item } if *first == page.rows.start => {
+                    (!shown.origin.picture).then_some(*item)
+                }
+                At::Drawn { page: first, .. } if *first == page.rows.start => None,
+                _ => continue,
+            };
+            if !shown.rows.contains(&line) {
+                continue;
+            }
+            let Some(item) = item else {
+                take(shown.lo.clone());
+                continue;
+            };
+            let origin = &shown.origin;
+            for (bytes, pixels) in page.parts.line_pixels(item) {
+                let from = bytes.start.max(origin.shown.start as usize);
+                let to = bytes.end.min(origin.shown.end as usize);
+                let read = pixels.start < top + height && (pixels.start + pixels.end) / 2.0 >= top;
+                if from >= to || !read {
+                    continue;
+                }
+                let offset = u32::try_from(from).ok().and_then(|from| origin.at(from));
+                if let Some(offset) = offset {
+                    let (file, path) = (shown.lo.file, &shown.lo.path);
+                    let (text, offset) = (origin.text as usize, offset as usize);
+                    take(Pos::text(file, path, text, offset));
+                }
+            }
+        }
+        best
+    }
+
+    /// The first of the places of line `line` that `keep` takes, the smallest
+    /// first and then the place after the last one.
+    fn kept_on(&self, line: usize, keep: &impl Fn(&Pos) -> bool) -> Option<&Pos> {
+        let (first, last) = self.ends_on(line);
+        first.into_iter().chain(last).find(|pos| keep(pos))
+    }
+
+    /// The smallest place shown on line `line`, and the place after the last
+    /// one; of a line that is only measured, the start of its stretch alone.
+    fn ends_on(&self, line: usize) -> (Option<&Pos>, Option<&Pos>) {
+        if line >= self.rows {
+            return (None, None);
+        }
+        match self
+            .shown_on
+            .binary_search_by_key(&line, |entry| entry.line)
+        {
+            Ok(at) => (
+                Some(&self.shown_on[at].first),
+                Some(&self.shown_on[at].last),
+            ),
+            Err(_) => (self.measured_at(line).map(|stretch| &stretch.lo), None),
+        }
+    }
+
     /// Like [`locate`](Map::locate), but a range whose picture is drawn is
     /// shown on the lines of the picture: the linked image and the formula
     /// shown as an image are shown where the reader sees them, though the
@@ -1402,16 +1499,7 @@ impl Map {
     /// shows no place of the document. In a page of reading mode it is the
     /// start of the first text line that touches the row, see `row_starts`.
     pub fn first_on(&self, line: usize) -> Option<&Pos> {
-        if line >= self.rows {
-            return None;
-        }
-        let first = self
-            .shown_on
-            .binary_search_by_key(&line, |entry| entry.line)
-            .ok()
-            .map(|at| &self.shown_on[at].first);
-        // A line that is only measured is at the start of its stretch.
-        first.or_else(|| self.measured_at(line).map(|stretch| &stretch.lo))
+        self.ends_on(line).0
     }
 
     /// The bands of reading mode among the lines, in their order.
