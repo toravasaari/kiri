@@ -536,7 +536,7 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
         pager.state.arrive(&id, pager.layout);
     }
     if let Some(anchor) = pager.state.document_mut().arrive_at.take() {
-        pager.layout.view.restore(&anchor, pager.layout.map, false);
+        pager.layout.view.restore(&anchor, pager.layout.map, true);
     }
     // A wait that ended may have left the view on a page that stands in, as a
     // `G` past laid-out text does: it is laid out before it is drawn.

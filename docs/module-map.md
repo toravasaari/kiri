@@ -374,10 +374,11 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |
 | [`page_texts.rs`](../src/session/page_texts.rs) | Reading on in the texts of the pages of PDFs while a search looks in them. Tests: `tests.rs`. |
-| [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view, `v`'s zoom to a page and the reader's place. Tests: `tests.rs`. |
+| [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, the number of the page in view and `v`'s zoom to a page. Tests: `tests.rs`. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt and the number after a colon: the term as the reader types it on the status line. |
+| [`reader_place.rs`](../src/session/reader_place.rs) | The reader's place in a document: where the reader is, kept from one layout to the next for as long as they do not move. |
 | [`replaced.rs`](../src/session/replaced.rs) | Files of a stream that get other documents while the reader looks at it, as a PDF that opened late gets its pages in the place of the note that stood for it. Tests: `tests.rs`. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |

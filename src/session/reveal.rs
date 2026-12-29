@@ -101,18 +101,19 @@ fn bring_box(view: &mut View, rows: Range<usize>, reach: Range<usize>, count: us
 /// a whole layout, whether or not the next layout is whole. So a layout that
 /// shows what was waited for, one that went on or a new one, brings the view
 /// there by this function. A line that a motion waited for is of the layout
-/// it was asked in, and nothing is done for it.
-pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
+/// it was asked in, and nothing is done for it. Whether the view was brought
+/// there: `false` when no line shows what was waited for.
+pub(crate) fn land(view: &mut View, need: &Need, at: Seen) -> bool {
     if matches!(need, Need::End | Need::KeptEnd) {
         view.go_to(usize::MAX);
         view.settled();
-        return;
+        return true;
     }
     let Some((pos, lines)) = need.place() else {
-        return;
+        return false;
     };
     let Some(line) = at.map.line_of(pos) else {
-        return;
+        return false;
     };
     let line = line.saturating_add_signed(lines);
     let shown = match need {
@@ -133,6 +134,7 @@ pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
         view.go_to(line);
     }
     view.settled();
+    true
 }
 
 /// Brings `range` into `view` as `show` says, and scrolls the band that

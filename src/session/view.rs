@@ -92,6 +92,13 @@ impl Need {
             Self::End | Self::KeptEnd | Self::Line(_) => None,
         }
     }
+
+    /// Whether a new layout waits for this too: a place or the end. A line
+    /// is of its layout, so a wait for one ends with it, on the row on the
+    /// screen.
+    pub(crate) fn outlasts_layout(&self) -> bool {
+        !matches!(self, Self::Line(_))
+    }
 }
 
 impl Aligned for Need {
@@ -524,11 +531,9 @@ impl View {
     /// the view goes as far as the lines go and waits for the place, with its
     /// lines, also in the layouts after this one.
     ///
-    /// A top above the place is moved down to it, as a blank top line goes to
-    /// the start of the next block, unless `exact`, for lines made again for
-    /// the same content, which keep the blank line. A place that no line of a
-    /// whole layout shows, as at the end of the document, puts the view on the
-    /// last page.
+    /// A blank line above the place stays at the top when `exact`; otherwise
+    /// the top moves down to the place. A place that no line of a whole layout
+    /// shows, as at the end of the document, puts the view on the last page.
     pub(crate) fn restore(&mut self, anchor: &Anchor, map: &Map, exact: bool) {
         let top = match anchor {
             Anchor::Start => {

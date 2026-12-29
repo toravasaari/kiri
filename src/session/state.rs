@@ -520,10 +520,8 @@ impl State {
             view.set_whole(whole);
             return view;
         };
-        // Lines made again for the same content keep a blank top line as it
-        // is, as does the reader's place in a PDF; otherwise it goes to the
-        // start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top) || doc.next.page.is_some();
+        let same_content = std::mem::take(&mut doc.next.keep_top);
+        let waited_on_page = std::mem::take(&mut doc.next.on_page);
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -533,18 +531,25 @@ impl State {
         view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
-            view.restore(&anchor, map, exact);
-            doc.next.put_at(view.top());
+            // A blank line at the top stays there.
+            view.restore(&anchor, map, true);
         }
+        let put = view.top();
         // A jump the layout was still reaching names a place, which the old
         // lines do not say: it goes on in the new one, and ends here when
         // that is whole, as it will not be laid out further.
         let seen = Seen { map, lines };
-        if let Some(need) = need {
+        // Whether the view is where the wait goes, or is still on its way.
+        let mut came = true;
+        if let Some(need) = &need {
             match whole {
-                true => land(&mut view, &need, seen),
-                false => view.carry(need),
+                true => came = land(&mut view, need, seen),
+                false => view.carry(need.clone()),
             }
+        }
+        doc.put_at(&view, put, need.as_ref().filter(|_| came));
+        if same_content {
+            doc.drop_pushed_end(&view, lines.len());
         }
         // The band of a place jumped to is scrolled to it once it has lines:
         // a whole layout does not go on to do it.
@@ -560,7 +565,7 @@ impl State {
         let Some(edition) = &doc.edition else {
             return view;
         };
-        if self.follow.mode != settings::Follow::Auto || doc.next.page.is_some() {
+        if self.follow.mode != settings::Follow::Auto || doc.on_page() || waited_on_page {
             return view;
         }
         let align = Align::new(0, &changes, &edition.text);
@@ -573,12 +578,18 @@ impl State {
             return view;
         };
         let bands = (&mut doc.bands, edition);
+        let top = view.top();
         // A change the layout has not laid out has no lines to go to yet, and
         // is kept without them, to be tinted when it has some.
         if let Err(why) = reveal(change, Show::Change, seen, &mut view, bands)
             && why != Hidden::NotLaidOut
         {
             return view;
+        }
+        // Following moved the reader: the place kept is where they were, and
+        // the next layout would jump back to it.
+        if view.top() != top {
+            doc.place = None;
         }
         // The tint is of what the change is of the document: a removal has
         // no lines to tint, and the colours may not allow a tint at all. Its
@@ -962,7 +973,7 @@ impl State {
         doc.stop_selection.selected = None;
         // Nor is a place kept for the next layout, as Esc from a preview
         // keeps one: this is where the reader is now.
-        doc.next.page = None;
+        doc.place = None;
         if layout.status.files.several() {
             doc.went_to(file, layout.view);
         }
@@ -1022,12 +1033,13 @@ impl State {
     pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
-        // A `G` that waits in a PDF alone has kept the end as its place.
-        let aims = match layout.view.need() {
-            Some(Need::End | Need::KeptEnd) => layout.shown.lone_pdf().is_none(),
-            _ => layout.view.waits_for_place(),
-        };
-        let place = match doc.page_held(layout).filter(|_| !aims) {
+        // A view that waits for a place is read as that place, and one that
+        // waits for the end has kept the end as its place.
+        let aims = layout.view.waits_for_place();
+        let place = match doc
+            .place_held(layout)
+            .filter(|page| page.value().is_on_page() && !aims)
+        {
             Some(page) => Spot::Page(page),
             None => Spot::Anchor(Held::new(edition, layout.view.aim(layout.map))),
         };
@@ -1081,11 +1093,11 @@ impl State {
     /// on, also when that is a blank one between blocks.
     pub(crate) fn returned(&mut self, place: Option<Held<Anchor>>) {
         if place.is_some() {
-            let next = &mut doc!(self).next;
-            next.anchor = place;
-            next.keep_top = true;
+            let doc = doc!(self);
+            doc.next.anchor = place;
+            doc.next.keep_top = true;
             // The history's place is not the one the reader was at here.
-            next.page = None;
+            doc.place = None;
         }
     }
 
@@ -1202,7 +1214,8 @@ impl State {
             Spot::Anchor(held) => {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
-                    layout.view.restore(anchor, layout.map, false);
+                    layout.view.restore(anchor, layout.map, true);
+                    doc.go_back_to(&held, layout);
                     Vec::new()
                 })
             }
@@ -1215,8 +1228,8 @@ impl State {
                 page.map(|mut page| {
                     // A move: a `G` that still waits for pages is done waiting.
                     layout.view.settled();
-                    page.put(layout.view.top());
-                    doc.next.page = Some(held.map(|_| page));
+                    page.put(layout.view, layout.view.top());
+                    doc.place = Some(held.map(|_| page));
                     doc.bar.note_move();
                     vec![Effect::Relayout {
                         lines: Lines::Pictures,
@@ -1892,6 +1905,9 @@ impl State {
             return;
         };
         go_to_file(file, layout);
+        // The reader has moved, also when the file is on the screen already
+        // and the view stays.
+        doc!(self).place = None;
         // A jump ends the reader's own scroll of the bar, also one that the
         // view waits for, and would else end where it was.
         if layout.view.waits_for_place() {
@@ -2010,12 +2026,18 @@ impl State {
         self.keep_nowhere();
     }
 
-    /// The layout put `view` where a jump waited to take it: the jump has
-    /// its top there, and a scroll of the bar made meanwhile stays.
-    pub(crate) fn landed(&mut self, view: &View) {
+    /// The layout that went on ended the wait of `view` for `need`, `came`
+    /// to it or not. A jump that waited has its top there, and a scroll of
+    /// the bar made meanwhile stays, but not one that a wait for a line
+    /// ends, which is a scroll of the document. The place that waited for
+    /// `need` stands there.
+    pub(crate) fn landed(&mut self, view: &View, need: &Need, came: bool) {
         let doc = doc!(self);
-        doc.bar.note_view_top(view.top());
-        doc.land(view);
+        if need.outlasts_layout() {
+            doc.bar.note_view_top(view.top());
+            doc.land(view);
+        }
+        doc.land_place(view, need, came);
     }
 
     /// Goes on after the layout `shown` was laid out further than it was when
@@ -2089,16 +2111,16 @@ impl State {
             anchor,
             current,
             need,
+            on_page: _,
             keep_top: _,
             changes: _,
             hashes: _,
             replaced: _,
-            page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
-        let page_held = page.take().filter(|held| !held.value().is_gone(moves));
-        *page = page_held.and_then(|held| held.align(moves, edition));
+        let place = doc.place.take().filter(|held| !held.value().is_gone(moves));
+        doc.place = place.and_then(|held| held.align(moves, edition));
         let StopSelection { selected } = &mut doc.stop_selection;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

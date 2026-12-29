@@ -59,6 +59,8 @@ kiri stays at 0.x until its command line settles.
 - The percent no longer drops to 0 at the footnotes while a long document is
   still being laid out.
 - Jumping around many files with large pictures is faster in reading mode.
+- The text you are reading stays in place when you resize the window, zoom or
+  change the mode.
 
 ### Security
 

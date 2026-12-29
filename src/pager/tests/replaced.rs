@@ -89,7 +89,7 @@ pub(super) fn top_of(harness: &mut Harness) -> (usize, isize) {
 const TO_THE_FIRST_BLOCK: isize = 4;
 
 /// Runs `test` in text and in reading mode.
-fn on_both(test: impl Fn(bool)) {
+pub(super) fn on_both(test: impl Fn(bool)) {
     [false, true].into_iter().for_each(test);
 }
 
@@ -230,11 +230,11 @@ fn a_zoom_keeps_the_file_the_reader_went_to_and_next_skips_none() {
     for &key in b"ZZZZzzzzzzzz" {
         harness.keys(&[key]).waited_out();
     }
-    // The file is now off the screen.
+    // The file stays on the screen, as the reader's place does.
     let view = harness.view().clone();
     let laid = harness.laid();
     let mut shown = view.visible().filter_map(|line| laid.map().first_on(line));
-    assert!(shown.all(|pos| pos.file != 2), "the file is off the screen");
+    assert!(shown.any(|pos| pos.file == 2), "the file is on the screen");
     let line = status(&mut harness);
     assert!(line.contains("[3/5]"), "{line}");
     harness.keys(b":n").waited_out();
@@ -321,14 +321,8 @@ fn backspace_comes_back_to_the_place_and_not_to_the_new_end() {
         harness.replace(vec![replaced(2, pages(4))]);
         harness.replace(vec![replaced(0, pages(4))]);
         harness.keys(b"\x7f").waited_out();
-        // Going back puts a blank line at the top out of view, as always.
-        let line = harness.view().top();
-        assert!(harness.laid().map().first_on(line).is_some());
-        let (file, rows) = top_of(&mut harness);
-        assert!(
-            file == top.0 && (0..=1).contains(&(rows - top.1)),
-            "read {read}: {rows}, {top:?}"
-        );
+        // Going back keeps a blank line at the top there.
+        assert_eq!(top_of(&mut harness), top, "read {read}");
     });
 }
 

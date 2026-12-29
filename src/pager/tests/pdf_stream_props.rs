@@ -5,12 +5,13 @@
 //! in reading mode, also when some pages fail to draw.
 //!
 //! The model takes the lines of the stream from the layout, with every page
-//! as its rows, and keeps the place as the rule has it:
+//! as its rows, and keeps the place as the rule has it, until the reader
+//! moves:
 //!
-//! - on a page the place is the page and the row in proportion, or the end,
-//!   until the reader moves;
-//! - elsewhere it is the view's ordinary anchor: the first place from the top
-//!   line down, a blank line above it going to it, or the end.
+//! - on a page it is the page and the row in proportion, or the end;
+//! - elsewhere it is the first place from the top line down, with the lines
+//!   from it to the top, or the start or the end;
+//! - after `G` and End it is the end, wherever that leaves the view.
 
 use proptest::prelude::*;
 
@@ -64,15 +65,12 @@ pub(super) enum Place {
         into: usize,
         of: usize,
     },
+    /// The start, in text.
+    Start,
+    /// The place in text, and the lines from it down to the top.
+    Text(Pos, isize),
     /// The end.
     End,
-}
-
-/// The view's ordinary anchor, which keeps no place of its own.
-enum Anchor {
-    Start,
-    End,
-    At(Pos, usize),
 }
 
 pub(super) struct Model<'a> {
@@ -83,7 +81,7 @@ pub(super) struct Model<'a> {
     pub(super) size: (u16, u16),
     pub(super) zoom: u16,
     pub(super) top: usize,
-    /// The place on a page, while the reader has not moved.
+    /// The place, while the reader has not moved.
     pub(super) place: Option<Place>,
 }
 
@@ -180,36 +178,37 @@ impl Model<'_> {
         }
     }
 
-    /// The place on a page for the view at the top, or the one kept.
-    fn page_place(&self, lines: &Lines) -> Option<Place> {
+    /// The place of the view at the top, or the one kept.
+    fn held(&self, lines: &Lines) -> Place {
         if let Some(place) = &self.place {
-            return Some(place.clone());
+            return place.clone();
         }
         let Some(&Kind::Page {
             file, page, row, ..
         }) = lines.kinds.get(self.top)
         else {
-            return None;
+            return self.in_text(lines);
         };
         if self.top == self.last_top(lines) && self.top > 0 && row > 0 {
-            return Some(Place::End);
+            return Place::End;
         }
-        let of = page_rows(self.page(file, page)?, self.room());
-        Some(Place::Page {
+        let points = self.page(file, page).expect("a page");
+        let of = page_rows(points, self.room());
+        Place::Page {
             file,
             page,
             into: row,
             of,
-        })
+        }
     }
 
-    /// The anchor of a view that is on no page.
-    fn anchor(&self, lines: &Lines) -> Anchor {
+    /// The place of a view that is on no page.
+    fn in_text(&self, lines: &Lines) -> Place {
         if self.top == 0 {
-            return Anchor::Start;
+            return Place::Start;
         }
         if self.top == self.last_top(lines) {
-            return Anchor::End;
+            return Place::End;
         }
         let pos = |at: usize| lines.map.first_on(at).cloned();
         let found = (self.top..lines.kinds.len())
@@ -218,9 +217,9 @@ impl Model<'_> {
         match found {
             Some(pos) => {
                 let at = lines.map.line_of(&pos).unwrap_or(self.top);
-                Anchor::At(pos, self.top.saturating_sub(at))
+                Place::Text(pos, self.top as isize - at as isize)
             }
-            None => Anchor::Start,
+            None => Place::Start,
         }
     }
 
@@ -228,18 +227,17 @@ impl Model<'_> {
     /// puts the view where the place is.
     fn relaid(&mut self, change: impl FnOnce(&mut Self)) {
         let old = self.lines();
-        let place = self.page_place(&old);
-        let anchor = self.anchor(&old);
+        let place = self.held(&old);
         change(self);
         let new = self.lines();
         let line = |pos: &Pos| new.map.line_of(pos).expect("a place that is laid");
         let top = match &place {
-            Some(Place::Page {
+            Place::Page {
                 file,
                 page,
                 into,
                 of,
-            }) => {
+            } => {
                 let rows = page_rows(self.page(*file, *page).expect("a page"), self.room());
                 let into = match self.failed.contains(&(*file, *page)) {
                     // The reason is one line.
@@ -248,14 +246,11 @@ impl Model<'_> {
                 };
                 line(&Pos::block(*file, &[*page])) + into
             }
-            Some(Place::End) => usize::MAX,
-            None => match &anchor {
-                Anchor::Start => 0,
-                Anchor::End => usize::MAX,
-                Anchor::At(pos, into) => line(pos) + into,
-            },
+            Place::Start => 0,
+            Place::Text(pos, into) => line(pos).saturating_add_signed(*into),
+            Place::End => usize::MAX,
         };
-        self.place = place;
+        self.place = Some(place);
         self.top = top.min(self.last_top(&new));
     }
 
@@ -286,7 +281,11 @@ impl Model<'_> {
             Event::HalfUp => self.go(top.saturating_sub(window / 2), &lines),
             // To the start, also when the view does not move.
             Event::First => (self.top, self.place) = (0, None),
-            Event::Last | Event::EndKey => self.go(usize::MAX, &lines),
+            // To the end, also when the view does not move.
+            Event::Last | Event::EndKey => {
+                self.go(usize::MAX, &lines);
+                self.place = Some(Place::End);
+            }
             Event::Larger | Event::Smaller => {
                 let larger = matches!(event, Event::Larger);
                 let zoom = match self.top_page(&lines) {
@@ -578,6 +577,31 @@ fn page_up_moves_a_window_past_short_pages_above_the_view() {
         Event::PageUp,
     ];
     assert_eq!(differs(&files, false, &[], &events), None);
+}
+
+#[test]
+fn text_above_failed_pages_stays_through_larger_text_after_a_turn() {
+    // A case the property once failed on.
+    let files = [
+        words("a", 3),
+        pdf("b", &[PORTRAIT]),
+        pdf("c", &[PORTRAIT; 3]),
+    ];
+    let failed = [(2, 0), (2, 1), (1, 0)];
+    let events = [Event::TurnDown, Event::Larger];
+    assert_eq!(differs(&files, false, &failed, &events), None);
+}
+
+#[test]
+fn the_end_that_g_reached_stays_through_larger_text_in_reading_mode() {
+    // A case the property once failed on.
+    let files = [
+        pdf("a", &[PORTRAIT; 2]),
+        pdf("b", &[PORTRAIT, PORTRAIT, SHORT]),
+        words("c", 1),
+    ];
+    let events = [Event::Last, Event::Larger];
+    assert_eq!(differs(&files, true, &[], &events), None);
 }
 
 proptest! {
