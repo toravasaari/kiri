@@ -8,8 +8,9 @@
 //! link is not a stop of its own: the link is. A block of code is a stop
 //! whether or not the terminal shows links. Where a stop is shown is the
 //! layout's answer (`Seen::shown`, and for a block of code the rows of its box,
-//! `Map::code_box`), so a stop that no line shows is not one in that layout, and the selection is a range, which is the same stop in
-//! either layout and, with `Held`, after a reload.
+//! `Map::code_box`), so a stop that no line shows is not one in that layout,
+//! and the selection is a range, which is the same stop in either layout and,
+//! with `Held`, after a reload.
 
 use std::ops::Range;
 
