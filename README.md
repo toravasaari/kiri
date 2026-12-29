@@ -157,7 +157,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | Table of contents | :white_check_mark: | `t` to select, `T` to toggle the panel; automatically on with 110 columns |
 | Choosing links with the keyboard | :yellow_circle: | <kbd>Tab</kbd> selects a link, <kbd>Enter</kbd> follows the link to a document or copies its address |
 | Following links to other documents | :white_check_mark: | |
-| Copying code blocks | :clipboard: | |
+| Copying code blocks | :white_check_mark: | with a mouse click, or <kbd>Tab</kbd> selects a code block, <kbd>c</kbd> or <kbd>Enter</kbd> copies it |
 | ***Look*** | | |
 | Themes | :white_check_mark: | your own theme file with `--theme`; `--light` and `--dark` pages |
 | Built-in themes by name | :clipboard: | |

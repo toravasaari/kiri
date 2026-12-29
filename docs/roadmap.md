@@ -371,9 +371,7 @@ Its open items need G7.3.1.
 
 #### 4.6.7 Copying
 
-- Code blocks can be copied to the clipboard (OSC 52): in the pager (done),
-  and in print mode through a link beside the block that kitty's
-  `open-actions.conf` hands to kiri.
+- Code blocks can be copied to the clipboard (OSC 52) in the pager (done).
 - Copying can give the Markdown source of a part or its text as shown;
   a setting chooses which.
 
