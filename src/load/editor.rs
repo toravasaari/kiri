@@ -63,9 +63,9 @@ fn with_line(file: &OsStr, line: usize) -> OsString {
     at
 }
 
-/// The name of the program in `command`, for the table of editors: its first
-/// word that sets no variable, without quotes and directories. A command
-/// written some other way gives a name that is not in the table.
+/// The name of the program in `command`: its first word that is not
+/// `NAME=value`, without quotes and without the directories before it. A word
+/// ends at white space or at one of the shell characters `;&|<>()`.
 fn program_of(command: &[u8]) -> String {
     let mut word = Vec::new();
     let mut quote = None;
