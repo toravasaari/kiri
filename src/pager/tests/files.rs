@@ -212,18 +212,14 @@ fn a_new_window_size_keeps_the_blank_line_between_files_at_the_top() {
     show_files(&two_files(), &mut terminal);
     let screens = terminal.screens();
     assert_eq!(screens.len(), 3, "{screens:#?}");
-    let rows = |screen: &[String]| {
-        (1..6)
-            .map(|row| unstyled(screen_row(screen, row)))
-            .collect()
-    };
-    let (before, after): (Vec<_>, Vec<_>) = (rows(&screens[1]), rows(&screens[2]));
-    assert_eq!(before[0].trim(), "", "{screens:#?}");
-    assert_eq!(after[0].trim(), "", "{screens:#?}");
-    assert!(
-        after.iter().any(|row| row.starts_with("▌ b.md")),
-        "{screens:#?}"
-    );
+    // Also at the new width: the blank line, with b.md's name two rows below
+    // it, and the status line naming the file at the top.
+    for screen in &screens[1..] {
+        assert_eq!(unstyled(screen_row(screen, 1)), "", "{screens:#?}");
+        let name = unstyled(screen_row(screen, 3));
+        assert!(name.starts_with("▌ b.md"), "{screens:#?}");
+        assert!(screen_row(screen, 6).contains(" a.md "), "{screens:#?}");
+    }
 }
 
 #[test]
