@@ -516,10 +516,7 @@ impl State {
             view.set_whole(whole);
             return view;
         };
-        // Lines made again for the same content keep a blank top line as it
-        // is, as does the reader's place in a PDF; otherwise it goes to the
-        // start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top) || doc.on_page();
+        doc.next.keep_top = false;
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -529,7 +526,8 @@ impl State {
         view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
-            view.restore(&anchor, map, exact);
+            // A blank line at the top stays there.
+            view.restore(&anchor, map, true);
             doc.put_at(view.top());
         }
         // A jump the layout was still reaching names a place, which the old
@@ -1182,7 +1180,7 @@ impl State {
             Spot::Anchor(held) => {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
-                    layout.view.restore(anchor, layout.map, false);
+                    layout.view.restore(anchor, layout.map, true);
                     Vec::new()
                 })
             }

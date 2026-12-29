@@ -670,11 +670,11 @@ fn a_reload_keeps_the_place_in_a_details_block() {
 }
 
 #[test]
-fn a_reload_goes_to_the_next_block_from_a_blank_top_line() {
+fn a_reload_keeps_a_blank_top_line() {
     // One line down, the blank line after Line 1 is at the top; then a
-    // block is added above. As on a resize, the view goes to the start
-    // of the next block. A header line only exists with several files,
-    // and those cannot be reloaded, so that case is not tested here.
+    // block is added above. The line above Line 2 is still blank and at the
+    // top. A header line only exists with several files, and those cannot be
+    // reloaded, so that case is not tested here.
     let mut then = Then::new([Reloaded::Document(blocks(&[
         "Added", "Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6",
     ]))]);
@@ -682,7 +682,11 @@ fn a_reload_goes_to_the_next_block_from_a_blank_top_line() {
     let screens = replay(&frames);
     assert_eq!(screens.len(), 4, "{screens:#?}");
     assert_eq!(top_row_of(&screens[1]), "", "{screens:#?}");
-    assert!(at_top_of(&screens[3], "Line 2"), "{screens:#?}");
+    assert_eq!(top_row_of(&screens[3]), "", "{screens:#?}");
+    assert!(
+        screen_row(&screens[3], 2).contains("Line 2"),
+        "{screens:#?}"
+    );
 }
 
 #[test]

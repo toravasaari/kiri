@@ -10,7 +10,7 @@
 //! - on a page the place is the page and the row in proportion, or the end,
 //!   until the reader moves;
 //! - elsewhere it is the view's ordinary anchor: the first place from the top
-//!   line down, a blank line above it going to it, or the end.
+//!   line down, with the lines from it to the top, or the end.
 
 use proptest::prelude::*;
 
@@ -72,7 +72,7 @@ pub(super) enum Place {
 enum Anchor {
     Start,
     End,
-    At(Pos, usize),
+    At(Pos, isize),
 }
 
 pub(super) struct Model<'a> {
@@ -218,7 +218,7 @@ impl Model<'_> {
         match found {
             Some(pos) => {
                 let at = lines.map.line_of(&pos).unwrap_or(self.top);
-                Anchor::At(pos, self.top.saturating_sub(at))
+                Anchor::At(pos, self.top as isize - at as isize)
             }
             None => Anchor::Start,
         }
@@ -252,7 +252,7 @@ impl Model<'_> {
             None => match &anchor {
                 Anchor::Start => 0,
                 Anchor::End => usize::MAX,
-                Anchor::At(pos, into) => line(pos) + into,
+                Anchor::At(pos, into) => line(pos).saturating_add_signed(*into),
             },
         };
         self.place = place;

@@ -204,7 +204,7 @@ fn colon_n_and_colon_p_move_to_the_start_of_the_next_and_previous_file() {
 }
 
 #[test]
-fn a_new_window_size_moves_the_blank_line_between_files_to_the_next_file() {
+fn a_new_window_size_keeps_the_blank_line_between_files_at_the_top() {
     // Line 9 is the blank line between a.md and b.md.
     let reads: &[&[u8]] = &[b"jjjjjjjjj", b""];
     let mut terminal = Fake::new(40, 6, reads);
@@ -212,7 +212,18 @@ fn a_new_window_size_moves_the_blank_line_between_files_to_the_next_file() {
     show_files(&two_files(), &mut terminal);
     let screens = terminal.screens();
     assert_eq!(screens.len(), 3, "{screens:#?}");
-    assert!(at_file(&screens[2], "b.md", 5), "{screens:#?}");
+    let rows = |screen: &[String]| {
+        (1..6)
+            .map(|row| unstyled(screen_row(screen, row)))
+            .collect()
+    };
+    let (before, after): (Vec<_>, Vec<_>) = (rows(&screens[1]), rows(&screens[2]));
+    assert_eq!(before[0].trim(), "", "{screens:#?}");
+    assert_eq!(after[0].trim(), "", "{screens:#?}");
+    assert!(
+        after.iter().any(|row| row.starts_with("▌ b.md")),
+        "{screens:#?}"
+    );
 }
 
 #[test]

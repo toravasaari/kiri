@@ -1009,7 +1009,8 @@ fn a_heading_image_comes_after_its_text_and_keeps_the_top_line() {
             source.extend((1..=12).map(|n| format!("Line {n}\n\n")));
             crate::typeset::parse::parse(&source)
         };
-        for (keys, top) in [(b"".as_slice(), "Kiri"), (b"jjjj", "Line 2")] {
+        // The line at the top stays, a blank one too.
+        for (keys, top) in [(b"".as_slice(), "Kiri"), (b"jjjj", "")] {
             let mut reload = Background::wanting(
                 document("Kiri"),
                 vec![(
@@ -1040,6 +1041,7 @@ fn a_heading_image_comes_after_its_text_and_keeps_the_top_line() {
                 assert!(after.text().contains("⟦h1"), "{screens:#?}");
             } else {
                 assert_eq!(top_of(after), top, "{screens:#?}");
+                assert_eq!(after.row(2).trim(), "Line 2", "{screens:#?}");
             }
         }
     });

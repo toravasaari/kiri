@@ -26,10 +26,10 @@
 //! keeps. The view is short of its place only where the stream has too few
 //! lines left below it.
 //!
-//! Going back to a place puts a blank line at its top out of view, as it does
-//! without a file replaced. An end that is kept before any layout of the old
-//! files went that far, as by a jump from a `G` that still waits, is the end
-//! of the new files: no line shows where the old one was.
+//! Going back to a place keeps a blank line at its top, as it does without a
+//! file replaced. An end that is kept before any layout of the old files went
+//! that far, as by a jump from a `G` that still waits, is the end of the new
+//! files: no line shows where the old one was.
 //!
 //! What the view waits for is no place the reader has. It is where they are
 //! going, and a jump that waited ends as the same jump on a whole layout of

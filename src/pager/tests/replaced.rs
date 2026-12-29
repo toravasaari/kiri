@@ -321,14 +321,8 @@ fn backspace_comes_back_to_the_place_and_not_to_the_new_end() {
         harness.replace(vec![replaced(2, pages(4))]);
         harness.replace(vec![replaced(0, pages(4))]);
         harness.keys(b"\x7f").waited_out();
-        // Going back puts a blank line at the top out of view, as always.
-        let line = harness.view().top();
-        assert!(harness.laid().map().first_on(line).is_some());
-        let (file, rows) = top_of(&mut harness);
-        assert!(
-            file == top.0 && (0..=1).contains(&(rows - top.1)),
-            "read {read}: {rows}, {top:?}"
-        );
+        // Going back keeps a blank line at the top there.
+        assert_eq!(top_of(&mut harness), top, "read {read}");
     });
 }
 
