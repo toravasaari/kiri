@@ -699,7 +699,8 @@ impl Layout<'_> {
                     Self::show_as_picture(&mut lines, number, 0..length);
                     return lines;
                 }
-                let mut lines = self.code_block(language, code, *whole_file, width);
+                let flags = (*whole_file, block.copyable());
+                let mut lines = self.code_block(language, code, flags, width);
                 self.code_end((language, code, *whole_file), width, 0, &mut lines);
                 lines
             }

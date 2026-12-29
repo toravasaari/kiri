@@ -6,9 +6,10 @@
 //! place, as many, each blank but for its block, and all sharing one
 //! [`PageRecord`] (`Measured::Page`). The record is what the map answers from
 //! for those lines, as it would for the page's own: which rows each text of
-//! the page is on, line by line, the rows that show no text, and the page's
-//! bands, with what a band needs of its page (how far it scrolls and how far
-//! a key steps it) and how far the reader scrolled it. The layout lays the
+//! the page is on, line by line, the rows that show no text, which blocks
+//! have a code box, and the page's bands, with what a band needs of its page
+//! (how far it scrolls and how far a key steps it) and how far the reader
+//! scrolled it. The layout lays the
 //! page out again from the checkpoint before it, which it keeps itself.
 //!
 //! A record says rows, from the page's top, and blocks by their number in the
@@ -37,6 +38,8 @@ pub struct PageRecord {
     /// [`Parts::line_breaks`] of the page.
     pub(super) line_breaks: Vec<(BlockId, Origin, usize)>,
     bands: Vec<BandRecord>,
+    /// The blocks that have a code box on the page.
+    codes: Vec<BlockId>,
 }
 
 /// A line of a text of a page: the bytes it shows and its rows.
@@ -151,6 +154,7 @@ impl PageRecord {
             points,
             line_breaks: parts.line_breaks(),
             bands,
+            codes: parts.code_blocks(),
         })
     }
 
@@ -177,6 +181,11 @@ impl PageRecord {
                 ..Line::blank()
             })
             .collect()
+    }
+
+    /// Whether `block` has a code box on the page.
+    pub fn has_code(&self, block: BlockId) -> bool {
+        self.codes.contains(&block)
     }
 
     /// Whether the text numbered `text` is a text of the page, which has

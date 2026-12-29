@@ -14,8 +14,9 @@ use crate::typeset::model::Block;
 use crate::typeset::reading::inlines::push_run;
 use crate::typeset::reading::marking::Ground;
 use crate::typeset::reading::page::{
-    BAR_ROOM, Band, FITS, Flow, Label, Picture, Shape, UNBOUNDED, Wide, push_with,
+    BAR_ROOM, Band, FITS, Flow, Label, Picture, Piece, Shape, UNBOUNDED, Wide, push_with,
 };
+use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Run};
 use crate::typeset::style::{Origin, Origins};
 use crate::typeset::text::without_last_break;
@@ -89,6 +90,31 @@ impl Open {
     }
 }
 
+/// Where the box of a code block that can be copied, or of a stretch of one,
+/// is on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodePlace {
+    /// What of the document it is the box of.
+    pub(in crate::typeset::reading) at: ItemAt,
+    /// The rectangle, in the page's pixels. A band shows as much of its width
+    /// as the band shows at a time.
+    pub rect: Piece,
+    /// Whether its top and its bottom side are open: a block cut in stretches
+    /// goes on there.
+    pub open: (bool, bool),
+    /// The band it is in, if it is in one.
+    pub band: Option<usize>,
+}
+
+impl CodePlace {
+    /// The same place among the bands of a flow that has `bands` of them
+    /// before its own.
+    pub(super) fn after_bands(mut self, bands: usize) -> Self {
+        self.band = self.band.map(|band| band + bands);
+        self
+    }
+}
+
 /// What a code block shows: its code, whole, and what is known of it.
 #[derive(Clone, Copy)]
 pub(super) struct Source<'a> {
@@ -97,6 +123,8 @@ pub(super) struct Source<'a> {
     /// Whether it is a whole file, whose first line may start with a byte
     /// order mark.
     pub(super) whole_file: bool,
+    /// Whether it can be copied, so that the page keeps where its box is.
+    pub(super) copyable: bool,
 }
 
 impl<'a> Source<'a> {
@@ -111,6 +139,7 @@ impl<'a> Source<'a> {
                 language: language.as_deref(),
                 code,
                 whole_file: *whole_file,
+                copyable: block.copyable(),
             }),
             _ => None,
         }
@@ -381,6 +410,12 @@ impl Flow<'_> {
         // name.
         let frameless = look.code_frame && source.whole_file;
         let framed = look.code_frame && !frameless;
+        let mut rect = Piece {
+            x,
+            y: top,
+            width,
+            height,
+        };
         if let Some(color) = look.code_block {
             let fill = match cut {
                 None => Shape::RoundRect {
@@ -410,13 +445,19 @@ impl Flow<'_> {
             // are moved to its own corner, which is where it starts.
             let left = if banded { x } else { x.round() };
             let (from, to) = (top.round(), (top + height).round());
+            rect = Piece {
+                x: left,
+                y: from,
+                width: width.round(),
+                height: to - from,
+            };
             self.push(
                 from..to,
                 Shape::Frame {
                     x: left,
                     y: from,
-                    width: width.round(),
-                    height: to - from,
+                    width: rect.width,
+                    height: rect.height,
                     radius,
                     color: look.table_border,
                     open: (!first, !last),
@@ -425,6 +466,18 @@ impl Flow<'_> {
         }
         self.y += above;
         self.text(paragraph, x + padding);
+        if source.copyable
+            && let Some(at) = self.item_at()
+        {
+            // The bands before this one are laid out, so it is the next.
+            let band = banded.then_some(self.bands.len());
+            self.codes.push(CodePlace {
+                at,
+                rect,
+                open: (!first, !last),
+                band,
+            });
+        }
         let named = (source.language).filter(|name| first && !name.is_empty() && !frameless);
         let label = match (named, look.label) {
             (Some(language), Some(color)) => self.label(language, color, (x, top, width), banded),

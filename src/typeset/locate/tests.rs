@@ -1781,3 +1781,455 @@ fn an_empty_line_of_code_has_rows_of_its_own() {
         }
     }
 }
+
+/// The path of the first code block among `blocks`, inside them too.
+fn code_path(blocks: &[Block]) -> Option<Vec<usize>> {
+    fn within(block: &Block) -> Option<Vec<usize>> {
+        if matches!(block, Block::CodeBlock { .. }) {
+            return Some(Vec::new());
+        }
+        block.children().find_map(|(steps, child)| {
+            let mut path = match steps {
+                crate::typeset::model::Steps::One(a) => vec![a],
+                crate::typeset::model::Steps::Two(a, b) => vec![a, b],
+            };
+            path.extend(within(child)?);
+            Some(path)
+        })
+    }
+    (blocks.iter().enumerate()).find_map(|(number, block)| {
+        let mut path = vec![number];
+        path.extend(within(block)?);
+        Some(path)
+    })
+}
+
+/// A line of the cell layout as it is drawn: its lead and its spans.
+fn drawn_text(line: &Line) -> String {
+    let spans = line.lead.iter().chain(&line.spans);
+    spans.map(|span| span.text.as_str()).collect()
+}
+
+/// The lines of a layout of `document` with `inputs`, its map, and the place
+/// of its first code block, or of the block at `path`.
+fn with_code(document: &Document, inputs: &Inputs, path: Option<Vec<usize>>) -> (Stream, Map, Pos) {
+    let stream = content(Content::Document(document), inputs);
+    let map = Map::new(&stream.lines, &stream.blocks);
+    let path = path.or_else(|| code_path(&document.blocks)).unwrap();
+    (stream, map, Pos::block(0, &path))
+}
+
+/// Whether `code_at` says the block `at` at column `column` of line `line`.
+fn over(map: &Map, lines: &[Line], at: &Pos, line: usize, column: usize) -> bool {
+    let found = map.code_at(lines, line, column);
+    assert!(found.is_none() || found.as_ref() == Some(at), "{found:?}");
+    found.is_some()
+}
+
+/// The two queries give the rows `rows`, the block over the columns
+/// `columns` of each of them, and nothing beside the box.
+fn box_is(
+    map: &Map,
+    lines: &[Line],
+    at: &Pos,
+    rows: Range<usize>,
+    columns: Range<usize>,
+    what: &str,
+) {
+    assert_eq!(map.code_box(lines, at), Some(rows.clone()), "{what}");
+    for row in rows.clone() {
+        for column in [columns.start, columns.end - 1] {
+            assert!(over(map, lines, at, row, column), "{what}: {row} {column}");
+        }
+        if let Some(left) = columns.start.checked_sub(1) {
+            assert!(!over(map, lines, at, row, left), "{what}: {row} left");
+        }
+        assert!(
+            !over(map, lines, at, row, columns.end),
+            "{what}: {row} right"
+        );
+    }
+    for row in [rows.start.checked_sub(1), Some(rows.end)]
+        .into_iter()
+        .flatten()
+    {
+        if row < lines.len() {
+            assert!(
+                !over(map, lines, at, row, columns.start),
+                "{what}: {row} outside"
+            );
+        }
+    }
+}
+
+/// The boxed looks of the cell layout: the highlighting's coloured box, a
+/// frame of rules without colours, and none with `-M`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CodeLooks {
+    Coloured,
+    Frame,
+    Unpadded,
+}
+
+fn looked(looks: CodeLooks) -> Inputs {
+    let mut with = inputs(Engine::Text(40), FrontMatterStyle::Table);
+    match looks {
+        CodeLooks::Coloured => {}
+        CodeLooks::Frame => with.caps.color = false,
+        CodeLooks::Unpadded => with.theme = with.theme.without_margins(),
+    }
+    with
+}
+
+/// The box of the block of `alpha` and `omega` of `source` in the cell
+/// layout, from the lines as they are drawn: the top row is the one above
+/// `alpha` and the bottom row the one below `omega`, a box's sides are at
+/// its padding, and without a box its rows are as wide as the text column.
+fn box_in_cells(source: &str, looks: CodeLooks) {
+    let document = parse(source);
+    let (stream, map, at) = with_code(&document, &looked(looks), None);
+    let lines = &stream.lines;
+    let drawn: Vec<String> = lines.iter().map(drawn_text).collect();
+    let row_of = |word: &str| drawn.iter().position(|line| line.contains(word)).unwrap();
+    let (first, last) = (row_of("alpha"), row_of("omega"));
+    let code_at_column =
+        unicode_width::UnicodeWidthStr::width(&drawn[first][..drawn[first].find("alpha").unwrap()]);
+    let width = |row: usize| unicode_width::UnicodeWidthStr::width(drawn[row].as_str());
+    let (rows, columns) = match looks {
+        CodeLooks::Coloured => (first - 1..last + 2, code_at_column - 1..width(first)),
+        CodeLooks::Frame => (first - 1..last + 2, code_at_column - 2..width(first)),
+        CodeLooks::Unpadded => (first..last + 1, code_at_column..40),
+    };
+    box_is(
+        &map,
+        lines,
+        &at,
+        rows,
+        columns,
+        &format!("{looks:?} {source:?}"),
+    );
+}
+
+/// A code block in a centred wrapper.
+const CENTRED: &str = "<div align=\"center\">\n\n```\nalpha\nomega\n```\n\n</div>\n\nAfter.\n";
+
+/// Where code blocks are: at the top, in a list, a quote, an alert and a
+/// centred wrapper, and with a notice below.
+const BOXED: [&str; 6] = [
+    "Before.\n\n```sh\nalpha\n\nomega\n```\n\nAfter.\n",
+    "- item\n\n  ```\n  alpha\n  omega\n  ```\n\n- next\n",
+    "> quoted\n>\n> ```\n> alpha\n> omega\n> ```\n",
+    "> [!NOTE]\n> ```\n> alpha\n> omega\n> ```\n",
+    CENTRED,
+    "```\nalpha \u{202e}x\nomega\n```\n\nAfter.\n",
+];
+
+#[test]
+fn the_box_of_a_code_block_is_its_top_row_to_its_bottom_row() {
+    assert!(matches!(parse(CENTRED).blocks[0], Block::Centered(_)));
+    for source in BOXED {
+        for looks in [CodeLooks::Coloured, CodeLooks::Frame, CodeLooks::Unpadded] {
+            box_in_cells(source, looks);
+        }
+    }
+    // With a diagram's error below, which is not of the box.
+    let code = "alpha\nomega\n";
+    let source = format!("```mermaid\n{code}```\n\nAfter.\n");
+    for looks in [CodeLooks::Coloured, CodeLooks::Frame, CodeLooks::Unpadded] {
+        let mut with = looked(looks);
+        with.render_errors = crate::typeset::inputs::RenderErrors::Inline;
+        let key = with.drawn(crate::typeset::images::ImageKey::rendered("mermaid", code));
+        let error = crate::typeset::images::ImageError::Diagram {
+            name: "diagram".into(),
+            reason: "no program".into(),
+        };
+        with.images.insert(key, Err(error));
+        let document = parse(&source);
+        let (stream, map, at) = with_code(&document, &with, None);
+        let drawn: Vec<String> = stream.lines.iter().map(drawn_text).collect();
+        assert!(
+            drawn.iter().any(|line| line.contains("could not")),
+            "{drawn:?}"
+        );
+        let row_of = |word: &str| drawn.iter().position(|line| line.contains(word)).unwrap();
+        let (first, last) = (row_of("alpha"), row_of("omega"));
+        let pad = usize::from(looks != CodeLooks::Unpadded);
+        let rows = first - pad..last + 1 + pad;
+        assert_eq!(map.code_box(&stream.lines, &at), Some(rows), "{looks:?}");
+    }
+    // Blank lines at both ends of the block are rows of its box, also in a
+    // list, where without a box an empty row has no indent.
+    for source in [
+        "```\n\n\nalpha\nomega\n\n\n```\n\nAfter.\n",
+        "- ```\n\n\n  alpha\n  omega\n\n\n  ```\n\n- next\n",
+    ] {
+        for looks in [CodeLooks::Coloured, CodeLooks::Frame, CodeLooks::Unpadded] {
+            let document = parse(source);
+            let (stream, map, at) = with_code(&document, &looked(looks), None);
+            let drawn: Vec<String> = stream.lines.iter().map(drawn_text).collect();
+            let row_of = |word: &str| drawn.iter().position(|line| line.contains(word)).unwrap();
+            let (first, last) = (row_of("alpha"), row_of("omega"));
+            let around = 2 + usize::from(looks != CodeLooks::Unpadded);
+            let rows = first - around..last + 1 + around;
+            let what = format!("{looks:?} {source:?} {drawn:?}");
+            assert_eq!(
+                map.code_box(&stream.lines, &at),
+                Some(rows.clone()),
+                "{what}"
+            );
+            let column = 10;
+            for row in rows {
+                assert!(over(&map, &stream.lines, &at, row, column), "{what}: {row}");
+            }
+        }
+    }
+    // A block cut in stretches.
+    let code: String = (0..300).map(|n| format!("line {n}\n")).collect();
+    let document = parse(&format!("```\n{code}```\n\nAfter.\n"));
+    let (stream, map, at) = with_code(&document, &looked(CodeLooks::Coloured), None);
+    box_is(&map, &stream.lines, &at, 0..302, 2..38, "cut in stretches");
+}
+
+/// The blocks that have no box to copy.
+#[test]
+fn only_a_block_that_can_be_copied_has_a_box() {
+    let whole = Document::new(vec![Block::CodeBlock {
+        language: Some("rust".into()),
+        code: "alpha\n".into(),
+        whole_file: true,
+    }]);
+    let cases = [
+        ("a whole file", whole, FrontMatterStyle::Table, vec![0]),
+        (
+            "blank lines",
+            parse("```\n\n  \n```\n"),
+            FrontMatterStyle::Table,
+            vec![0],
+        ),
+        (
+            "front matter as source",
+            parse("---\na: 1\n---\n"),
+            FrontMatterStyle::Code,
+            vec![0],
+        ),
+        (
+            "a paragraph",
+            parse("Alpha.\n"),
+            FrontMatterStyle::Table,
+            vec![0],
+        ),
+    ];
+    for (name, document, front_matter, path) in cases {
+        for engine in [Engine::Text(40), Engine::Reading(60, Wide::Scroll)] {
+            let with = inputs(engine, front_matter);
+            let (stream, map, at) = with_code(&document, &with, Some(path.clone()));
+            let what = format!("{name} {engine:?}");
+            assert_eq!(map.code_box(&stream.lines, &at), None, "{what}");
+            for line in 0..stream.lines.len() {
+                for column in 0..60 {
+                    assert_eq!(map.code_at(&stream.lines, line, column), None, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The lines of a reading page whose innermost block is at `at`: the block's
+/// pixels, which are its box and what is below it.
+fn rows_of_block(stream: &Stream, at: &Pos) -> Range<usize> {
+    let of_block = |line: &Line| {
+        line.inner
+            .is_some_and(|id| stream.blocks.get(id).path() == at.path)
+    };
+    let first = stream.lines.iter().position(of_block).unwrap();
+    let last = stream.lines.iter().rposition(of_block).unwrap();
+    first..last + 1
+}
+
+/// The rows of the page that show the code of the block at `at`.
+fn code_rows_on_page(stream: &Stream, map: &Map, at: &Pos) -> Range<usize> {
+    let from = Pos::text(0, &at.path, 0, 0);
+    let to = Pos::text(0, &at.path, 0, usize::MAX);
+    let lines = lines_of(map, &map.locate(&stream.lines, &(from..to)).unwrap());
+    lines[0]..lines[lines.len() - 1] + 1
+}
+
+/// Reading mode's inputs in a window 60 cells wide.
+fn reading(wide: Wide) -> Inputs {
+    inputs(Engine::Reading(60, wide), FrontMatterStyle::Table)
+}
+
+#[test]
+fn the_box_of_a_code_block_on_a_page_is_the_rows_of_its_rectangle() {
+    for source in BOXED {
+        for unpadded in [false, true] {
+            let mut with = reading(Wide::Scroll);
+            if unpadded {
+                with.theme = with.theme.without_margins();
+            }
+            let document = parse(source);
+            let (stream, map, at) = with_code(&document, &with, None);
+            let what = format!("{unpadded} {source:?}");
+            let rows = map
+                .code_box(&stream.lines, &at)
+                .unwrap_or_else(|| panic!("{what}"));
+            let text = code_rows_on_page(&stream, &map, &at);
+            let block = rows_of_block(&stream, &at);
+            assert_eq!(rows.start, block.start, "{what}");
+            assert!(
+                rows.start <= text.start && text.end <= rows.end,
+                "{what}: {rows:?} {text:?}"
+            );
+            // A notice is below the box, and the rest of the block is not.
+            match source.contains('\u{202e}') {
+                true => assert!(rows.end < block.end, "{what}: {rows:?} {block:?}"),
+                false => assert_eq!(rows.end, block.end, "{what}"),
+            }
+            let lead = |row: usize| wrap::width(&stream.lines[row].lead);
+            let inside = |row: usize| {
+                (0..60)
+                    .filter(|&column| over(&map, &stream.lines, &at, row, column))
+                    .collect::<Vec<_>>()
+            };
+            let columns = inside(text.start);
+            assert!(
+                columns.first() >= Some(&lead(text.start)),
+                "{what}: {columns:?}"
+            );
+            assert!(!columns.is_empty(), "{what}");
+            for row in 0..stream.lines.len() {
+                let expected = if rows.contains(&row) {
+                    columns.clone()
+                } else {
+                    Vec::new()
+                };
+                assert_eq!(inside(row), expected, "{what}: row {row}");
+            }
+        }
+    }
+    // With a diagram's error below, which is not of the box.
+    let code = "alpha\nomega\n";
+    let document = parse(&format!("```mermaid\n{code}```\n\nAfter.\n"));
+    let mut with = reading(Wide::Scroll);
+    with.render_errors = crate::typeset::inputs::RenderErrors::Inline;
+    let key = with.drawn(crate::typeset::images::ImageKey::rendered("mermaid", code));
+    let error = crate::typeset::images::ImageError::Diagram {
+        name: "diagram".into(),
+        reason: "no program".into(),
+    };
+    with.images.insert(key, Err(error));
+    let (stream, map, at) = with_code(&document, &with, None);
+    let rows = map.code_box(&stream.lines, &at).unwrap();
+    assert!(rows.end < rows_of_block(&stream, &at).end, "{rows:?}");
+}
+
+/// In a band, in a list too, the box is as wide as the band shows, and the
+/// scroll bar below is not of it.
+#[test]
+fn the_box_of_a_code_block_in_a_band_is_as_wide_as_the_band_shows() {
+    let wide = "x".repeat(200);
+    let source = format!("```\n{wide}\n```\n\n- item\n\n  ```\n  {wide}\n  ```\n");
+    let document = parse(&source);
+    let mut ends = Vec::new();
+    for path in [vec![0], vec![1, 0, 1]] {
+        let (stream, map, at) = with_code(&document, &reading(Wide::Scroll), Some(path));
+        let rows = map.code_box(&stream.lines, &at).unwrap();
+        let band = (map.bands().iter())
+            .find(|band| band.block().is_some_and(|block| block.path() == at.path))
+            .unwrap();
+        assert_eq!(rows.start, band.lines.start, "{at:?}");
+        assert!(
+            rows.end < band.lines.end,
+            "{at:?}: {rows:?} {:?}",
+            band.lines
+        );
+        let visible = band.visible() / 10;
+        let inside: Vec<usize> = (0..60)
+            .filter(|&column| over(&map, &stream.lines, &at, rows.start, column))
+            .collect();
+        assert!(
+            inside.len().abs_diff(visible as usize) <= 1,
+            "{at:?}: {inside:?} {visible}"
+        );
+        ends.push(inside.last().copied());
+    }
+    // Both bands show up to the area's edge.
+    assert_eq!(ends[0], ends[1]);
+}
+
+/// A block cut in stretches over pages has one box; where its page is let go
+/// the rows are those of its text.
+#[test]
+fn the_box_of_a_code_block_over_pages_is_one_and_let_go_is_its_text() {
+    let code: String = (0..9_000).map(|n| format!("line {n}\n")).collect();
+    let document = parse(&format!("Before.\n\n```\n{code}```\n\nAfter.\n"));
+    let (stream, map, at) = with_code(&document, &reading(Wide::Wrap), None);
+    assert!(engine::pages(&stream.lines).len() >= 3);
+    let rows = map.code_box(&stream.lines, &at).unwrap();
+    assert_eq!(rows, rows_of_block(&stream, &at));
+    for row in (rows.start..rows.end).step_by(97).chain([rows.end - 1]) {
+        assert!(over(&map, &stream.lines, &at, row, 10), "{row}");
+    }
+    assert!(!over(&map, &stream.lines, &at, rows.end, 10));
+    let gone = pages_let_go(&stream.lines);
+    let kept = Map::new(&gone, &stream.blocks);
+    let text = code_rows_on_page(&stream, &map, &at);
+    // Blank lines at an end of a block over pages are rows of its box too.
+    let blanks = "\n".repeat(7_000);
+    for code in [format!("{blanks}alpha\n"), format!("alpha\n{blanks}")] {
+        let document = parse(&format!("Before.\n\n```\n{code}```\n\nAfter.\n"));
+        let (stream, map, at) = with_code(&document, &reading(Wide::Wrap), Some(vec![1]));
+        assert!(engine::pages(&stream.lines).len() >= 3);
+        let found = map.code_box(&stream.lines, &at);
+        assert_eq!(found, Some(rows_of_block(&stream, &at)));
+    }
+    assert_eq!(kept.code_box(&gone, &at), Some(text.clone()));
+    assert!(over(&kept, &gone, &at, text.start + 100, 10));
+}
+
+#[test]
+fn the_box_of_a_large_block_reaches_over_its_measured_rows() {
+    let code: String = (0..900).map(|n| format!("line {n}\n")).collect();
+    let document = parse(&format!("```\n{code}```\n\nAfter.\n"));
+    let with = looked(CodeLooks::Coloured);
+    let content = Content::Document(&document);
+    let mut laid = crate::typeset::driver::laid_measured(content, 0, &with);
+    let measured = laid.measured();
+    assert!(!measured.is_empty(), "a middle stretch is only measured");
+    let at = Pos::block(0, &[0]);
+    let lines = laid.lines().to_vec();
+    let map = Map::new(&lines, laid.blocks());
+    let below = measured[0].end + 1;
+    assert!(
+        over(&map, &lines, &at, below, 10),
+        "below the first measured stretch"
+    );
+    box_is(&map, &lines, &at, 0..902, 2..38, "measured");
+    // Laid out around a view in the middle, and let go again, the box is the
+    // same.
+    let middle = measured[0].start..measured[0].start + 10;
+    laid.show(content, &with, middle);
+    box_is(laid.map(), laid.lines(), &at, 0..902, 2..38, "shown");
+    // Blank lines at an end of the block: its text is then on the rows of one
+    // end alone, and the box reaches past the text over the measured rows.
+    let blanks = "\n".repeat(600);
+    for (name, code) in [
+        ("blank first", format!("{blanks}alpha\n")),
+        ("blank last", format!("alpha\n{blanks}")),
+    ] {
+        for whole_file in [false, true] {
+            let document = Document::new(vec![Block::CodeBlock {
+                language: None,
+                code: code.as_str().into(),
+                whole_file,
+            }]);
+            let content = Content::Document(&document);
+            let laid = crate::typeset::driver::laid_measured(content, 0, &with);
+            assert!(!laid.measured().is_empty(), "{name}");
+            let found = laid.map().code_box(laid.lines(), &at);
+            // The top and bottom rows of the box, and none for a whole file.
+            let expected = (!whole_file).then_some(0..laid.len());
+            assert_eq!(found, expected, "{name} {whole_file}");
+        }
+    }
+}

@@ -36,7 +36,7 @@ mod quote;
 mod reach;
 pub(crate) mod table;
 
-pub use self::code::{Open, Slice};
+pub use self::code::{CodePlace, Open, Slice};
 pub use self::overlay::{MarkColors, Overlay};
 pub use self::picture::{Loading, PictureAt};
 
@@ -384,6 +384,8 @@ pub struct Page {
     look: Look,
     /// Its links, from the top down.
     links: Vec<LinkPlace>,
+    /// The boxes of its code blocks that can be copied, from the top down.
+    pub(super) codes: Vec<CodePlace>,
     /// The bottom margin of its last block, which the page after it starts
     /// with when the run of blocks goes on.
     pub margin: Option<f32>,
@@ -693,6 +695,7 @@ pub fn lay_out_from(
         bands: Vec::new(),
         loading: Vec::new(),
         linked: Vec::new(),
+        codes: Vec::new(),
         ids: Vec::new(),
         path: Vec::new(),
         extents: Vec::new(),
@@ -711,9 +714,9 @@ pub fn lay_out_from(
         if frame.snap && heading::snaps(block.block()) {
             top = flow.snap(above);
         }
-        let (items, bands) = (flow.items.len(), flow.bands.len());
+        let made = (flow.items.len(), flow.bands.len(), flow.codes.len());
         flow.laid(block, width);
-        let inner = flow.closed(number, (items, bands));
+        let inner = flow.closed(number, made);
         placed.push(Placed {
             rows: top..flow.y,
             inner,
@@ -733,6 +736,7 @@ pub fn lay_out_from(
         items: flow.items,
         look: *look,
         links: Vec::new(),
+        codes: flow.codes,
         margin: flow.margin,
         open: flow.open,
     };
@@ -962,6 +966,8 @@ struct Flow<'a> {
     loading: Vec<Loading>,
     /// The links that are pictures on their own, in the page's pixels.
     linked: Vec<LinkPlace>,
+    /// The boxes of the code blocks laid out that can be copied.
+    codes: Vec<CodePlace>,
     /// The pictures laid out, with their rows.
     ids: Vec<PictureAt>,
     /// Where the block being laid out is in the block of the page that it is
@@ -1021,6 +1027,7 @@ impl<'a> Flow<'a> {
             bands: Vec::new(),
             loading: Vec::new(),
             linked: Vec::new(),
+            codes: Vec::new(),
             ids: Vec::new(),
             path: self.path.clone(),
             extents: Vec::new(),
@@ -1046,6 +1053,9 @@ impl<'a> Flow<'a> {
     /// Takes what `inner` laid out, which is where it put it.
     fn take(&mut self, inner: &mut Flow) {
         self.items.append(&mut inner.items);
+        let bands = self.bands.len();
+        let codes = inner.codes.drain(..).map(|code| code.after_bands(bands));
+        self.codes.extend(codes);
         self.bands.append(&mut inner.bands);
         self.loading.append(&mut inner.loading);
         self.linked.append(&mut inner.linked);

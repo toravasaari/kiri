@@ -1,7 +1,11 @@
 use super::*;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::driver::{self, Content};
 use crate::typeset::images::ImageKey;
+use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
+use crate::typeset::reading::engine::{self, Reading};
 use crate::typeset::reading::inlines::runs;
 use crate::typeset::reading::text::Script;
 
@@ -2820,4 +2824,47 @@ fn the_blocks_of_a_definition_list_are_laid_out_with_the_paths_of_its_items() {
     for path in [[0, 0], [0, 1], [1, 0], [1, 1]] {
         assert!(paths.contains(&&path.to_vec()), "{path:?} in {paths:?}");
     }
+}
+
+#[test]
+fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
+    // The rectangle of an outline is the outline's.
+    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap);
+    let rects = |page: &Page| -> Vec<(f32, f32, f32, f32)> {
+        (page.codes.iter())
+            .map(|code| code.rect)
+            .map(|rect| (rect.x, rect.y, rect.width, rect.height))
+            .collect()
+    };
+    assert_eq!(rects(&page), frames(&page));
+    // A band is named by its number among the page's bands, also when the
+    // block is inside another, and a block of blank lines has no box.
+    let wide = "x".repeat(200);
+    let source =
+        format!("```\n{wide}\n```\n\n```\n\n```\n\n> ```\n> {wide}\n> ```\n\n```\nshort\n```\n");
+    let page = framed(&source, &FRAMED, Wide::Scroll);
+    let bands: Vec<_> = page.codes.iter().map(|code| code.band).collect();
+    assert_eq!(bands, [Some(0), Some(1), None]);
+    for (code, band) in page.codes.iter().zip(&page.bands) {
+        assert_eq!((code.rect.x, code.rect.y), (band.x, band.top));
+    }
+}
+
+#[test]
+fn the_box_of_a_block_cut_in_stretches_is_open_where_it_goes_on() {
+    let code: String = (0..9_000).map(|n| format!("line {n}\n")).collect();
+    let document = parse(&format!("```\n{code}```\n"));
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(60)
+    });
+    inputs.reading = Some(Reading::fixture());
+    let laid = driver::laid(Content::Document(&document), &inputs);
+    let open: Vec<_> = (engine::pages(laid.lines()).iter())
+        .flat_map(|page| page.parts.page.codes.iter().map(|code| code.open))
+        .collect();
+    let (first, rest) = open.split_first().unwrap();
+    let (last, between) = rest.split_last().unwrap();
+    assert_eq!((*first, *last), ((false, true), (true, false)));
+    assert!(between.iter().all(|&open| open == (true, true)), "{open:?}");
 }

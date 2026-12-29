@@ -585,6 +585,22 @@ impl Block {
         !matches!(self, Self::Error(_) | Self::ImageFile(_) | Self::PdfPage(_))
     }
 
+    /// Whether its code can be copied, which the layouts show as a box: a
+    /// code block with a line that is not blank. A whole file shown as code
+    /// is no block, and whether a diagram's picture stands in the place of
+    /// its code is the layout's to know.
+    pub(crate) fn copyable(&self) -> bool {
+        let Self::CodeBlock {
+            code,
+            whole_file: false,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        code.lines().any(|line| !line.trim().is_empty())
+    }
+
     /// The text a block has of its own, and which kind of text it is: the
     /// one place that says it, so a new kind does not compile until it is
     /// decided here. The cells of a table and the leaves of front matter

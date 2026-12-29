@@ -1,5 +1,7 @@
 //! Code blocks and the colours code takes from its highlighting theme.
 
+use std::num::NonZeroU16;
+
 use crate::typeset::controls::{Special, shown_char};
 use crate::typeset::marking::starts_file;
 use unicode_width::UnicodeWidthStr;
@@ -13,7 +15,7 @@ use crate::typeset::layout::table::border_line;
 use crate::typeset::layout::{Cells, Layout, stamp, with_margin};
 use crate::typeset::model::Block;
 use crate::typeset::stretch::Stretch;
-use crate::typeset::style::{Aside, Line, Measured, Origin, Origins, Span, Style, push};
+use crate::typeset::style::{Aside, CodeRow, Line, Measured, Origin, Origins, Span, Style, push};
 use crate::typeset::text::{self, Part};
 use crate::typeset::theme::LabelColor;
 use crate::typeset::wrap;
@@ -34,6 +36,9 @@ pub(super) struct CodeRun {
     /// Whether the block is a whole file, whose first line may start with a
     /// byte order mark.
     whole_file: bool,
+    /// Whether the block can be copied, so that its rows are marked as those
+    /// of its box.
+    copyable: bool,
 }
 
 /// The box a code block is drawn in, which sets the cells its lines give up
@@ -125,17 +130,18 @@ impl Layout<'_> {
     /// shown as text, `whole_file`, has no box: no background, padding or
     /// language label, and the code starts at the margin. Without a
     /// language it is not highlighted, so that it keeps the terminal's own
-    /// colours.
+    /// colours. The rows of a `copyable` block are marked as those of its
+    /// box.
     pub(super) fn code_block(
         &self,
         language: Option<&str>,
         code: &str,
-        whole_file: bool,
+        (whole_file, copyable): (bool, bool),
         width: usize,
     ) -> Vec<Line> {
         // What each line shows of the document's code, when it is shown.
         let text = self.cursor.get().text();
-        let mut run = self.code_run(language, whole_file, text, width);
+        let mut run = self.code_run(language, (whole_file, copyable), text, width);
         let ends = Ends {
             first: true,
             last: true,
@@ -178,7 +184,7 @@ impl Layout<'_> {
     pub(super) fn code_run(
         &self,
         language: Option<&str>,
-        whole_file: bool,
+        (whole_file, copyable): (bool, bool),
         text: Option<u32>,
         width: usize,
     ) -> CodeRun {
@@ -191,6 +197,7 @@ impl Layout<'_> {
             kind: self.code_box(whole_file, width),
             text,
             whole_file,
+            copyable,
         }
     }
 
@@ -257,6 +264,9 @@ impl Layout<'_> {
                 }
                 _ => {}
             }
+        }
+        if run.copyable {
+            mark_code_rows(&mut lines, width);
         }
         lines
     }
@@ -503,9 +513,10 @@ impl Cells<'_> {
             return;
         };
         let text = text::number(block, Part::Source).map(|text| text as u32);
+        let flags = (*whole_file, block.copyable());
         let mut run = self
             .layout
-            .code_run(language.as_deref(), *whole_file, text, self.inner);
+            .code_run(language.as_deref(), flags, text, self.inner);
         if let (Some(highlighter), Some(highlighting)) = (&mut run.highlighter, &saved.highlighting)
         {
             highlighter.restore(highlighting);
@@ -539,7 +550,8 @@ impl Cells<'_> {
             layout.marks.borrow_mut().path = path;
             let id = layout.add_block();
             let text = text::number(block, Part::Source).map(|text| text as u32);
-            let run = layout.code_run(language, *whole_file, text, self.inner);
+            let flags = (*whole_file, block.copyable());
+            let run = layout.code_run(language, flags, text, self.inner);
             let open = Open {
                 id,
                 path: layout.marks.borrow().path.clone(),
@@ -689,6 +701,21 @@ pub struct CodeColors {
 fn halfway(a: Option<Color>, b: Option<Color>) -> Option<Color> {
     let a = a?;
     Some(b.and_then(|b| a.mix(b, 0.5)).unwrap_or(a))
+}
+
+/// Marks `lines`, the rows that a code block of `width` cells laid out, as
+/// rows of its box.
+fn mark_code_rows(lines: &mut [Line], width: usize) {
+    let cells = |width: usize| u16::try_from(width).unwrap_or(u16::MAX);
+    let Some(width) = NonZeroU16::new(cells(width)) else {
+        return;
+    };
+    for line in lines {
+        line.code_row = Some(CodeRow {
+            own: cells(wrap::width(&line.spans)),
+            width,
+        });
+    }
 }
 
 /// A line of a coloured box `width` cells wide: `content` between one cell

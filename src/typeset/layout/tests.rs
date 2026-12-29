@@ -1939,7 +1939,7 @@ fn a_block_under_six_cells_wide_has_no_frame_and_one_of_six_cells_has_one() {
     let at = |width: usize| {
         let inputs = Inputs::new(Capabilities::plain(60));
         with_layout(&inputs, 0, |layout, _, _| {
-            let lines = layout.code_block(Some("python"), "import random\n", false, width);
+            let lines = layout.code_block(Some("python"), "import random\n", (false, false), width);
             (lines.iter())
                 .map(|line| text(&line.spans))
                 .collect::<Vec<_>>()
@@ -1960,7 +1960,7 @@ fn the_line_below_a_block_under_six_cells_starts_at_its_plain_indent() {
     let below = |width: usize| {
         let plain = Inputs::new(Capabilities::plain(60));
         with_layout(&with_failed_diagram(plain), 0, |layout, _, _| {
-            let mut lines = layout.code_block(Some("mermaid"), "graph\n", false, width);
+            let mut lines = layout.code_block(Some("mermaid"), "graph\n", (false, false), width);
             let code = (Some("mermaid"), "graph\n", false);
             layout.code_end(code, width, 0, &mut lines);
             let told = lines

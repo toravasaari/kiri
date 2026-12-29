@@ -29,7 +29,11 @@
 //! PDF, which has no text in the map, and they the line of a row of it.
 //! `line_bytes` and `page_spots` say what of a
 //! line's text or a page shows a range, which the painters need. Pixels and
-//! columns stay here and in `reading/places.rs`.
+//! columns stay here and in `reading/places.rs`. `code_box` gives the rows of
+//! the box of a code block that can be copied, and `code_at` the block whose
+//! box is over a cell: the cell layout marks the rows of a box
+//! (`Line::code_row`), and a page of reading mode keeps its rectangle
+//! (`CodePlace`).
 //!
 //! A page of reading mode that is let go has lines that only stand in the
 //! place of its rows, and a record of what they showed (`locate/page.rs`).
@@ -1202,6 +1206,121 @@ impl Map {
             let hidden = self.hidden.contains(info);
             hidden.then(|| Pos::block(info.file(), info.path()))
         })
+    }
+
+    /// The rows of the box of the code block that `at` is in, from its top
+    /// row to its bottom row; `None` when the block has no box, as one that
+    /// can not be copied has none. It is the answer of either layout. A page
+    /// that is let go has no rectangle to ask, and the answer is the rows of
+    /// the text of the block, as for a link.
+    ///
+    /// It goes by the first and the last row of the block's text, and walks
+    /// only what of the box is beyond them, not the text.
+    pub fn code_box(&self, lines: &[Line], at: &Pos) -> Option<Range<usize>> {
+        let block = self.blocks.find(at.file, &at.path)?;
+        let from = Pos::text(at.file, &at.path, 0, 0);
+        let to = Pos::text(at.file, &at.path, usize::MAX, usize::MAX);
+        let start = self.texts.partition_point(|shown| shown.lo < from);
+        let end = self.texts.partition_point(|shown| shown.lo <= to);
+        let texts = self.texts.get(start..end)?;
+        let on_rows = |shown: &&Shown| !shown.rows.is_empty();
+        let first = texts.iter().find(on_rows)?;
+        let last = texts.iter().rev().find(on_rows)?;
+        let text = first.rows.start..last.rows.end;
+        match first.at {
+            At::Item { .. } | At::Drawn { .. } | At::Kept { .. } => {
+                self.page_box(block, text, [first, last])
+            }
+            _ => Self::cell_box(lines, block, text),
+        }
+    }
+
+    /// [`Map::code_box`] in the cell layout, whose text is on the rows
+    /// `text`: the marked rows of `block` around them, and the lines of a
+    /// large block that are only measured, which have no mark.
+    fn cell_box(lines: &[Line], block: BlockId, text: Range<usize>) -> Option<Range<usize>> {
+        let of_box = |row: &usize| {
+            lines.get(*row).is_some_and(|line| {
+                line.inner == Some(block)
+                    && (line.code_row.is_some()
+                        || matches!(line.measured.as_deref(), Some(Measured::Code { .. })))
+            })
+        };
+        let before = (0..text.start).rev().take_while(of_box).last();
+        let first = before.unwrap_or(text.start);
+        // The first row of a block is never only measured, so it says
+        // whether the block is one that has a box.
+        lines.get(first)?.code_row?;
+        let end = (text.end..lines.len()).take_while(of_box).last();
+        Some(first..end.map_or(text.end, |last| last + 1))
+    }
+
+    /// [`Map::code_box`] on the pages of reading mode, whose text is on the
+    /// rows `text`, `ends` being the stretches that show its first and last:
+    /// the rows of the block's rectangles on the pages that are laid out, and
+    /// of its text where a page is let go.
+    fn page_box(
+        &self,
+        block: BlockId,
+        text: Range<usize>,
+        ends: [&Shown; 2],
+    ) -> Option<Range<usize>> {
+        let mut boxed = (ends.iter())
+            .any(|shown| matches!(&shown.at, At::Kept { record, .. } if record.has_code(block)));
+        let mut rows = text.clone();
+        let at = self
+            .pages
+            .partition_point(|page| page.rows.end <= text.start);
+        let has_box = |page: &&Page| page.parts.code_rows(block).is_some();
+        // A stretch of the block on a page of its own may show none of its
+        // text, as one of blank lines: it has a box all the same.
+        let before = self.pages[..at].iter().rev().take_while(has_box);
+        let from = (self.pages[at..].iter())
+            .take_while(|page| page.rows.start < text.end || has_box(page));
+        for page in before.chain(from) {
+            if let Some(found) = page.parts.code_rows(block) {
+                let first = page.rows.start + found.start;
+                let end = (page.rows.start + found.end).min(page.rows.end);
+                rows = rows.start.min(first)..rows.end.max(end);
+                boxed = true;
+            }
+        }
+        boxed.then_some(rows)
+    }
+
+    /// The code block whose box is over column `column` of line `line`, as
+    /// the place of the block; `None` for a cell beside the box. On a row of
+    /// a page that is let go it is at any column, as the page has no
+    /// rectangle to ask.
+    pub fn code_at(&self, lines: &[Line], line: usize, column: usize) -> Option<Pos> {
+        let laid = lines.get(line)?;
+        let block = laid.inner?;
+        let info = self.blocks.get(block);
+        let at = Pos::block(info.file(), info.path());
+        let rows = self.code_box(lines, &at)?;
+        if !rows.contains(&line) {
+            return None;
+        }
+        let over = if let Some((parts, row, _)) = self.page_row(laid, line) {
+            let column = column.checked_sub(wrap::width(&laid.lead))?;
+            parts.code_over(block, u16::try_from(column).ok()?, row)
+        } else if matches!(laid.measured.as_deref(), Some(Measured::Page(_))) {
+            true
+        } else {
+            Self::box_columns(lines.get(rows)?)?.contains(&column)
+        };
+        over.then_some(at)
+    }
+
+    /// The columns of the box whose rows are `rows` in the cell layout: by
+    /// the first row that has cells of its own, as an empty row of code
+    /// without a box has none, and no margin in front.
+    fn box_columns(rows: &[Line]) -> Option<Range<usize>> {
+        let (line, row) = (rows.iter())
+            .find_map(|line| Some((line, line.code_row.filter(|row| row.own > 0)?)))?;
+        let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
+        let left = cells.saturating_sub(usize::from(row.own));
+        Some(left..left + usize::from(row.width.get()))
     }
 
     /// The place of the link a click on column `column` of line `line`

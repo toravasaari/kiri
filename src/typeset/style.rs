@@ -1,6 +1,7 @@
 //! Styled text: the unit between layout and output.
 
 use crate::typeset::controls::{Special, shown};
+use std::num::NonZeroU16;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -560,6 +561,21 @@ pub struct Line {
     /// What the line shows besides its spans and its image, which few lines
     /// do.
     pub aside: Option<Box<Aside>>,
+    /// Set on a row of the box of a code block that can be copied: the top
+    /// and bottom rows too, and not what is below the box.
+    pub code_row: Option<CodeRow>,
+}
+
+/// What a row of a code block's box records of where the box is on it: the
+/// box is as wide as `width` cells and starts where the row's own cells do,
+/// which are its last `own`: whatever is put in front of the row, such as a
+/// margin or a quote's bar, comes before them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeRow {
+    /// The cells of the row as the block laid it out.
+    pub own: u16,
+    /// The width of the box, in cells.
+    pub width: NonZeroU16,
 }
 
 /// What a line shows besides its spans and its image. No line has both: the
@@ -690,6 +706,7 @@ impl Line {
             measured: None,
             stand_in: 0,
             aside: None,
+            code_row: None,
         }
     }
 

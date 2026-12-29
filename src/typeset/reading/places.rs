@@ -23,7 +23,7 @@ use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, ReadingKey};
 use crate::typeset::model::Block;
 use crate::typeset::reading::engine::{PART_ROWS, Parts};
-use crate::typeset::reading::page::{Item, ItemRef, Page, Shape};
+use crate::typeset::reading::page::{CodePlace, Item, ItemRef, Page, Shape};
 use crate::typeset::style::{ImageRow, Line, Origin, Span};
 
 /// What of the document a text or a picture on a page shows: the text of
@@ -180,6 +180,56 @@ impl Parts {
     /// first.
     pub fn band_continues(&self, band: u32) -> bool {
         (self.page.bands.get(band as usize)).is_some_and(|band| band.continues)
+    }
+
+    /// The blocks that have a code box on the page, from the top down.
+    pub fn code_blocks(&self) -> Vec<BlockId> {
+        (self.page.codes.iter())
+            .map(|code| self.block_of(&code.at))
+            .collect()
+    }
+
+    /// The code boxes of `block` on the page. Where the block is among the
+    /// page's blocks is looked up once, as this is asked at every frame and a
+    /// page may have many boxes.
+    fn codes_of(&self, block: BlockId) -> impl Iterator<Item = &CodePlace> {
+        // A block that is a centred wrapper's is both the page's block and
+        // the one inside it.
+        let at: Vec<(usize, &[usize])> = (self.ids.iter().enumerate())
+            .flat_map(|(number, ids)| {
+                let own = (ids.id == block).then_some((number, &[][..]));
+                let inside = (ids.inside.iter()).filter(move |(_, id)| *id == block);
+                own.into_iter()
+                    .chain(inside.map(move |(path, _)| (number, path.as_slice())))
+            })
+            .collect();
+        (self.page.codes.iter())
+            .filter(move |code| at.contains(&(code.at.block, code.at.path.as_slice())))
+    }
+
+    /// The rows of the page that the code box of `block` is on, those whose
+    /// middles it covers; none when the page has no box of it.
+    pub fn code_rows(&self, block: BlockId) -> Option<Range<usize>> {
+        let height = f32::from(self.cell.1);
+        (self.codes_of(block))
+            .map(|code| covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height))
+            .map(|(first, end)| first..end)
+            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+    }
+
+    /// Whether the code box of `block` is over the cell at `column` of row
+    /// `row` of the page, by the middle of the cell. In a band it is as wide
+    /// as the band shows, however far the band is scrolled.
+    pub fn code_over(&self, block: BlockId, column: u16, row: u32) -> bool {
+        let (width, height) = (f32::from(self.cell.0), f32::from(self.cell.1));
+        let x = (f32::from(column) + 0.5) * width;
+        let y = (row as f32 + 0.5) * height;
+        self.codes_of(block).any(|code| {
+            let rect = code.rect;
+            let shown = (code.band.and_then(|band| self.page.bands.get(band)))
+                .map_or(rect.width, |band| rect.width.min(band.visible));
+            (rect.x..rect.x + shown).contains(&x) && (rect.y..rect.y + rect.height).contains(&y)
+        })
     }
 
     /// Every item of the page, those on the page and those in its bands,
