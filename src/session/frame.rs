@@ -38,6 +38,7 @@ use crate::typeset::locate::Map;
 use crate::typeset::model::PdfPage;
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::style::{self, DrawnLink, Line, Span, Style};
+use crate::typeset::targets::FIRST_LINE_CHARS;
 use crate::typeset::wrap;
 
 /// The look of the chrome: the status line, the contents bar and the
@@ -334,15 +335,12 @@ impl Status<'_> {
     }
 }
 
-/// How many characters of a line of code the status line is given.
-const FIRST_LINE: usize = 200;
-
 /// `line`, the first line of a code block that has something on it, without
-/// its indentation and cut at [`FIRST_LINE`] characters, with its tabs as
+/// its indentation and cut at [`FIRST_LINE_CHARS`] characters, with its tabs as
 /// spaces. Only as much of the line is read as the status line shows.
 fn first_line(line: &str) -> String {
     let line = line.trim_start();
-    let line = line.chars().take(FIRST_LINE);
+    let line = line.chars().take(FIRST_LINE_CHARS);
     let line: String = line.map(|c| if c == '\t' { ' ' } else { c }).collect();
     line.trim_end().to_owned()
 }

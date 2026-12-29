@@ -11,15 +11,22 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::present::tmux;
 
+/// [`LIMIT`] in KiB, a macro so that [`TOO_LONG`] names the same number.
+macro_rules! limit_kib {
+    () => {
+        512
+    };
+}
+
 /// The most text `copy` is asked to send: 512 KiB, 524288 bytes. Measured
 /// in a tmux 3.6 pane in the container, without kiri: 512 KiB of text, which
 /// is 699052 bytes of base64, came through the passthrough whole, three times
 /// out of three; 1 MiB of text, 1398104 bytes of base64, did not come through
 /// at all. tmux's `input-buffer-size` is 1 MiB, which is the bound there.
-pub const LIMIT: usize = 512 * 1024;
+pub const LIMIT: usize = limit_kib!() * 1024;
 
 /// What the status line says when a text over [`LIMIT`] is not copied.
-pub const TOO_LONG: &str = "too long to copy (over 512 KiB)";
+pub const TOO_LONG: &str = concat!("too long to copy (over ", limit_kib!(), " KiB)");
 
 /// Whether `text` is at most [`LIMIT`] bytes, so that `copy` sends all of it.
 pub fn fits(text: &str) -> bool {

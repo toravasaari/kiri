@@ -181,9 +181,12 @@ pub struct Code {
     pub first_line: Range<usize>,
 }
 
-/// The most bytes of a code block's first line that is kept: the status line
-/// shows 200 characters of it, which take at most four bytes each.
-const FIRST_LINE_BYTES: usize = 800;
+/// How many characters of a code block's first line the status line is given.
+pub const FIRST_LINE_CHARS: usize = 200;
+
+/// The most bytes of a code block's first line that is kept: a character
+/// takes at most four.
+const FIRST_LINE_BYTES: usize = 4 * FIRST_LINE_CHARS;
 
 /// The bytes of the first line of `code` that has something on it, cut to
 /// [`FIRST_LINE_BYTES`] at a character. Blank lines before it are read once,
