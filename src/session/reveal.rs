@@ -83,6 +83,18 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
     }
 }
 
+/// Brings a box of code into `view`, `rows` being the rows of its box and
+/// `reach` those it covers any of, its frame's top and bottom too
+/// (`Map::code_reach`). A block taller than the window keeps the view the
+/// reader scrolled into it, but not one on its first whole row, which would
+/// leave the top of the frame and the icon off the screen.
+fn bring_box(view: &mut View, rows: Range<usize>, reach: Range<usize>, count: usize) {
+    if view.top() == rows.start && reach.start < rows.start {
+        view.go_to(reach.start);
+    }
+    bring(view, Show::Box, reach, count);
+}
+
 /// Ends the wait of a jump for what `need` names, in the lines `at` tells of.
 ///
 /// The rule this holds: a jump that waits for a place ends where it would on
@@ -105,15 +117,21 @@ pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
     let line = line.saturating_add_signed(lines);
     let shown = match need {
         Need::Reveal(range, Show::Box) => {
-            let lines = at.map.code_box(at.lines, &range.start);
-            lines.map(|lines| (Show::Box, lines))
+            let boxed = (at.map.code_box(at.lines, &range.start))
+                .zip(at.map.code_reach(at.lines, &range.start));
+            if let Some((rows, reach)) = &boxed {
+                bring_box(view, rows.clone(), reach.clone(), at.lines.len());
+            }
+            boxed.map(drop)
         }
-        Need::Reveal(range, show) => at.shown(range).ok().map(|(_, lines)| (*show, lines)),
+        Need::Reveal(range, show) => {
+            let lines = at.shown(range).ok().map(|(_, lines)| lines);
+            lines.map(|lines| bring(view, *show, lines, at.lines.len()))
+        }
         _ => None,
     };
-    match shown {
-        Some((show, lines)) => bring(view, show, lines, at.lines.len()),
-        None => view.go_to(line),
+    if shown.is_none() {
+        view.go_to(line);
     }
     view.settled();
 }
@@ -177,7 +195,9 @@ fn reveal_box(
     view: &mut View,
     (bands, edition): (&mut Bands, &Edition),
 ) -> Result<bool, Hidden> {
-    let Some(lines) = at.map.code_box(at.lines, &range.start) else {
+    let boxed =
+        (at.map.code_box(at.lines, &range.start)).zip(at.map.code_reach(at.lines, &range.start));
+    let Some((rows, lines)) = boxed else {
         // Without a box the block is not laid out yet, or a picture stands in
         // the place of its code.
         if !at.map.not_laid_out(range) {
@@ -187,7 +207,7 @@ fn reveal_box(
         bands.wait_to_select(range);
         return Err(Hidden::NotLaidOut);
     };
-    bring(view, Show::Box, lines.clone(), at.lines.len());
+    bring_box(view, rows, lines.clone(), at.lines.len());
     // As in `reveal`, the view may have stopped short of where it goes.
     if lines.start + view.rows() > at.lines.len() {
         view.wait_for(range.clone(), Show::Box);

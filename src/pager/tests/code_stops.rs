@@ -17,7 +17,15 @@ const BETWEEN: &str = "A [first](https://one.example/) link.\n\n```sh\nmake buil
 /// The harness on `source` in a window of `window`, in text or in reading
 /// mode, with the first frame drawn.
 fn harness(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
-    let caps = Capabilities::kitty_with_cells(window.0);
+    harness_on(source, window, in_pages, (10, 20))
+}
+
+/// [`harness`] on a terminal whose cells are `cell` pixels.
+fn harness_on(source: &str, window: (u16, u16), in_pages: bool, cell: (u16, u16)) -> Harness {
+    let caps = Capabilities {
+        cell_pixels: Some(cell),
+        ..Capabilities::kitty(window.0)
+    };
     let mut harness = Harness::new(source, window).caps(caps);
     if in_pages {
         harness = harness.reading(reading());
@@ -146,6 +154,64 @@ fn tab_shows_the_whole_box_of_a_code_block_top_row_and_all() {
             "{in_pages}: {block:?} in {visible:?}"
         );
     }
+}
+
+/// The rows that any of the box of block `number` is on, the ones it covers
+/// only in part too.
+fn reach_of(harness: &mut Harness, number: usize) -> std::ops::Range<usize> {
+    let laid = harness.laid();
+    let at = Pos::block(0, &[number]);
+    (laid.map().code_reach(laid.lines(), &at)).expect("a box")
+}
+
+/// Scrolls with `j` until `there` holds for the view.
+fn scroll_until(harness: &mut Harness, there: impl Fn(&std::ops::Range<usize>) -> bool) {
+    for _ in 0..60 {
+        if there(&harness.view().visible()) {
+            return;
+        }
+        harness.keys(b"j");
+    }
+    panic!("never there");
+}
+
+#[test]
+fn tab_shows_the_edges_of_a_box_that_end_part_of_the_way_into_a_row() {
+    // In reading mode a box starts and ends between rows: with the window's
+    // first or last row at the box's first or last whole one, the frame and
+    // the icon are partly off the screen.
+    let tail: String = (0..20).map(|n| format!("Tail {n}\n\n")).collect();
+    let mut parts = [0, 0];
+    for (in_pages, cell) in [(false, 20), (true, 20), (true, 17)] {
+        for before in 6..10 {
+            for (edge, lines) in [(0, 3), (1, 3), (0, 30)] {
+                let what = format!("{in_pages} {cell} {before} {edge} {lines}");
+                let source = format!("{}{tail}", around(before, lines));
+                let mut harness = harness_on(&source, (80, 10), in_pages, (8, cell));
+                let block = box_of(&mut harness, before);
+                let reach = reach_of(&mut harness, before);
+                match edge {
+                    0 => scroll_until(&mut harness, |view| view.start == block.start),
+                    _ => scroll_until(&mut harness, |view| view.end == block.end),
+                }
+                harness.keys(TAB);
+                let view = harness.view().visible();
+                if edge == 0 {
+                    parts[0] += usize::from(reach.start < block.start);
+                    assert_eq!(view.start, reach.start, "{what}: {reach:?}");
+                } else {
+                    parts[1] += usize::from(reach.end > block.end);
+                    assert!(reach.end <= view.end, "{what}: {reach:?} {view:?}");
+                }
+                // A block that is all in view stays where it is.
+                if reach.len() <= view.len() {
+                    harness.keys(TAB);
+                    assert_eq!(harness.view().visible(), view, "{what}");
+                }
+            }
+        }
+    }
+    assert!(parts[0] > 0 && parts[1] > 0, "{parts:?}");
 }
 
 #[test]
@@ -482,5 +548,24 @@ fn c_at_the_end_copies_the_whole_file_on_the_screen_among_several() {
         assert!(copied[0].starts_with("b 0\n"), "{in_pages}");
         let copied = copies_after(&files, &[], in_pages);
         assert!(copied[0].starts_with("a 0\n"), "{in_pages}");
+    }
+}
+
+#[test]
+fn tab_shows_a_far_block_taller_than_the_window_from_its_top_row() {
+    // The page of the block is let go: its rows stand in for it.
+    for before in [300, 1500, 3000] {
+        let source = around(before, 30);
+        let mut harness = harness_on(&source, (80, 10), true, (8, 17));
+        // Lets the far pages go.
+        for _ in 0..50 {
+            harness.idle();
+        }
+        harness.keys(TAB);
+        for _ in 0..200 {
+            harness.idle();
+        }
+        let reach = reach_of(&mut harness, before);
+        assert_eq!(harness.view().top(), reach.start, "{before}: {reach:?}");
     }
 }

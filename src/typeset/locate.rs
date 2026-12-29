@@ -1250,6 +1250,41 @@ impl Map {
         }
     }
 
+    /// The rows to bring into view for the box of the block of `at` to show
+    /// whole: those of [`Map::code_box`], and on a page of reading mode the
+    /// rows the box covers only in part, which hold the top of its frame and
+    /// icon or its bottom. A box is in the text layout on whole rows.
+    pub fn code_reach(&self, lines: &[Line], at: &Pos) -> Option<Range<usize>> {
+        let mut rows = self.code_box(lines, at)?;
+        let block = self.blocks.find(at.file, &at.path)?;
+        // A page that is let go keeps the rows of its boxes.
+        let (first, last) = self.block_text(at)?;
+        for shown in [first, last] {
+            let At::Kept { page, record, .. } = &shown.at else {
+                continue;
+            };
+            if let Some(found) = record.code_touched_rows(block) {
+                let end = (page + found.end).min(page + record.rows());
+                rows = rows.start.min(page + found.start)..rows.end.max(end);
+            }
+        }
+        let near = self
+            .pages
+            .partition_point(|page| page.rows.end < rows.start);
+        let below = rows.end;
+        let pages = self.pages[near..]
+            .iter()
+            .take_while(move |page| page.rows.start <= below);
+        for page in pages {
+            if let Some(found) = page.parts.code_touched_rows(block) {
+                let first = page.rows.start + found.start;
+                let end = (page.rows.start + found.end).min(page.rows.end);
+                rows = rows.start.min(first)..rows.end.max(end);
+            }
+        }
+        Some(rows)
+    }
+
     /// The block that `at` is in, by the table of the layout.
     pub(crate) fn block_of(&self, at: &Pos) -> Option<BlockId> {
         self.blocks.find(at.file, &at.path)

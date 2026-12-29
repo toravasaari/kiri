@@ -182,11 +182,18 @@ impl Parts {
         (self.page.bands.get(band as usize)).is_some_and(|band| band.continues)
     }
 
-    /// The blocks that have a code box on the page, from the top down.
-    pub fn code_blocks(&self) -> Vec<BlockId> {
+    /// The blocks that have a code box on the page, once for each box, and
+    /// the rows any of the box is on.
+    pub fn code_boxes(&self) -> Vec<(BlockId, Range<usize>)> {
         (self.page.codes.iter())
-            .map(|code| self.block_of(&code.at))
+            .map(|code| (self.block_of(&code.at), self.touched_rows(code)))
             .collect()
+    }
+
+    /// The rows any of `code` is on, as its frame is drawn: on whole pixels.
+    fn touched_rows(&self, code: &CodePlace) -> Range<usize> {
+        let (from, to) = (code.rect.y, code.rect.y + code.rect.height);
+        self.rows_between(from.round(), to.round())
     }
 
     /// The code boxes of `block` on the page. Where the block is among the
@@ -220,6 +227,15 @@ impl Parts {
         (self.codes_of(block))
             .map(|(_, code)| covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height))
             .map(|(first, end)| first..end)
+            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+    }
+
+    /// The rows of the page that any of the code box of `block` is on, as
+    /// its frame draws it: those of [`Parts::code_rows`] and the ones the
+    /// box covers only in part, above and below.
+    pub fn code_touched_rows(&self, block: BlockId) -> Option<Range<usize>> {
+        (self.codes_of(block))
+            .map(|(_, code)| self.touched_rows(code))
             .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
     }
 

@@ -38,8 +38,9 @@ pub struct PageRecord {
     /// [`Parts::line_breaks`] of the page.
     pub(super) line_breaks: Vec<(BlockId, Origin, usize)>,
     bands: Vec<BandRecord>,
-    /// The blocks that have a code box on the page.
-    codes: Vec<BlockId>,
+    /// The blocks that have a code box on the page, each with the rows any
+    /// of the box is on.
+    codes: Vec<(BlockId, Range<usize>)>,
 }
 
 /// A line of a text of a page: the bytes it shows and its rows.
@@ -154,7 +155,7 @@ impl PageRecord {
             points,
             line_breaks: parts.line_breaks(),
             bands,
-            codes: parts.code_blocks(),
+            codes: parts.code_boxes(),
         })
     }
 
@@ -185,7 +186,15 @@ impl PageRecord {
 
     /// Whether `block` has a code box on the page.
     pub fn has_code(&self, block: BlockId) -> bool {
-        self.codes.contains(&block)
+        self.codes.iter().any(|(code, _)| *code == block)
+    }
+
+    /// [`Parts::code_touched_rows`] of the page.
+    pub fn code_touched_rows(&self, block: BlockId) -> Option<Range<usize>> {
+        (self.codes.iter())
+            .filter(|(code, _)| *code == block)
+            .map(|(_, rows)| rows.clone())
+            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
     }
 
     /// Whether the text numbered `text` is a text of the page, which has
