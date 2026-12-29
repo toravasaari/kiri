@@ -355,3 +355,20 @@ fn the_status_line_shows_the_first_line_after_a_long_run_of_blank_lines() {
     let told = status(&mut harness, 12);
     assert!(told.contains("after"), "{told:?}");
 }
+
+#[test]
+fn c_selects_the_first_code_block_it_copies_so_that_tab_goes_on_from_it() {
+    for in_pages in [false, true] {
+        let mut harness = harness(BETWEEN, WINDOW, in_pages);
+        harness.keys(COPY);
+        assert_eq!(harness.copied(), ["make build\nmake check"], "{in_pages}");
+        let told = status(&mut harness, WINDOW.1);
+        assert!(told.contains("make build"), "{in_pages}: {told:?}");
+        harness.keys(TAB);
+        let told = status(&mut harness, WINDOW.1);
+        assert!(
+            told.contains("https://two.example/"),
+            "{in_pages}: {told:?}"
+        );
+    }
+}

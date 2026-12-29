@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::present::clipboard;
 use crate::session::document::DocumentState;
+use crate::session::edition::Held;
 use crate::session::frame::Layout;
 use crate::session::links::{Kind, Placed};
 use crate::session::state::{State, Told};
@@ -28,7 +29,13 @@ impl State {
             return self.copy_stop(at, now);
         }
         match first_code_on_screen(doc, layout) {
-            Some(range) => self.copy_text(&range, now),
+            Some((range, whole_file)) => {
+                // A whole file is no stop, so it is copied without a selection.
+                if let (false, Some(edition)) = (whole_file, doc.edition.as_ref()) {
+                    doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
+                }
+                self.copy_text(&range, now)
+            }
             None => {
                 self.told = Some(Told::fading("no code block on the screen", now));
                 Vec::new()
@@ -86,7 +93,7 @@ impl State {
 /// The range of the first code block on the screen, a whole file included:
 /// the first whose box or, for a whole file, whose text shows on a line that
 /// is not covered.
-fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<Range<Pos>> {
+fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<Pos>, bool)> {
     let edition = doc.edition.as_ref()?;
     let seen = layout.seen();
     let visible = layout.view.uncovered();
@@ -102,5 +109,5 @@ fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<Range<Po
                 .code_box(seen.lines, &code.range.start)
                 .is_some_and(|rows| shows(&rows)),
         })
-        .map(|code| code.range.clone())
+        .map(|code| (code.range.clone(), code.whole_file))
 }
