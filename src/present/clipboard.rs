@@ -18,6 +18,9 @@ use crate::present::tmux;
 /// at all. tmux's `input-buffer-size` is 1 MiB, which is the bound there.
 pub const LIMIT: usize = 512 * 1024;
 
+/// What the status line says when a text over [`LIMIT`] is not copied.
+pub const TOO_LONG: &str = "too long to copy (over 512 KiB)";
+
 /// Whether `text` is at most [`LIMIT`] bytes, so that `copy` sends all of it.
 pub fn fits(text: &str) -> bool {
     text.len() <= LIMIT

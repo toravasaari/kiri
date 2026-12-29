@@ -1235,7 +1235,7 @@ fn enter_on_a_link_too_long_to_copy_shows_that() {
     });
     assert_eq!(
         state.told.as_ref().unwrap().message,
-        "link too long to copy"
+        "too long to copy (over 512 KiB)"
     );
 }
 

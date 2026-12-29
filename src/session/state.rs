@@ -799,7 +799,7 @@ impl State {
                         vec![Effect::Copy(address)]
                     }
                     follow::Follow::Copy(_) => {
-                        self.told = Some(Told::new("link too long to copy".to_owned()));
+                        self.told = Some(Told::new(clipboard::TOO_LONG.to_owned()));
                         Vec::new()
                     }
                     follow::Follow::Jump { file, id } => {
