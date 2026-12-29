@@ -11,10 +11,6 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-mod command_word;
-
-use command_word::command_word;
-
 /// How an editor is told the line to open its file at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Form {
@@ -67,14 +63,36 @@ fn with_line(file: &OsStr, line: usize) -> OsString {
     at
 }
 
-/// The name of the program that the command `command` starts: its program
-/// word without the directories before it. `None` when the command has no
-/// word that is surely a program, and so must not be run.
-fn program_of(command: &OsStr) -> Option<String> {
-    let variable = |name: &str| std::env::var_os(name);
-    let word = command_word(command.as_bytes(), variable)?;
-    let name = word.rsplit(|&byte| byte == b'/').next()?;
-    Some(String::from_utf8_lossy(name).into_owned())
+/// The name of the program in `command`: its first word that is not
+/// `NAME=value`, without quotes and without the directories before it. A word
+/// ends at white space or at one of the shell characters `;&|<>()`.
+fn program_of(command: &[u8]) -> String {
+    let mut word = Vec::new();
+    let mut quote = None;
+    for &byte in command.iter().chain(b" ") {
+        match quote {
+            Some(open) if byte == open => quote = None,
+            Some(_) => word.push(byte),
+            None if byte == b'\'' || byte == b'"' => quote = Some(byte),
+            None if b" \t\n;&|<>()".contains(&byte) => {
+                if !word.is_empty() && !sets_variable(&word) {
+                    break;
+                }
+                word.clear();
+            }
+            None => word.push(byte),
+        }
+    }
+    let name = word.rsplit(|&byte| byte == b'/').next().unwrap_or_default();
+    String::from_utf8_lossy(name).into_owned()
+}
+
+/// Whether `word` is `NAME=value`.
+fn sets_variable(word: &[u8]) -> bool {
+    let name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    word.iter()
+        .position(|&byte| byte == b'=')
+        .is_some_and(|at| at > 0 && word[..at].iter().all(name))
 }
 
 /// The command to start: `visual` when it is not blank, else `editor` when that
@@ -103,33 +121,26 @@ pub fn start(command: &OsStr, file: &Path, line: usize) -> i32 {
     }
 }
 
-/// Runs `command` with `file` at `line` as arguments, as `sh -c` runs it, and
-/// returns the status it ends with. A command that does not start, or that is
-/// refused as one that could run the file, gives 127,
-/// and one that a signal ends gives 128 and the number of the signal, as a
-/// shell reports it.
+/// Runs `command` with `file` at `line` as arguments, as git runs an editor:
+/// by `sh -c`, whatever it holds. Returns the status the shell ends with. A
+/// blank command, or a shell that does not start, gives 127, and a shell that
+/// a signal ends gives 128 and the number of the signal, as a shell reports it.
 fn run(command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
-    run_in(Command::new("sh"), command, file, line, input)
-}
-
-/// `run` with `shell` as the shell.
-fn run_in(mut shell: Command, command: &OsStr, file: &Path, line: usize, input: Stdio) -> i32 {
-    // The value goes into the text of the script, so that its arguments and
-    // quotes work as in a shell, and the file is an argument of its own. Its
-    // surrounding white space, such as a line break, is left out: a line break
-    // there would end the command and run the file.
-    let command = OsStr::from_bytes(command.as_bytes().trim_ascii());
-    let Some(program) = program_of(command) else {
+    // The value goes into the text of the script, and the file is an argument
+    // of its own. White space at the end is left out: a line break there would
+    // end the command and run the file.
+    let command = command.as_bytes().trim_ascii_end();
+    if command.is_empty() {
         return 127;
-    };
-    let mut script = command.to_os_string();
+    }
+    let mut script = OsStr::from_bytes(command).to_os_string();
     script.push(" \"$@\"");
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let status = shell
+    let status = Command::new("sh")
         .arg("-c")
         .arg(script)
         .arg("sh")
-        .args(arguments(&program, &file, line))
+        .args(arguments(&program_of(command), &file, line))
         .stdin(input)
         .status();
     match status {
@@ -145,9 +156,8 @@ fn run_in(mut shell: Command, command: &OsStr, file: &Path, line: usize, input: 
 mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
-    use super::{arguments, program_of, run, run_in};
+    use super::{arguments, program_of, run};
     use crate::testing::Scratch;
 
     fn file() -> &'static Path {
@@ -216,24 +226,21 @@ mod tests {
             ("/usr/bin/nvim -u NONE", "nvim"),
             ("\"/opt/my editors/hx\" --log x", "hx"),
             ("'/opt/my editors/zed' -n", "zed"),
+            ("\"$HOME\"/bin/nvim", "nvim"),
             ("  vim", "vim"),
-            ("\"my editor\"", "my editor"),
-            ("$HOME/bin/ed -w", "ed"),
-            ("'$HOME'", "$HOME"),
+            ("vim 2>/dev/null", "vim"),
+            ("vim>log", "vim"),
             ("FOO=1 vim", "vim"),
             ("GIT_DIR=/x/code vim", "vim"),
             ("A=1 B=\"c d\" /usr/bin/nvim -u x", "nvim"),
+            ("A=1; vim", "vim"),
             ("=x vim", "=x"),
+            ("FOO=1", ""),
+            ("", ""),
         ];
         for (command, program) in cases {
-            assert_eq!(
-                program_of(command.as_ref()).as_deref(),
-                Some(program),
-                "{command}"
-            );
+            assert_eq!(program_of(command.as_bytes()), program, "{command}");
         }
-        assert_eq!(program_of("".as_ref()), None);
-        assert_eq!(program_of("FOO=1".as_ref()), None, "only an assignment");
     }
 
     /// Writes `body` as an executable shell script at `path`.
@@ -353,6 +360,38 @@ mod tests {
     }
 
     #[test]
+    fn the_value_runs_as_a_shell_runs_it() {
+        let scratch = Scratch::new("editor-shell");
+        let file = scratch.join("a.md");
+        std::fs::write(&file, "text\n").unwrap();
+        for command in [
+            "true 2>/dev/null",
+            "true $(true)",
+            "true; true",
+            "true && true",
+            "A=1; true",
+            "${KIRI_TEST_UNSET:-true}",
+            "# only a comment",
+        ] {
+            let status = run(command.as_ref(), &file, 1, std::process::Stdio::null());
+            assert_eq!(status, 0, "{command}");
+        }
+        // A script that records its arguments shows that the file is given to
+        // the program the shell runs last, not only that the shell ends.
+        let args = scratch.join("args.txt");
+        let body = format!("printf '%s\\n' \"$@\" > '{}'", args.display());
+        let script = script(&scratch, &body);
+        let quoted = format!("\"{}\"", script.display());
+        for command in [format!("true && {quoted}"), format!("A=1; {quoted}")] {
+            let _ = std::fs::remove_file(&args);
+            let status = run(command.as_ref(), &file, 1, std::process::Stdio::null());
+            assert_eq!(status, 0, "{command}");
+            let written = std::fs::read_to_string(&args).unwrap_or_default();
+            assert_eq!(written, format!("{}\n", file.display()), "{command}");
+        }
+    }
+
+    #[test]
     fn a_command_that_does_not_start_gives_127() {
         let scratch = Scratch::new("editor-missing");
         let file = scratch.join("a.md");
@@ -387,150 +426,5 @@ mod tests {
             run(command.as_ref(), &file, 1, std::process::Stdio::null()),
             128 + 15
         );
-    }
-
-    /// Runs `value` as the editor of an executable document that leaves a
-    /// marker when it is run, and asserts that it was neither run nor written.
-    /// Returns the status.
-    fn status_with_the_document_untouched(scratch: &Scratch, value: &[u8]) -> i32 {
-        status_under(Command::new("sh"), scratch, value)
-    }
-
-    /// `status_with_the_document_untouched` with `shell` as the shell.
-    fn status_under(shell: Command, scratch: &Scratch, value: &[u8]) -> i32 {
-        use std::os::unix::ffi::OsStrExt;
-        let marker = scratch.join("ran");
-        let file = scratch.join("a.md");
-        let body = format!(": > '{}'", marker.display());
-        executable(&file, &body);
-        let value = std::ffi::OsStr::from_bytes(value);
-        let status = run_in(shell, value, &file, 1, std::process::Stdio::null());
-        assert!(!marker.exists(), "the document was run by {value:?}");
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap_or_default(),
-            format!("#!/bin/sh\n{body}\n"),
-            "the document was written by {value:?}"
-        );
-        status
-    }
-
-    #[test]
-    fn a_value_without_a_command_word_starts_nothing() {
-        let scratch = Scratch::new("editor-no-command");
-        let values: &[&[u8]] = &[
-            b"FOO=1",
-            b"A=1 B='c d'",
-            b"$KIRI_TEST_UNSET",
-            b"${KIRI_TEST_UNSET} $KIRI_TEST_UNSET",
-            b"nosuch\xff\n",
-            b"#comment",
-            b"true\nFOO=1",
-            b"true;",
-            b"true &",
-            b"true |",
-            b"true &&",
-            b"true ||",
-            b"FOO=1\\",
-            b"!",
-            b".",
-            b"exec",
-            b"command -p",
-            b"eval 'true;'",
-            b"$1",
-            b"\"$1\"",
-            b"\"$@\"",
-            b"$*",
-            b"$(true)",
-            b"`true`",
-        ];
-        for value in values {
-            let status = status_with_the_document_untouched(&scratch, value);
-            assert_eq!(status, 127, "{:?}", String::from_utf8_lossy(value));
-        }
-    }
-
-    /// The pieces that the values of the property are made of.
-    const PIECES: &[&[u8]] = &[
-        b" ",
-        b" ",
-        b"\t",
-        b"\n",
-        b"\r",
-        b"\x0c",
-        b"\xff",
-        b"true",
-        b"true",
-        b"A=1",
-        b"A=",
-        b"=",
-        b"'",
-        b"\"",
-        b"\\",
-        b"#",
-        b";",
-        b"&&",
-        b"||",
-        b"&",
-        b"|",
-        b"<",
-        b">",
-        b"(",
-        b")",
-        b"`",
-        b"$",
-        b"{",
-        b"}",
-        b"$KIRI_TEST_UNSET",
-        b"$HOME",
-        b"$1",
-        b"$@",
-        b"$*",
-        b"$(",
-        b"!",
-        b".",
-        b"-p",
-        b"exec",
-        b"command",
-        b"eval",
-        b"time",
-        b"if",
-        b"then",
-        b"A+=1",
-        b"+=",
-        b"A[0]=1",
-        b",",
-        b"{,}",
-        b"~",
-        b"$ ",
-        b"$\"",
-        b"$'",
-    ];
-
-    /// `bash` as `sh` runs it, when it is installed: it reads more as grammar
-    /// than `dash` does.
-    fn bash() -> Option<Command> {
-        let installed = Command::new("bash").arg("--version").output().is_ok();
-        installed.then(|| {
-            let mut bash = Command::new("bash");
-            bash.arg("--posix");
-            bash
-        })
-    }
-
-    proptest::proptest! {
-        #![proptest_config(crate::testing::props_config())]
-
-        /// The rule: no value of the variable makes kiri run the document.
-        #[test]
-        fn no_value_runs_the_document(
-            pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..8),
-        ) {
-            let scratch = Scratch::new("editor-any-value");
-            let value = pieces.concat();
-            status_with_the_document_untouched(&scratch, &value);
-            if let Some(bash) = bash() {
-                status_under(bash, &scratch, &value);
-            }
-        }
     }
 }
