@@ -87,8 +87,8 @@ pub(crate) struct DocumentState {
     pub(crate) bands: bands::Bands,
     /// What the next layout keeps from this one.
     pub(crate) next: Next,
-    /// The reader's place in the pages of a PDF, kept from layout to layout
-    /// while the reader does not move (`src/session/reader_place.rs`).
+    /// The reader's place, kept from layout to layout while the reader does
+    /// not move (`src/session/reader_place.rs`).
     pub(crate) place: Option<Held<ReaderPlace>>,
     /// The animated images of the layout shown.
     pub(crate) animation: Animator,
@@ -502,7 +502,12 @@ impl DocumentState {
     /// as places in the version shown, to be put in the layout of the next
     /// version of the document.
     pub(crate) fn keep_place(&mut self, layout: &Layout, reload: bool) {
-        let anchor = (self.keep_page(layout))
+        let held = self.hold_place(layout);
+        // The same content again, as when a picture comes, keeps the row on
+        // the screen in text, so that nothing moves under the reader's eyes;
+        // the place stays, and a later layout goes back to it.
+        let row = self.next.keep_top && !self.on_page();
+        let anchor = (held.filter(|_| !row))
             .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top));
         let Some(edition) = &self.edition else {
             return;
@@ -730,9 +735,8 @@ impl DocumentState {
         });
     }
 
-    /// Forgets the last move to a file, and lets go of the reader's place in
-    /// the pages of a PDF, once `view` has moved from where each of them left
-    /// it.
+    /// Forgets the last move to a file, and lets go of the reader's place,
+    /// once `view` has moved from where each of them left it.
     pub(crate) fn moved(&mut self, view: &View) {
         self.went = self.went.filter(|went| stands(went.top, view));
         self.place = (self.place.take()).filter(|held| held.value().stays_in(view));

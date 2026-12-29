@@ -526,6 +526,24 @@ fn a_window_and_a_zoom_of_one_read_reach_one_zoom_in_the_runs_that_settle() {
     assert_eq!(differs(&case), None);
 }
 
+#[test]
+fn g_through_pdfs_in_reading_mode_ends_at_the_end() {
+    // A case the property once failed on: the row of a page, read while `G`
+    // waited, was taken as the place at the end that the next layout, a whole
+    // one, went to.
+    let case = Case {
+        middle: vec![
+            Shape::Pdf(vec![PORTRAIT; 2]),
+            Shape::Pdf([PORTRAIT, (849.0, 600.0), SHORT].repeat(4)),
+        ],
+        first: 25,
+        before_target: 30,
+        short: false,
+        ..stream_of_four(Jump::End, Vec::new())
+    };
+    assert_eq!(differs(&case), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 

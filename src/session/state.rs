@@ -516,7 +516,7 @@ impl State {
             view.set_whole(whole);
             return view;
         };
-        doc.next.keep_top = false;
+        let same_content = std::mem::take(&mut doc.next.keep_top);
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -528,8 +528,8 @@ impl State {
         if let Some(anchor) = anchor {
             // A blank line at the top stays there.
             view.restore(&anchor, map, true);
-            doc.put_at(view.top());
         }
+        let put = view.top();
         // A jump the layout was still reaching names a place, which the old
         // lines do not say: it goes on in the new one, and ends here when
         // that is whole, as it will not be laid out further.
@@ -539,6 +539,10 @@ impl State {
                 true => land(&mut view, &need, seen),
                 false => view.carry(need),
             }
+        }
+        doc.put_at(&view, put);
+        if same_content {
+            doc.drop_pushed_end(&view, lines.len());
         }
         // The band of a place jumped to is scrolled to it once it has lines:
         // a whole layout does not go on to do it.
@@ -1003,7 +1007,7 @@ impl State {
             _ => layout.view.waits_for_place(),
         };
         let place = match doc
-            .page_held(layout)
+            .place_held(layout)
             .filter(|page| page.value().is_on_page() && !aims)
         {
             Some(page) => Spot::Page(page),
@@ -1181,6 +1185,8 @@ impl State {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
                     layout.view.restore(anchor, layout.map, true);
+                    // The place gone back to is read off the view.
+                    doc.place = None;
                     Vec::new()
                 })
             }
@@ -1193,7 +1199,7 @@ impl State {
                 page.map(|mut page| {
                     // A move: a `G` that still waits for pages is done waiting.
                     layout.view.settled();
-                    page.put(layout.view.top());
+                    page.put(layout.view, layout.view.top());
                     doc.place = Some(held.map(|_| page));
                     doc.bar.note_move();
                     vec![Effect::Relayout {

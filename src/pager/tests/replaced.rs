@@ -89,7 +89,7 @@ pub(super) fn top_of(harness: &mut Harness) -> (usize, isize) {
 const TO_THE_FIRST_BLOCK: isize = 4;
 
 /// Runs `test` in text and in reading mode.
-fn on_both(test: impl Fn(bool)) {
+pub(super) fn on_both(test: impl Fn(bool)) {
     [false, true].into_iter().for_each(test);
 }
 
@@ -219,15 +219,18 @@ fn a_smaller_window_keeps_the_file_the_reader_went_to_and_next_skips_none() {
 
 #[test]
 fn a_zoom_keeps_the_file_the_reader_went_to_and_next_skips_none() {
-    let files = ["a", "b", "c", "d", "z"].map(|name| text(name, 2));
+    let files = ["a", "b", "c", "d", "e", "f", "g", "z"].map(|name| text(name, 2));
     let mut harness = stream(files.into(), true);
     let status = |harness: &mut Harness| {
         let text = harness.seen().last().expect("a frame").text();
         text.lines().last().unwrap_or_default().to_owned()
     };
-    harness.resize(100, 24).keys(b"").waited_out();
+    harness.resize(100, 56).keys(b"").waited_out();
+    // The move stops short of the file, at the end.
     harness.keys(b":n").waited_out().keys(b":n").waited_out();
-    for &key in b"ZZZZzzzzzzzz" {
+    assert!(harness.view().at_end());
+    // The end stays, in larger text, and the file is above it.
+    for &key in b"zzzz" {
         harness.keys(&[key]).waited_out();
     }
     // The file is now off the screen.
@@ -236,10 +239,10 @@ fn a_zoom_keeps_the_file_the_reader_went_to_and_next_skips_none() {
     let mut shown = view.visible().filter_map(|line| laid.map().first_on(line));
     assert!(shown.all(|pos| pos.file != 2), "the file is off the screen");
     let line = status(&mut harness);
-    assert!(line.contains("[3/5]"), "{line}");
+    assert!(line.contains("[3/8]"), "{line}");
     harness.keys(b":n").waited_out();
     let line = status(&mut harness);
-    assert!(line.contains("[4/5]"), "{line}");
+    assert!(line.contains("[4/8]"), "{line}");
 }
 
 #[test]

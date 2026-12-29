@@ -6,8 +6,11 @@
 //! a place.
 
 use super::reading::reading;
+use super::replaced::{note, on_both, pages, replaced, stream, text, top_of};
+use crate::session::settings::{Follow, PagerSettings, SearchCase};
 use crate::session::step::harness::Harness;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 
 /// The window of the tests.
@@ -88,4 +91,162 @@ fn backspace_comes_back_to_a_blank_top_line() {
     harness.keys(b"\x7f").waited_out();
     assert!(blank_top(&mut harness));
     assert_eq!(harness.view().top(), top);
+}
+
+/// The document's rows on the screen: all but the status line.
+fn rows(harness: &mut Harness) -> Vec<String> {
+    let rows = harness.view().rows();
+    let seen = harness.seen().last().expect("a frame").clone();
+    (1..=rows)
+        .map(|row| seen.row(u16::try_from(row).expect("a row")).to_owned())
+        .collect()
+}
+
+/// A paragraph of so many numbered words that it is many rows long at any
+/// width here.
+fn long_paragraph() -> String {
+    let words: Vec<String> = (1..=300).map(|n| format!("w{n}")).collect();
+    words.join(" ")
+}
+
+/// Sets the window to each of `sizes` in turn, each taken in.
+fn resized(harness: &mut Harness, sizes: &[(u16, u16)]) {
+    for &(columns, rows) in sizes {
+        harness.resize(columns, rows).keys(b"").waited_out();
+    }
+}
+
+#[test]
+fn a_window_made_narrow_and_wide_again_leaves_the_top_row_as_it_was() {
+    on_both(|read| {
+        for columns in [47, 55, 63] {
+            let mut harness = shown(&long_paragraph(), read);
+            harness.keys(b"jjjjj");
+            let before = rows(&mut harness);
+            resized(&mut harness, &[(columns, WINDOW.1), WINDOW]);
+            assert_eq!(rows(&mut harness), before, "read {read}, {columns}");
+        }
+    });
+}
+
+#[test]
+fn reading_mode_turned_off_and_on_again_leaves_the_top_row_as_it_was() {
+    on_both(|read| {
+        for down in [3, 5, 7, 9] {
+            let mut harness = shown(&long_paragraph(), read);
+            for _ in 0..down {
+                harness.keys(b"j");
+            }
+            let before = rows(&mut harness);
+            harness.keys(b"M").waited_out().keys(b"M").waited_out();
+            assert_eq!(rows(&mut harness), before, "read {read}, down {down}");
+        }
+    });
+}
+
+#[test]
+fn a_window_that_grew_past_the_end_and_shrank_gives_the_row_back() {
+    on_both(|read| {
+        let mut harness = shown(&paragraphs(30), read);
+        // The top is near the end, but not at it.
+        harness.keys(b"G").waited_out().keys(b"kkkkk");
+        assert!(!harness.view().at_end(), "read {read}");
+        let before = rows(&mut harness);
+        resized(&mut harness, &[(WINDOW.0, 24)]);
+        assert!(
+            harness.view().at_end(),
+            "read {read}: the end holds it back"
+        );
+        resized(&mut harness, &[WINDOW]);
+        assert_eq!(rows(&mut harness), before, "read {read}");
+    });
+}
+
+#[test]
+fn help_opened_in_a_narrow_window_leaves_the_rows_and_the_place() {
+    on_both(|read| {
+        let mut harness = shown(&long_paragraph(), read);
+        harness.keys(b"jjjjj");
+        let wide = rows(&mut harness);
+        resized(&mut harness, &[(47, WINDOW.1)]);
+        let narrow = rows(&mut harness);
+        // The help is laid out with the same content.
+        harness.keys(b"?").waited_out().keys(b"q").waited_out();
+        assert_eq!(rows(&mut harness), narrow, "read {read}");
+        resized(&mut harness, &[WINDOW]);
+        assert_eq!(rows(&mut harness), wide, "read {read}");
+    });
+}
+
+#[test]
+fn a_file_replaced_in_a_narrow_window_leaves_the_reader_their_place() {
+    on_both(|read| {
+        let long = parse(&long_paragraph());
+        let mut harness = stream(vec![text("a", 3), long, note()], read);
+        harness.keys(b":n").waited_out().keys(b"jjjjjjjj");
+        let wide = top_of(&mut harness);
+        harness.resize(47, 12).keys(b"").waited_out();
+        let narrow = top_of(&mut harness);
+        harness.replace(vec![replaced(2, pages(2))]).waited_out();
+        assert_eq!(top_of(&mut harness), narrow, "read {read}");
+        harness.resize(60, 12).keys(b"").waited_out();
+        assert_eq!(top_of(&mut harness), wide, "read {read}");
+    });
+}
+
+#[test]
+fn an_end_is_read_anew_when_a_file_is_replaced_and_stays_where_it_was() {
+    on_both(|read| {
+        let mut harness = stream(vec![text("a", 30), note()], read);
+        harness.keys(b"G").waited_out();
+        harness.replace(vec![replaced(1, pages(9))]).waited_out();
+        let there = top_of(&mut harness);
+        for columns in [47, 60] {
+            harness.resize(columns, 12).keys(b"").waited_out();
+        }
+        assert_eq!(top_of(&mut harness), there, "read {read}");
+    });
+}
+
+#[test]
+fn a_place_the_end_holds_back_is_read_anew_when_a_file_is_replaced() {
+    on_both(|read| {
+        let mut harness = stream(vec![text("a", 30), note()], read);
+        // The top is near the end, but not at it, and a taller window holds
+        // the view back from it.
+        harness.keys(b"G").waited_out().keys(b"kkk");
+        harness.resize(60, 24).keys(b"").waited_out();
+        assert!(harness.view().at_end(), "read {read}");
+        harness.replace(vec![replaced(1, pages(9))]).waited_out();
+        let there = top_of(&mut harness);
+        harness.resize(60, 12).keys(b"").waited_out();
+        assert_eq!(top_of(&mut harness), there, "read {read}");
+    });
+}
+
+#[test]
+fn a_resize_after_a_followed_change_stays_at_the_change() {
+    on_both(|read| {
+        let source = paragraphs(60);
+        let settings = PagerSettings {
+            follow: Follow::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        };
+        let mut harness = Harness::new(&source, WINDOW)
+            .caps(Capabilities::kitty_with_cells(WINDOW.0))
+            .settings(settings)
+            .reloadable();
+        if read {
+            harness = harness.reading(reading());
+        }
+        harness.seen();
+        harness.keys(b"jj");
+        let before = harness.view().top();
+        harness.edit(&source.replace("w30z", "w30z and more words here"));
+        harness.keys(b"r").waited_out();
+        assert_ne!(harness.view().top(), before, "read {read}: it followed");
+        let there = rows(&mut harness);
+        resized(&mut harness, &[(47, WINDOW.1), WINDOW]);
+        assert_eq!(rows(&mut harness), there, "read {read}");
+    });
 }

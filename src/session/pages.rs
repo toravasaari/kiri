@@ -25,7 +25,7 @@ use crate::session::reader_place::ReaderPlace;
 use crate::session::reveal::Show;
 use crate::session::state::{State, zoom_words};
 use crate::session::step::{Effect, Lines};
-use crate::session::view::{Anchor, Motion, View};
+use crate::session::view::{Motion, View};
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom};
 use crate::typeset::inputs::Inputs;
@@ -155,21 +155,6 @@ fn far_link_row(range: &Range<Pos>, layout: &Layout) -> Option<u16> {
 }
 
 impl DocumentState {
-    /// Keeps the reader's place in the pages of a PDF that `layout` shows, for
-    /// the layout that follows it: the one they came to, or where the view is
-    /// when they have moved since. Gives its anchor; `None` when `layout`
-    /// shows no pages.
-    pub(crate) fn keep_page(&mut self, layout: &Layout) -> Option<Anchor> {
-        let held = self.page_held(layout);
-        if held.is_some() {
-            // A jump from the bar whose view has moved since is over.
-            self.bar.keep_reached(layout.view.top());
-        }
-        let anchor = held.as_ref().map(|held| held.value().anchor());
-        self.place = held;
-        anchor
-    }
-
     /// Takes the reader to the top of the page `at` of those that `layout`
     /// shows, as `v` does: the view of the next layout is put there, and
     /// among several files the page's file is the one the reader went to.
@@ -178,7 +163,7 @@ impl DocumentState {
             self.went_to(at.file, layout.view);
         }
         if let Some(edition) = &self.edition {
-            let place = ReaderPlace::top_of(at, layout.view.top());
+            let place = ReaderPlace::top_of(at, layout.view);
             self.place = Some(Held::new(edition, place));
             self.bar.leave_reached();
         }
@@ -256,7 +241,7 @@ impl DocumentState {
         if let Some(edition) = &self.edition
             && layout.shown.lone_pdf().is_some()
         {
-            let end = ReaderPlace::end(layout.view.top());
+            let end = ReaderPlace::end(layout.view);
             self.place = Some(Held::new(edition, end));
             self.bar.leave_reached();
         }

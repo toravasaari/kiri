@@ -1048,6 +1048,46 @@ fn a_heading_image_comes_after_its_text_and_keeps_the_top_line() {
 }
 
 #[test]
+fn pictures_that_come_after_the_end_was_reached_leave_the_row_through_a_resize() {
+    let mut source: String = (1..=12).map(|n| format!("Line {n}\n\n")).collect();
+    source.push_str("![an image](a.png)\n\nAfter 1\n\nAfter 2\n");
+    let document = crate::typeset::parse::parse(&source);
+    // `G`, and Space to the end.
+    for keys in [b"G".as_slice(), b"    "] {
+        let coming = Coming::default();
+        let key = ImageKey::from("a.png");
+        coming.planned.borrow_mut().push(key.clone());
+        let picture = filled(100, 160, [200, 30, 30, 255]);
+        coming.outcomes.borrow_mut().insert(key, Ok(picture));
+        let reads: &[&[u8]] = &[keys, b"", b"", b"", b"", b""];
+        let mut terminal = Fake::new(60, 12, reads);
+        let sizes = [window(60, 12); 4].into_iter().chain([window(50, 12); 3]);
+        terminal.sizes = sizes.collect();
+        let bringing = coming.clone();
+        terminal.hook = Some(Box::new(move |read| {
+            if read == 2 {
+                bringing.bring();
+            }
+        }));
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..screen_caps(80)
+        };
+        let mut inputs = Inputs::new(caps);
+        let options = Options::new(SearchCase::Smart);
+        run_coming(&document, &mut inputs, options, &coming, &mut terminal);
+        let screens = terminal.seen();
+        let came = screens.iter().position(|seen| seen.text().contains("⟦a r"));
+        let came = came.unwrap_or_else(|| panic!("the picture came: {screens:#?}"));
+        let (before, with) = (&screens[came - 1], &screens[came]);
+        assert_eq!(top_of(with), top_of(before), "keys {keys:?}: {screens:#?}");
+        assert!(!with.text().contains("After 2"), "the end is pushed off");
+        let after = screens.last().expect("a frame");
+        assert_eq!(top_of(after), top_of(before), "keys {keys:?}: {screens:#?}");
+    }
+}
+
+#[test]
 fn a_changed_diagram_loads_with_its_old_drawing_dimmed_under_the_layouts_look() {
     let caps = screen_caps(60);
     let key = |code: &str| Inputs::new(caps.clone()).drawn(ImageKey::rendered("mermaid", code));

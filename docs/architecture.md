@@ -282,11 +282,14 @@ block has them, and when the block at the top is gone, the view goes to the
 next block that is still there. The current match of a search moves the same
 way, and so do the scroll and the selection of the bands of reading mode, each
 identified by the block it shows. A new layout of the same document, after a
-resize, `M` or an image that came, puts the view where its place was too: in
+resize or `M`, puts the view at the reader's place, which is kept from one
+layout to the next until the reader moves (`src/session/reader_place.rs`): in
 text mode the top line is the one that shows the first character of the line
-that was on top; in reading mode it is the same paragraph and as many lines
-into it. A view at the end of the document goes to the new end, so a document
-that grew shows what was added. Following on auto then moves the view to a
+the reader came to; in reading mode it is the same paragraph and as many lines
+into it. A blank line at the top stays there. A layout of the same content, as
+when an image came, keeps the row on the screen instead, so that nothing moves
+under the reader, and a later one goes back to the place. A place at the end of
+the document goes to the new end, so a document that grew shows what was added. Following on auto then moves the view to a
 change: `src/session/changes.rs` finds the runs of blocks that changed or were
 added, as ranges of the new version, and the place of a removal with neither
 beside it, as an empty range. A change is of the innermost block: a paragraph

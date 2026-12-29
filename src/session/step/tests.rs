@@ -3003,3 +3003,37 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
         },
     );
 }
+
+#[test]
+fn keeping_the_place_in_text_leaves_the_jump_of_the_bar() {
+    // A view may have moved on without a key, as following moves it: the
+    // jump of the bar is ended by a move of the reader, not by keeping the
+    // place for the next layout.
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let document = crate::typeset::parse::parse("# Title\n\nText.\n");
+    let session = Session::new(["a.md"]);
+    let content_of = Content::Document(&document);
+    let edition = Edition::new(content_of, &session, session.base().id(), None);
+    state.document_mut().edition = Some(edition);
+    let inputs = Inputs::new(Capabilities::kitty(60));
+    let Stream { lines, blocks } = content(content_of, &inputs);
+    let map = Map::new(&lines, &blocks);
+    let shown = Shown::new(content_of, false);
+    with_shown(
+        (&lines, &map),
+        shown,
+        2,
+        (&mut state, run(now), now),
+        |pager| {
+            pager
+                .layout
+                .view
+                .scroll(crate::session::view::Motion::Down(1));
+            let doc = pager.state.document_mut();
+            doc.bar.reach(0, Some(0));
+            doc.keep_place(pager.layout, false);
+            assert!(doc.bar.reached.is_some());
+        },
+    );
+}

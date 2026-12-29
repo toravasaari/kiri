@@ -24,7 +24,8 @@
 //! The view stays, and with it the last search and its match, the selected
 //! link, the bands, the places of the history and what the contents bar
 //! keeps. The view is short of its place only where the stream has too few
-//! lines left below it.
+//! lines left below it. A place in text that the reader came to is kept for the
+//! layouts that follow, unless the end holds the view back from it.
 //!
 //! Going back to a place keeps a blank line at its top, as it does without a
 //! file replaced. An end that is kept before any layout of the old files went
@@ -154,7 +155,15 @@ impl State {
         let anchor = page.as_ref().map(ReaderPlace::anchor);
         let anchor = anchor.unwrap_or_else(|| far_pages::anchor_of(layout, true));
         doc.next.anchor = Some(Held::new(edition, anchor));
-        doc.place = page.map(|page| Held::new(edition, page));
+        // A place in text stays, as the row does, unless the end holds the view
+        // back from it, as it does where the place is the end: then it is read
+        // off the new view.
+        let held_back = layout.view.at_end()
+            || layout.view.top() == 0 && layout.view.visible().end >= layout.lines.len();
+        doc.place = match page {
+            Some(page) => Some(Held::new(edition, page)),
+            None => doc.place.take().filter(|_| !held_back),
+        };
         // The end is a place only as a layout of the old files had it.
         if let Some(end) = doc.end.take().filter(|end| end.is_of(edition)) {
             self.history.pin_end(edition, &end);

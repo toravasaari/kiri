@@ -55,6 +55,12 @@ enum Event {
 /// The most copies that layouts held at once in a run of `events`, in pictures
 /// as [`HELD`] has them, and how many layouts it began after its first.
 fn ran(events: &[Event]) -> (u64, usize) {
+    let (held, begun, _) = ran_within(events, BUDGET);
+    (held, begun)
+}
+
+/// [`ran`] with a budget of `budget` pictures, and the last screen of the run.
+fn ran_within(events: &[Event], budget: u64) -> (u64, usize, String) {
     let files = files();
     let base = Content::Files(&files);
     let mut inputs = super::reading::reading_on(screen_caps(80));
@@ -84,7 +90,7 @@ fn ran(events: &[Event]) -> (u64, usize) {
         files: Some(&mut then),
         ..Options::new(SearchCase::Smart)
     };
-    options.image_budget = usize::try_from(BUDGET * PICTURE).expect("in memory");
+    options.image_budget = usize::try_from(budget * PICTURE).expect("in memory");
     options.planner = Some(Box::new(move |_, _, _, _| {
         (0..FILES)
             .map(|n| crate::images::Job {
@@ -143,7 +149,36 @@ fn ran(events: &[Event]) -> (u64, usize) {
         let picture = held.iter().copied().fold(PICTURE, u64::max);
         held.iter().sum::<u64>().div_ceil(picture)
     });
-    (held.max().unwrap_or(0), layouts_begun() - first.get())
+    let last = terminal.seen().last().expect("a frame").text();
+    (held.max().unwrap_or(0), layouts_begun() - first.get(), last)
+}
+
+#[test]
+fn a_layout_dropped_for_its_copies_keeps_the_row_and_the_place() {
+    // The reader is inside a file when the pictures of others come and the
+    // layout is dropped for its copies: the new one has the same rows, also
+    // after a window made narrow and wide again.
+    let narrow_and_wide = [Event::Resize(50, 24), Event::Resize(80, 24)];
+    let mut events = vec![Event::Keys(b":n"); 3];
+    events.extend([Event::Keys(b"j"); 3]);
+    events.extend(narrow_and_wide);
+    events.extend([Event::Keys(b":n"); 12]);
+    events.extend([Event::Keys(b":p"); 6]);
+    events.extend([Event::Keys(b"j"); 3]);
+    events.extend(narrow_and_wide);
+    let (_, kept, wanted) = ran_within(&events, FILES as u64 * 2);
+    let (_, dropped, shown) = ran_within(&events, BUDGET);
+    assert!(
+        dropped > kept,
+        "no layout was dropped: {dropped} and {kept}"
+    );
+    // The status line may have more to say in one of the two.
+    let rows = |screen: &str| {
+        let mut rows: Vec<String> = screen.lines().map(str::to_owned).collect();
+        rows.pop();
+        rows
+    };
+    assert_eq!(rows(&shown), rows(&wanted));
 }
 
 /// Asserts that a run of `events` keeps the copies few and begins few layouts:

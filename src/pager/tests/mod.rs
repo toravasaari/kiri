@@ -88,6 +88,7 @@ mod pdf_zoom;
 mod placed;
 mod placement;
 mod reader_place;
+mod reader_place_props;
 mod reading;
 mod reading_parts;
 mod reload;
