@@ -565,8 +565,8 @@ check-testing: fmt-check ; $(call check_area,testing)
 check-typeset: fmt-check ; $(call check_area,typeset)
 
 # The slow tests and the tests on SAMPLED_TESTS alone, in both builds, on
-# every document. Each list is written out once: the recipe is one argument of
-# the shell, and Linux allows 128 KiB for one.
+# every document. The filter and the names are each written out once: the
+# recipe is one argument of the shell, and Linux allows 128 KiB for one.
 .PHONY: test-slow
 test-slow:
 	@filter='$(SLOW_FILTER) | $(SAMPLED_FILTER)'; tests='$(SLOW_TESTS) $(SAMPLED_TESTS)'; \
