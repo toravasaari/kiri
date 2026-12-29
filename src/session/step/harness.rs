@@ -155,6 +155,12 @@ impl Harness {
         self.set_up(|setup| setup.inputs.caps = caps)
     }
 
+    /// As `self`, with the copy icon on the code blocks that can be copied,
+    /// as the pager has it with the mouse on.
+    pub(crate) fn copy_icon(self) -> Self {
+        self.set_up(|setup| setup.inputs.copy_icon = true)
+    }
+
     /// As `self`, with `theme`.
     pub(crate) fn theme(self, theme: Theme) -> Self {
         self.set_up(|setup| setup.inputs.theme = theme)
@@ -325,6 +331,11 @@ impl Harness {
             ..world.window
         });
         self
+    }
+
+    /// The last frame drawn, with the lines it was drawn from.
+    pub(crate) fn frame(&mut self) -> Rc<Frame> {
+        Rc::clone(self.world().shown.as_ref().expect("a frame"))
     }
 
     /// The screen each frame drawn showed, in order.

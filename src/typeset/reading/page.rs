@@ -37,6 +37,7 @@ mod reach;
 pub(crate) mod table;
 
 pub use self::code::{CodePlace, Open, Slice};
+use self::overlay::Check;
 pub use self::overlay::{MarkColors, Overlay, Selected};
 pub use self::picture::{Loading, PictureAt};
 
@@ -786,11 +787,13 @@ impl Page {
     ) -> RgbaImage {
         let mut canvas = Canvas::on(width, height, self.background(), glyphs);
         let at = (0.0, top as f32);
+        let check = overlay.and_then(|overlay| self.check(None, overlay));
         draw_items(
             &mut canvas,
             &self.items,
             at,
             overlay.map(|overlay| (None, overlay)),
+            check.as_ref(),
         );
         if let Some(overlay) = overlay {
             self.draw_link(&mut canvas, None, at, overlay);
@@ -825,6 +828,7 @@ impl Page {
             &self.items,
             (0.0, band.top + rows.start),
             overlay.map(|overlay| (None, overlay)),
+            None,
         );
         let offset = offset.clamp(0.0, band.most());
         // The content is above the scroll bar, which may be below this
@@ -834,7 +838,8 @@ impl Page {
             let at = (offset, rows.start);
             let shown = (band.visible.ceil() as u32, content.ceil() as u32);
             canvas.layer(shown, (band.x, 0.0), |shown| {
-                draw_items(shown, &band.items, at, overlay.map(|o| (Some(number), o)));
+                let marked = overlay.map(|o| (Some(number), o));
+                draw_items(shown, &band.items, at, marked, None);
                 if let Some(overlay) = overlay {
                     self.draw_link(shown, Some(number), at, overlay);
                 }
@@ -848,7 +853,9 @@ impl Page {
             });
         }
         if let Some(label) = &band.label {
-            label.draw(&mut canvas, (band.x, band.visible), size, rows.start);
+            let check = overlay.and_then(|overlay| self.check(Some(number), overlay));
+            let check = check.as_ref().map(|check| &check.pixels);
+            label.draw(&mut canvas, (band.x, band.visible), size, rows.start, check);
         }
         if let Some(overlay) = overlay {
             let top = band.top + rows.start;
@@ -881,12 +888,14 @@ impl Page {
 }
 
 /// Draws the `items` that reach the canvas, with the point (`x`, `y`) of
-/// their coordinates at its top left.
+/// their coordinates at its top left, with the marks of `overlay` on their
+/// texts and `check` in the place of the copy icon it is for.
 fn draw_items(
     canvas: &mut Canvas,
     items: &[Item],
     (x, y): (f32, f32),
     overlay: Option<(Option<usize>, &Overlay)>,
+    check: Option<&Check>,
 ) {
     let (from, to) = (y, y + canvas.height() as f32);
     for (number, item) in items.iter().enumerate() {
@@ -943,7 +952,13 @@ fn draw_items(
                 radius,
                 color,
             } => canvas.round_rect(x + dx, y + dy, *width, *height, *radius, *color),
-            Shape::Picture { x, y, pixels } => canvas.picture(pixels, x + dx, y + dy),
+            Shape::Picture { x, y, pixels } => {
+                let shown = match check {
+                    Some(check) if (check.icon.x, check.icon.y) == (*x, *y) => &check.pixels,
+                    _ => pixels,
+                };
+                canvas.picture(shown, x + dx, y + dy);
+            }
             Shape::Task {
                 x,
                 y,

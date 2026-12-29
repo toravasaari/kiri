@@ -53,8 +53,9 @@ pub enum Paint {
     Match { current: bool, fade: Option<f32> },
     /// The selected link or picture.
     Selected,
-    /// The selected block of code, which the range is the code of.
-    SelectedCode,
+    /// The selected block of code, which the range is the code of. Its copy
+    /// icon is a check mark when the block was `copied` just now.
+    SelectedCode { copied: bool },
 }
 
 /// What a layout needs to paint: how a match looks in text, the colours that
@@ -108,7 +109,7 @@ pub fn paint(
             Paint::Tint { .. } => false,
             // The top and the bottom row of its box show no place of the
             // range, and may be all of it that the window has.
-            Paint::SelectedCode => true,
+            Paint::SelectedCode { .. } => true,
             Paint::Match { .. } | Paint::Selected => {
                 (shown.as_ref()).is_some_and(|shown| Map::near(shown, &highlight.range))
             }
@@ -585,7 +586,7 @@ mod tests {
         let before = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
         set.push(Highlight {
             range: code,
-            paint: Paint::SelectedCode,
+            paint: Paint::SelectedCode { copied: false },
             z: 1,
         });
         let after = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
@@ -638,6 +639,57 @@ mod tests {
         }
     }
 
+    /// The lines of `source`, whose first code block is selected, with its
+    /// copy icon and `copied` or not, as text.
+    fn with_selected(source: &str, inputs: &Inputs, rgb: Option<&Rgb>, copied: bool) -> Vec<Line> {
+        let document = parse(source);
+        let stream = content(Content::Document(&document), inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let range = targets([&document]).codes.remove(0).range;
+        let set = [Highlight {
+            range,
+            paint: Paint::SelectedCode { copied },
+            z: 1,
+        }];
+        let look = Look {
+            marks: &marks(),
+            rgb,
+            reach: Reach {
+                columns: usize::from(inputs.caps.width),
+                behind_images: true,
+            },
+        };
+        paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look)
+    }
+
+    /// The icon's place is what the layout marks and not the character, as a
+    /// language may be named `⧉`. With colours off the frame's end after the
+    /// icon has the same style as the icon, which stays a span of its own.
+    #[test]
+    fn a_copied_block_has_a_check_mark_in_the_place_of_its_icon() {
+        let text = |lines: &[Line]| -> Vec<String> {
+            (lines.iter())
+                .map(|line| cells(line).into_iter().map(|(c, _)| c).collect())
+                .collect()
+        };
+        let rgb = rgb();
+        let source = "- item\n\n  > ```⧉\n  > let x = 1;\n  > ```\n";
+        for (mut inputs, rgb) in [
+            (inputs(false, 30), Some(&rgb)),
+            (Inputs::new(Capabilities::plain(30)), None),
+        ] {
+            inputs.copy_icon = true;
+            let selected = text(&with_selected(source, &inputs, rgb, false));
+            let copied = text(&with_selected(source, &inputs, rgb, true));
+            let top = (selected.iter())
+                .position(|row| row.contains("⧉  ⧉"))
+                .unwrap_or_else(|| panic!("a name and an icon: {selected:#?}"));
+            let mut expected = selected.clone();
+            expected[top] = selected[top].replacen("⧉  ⧉", "⧉  ✓", 1);
+            assert_eq!(copied, expected);
+        }
+    }
+
     /// A list item whose code has a hidden character, so that a notice is
     /// below its box, and a paragraph after it.
     const CODE: &str = "- item\n\n  ```rust\n  let x = 1;\n\n  // \u{202e}\n  ```\n\nafter\n";
@@ -668,7 +720,7 @@ mod tests {
             .start;
         let set = [Highlight {
             range,
-            paint: Paint::SelectedCode,
+            paint: Paint::SelectedCode { copied: false },
             z: 1,
         }];
         let lines = painted(&stream, &map, top..top + 1, &set);

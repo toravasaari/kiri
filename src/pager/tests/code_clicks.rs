@@ -1,12 +1,14 @@
 //! Clicks on code blocks: a click copies the block under it.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use super::reading::reading;
 use super::*;
+use crate::session::fade::{FADE_OUT, STAY};
 use crate::session::step::harness::Harness;
 use crate::typeset::inputs::FrontMatterStyle;
-use crate::typeset::model::{Block, Document};
+use crate::typeset::model::{Block, Document, File};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::Theme;
@@ -265,4 +267,148 @@ fn a_click_that_closes_the_help_copies_nothing() {
     assert!(harness.copied().is_empty(), "{:?}", harness.copied());
     harness.keys(&click(columns[0].start + 1, rows.start + 1));
     assert_eq!(harness.copied(), ["code"]);
+}
+
+/// How many code boxes of the last frame show the check mark for their icon:
+/// the `✓` on the screen of the text layout, the overlays of reading mode
+/// that draw it.
+fn checks(harness: &mut Harness, in_pages: bool) -> usize {
+    if in_pages {
+        let frame = harness.frame();
+        let marked = frame.lines.iter().any(|line| {
+            (line.image.as_ref())
+                .and_then(|image| image.overlay.as_ref())
+                .is_some_and(|overlay| !overlay.check_rows.is_empty())
+        });
+        return usize::from(marked);
+    }
+    harness
+        .seen()
+        .last()
+        .expect("a frame")
+        .text()
+        .matches('✓')
+        .count()
+}
+
+/// A harness that shows copy icons.
+fn with_icons(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
+    let mut harness = Harness::new(source, window)
+        .caps(Capabilities::kitty_with_cells(window.0))
+        .copy_icon();
+    if in_pages {
+        harness = harness.reading(reading());
+    }
+    harness.seen();
+    harness
+}
+
+#[test]
+fn the_icon_is_a_check_mark_until_the_message_goes() {
+    for in_pages in [false, true] {
+        let mut harness = with_icons(CODE, SIZE, in_pages);
+        assert_eq!(checks(&mut harness, in_pages), 0, "{in_pages}");
+        let (rows, columns) = box_of(&mut harness, 1);
+        let at = click(columns[0].start + 2, rows.start + 2);
+        harness.keys(&at);
+        assert_eq!(checks(&mut harness, in_pages), 1, "{in_pages}: copied");
+        // The block is selected already, and its highlight is the same.
+        harness.keys(&at);
+        assert_eq!(checks(&mut harness, in_pages), 1, "{in_pages}: again");
+        // The next key takes the message away, and the check with it.
+        harness.keys(b"x");
+        assert_eq!(checks(&mut harness, in_pages), 0, "{in_pages}: a key");
+        // So does the end of its fade.
+        harness.keys(&at);
+        harness.pass(STAY + FADE_OUT / 2).idle();
+        assert_eq!(checks(&mut harness, in_pages), 1, "{in_pages}: fading");
+        harness.pass(FADE_OUT).idle();
+        assert_eq!(checks(&mut harness, in_pages), 0, "{in_pages}: faded");
+        // `c` and Enter show it as a click does.
+        for key in [b"c", b"\r"] {
+            harness.keys(key);
+            assert_eq!(checks(&mut harness, in_pages), 1, "{in_pages}: {key:?}");
+            harness.keys(b"x");
+        }
+    }
+}
+
+#[test]
+fn a_text_too_long_to_copy_shows_no_check_mark() {
+    let code = "a line of code\n".repeat(40_000);
+    let source = format!("```\n{code}```\n");
+    let mut harness = with_icons(&source, SIZE, false);
+    harness.keys(b"c");
+    assert!(harness.copied().is_empty());
+    let told = harness.seen().last().expect("a frame").row(SIZE.1);
+    assert!(told.contains("too long to copy"), "{told:?}");
+    assert_eq!(checks(&mut harness, false), 0);
+}
+
+#[test]
+fn a_copy_of_a_whole_file_marks_no_block_selected_earlier() {
+    let file = |name: &str, document| File {
+        name: name.into(),
+        document: Arc::new(document),
+    };
+    let whole = Block::CodeBlock {
+        language: None,
+        code: "whole\nfile\n".into(),
+        whole_file: true,
+    };
+    let filler: String = (0..12).map(|n| format!("Row {n}\n\n")).collect();
+    let files = vec![
+        file(
+            "a.md",
+            crate::typeset::parse::parse(&format!("{CODE}\n{filler}")),
+        ),
+        file("b.rs", Document::new(vec![whole])),
+    ];
+    let mut harness = Harness::new("", (60, 12))
+        .caps(Capabilities::kitty_with_cells(60))
+        .stream(files)
+        .copy_icon();
+    harness.seen();
+    // The block is selected, and stays so as the view goes past it.
+    harness.keys(b"c");
+    assert_eq!(checks(&mut harness, false), 1);
+    harness.keys(b"G");
+    harness.keys(b"c");
+    assert_eq!(
+        harness.copied().last().map(String::as_str),
+        Some("whole\nfile")
+    );
+    // A taller window brings the block back, and keeps the message.
+    harness.resize(60, 60).idle();
+    let shown = harness.seen().last().expect("a frame").text();
+    assert!(
+        shown.contains("make build") && shown.contains("copied 2"),
+        "{shown}"
+    );
+    assert_eq!(checks(&mut harness, false), 0, "{shown}");
+}
+
+#[test]
+fn a_view_gone_back_to_with_a_click_shows_no_check_mark() {
+    let other = "```\nin the other\n```\n";
+    let source = format!("[go](other.md)\n\n{CODE}");
+    let mut harness = Harness::new(&source, SIZE)
+        .caps(Capabilities::kitty_with_cells(SIZE.0))
+        .with_file("other.md", other)
+        .copy_icon();
+    harness.seen();
+    harness.keys(b"\t\r");
+    harness.keys(b"c");
+    assert_eq!(harness.copied(), ["in the other"]);
+    assert_eq!(checks(&mut harness, false), 1);
+    let status = harness.seen().last().expect("a frame").row(SIZE.1);
+    let column = status.find("document").or_else(|| status.find(".md"));
+    let column = status[..column.expect("the first name")].chars().count();
+    harness.keys(&click(column + 1, usize::from(SIZE.1)));
+    let shown = harness.seen().last().expect("a frame").text();
+    assert!(
+        shown.contains("make build") && shown.contains("copied 1"),
+        "{shown}"
+    );
+    assert_eq!(checks(&mut harness, false), 0, "{shown}");
 }

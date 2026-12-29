@@ -22,9 +22,11 @@ pub(crate) fn paint(lines: &mut [Line], map: &Map, highlights: &[&Highlight]) {
     for page in engine::pages(lines) {
         let mut marks = Vec::new();
         let mut selected = None;
+        let mut copied = false;
         for highlight in highlights {
             // Its range is the whole code, which nothing here is to walk.
-            if highlight.paint == Paint::SelectedCode {
+            if let Paint::SelectedCode { copied: just } = highlight.paint {
+                copied = just;
                 let block = map.block_of(&highlight.range.start);
                 selected = block.and_then(|block| page.parts.code_selected(block));
                 continue;
@@ -48,10 +50,10 @@ pub(crate) fn paint(lines: &mut [Line], map: &Map, highlights: &[&Highlight]) {
                     });
                     selected = link.map(Selected::Link);
                 }
-                Paint::Selected | Paint::SelectedCode | Paint::Tint { .. } => {}
+                Paint::Selected | Paint::SelectedCode { .. } | Paint::Tint { .. } => {}
             }
         }
-        if let Some(overlay) = page.parts.overlay(marks, selected) {
+        if let Some(overlay) = page.parts.overlay(marks, selected, copied) {
             engine::set_overlay(&mut lines[page.lines], Some(&overlay));
         }
     }

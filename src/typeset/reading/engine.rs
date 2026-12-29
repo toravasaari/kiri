@@ -199,6 +199,7 @@ impl Parts {
         &self,
         marks: Vec<(ItemRef, std::ops::Range<usize>, bool)>,
         selected: Option<Selected>,
+        copied: bool,
     ) -> Option<Rc<Overlay>> {
         (!marks.is_empty() || selected.is_some()).then(|| {
             let rows = (marks.iter())
@@ -207,12 +208,14 @@ impl Parts {
             let selected_rows = (selected.iter())
                 .flat_map(|it| self.page.selected_rows(it))
                 .collect();
+            let check_rows = self.page.icon_rows(selected.as_ref().filter(|_| copied));
             Rc::new(Overlay {
                 colors: self.marks,
                 marks,
                 selected,
                 rows,
                 selected_rows,
+                check_rows,
             })
         })
     }

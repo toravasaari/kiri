@@ -10,8 +10,8 @@ the `languages.yml` of [GitHub Linguist](https://github.com/github-linguist/ling
 
 ### Octicons
 
-The icons of GitHub's alerts and the copy icon of a code block in reading mode
-are the Octicons of GitHub
+The icons of GitHub's alerts, and the copy icon of a code block and the check
+mark after a copy in reading mode, are the Octicons of GitHub
 ([primer/octicons](https://github.com/primer/octicons)), under the MIT License.
 Their outlines were taken from the Octicons in the Nerd Fonts symbols font
 that kitty bundles; the

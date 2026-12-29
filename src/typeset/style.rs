@@ -89,6 +89,9 @@ pub struct Span {
     /// What the document has before the span, until its hidden characters are
     /// marked and where it starts with a variation selector.
     pub before: Option<Base>,
+    /// Whether it is the copy icon of a code block, which a painter may draw
+    /// another in the place of.
+    pub icon: bool,
 }
 
 /// What of the document's text some bytes of a span show: the bytes `shown`
@@ -337,6 +340,7 @@ impl Span {
             embed: None,
             origins: Origins::default(),
             before: None,
+            icon: false,
         }
     }
 
@@ -382,6 +386,7 @@ impl Span {
             text: self.text[bytes].to_owned(),
             style: self.style.clone(),
             embed: self.embed.clone(),
+            icon: self.icon,
         }
     }
 
@@ -915,11 +920,14 @@ pub fn push_span(spans: &mut Vec<Span>, span: Span) {
 }
 
 /// Whether `span` merges into `last`, which it follows: both are text in the
-/// same style, and `span` does not have to tell what is before it.
+/// same style, neither is a copy icon, and `span` does not have to tell what
+/// is before it.
 pub fn merges(last: &Span, span: &Span) -> bool {
     last.embed.is_none()
         && span.embed.is_none()
         && span.before.is_none()
+        && !last.icon
+        && !span.icon
         && last.style == span.style
 }
 

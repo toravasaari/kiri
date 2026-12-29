@@ -15,8 +15,9 @@
 //! The selected block of code is its box, which the layout marks on the
 //! lines (`Line::code_row`): the cells of the box get its background mixed
 //! toward the text colour. A block without a background, or colours that are
-//! not known as RGB, leave reverse video on the code, as on a link. Only the
-//! lines asked for are looked at.
+//! not known as RGB, leave reverse video on the code, as on a link. A block
+//! that was just copied has a check mark in the place of the copy icon that
+//! the layout marks (`Span::icon`). Only the lines asked for are looked at.
 //!
 //! A match that a line break splits is painted on both lines, an image is
 //! marked whole, and `Marks` holds the colours that a theme and a terminal give
@@ -116,9 +117,9 @@ pub(crate) fn paint(
                 fade,
             },
             Paint::Selected => Ink::Reverse,
-            Paint::SelectedCode => {
-                let at = &highlight.range.start;
-                select_code((lines, first), (map, laid), at, look.rgb, &mut runs);
+            Paint::SelectedCode { copied } => {
+                let block = (&highlight.range.start, copied);
+                select_code((lines, first), (map, laid), block, look.rgb, &mut runs);
                 continue;
             }
             Paint::Tint { .. } => continue,
@@ -138,11 +139,12 @@ pub(crate) fn paint(
 /// Selects the block of code that `at` is in on `lines`, which start at line
 /// `first` of the layout `laid`: the cells of its box are mixed toward the
 /// text colour, or its code goes to `runs` to be in reverse video where the
-/// block has no background or the colours are not known as RGB.
+/// block has no background or the colours are not known as RGB. A block that
+/// was `copied` has a check mark in the place of its copy icon.
 fn select_code(
     (lines, first): (&mut [Line], usize),
     (map, laid): (&Map, &[Line]),
-    at: &Pos,
+    (at, copied): (&Pos, bool),
     rgb: Option<&Rgb>,
     runs: &mut BTreeMap<usize, Vec<Run>>,
 ) {
@@ -166,6 +168,9 @@ fn select_code(
         let Some(code) = line.code_row else {
             continue;
         };
+        if copied {
+            check_icon(line);
+        }
         match rgb {
             Some((rgb, background)) => {
                 let columns = columns.clone().unwrap_or_else(|| {
@@ -190,6 +195,17 @@ fn select_code(
                 }
             }
         }
+    }
+}
+
+/// Writes the check mark in the place of the copy icon, if `line` has it. It
+/// takes a cell as the icon does.
+fn check_icon(line: &mut Line) {
+    let spans = (line.lead.iter_mut())
+        .chain(&mut line.spans)
+        .chain(&mut line.trail);
+    for span in spans.filter(|span| span.icon) {
+        span.text = "✓".to_owned();
     }
 }
 
@@ -549,6 +565,7 @@ fn pieces(span: &Span, bytes: Range<usize>, style: &Style) -> Vec<Span> {
             embed: None,
             origins: Origins::default(),
             before: None,
+            icon: span.icon,
         }];
     }
     (span.style.size.groups(&span.text).into_iter())
@@ -562,6 +579,7 @@ fn pieces(span: &Span, bytes: Range<usize>, style: &Style) -> Vec<Span> {
             embed: None,
             origins: Origins::default(),
             before: None,
+            icon: span.icon,
         })
         .collect()
 }

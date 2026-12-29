@@ -400,7 +400,10 @@ impl Layout<'_> {
         let icon = self.copy_icon && copyable;
         let row = TopRow::of(language, self.look.code.show_language_label, icon);
         let name = row.name.map(|name| self.label_name(name, background));
-        let icon = (row.icon).then(|| Span::new("⧉", self.label_style(background)));
+        let icon = (row.icon).then(|| Span {
+            icon: true,
+            ..Span::new("⧉", self.label_style(background))
+        });
         let both = name.clone().zip(icon.clone()).map(|(mut pieces, icon)| {
             pieces.extend([Span::new("  ", before.clone()), icon]);
             pieces

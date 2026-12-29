@@ -12,6 +12,7 @@ use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::{self, Reading};
 use crate::typeset::reading::inlines::runs;
 use crate::typeset::reading::layers;
+use crate::typeset::reading::octicons::{self, Icon};
 use crate::typeset::reading::text::Script;
 use crate::typeset::style::Line;
 use crate::typeset::targets::targets;
@@ -1104,6 +1105,7 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
         selected: Some(Selected::Link(0)),
         rows: Vec::new(),
         selected_rows: Vec::new(),
+        check_rows: Vec::new(),
     };
     let plain = page.draw(0, 672, 24);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&overlay));
@@ -1123,6 +1125,7 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
         selected: None,
         rows: Vec::new(),
         selected_rows: Vec::new(),
+        check_rows: Vec::new(),
         ..overlay
     };
     let image = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&unselected));
@@ -1138,6 +1141,7 @@ fn the_box_of_the_selected_link_reaches_a_little_past_it_on_a_light_ground() {
         selected: Some(Selected::Link(0)),
         rows: Vec::new(),
         selected_rows: Vec::new(),
+        check_rows: Vec::new(),
     };
     let plain = page.draw(0, 672, 40);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 40, Some(&overlay));
@@ -1175,6 +1179,7 @@ fn a_mark_in_a_band_is_drawn_where_the_band_shows_it() {
         selected: None,
         rows: Vec::new(),
         selected_rows: Vec::new(),
+        check_rows: Vec::new(),
     };
     let rows = 0.0..page.bands[0].height;
     let shown = |offset| {
@@ -2938,17 +2943,22 @@ fn the_box_of_a_block_cut_in_stretches_is_open_where_it_goes_on() {
 fn with_selected_code(source: &str, wide: Wide) -> (Vec<Line>, Vec<Line>) {
     let (document, stream, map) = laid_reading(source, wide);
     let code = targets([&document]).codes.remove(0).range;
-    let painted = selected(&stream, &map, code, Paint::SelectedCode);
+    let painted = selected(&stream, &map, code, Paint::SelectedCode { copied: false });
     (stream.lines, painted)
 }
 
 /// `source` laid out as reading mode does, `wide` for its long lines.
 fn laid_reading(source: &str, wide: Wide) -> (Document, driver::Stream, Map) {
-    let document = parse(source);
-    let mut inputs = Inputs::new(Capabilities {
+    let caps = Capabilities {
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(60)
-    });
+    };
+    laid_as(source, Inputs::new(caps), wide)
+}
+
+/// `source` laid out for `inputs` as reading mode does.
+fn laid_as(source: &str, mut inputs: Inputs, wide: Wide) -> (Document, driver::Stream, Map) {
+    let document = parse(source);
     inputs.reading = Some(Reading {
         wide,
         ..Reading::fixture()
@@ -3247,8 +3257,8 @@ fn a_selection_that_moves_between_blocks_and_a_link_names_their_parts_anew() {
         let to =
             |range: &Range<Pos>, paint| drawn_over(&selected(&stream, &map, range.clone(), paint));
         [
-            to(&found.codes[0].range, Paint::SelectedCode),
-            to(&found.codes[1].range, Paint::SelectedCode),
+            to(&found.codes[0].range, Paint::SelectedCode { copied: false }),
+            to(&found.codes[1].range, Paint::SelectedCode { copied: false }),
             to(&found.links[0].range, Paint::Selected),
         ]
     };
@@ -3265,8 +3275,8 @@ fn a_selection_that_moves_between_blocks_and_a_link_names_their_parts_anew() {
     let (document, stream, map) = laid_reading(&source, Wide::Wrap);
     let found = targets([&document]);
     let painted = [
-        (&found.codes[0].range, Paint::SelectedCode),
-        (&found.codes[1].range, Paint::SelectedCode),
+        (&found.codes[0].range, Paint::SelectedCode { copied: false }),
+        (&found.codes[1].range, Paint::SelectedCode { copied: false }),
         (&found.links[0].range, Paint::Selected),
     ]
     .map(|(range, paint)| selected(&stream, &map, range.clone(), paint));
@@ -3306,7 +3316,12 @@ fn a_selected_band_names_anew_the_parts_of_its_own_band_alone() {
     let source = format!("above\n\n```\n{tall}```\n\n```\n{short}\n```\n\nbelow\n");
     let (document, stream, map) = laid_reading(&source, Wide::Scroll);
     for (number, code) in targets([&document]).codes.into_iter().enumerate() {
-        let painted = selected(&stream, &map, code.range, Paint::SelectedCode);
+        let painted = selected(
+            &stream,
+            &map,
+            code.range,
+            Paint::SelectedCode { copied: false },
+        );
         let keys = part_keys(&painted);
         let own = Some(number as u32);
         assert!(
@@ -3428,5 +3443,137 @@ fn a_line_as_long_as_its_box_does_not_run_under_the_copy_icon() {
             .expect("the code");
         assert!(bottom - top >= 0.7 * size, "{size}: {top} {bottom}");
         assert!(bottom <= code, "{size}: {bottom} {code}");
+    }
+}
+
+/// Checks that the pixels of `shown` at (`x`, `y`) are those of `bare`, which
+/// has no icon there, with `icon` in `color` drawn over them: the same within
+/// what the rounding of two see-through colours makes.
+fn assert_icon(
+    (shown, bare): (&RgbaImage, &RgbaImage),
+    (x, y): (u32, u32),
+    (icon, side, color): (Icon, u32, Brush),
+    what: &str,
+) {
+    let crop = |image: &RgbaImage| image::imageops::crop_imm(image, x, y, side, side).to_image();
+    let mut glyphs = GlyphCache::default();
+    let mut canvas = Canvas::on(side, side, None, &mut glyphs);
+    canvas.picture(&Pixels::new(crop(bare)), 0.0, 0.0);
+    canvas.picture(&Pixels::new(octicons::icon(icon, side, color)), 0.0, 0.0);
+    let expected = canvas.into_image();
+    for (dx, dy, pixel) in crop(shown).enumerate_pixels() {
+        let wanted = expected.get_pixel(dx, dy);
+        let near = |i: usize, by| pixel.0[i].abs_diff(wanted.0[i]) <= by;
+        assert!(
+            near(3, 3) && (pixel.0[3] < 32 || (0..3).all(|i| near(i, 8))),
+            "{what}: {icon:?} at {dx}, {dy}: {pixel:?}, not {wanted:?}"
+        );
+    }
+}
+
+/// The pixels of the part of a page or of a band on `line` with what is over
+/// it, its band scrolled `offset` pixels, and the pixel row of the page it
+/// starts on.
+fn drawn_at(line: &Line, offset: u32) -> (u32, RgbaImage) {
+    let image = line.image.as_ref().expect("a part");
+    let parts = image.page.as_ref().expect("a page");
+    let overlay = image.overlay.as_deref();
+    let height = u32::from(engine::PART_ROWS) * u32::from(parts.cells().1.1);
+    match image.placement.key.reading() {
+        Some(&ReadingKey::Page { slice, .. }) => (slice * height, parts.draw(slice, overlay)),
+        Some(&ReadingKey::Band {
+            band,
+            slice,
+            selected,
+            ..
+        }) => {
+            let top = parts.page.bands[band as usize].top as u32;
+            let drawn = parts.draw_band(band, slice, offset, selected, overlay);
+            (top + slice * height, drawn)
+        }
+        None => panic!("a row of a page"),
+    }
+}
+
+#[test]
+fn the_copy_icon_of_a_copied_block_is_a_check_mark() {
+    let code: String = (0..100).map(|n| format!("line {n}\n")).collect();
+    let long = "x".repeat(200);
+    let coloured: fn() -> Inputs = || {
+        Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        })
+    };
+    // Without colours the box is a frame with no fill, and the page is
+    // transparent.
+    let framed: fn() -> Inputs = || {
+        let mut inputs = Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        });
+        inputs.caps.color = false;
+        inputs
+    };
+    // Without a name, which would stand where the icon does without it.
+    let tall = format!("above\n\n```\n{code}```\n\nbelow\n");
+    let wide = format!("above\n\n```\n{long}\n```\n\nbelow\n");
+    for (source, inputs, scroll) in [
+        (&tall, coloured, Wide::Wrap),
+        (&tall, framed, Wide::Wrap),
+        (&wide, coloured, Wide::Scroll),
+        (&wide, framed, Wide::Scroll),
+    ] {
+        // The block selected, `copied` or not, with its icon or without.
+        let shown = |icon, copied| {
+            let mut inputs = inputs();
+            inputs.copy_icon = icon;
+            let (document, stream, map) = laid_as(source, inputs, scroll);
+            let range = targets([&document]).codes.remove(0).range;
+            selected(&stream, &map, range, Paint::SelectedCode { copied })
+        };
+        let (bare, plain, copied) = (shown(false, false), shown(true, false), shown(true, true));
+        // Only the parts that the icon is on are named anew.
+        let renamed: Vec<usize> = (plain.iter().zip(&copied).enumerate())
+            .filter(|(_, (a, b))| {
+                part_keys(std::slice::from_ref(*a)) != part_keys(std::slice::from_ref(*b))
+            })
+            .map(|(line, _)| line)
+            .collect();
+        assert!(!renamed.is_empty(), "{source:.20}");
+        if source == &tall {
+            let over = drawn_over(&copied).len();
+            assert!(renamed.len() < over, "{renamed:?} of {over}");
+        }
+        let line = renamed[0];
+        let image = copied[line].image.as_ref().expect("a part");
+        let parts = image.page.as_ref().expect("a page");
+        let color = parts.page.look().icon.expect("an icon");
+        let code = &parts.page.codes[0];
+        let icon = code.icon.expect("the icon's place");
+        let side = icon.width as u32;
+        // In a band, where the icon does not scroll, at both ends.
+        let offsets = match code.band {
+            Some(band) => vec![0, parts.band_most(band as u32)],
+            None => vec![0],
+        };
+        for offset in offsets {
+            let what = format!("{source:.20}, offset {offset}");
+            let (_, bare) = drawn_at(&bare[line], offset);
+            let (top, before) = drawn_at(&plain[line], offset);
+            let (_, after) = drawn_at(&copied[line], offset);
+            let at = (icon.x as u32, icon.y as u32 - top);
+            assert_icon((&before, &bare), at, (Icon::Copy, side, color), &what);
+            assert_icon((&after, &bare), at, (Icon::Check, side, color), &what);
+            // Nothing beside the icon differs.
+            let differ = changed(&before, &after);
+            assert!(!differ.is_empty(), "{what}");
+            assert!(
+                (differ.iter())
+                    .all(|&(x, y)| (at.0..at.0 + side).contains(&x)
+                        && (at.1..at.1 + side).contains(&y)),
+                "{what}: {differ:?}"
+            );
+        }
     }
 }

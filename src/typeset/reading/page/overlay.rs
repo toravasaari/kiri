@@ -1,16 +1,19 @@
 //! What is drawn over a reading-mode page without laying it out again: the
-//! marks of a search and what is round the selected link or block of code.
+//! marks of a search and what shows the selected link or block of code.
 //!
 //! A selected link has a box, and a selected block of code a frame as thick
 //! and in the same colour, without a fill. In a band the frame is round what
-//! the band shows and does not scroll with the code.
+//! the band shows and does not scroll with the code. The check mark is drawn
+//! where the copy icon would be, in its place and over the same ground.
 
 use std::ops::Range;
 
+use crate::typeset::reading::octicons::{self, Icon};
 use crate::typeset::reading::paint::{Canvas, LINK_RADIUS, TextMark};
+use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::text::Brush;
 
-use super::{ItemRef, Page};
+use super::{ItemRef, Page, Piece};
 
 /// The colours of a search's marks: foreground and background of a match,
 /// and of the current one.
@@ -42,6 +45,9 @@ pub struct Overlay {
     /// itself, and the pixel rows from the top of the page, one for each of
     /// its boxes.
     pub selected_rows: Vec<(Option<usize>, Range<u32>)>,
+    /// The pixel rows of the copy icons that show a check mark, placed as
+    /// `selected_rows` are: none unless the selected block was just copied.
+    pub check_rows: Vec<(Option<usize>, Range<u32>)>,
 }
 
 impl Overlay {
@@ -57,14 +63,17 @@ impl Overlay {
             .filter(|(_, covered)| over(covered))
             .map(|(mark, _)| mark)
             .collect();
-        let selected = self.selected.as_ref().filter(|_| {
-            (self.selected_rows.iter()).any(|(of, covered)| *of == band && over(covered))
-        });
+        let here = |rows: &[(Option<usize>, Range<u32>)]| {
+            (rows.iter()).any(|(of, covered)| *of == band && over(covered))
+        };
+        let selected = self.selected.as_ref().filter(|_| here(&self.selected_rows));
         if marks.is_empty() && selected.is_none() {
             return 0;
         }
+        // Only the parts that a check mark is on differ by it.
+        let checked = here(&self.check_rows);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        format!("{:?} {marks:?} {selected:?}", self.colors).hash(&mut hasher);
+        format!("{:?} {marks:?} {selected:?} {checked}", self.colors).hash(&mut hasher);
         hasher.finish().max(1)
     }
 
@@ -87,6 +96,13 @@ impl Overlay {
     }
 }
 
+/// The check mark of a block that was just copied, and where the copy icon is
+/// whose place it takes, in the page's pixels.
+pub(super) struct Check {
+    pub(super) icon: Piece,
+    pub(super) pixels: Pixels,
+}
+
 impl Page {
     /// Where `selected` is drawn, as [`Overlay::selected_rows`] has it.
     pub(in crate::typeset::reading) fn selected_rows(
@@ -107,6 +123,48 @@ impl Page {
                 })
                 .collect(),
         }
+    }
+
+    /// The rows of the copy icons of the boxes of the block `copied`, as
+    /// [`Overlay::check_rows`] has them.
+    pub(in crate::typeset::reading) fn icon_rows(
+        &self,
+        copied: Option<&Selected>,
+    ) -> Vec<(Option<usize>, Range<u32>)> {
+        let Some(Selected::Code(numbers)) = copied else {
+            return Vec::new();
+        };
+        (numbers.iter())
+            .filter_map(|&number| self.codes.get(number))
+            .filter_map(|code| {
+                let icon = code.icon?;
+                let rows = icon.y.floor() as u32..(icon.y + icon.height).ceil() as u32;
+                Some((code.band, rows))
+            })
+            .collect()
+    }
+
+    /// The check mark that `overlay` draws in the place of a copy icon in the
+    /// page (`band` is `None`) or in a band; none unless the selected block
+    /// was just copied.
+    pub(super) fn check(&self, band: Option<usize>, overlay: &Overlay) -> Option<Check> {
+        let (Some(Selected::Code(numbers)), Some(color), false) = (
+            &overlay.selected,
+            self.look.icon,
+            overlay.check_rows.is_empty(),
+        ) else {
+            return None;
+        };
+        let codes = numbers.iter().filter_map(|&number| self.codes.get(number));
+        // Only the first stretch of a block has the icon.
+        let icon = codes
+            .filter(|code| code.band == band)
+            .find_map(|code| code.icon)?;
+        let check = octicons::icon(Icon::Check, icon.width as u32, color);
+        Some(Check {
+            icon,
+            pixels: Pixels::new(check),
+        })
     }
 
     /// The box round the selected link of `overlay`, where it is in the

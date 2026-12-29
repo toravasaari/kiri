@@ -382,7 +382,7 @@ fn mark_boxes(theme: Theme, caps: Capabilities, colours: [[u8; 3]; 2]) -> [usize
         (hits[0].item, hits[0].range.clone(), false),
         (hits[1].item, hits[1].range.clone(), true),
     ];
-    let drawn = parts.draw(0, parts.overlay(marks, None).as_deref());
+    let drawn = parts.draw(0, parts.overlay(marks, None, false).as_deref());
     colours.map(|colour| {
         drawn
             .pixels()
@@ -450,7 +450,7 @@ fn an_overlay_changes_the_key_of_the_rows_it_is_drawn_on_and_what_is_drawn() {
     });
     assert_eq!(hits.len(), 2);
     let marks = vec![(hits[0].item, hits[0].range.clone(), true)];
-    let overlay = parts.overlay(marks, None).expect("an overlay");
+    let overlay = parts.overlay(marks, None, false).expect("an overlay");
     let key = |lines: &[Line]| lines[0].image.as_ref().unwrap().placement.key.clone();
     let before = key(&lines);
     set_overlay(&mut lines[page.lines.clone()], Some(&overlay));
@@ -461,7 +461,7 @@ fn an_overlay_changes_the_key_of_the_rows_it_is_drawn_on_and_what_is_drawn() {
     assert_eq!(key(&lines), marked);
     set_overlay(&mut lines, None);
     assert_eq!(key(&lines), before);
-    assert!(parts.overlay(Vec::new(), None).is_none());
+    assert!(parts.overlay(Vec::new(), None, false).is_none());
     // The default theme's `auto` is the browsers' orange for the
     // current match.
     let plain = parts.draw(0, None);
@@ -671,7 +671,7 @@ fn moving_the_current_match_redraws_only_the_parts_it_leaves_and_enters() {
         let marks = (hits.iter().enumerate())
             .map(|(number, hit)| (hit.item, hit.range.clone(), number == current))
             .collect();
-        parts.overlay(marks, None)
+        parts.overlay(marks, None, false)
     };
     let keys = |lines: &[Line]| -> Vec<_> {
         (lines[rows.clone()].iter())

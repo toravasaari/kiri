@@ -291,6 +291,9 @@ pub(crate) struct Told {
     pub(crate) message: String,
     /// When it was told, for a message that fades out.
     pub(crate) fades: Option<Instant>,
+    /// The view whose selected block of code the message says was copied,
+    /// while it is one.
+    pub(crate) copied_in: Option<ViewId>,
 }
 
 impl Told {
@@ -300,6 +303,7 @@ impl Told {
         Self {
             message: disarmed(&message.into()).into_owned(),
             fades: None,
+            copied_in: None,
         }
     }
 
@@ -794,7 +798,7 @@ impl State {
                     .as_ref()
                     .map_or(&[][..], |edition| edition.paths());
                 match follow::follow((&url, &goes), from, paths) {
-                    follow::Follow::Copy(address) => self.send(address, "link copied", now),
+                    follow::Follow::Copy(address) => self.send(address, "link copied", None, now),
                     follow::Follow::Jump { file, id } => {
                         self.go_to_target((file, id.as_deref()), from, layout);
                         Vec::new()

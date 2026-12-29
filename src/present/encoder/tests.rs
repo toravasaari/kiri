@@ -98,6 +98,7 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             selected: Some(Selected::Link(hash as usize)),
             rows: Vec::new(),
             selected_rows: Vec::new(),
+            check_rows: Vec::new(),
         });
         let key = ReadingKey::Page {
             document,
@@ -161,6 +162,7 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
             selected: Some(Selected::Link(link)),
             rows: Vec::new(),
             selected_rows: Vec::new(),
+            check_rows: Vec::new(),
         })
     };
     let (a, b) = (overlay(1), overlay(2));

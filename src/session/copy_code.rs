@@ -7,7 +7,8 @@
 //! text over `clipboard::LIMIT` is not sent, and the status line says so. A
 //! whole file shown as code is copied by `c` alone, as it is no Tab stop. A
 //! click in the box of a code block selects the block and copies it, whether
-//! or not the code itself is in the window.
+//! or not the code itself is in the window. While the status line says that
+//! the selected block was copied, its copy icon is a check mark.
 
 use std::ops::Range;
 use std::time::Instant;
@@ -17,6 +18,7 @@ use crate::session::document::DocumentState;
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
 use crate::session::links::{Kind, Placed};
+use crate::session::sources::ViewId;
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
 use crate::typeset::position::Pos;
@@ -43,7 +45,7 @@ impl State {
             .find(|range| range.start.file == at.file && range.start.path == at.path)?
             .clone();
         doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
-        Some(self.copy_text(&range, now))
+        Some(self.copy_text(&range, true, now))
     }
 
     /// Answers `c`: copies the selected stop on the screen, or else the first
@@ -59,7 +61,7 @@ impl State {
                 if let (false, Some(edition)) = (whole_file, doc.edition.as_ref()) {
                     doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
                 }
-                self.copy_text(&range, now)
+                self.copy_text(&range, !whole_file, now)
             }
             None => {
                 self.told = Some(Told::fading("no code block on the screen", now));
@@ -73,7 +75,7 @@ impl State {
     /// link to a page of a PDF, have no text to copy.
     pub(super) fn copy_stop(&mut self, at: Placed, now: Instant) -> Vec<Effect> {
         match at.stop.kind {
-            Kind::Code => self.copy_text(&at.stop.range, now),
+            Kind::Code => self.copy_text(&at.stop.range, true, now),
             Kind::Link {
                 goes: Goes::Page(_),
                 ..
@@ -82,14 +84,16 @@ impl State {
                 self.told = Some(Told::fading("no text to copy", now));
                 Vec::new()
             }
-            Kind::Link { url, .. } => self.send(url, "link copied", now),
+            Kind::Link { url, .. } => self.send(url, "link copied", None, now),
         }
     }
 
     /// Copies the text between the two ends of `range`, and says how many
-    /// lines it is.
-    fn copy_text(&mut self, range: &Range<Pos>, now: Instant) -> Vec<Effect> {
+    /// lines it is. `selected` says that the range is the selected block's,
+    /// which then shows that it was copied.
+    fn copy_text(&mut self, range: &Range<Pos>, selected: bool, now: Instant) -> Vec<Effect> {
         let doc = doc!(self);
+        let copied_in = selected.then_some(doc.view);
         let text = doc
             .edition
             .as_ref()
@@ -100,17 +104,27 @@ impl State {
             1 => "copied 1 line".to_owned(),
             lines => format!("copied {lines} lines"),
         };
-        self.send(text, &said, now)
+        self.send(text, &said, copied_in, now)
     }
 
     /// Puts `text` on the clipboard and says `said`, or says that it is too
-    /// long, and puts nothing there.
-    pub(super) fn send(&mut self, text: String, said: &str, now: Instant) -> Vec<Effect> {
+    /// long, and puts nothing there. `copied_in` is the view whose selected
+    /// block the text is of.
+    pub(super) fn send(
+        &mut self,
+        text: String,
+        said: &str,
+        copied_in: Option<ViewId>,
+        now: Instant,
+    ) -> Vec<Effect> {
         if !clipboard::fits(&text) {
             self.told = Some(Told::new(clipboard::TOO_LONG.to_owned()));
             return Vec::new();
         }
-        self.told = Some(Told::fading(said, now));
+        self.told = Some(Told {
+            copied_in,
+            ..Told::fading(said, now)
+        });
         vec![Effect::Copy(text)]
     }
 }

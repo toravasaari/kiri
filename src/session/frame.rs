@@ -816,7 +816,11 @@ impl Layout<'_> {
                 let selected = link.as_ref().and_then(|at| {
                     let paint = match at.stop.kind {
                         Kind::Link { .. } => Paint::Selected,
-                        Kind::Code => Paint::SelectedCode,
+                        Kind::Code => Paint::SelectedCode {
+                            // While the status line says so.
+                            copied: (state.told.as_ref())
+                                .is_some_and(|told| told.copied_in == Some(state.document().view)),
+                        },
                         Kind::Picture { .. } => return None,
                     };
                     Some((at.stop.range.clone(), paint))

@@ -109,6 +109,9 @@ pub struct CodePlace {
     pub open: (bool, bool),
     /// The band it is in, if it is in one.
     pub band: Option<usize>,
+    /// Where its copy icon is, in the page's pixels, on the stretch that has
+    /// its top row. It does not scroll with a band.
+    pub icon: Option<Piece>,
 }
 
 impl CodePlace {
@@ -260,8 +263,16 @@ impl Label {
 
     /// Draws the label of a band whose left edge and width, as far as it
     /// shows, are `shown`, on a canvas whose top is `from` pixels below the
-    /// band's, at the size of the text `size`.
-    pub(super) fn draw(&self, canvas: &mut Canvas, shown: (f32, f32), size: f32, from: f32) {
+    /// band's, at the size of the text `size`, with `check` in the place of
+    /// the icon when the block was just copied.
+    pub(super) fn draw(
+        &self,
+        canvas: &mut Canvas,
+        shown: (f32, f32),
+        size: f32,
+        from: f32,
+        check: Option<&Pixels>,
+    ) {
         let widths = (
             self.name.as_ref().map(|(name, _)| name.width()),
             self.icon.as_ref().map(|(icon, _)| icon.width() as f32),
@@ -271,7 +282,7 @@ impl Label {
             canvas.text(paragraph, x, y - from, None);
         }
         if let (Some(x), Some((pixels, y))) = (icon, &self.icon) {
-            canvas.picture(pixels, x.round(), y - from);
+            canvas.picture(check.unwrap_or(pixels), x.round(), y - from);
         }
     }
 }
@@ -530,9 +541,14 @@ impl Flow<'_> {
         }
         self.y += above;
         self.text(paragraph, x + padding);
-        if source.copyable
-            && let Some(at) = self.item_at()
-        {
+        let place = self.item_at().filter(|_| source.copyable);
+        // Only the first stretch of a block has its top row, and a whole
+        // file without a background has no box to have one.
+        let language = source.language.filter(|_| first && !frameless);
+        let icon = look.icon.filter(|_| source.copyable && first && !frameless);
+        let row = TopRow::of(language, look.label.is_some(), icon.is_some());
+        let (label, icon) = self.top_row(row, icon, (x, top, width), banded);
+        if let Some(at) = place {
             // The bands before this one are laid out, so it is the next.
             let band = banded.then_some(self.bands.len());
             self.codes.push(CodePlace {
@@ -540,14 +556,9 @@ impl Flow<'_> {
                 rect,
                 open: (!first, !last),
                 band,
+                icon,
             });
         }
-        // Only the first stretch of a block has its top row, and a whole
-        // file without a background has no box to have one.
-        let language = source.language.filter(|_| first && !frameless);
-        let icon = look.icon.filter(|_| source.copyable && first && !frameless);
-        let row = TopRow::of(language, look.label.is_some(), icon.is_some());
-        let label = self.top_row(row, icon, (x, top, width), banded);
         self.y = top + height;
         label
     }
@@ -626,14 +637,15 @@ impl Flow<'_> {
     /// never runs under it, its hidden characters marked as in code, and the
     /// copy icon in the colour `icon`, as high as the name is large. A band
     /// draws them at its own corner, whatever the offset, and not scrolled
-    /// with the code: they are given back then.
+    /// with the code: they are given back then. With them, where the icon is
+    /// drawn, in the page's pixels.
     fn top_row(
         &mut self,
         row: TopRow,
         icon: Option<Brush>,
         (x, top, block_width): (f32, f32, f32),
         banded: bool,
-    ) -> Option<Label> {
+    ) -> (Option<Label>, Option<Piece>) {
         let size = self.look.size;
         let padding = self.look.spacing.code_padding * size;
         let label_size = size * self.look.spacing.label_size;
@@ -655,14 +667,26 @@ impl Flow<'_> {
             let pixels = Pixels::new(octicons::icon(Icon::Copy, side as u32, color));
             (Rc::new(pixels), middle(side).round())
         });
-        if banded {
-            return (name.is_some() || icon.is_some()).then_some(Label { name, icon });
-        }
         let widths = (
             name.as_ref().map(|(name, _)| name.width()),
             icon.as_ref().map(|(icon, _)| icon.width() as f32),
         );
-        let (name_x, icon_x) = top_row_places((x, block_width), size, widths);
+        // A band shows as much of the box as fits in the room.
+        let shown = match banded {
+            true => self.visible_from(x),
+            false => block_width,
+        };
+        let (name_x, icon_x) = top_row_places((x, shown), size, widths);
+        let place = icon_x.zip(icon.as_ref()).map(|(x, (pixels, y))| Piece {
+            x: x.round(),
+            y: *y,
+            width: pixels.width() as f32,
+            height: pixels.height() as f32,
+        });
+        if banded {
+            let label = (name.is_some() || icon.is_some()).then_some(Label { name, icon });
+            return (label, place);
+        }
         if let (Some(x), Some((name, y))) = (name_x, name) {
             self.push(
                 y..y + name.height(),
@@ -674,12 +698,16 @@ impl Flow<'_> {
                 },
             );
         }
-        if let (Some(x), Some((pixels, y))) = (icon_x, icon) {
-            let height = pixels.height() as f32;
-            let x = x.round();
+        if let (Some(place), Some((pixels, _))) = (place, icon) {
+            let Piece { x, y, height, .. } = place;
             self.push(y..y + height, Shape::Picture { x, y, pixels });
         }
-        None
+        (None, place)
+    }
+
+    /// How many pixels of a band that starts at `x` show at a time.
+    fn visible_from(&self, x: f32) -> f32 {
+        (self.area - x).max(1.0)
     }
 
     /// How wide the longest line of the code of `source` is, in pixels, as
@@ -756,7 +784,7 @@ impl Flow<'_> {
             height: rows * row,
             x,
             width,
-            visible: (self.area - x).max(1.0),
+            visible: self.visible_from(x),
             content,
             bar,
             continues,
