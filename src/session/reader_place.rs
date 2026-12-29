@@ -104,14 +104,14 @@ impl ReaderPlace {
     }
 
     /// The row at the top of the view, when it is no page's. A page that only
-    /// stands in is coarser than a row, so the view there is no place, but at
-    /// the end.
+    /// stands in is coarser than a row, so the view there is no place, also at
+    /// the end: the layout that has the page's rows reads it off the view.
     fn in_text(layout: &Layout) -> Option<Self> {
         if layout.view.need().is_some() {
             return None;
         }
         let top = layout.lines.get(layout.view.top());
-        if top.is_some_and(|line| line.stand_in > 0) && !layout.view.at_end() {
+        if top.is_some_and(|line| line.stand_in > 0) {
             return None;
         }
         Some(Self {

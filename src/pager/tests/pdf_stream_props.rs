@@ -587,6 +587,18 @@ fn text_above_failed_pages_stays_through_larger_text_after_a_turn() {
     assert_eq!(differs(&files, false, &failed, &events), None);
 }
 
+#[test]
+fn the_end_that_g_reached_stays_through_larger_text_in_reading_mode() {
+    // A case the property once failed on.
+    let files = [
+        pdf("a", &[PORTRAIT; 2]),
+        pdf("b", &[PORTRAIT, PORTRAIT, SHORT]),
+        words("c", 1),
+    ];
+    let events = [Event::Last, Event::Larger];
+    assert_eq!(differs(&files, true, &[], &events), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
