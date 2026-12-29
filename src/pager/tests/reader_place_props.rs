@@ -19,6 +19,7 @@
 //! wait have their tests in `reader_place` and `reading_parts`.
 
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 
 use super::reading::reading;
 use crate::session::settings::{PagerSettings, SearchCase};
@@ -634,22 +635,27 @@ proptest! {
     }
 }
 
-proptest! {
-    // Few cases, as a long document takes long to lay out.
-    #![proptest_config(proptest::test_runner::Config {
+/// Run without `proptest!`, which would take `PROPTEST_CASES` as the number
+/// of cases again: a long document takes long to lay out, so there are few.
+#[test]
+fn any_order_of_changes_ends_as_their_sum_also_while_g_waits() {
+    let config = proptest::test_runner::Config {
         cases: (props_config().cases / 400).max(1),
+        source_file: Some(file!()),
         ..props_config()
-    })]
-
-    #[test]
-    fn any_order_of_changes_ends_as_their_sum_also_while_g_waits(
-        docs in long_docs(LONG),
-        sticky in any::<bool>(),
-        before in prop::collection::vec(a_move(), 0..4),
-        changes in prop::collection::vec(change(), 1..5),
-    ) {
+    };
+    let strategy = (
+        long_docs(LONG),
+        any::<bool>(),
+        prop::collection::vec(a_move(), 0..4),
+        prop::collection::vec(change(), 1..5),
+    );
+    let run = TestRunner::new(config).run(&strategy, |(docs, sticky, before, changes)| {
         let mut moves = before;
         moves.push(Move::Last);
-        ends_as_their_sum(&docs, true, sticky, &[(moves, changes)])?;
+        ends_as_their_sum(&docs, true, sticky, &[(moves, changes)]).map(drop)
+    });
+    if let Err(failure) = run {
+        panic!("{failure}");
     }
 }
