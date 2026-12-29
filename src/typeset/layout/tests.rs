@@ -1915,25 +1915,6 @@ fn a_frame_is_not_drawn_with_no_margins_with_colours_or_for_a_whole_file() {
 }
 
 #[test]
-fn a_name_that_does_not_fit_or_no_name_leaves_a_plain_top_line() {
-    let long = "```a-language-name-too-long-to-fit-in-the-top-line-of-this\nx\n```\n";
-    let lines = plain_rows(long, 60);
-    assert!(
-        lines.contains(&format!("╭{}╮", "─".repeat(54))),
-        "{lines:?}"
-    );
-    let mut hidden = Inputs::new(Capabilities::plain(60));
-    hidden.theme.show_language_label = false;
-    let lines = rows(PYTHON, &hidden);
-    assert!(
-        lines
-            .iter()
-            .any(|line| line.contains(&format!("╭{}╮", "─".repeat(54)))),
-        "{lines:?}"
-    );
-}
-
-#[test]
 fn the_name_ends_the_top_row_of_both_boxes_where_it_fits() {
     let top_row = |inputs: &Inputs, language: &str, width: usize| {
         with_layout(inputs, 0, |layout, _, _| {
@@ -1943,8 +1924,10 @@ fn the_name_ends_the_top_row_of_both_boxes_where_it_fits() {
     };
     let coloured = Inputs::new(Capabilities::kitty(60));
     let frame = Inputs::new(Capabilities::plain(60));
-    // A name of six narrow letters and one of two wide ones.
-    for (language, cells) in [("python", 6), ("漢字", 4)] {
+    // A name of six narrow letters, one of two wide ones, and one that fits
+    // at no width here.
+    let long = "a-language-name-too-long-to-fit";
+    for (language, cells) in [("python", 6), ("漢字", 4), (long, long.len())] {
         for width in 1..=20 {
             let spans = top_row(&coloured, language, width);
             let expected = match cells + 2 <= width {

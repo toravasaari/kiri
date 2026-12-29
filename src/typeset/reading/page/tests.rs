@@ -2184,10 +2184,15 @@ const FRAMED: Look = Look {
     ..LOOK
 };
 
-fn framed(markdown: &str, look: &Look, wide: Wide) -> Page {
+/// `markdown` laid out with `look`: on the page and area of `FRAME`, or on a
+/// page and area `width` wide.
+fn framed(markdown: &str, look: &Look, wide: Wide, width: Option<f32>) -> Page {
     let document = parse(markdown);
     let blocks: Vec<&Block> = document.blocks.iter().collect();
-    let frame = Frame { wide, ..FRAME };
+    let mut frame = Frame { wide, ..FRAME };
+    if let Some(width) = width {
+        (frame.width, frame.area) = (width, width);
+    }
     lay_out(&blocks, look, &Fonts::fixture(), (&Plain, &Plain), frame)
 }
 
@@ -2203,7 +2208,7 @@ fn open_ends(items: &[Item]) -> Vec<(bool, bool)> {
 
 #[test]
 fn a_code_block_without_a_background_has_an_outline_and_its_name_inside() {
-    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap);
+    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap, None);
     let height = page.blocks[0].rows.end.round();
     assert_eq!(frames(&page), [(0.0, 0.0, 672.0, height)]);
     assert_eq!(open_ends(&page.items), [(false, false)]);
@@ -2213,24 +2218,11 @@ fn a_code_block_without_a_background_has_an_outline_and_its_name_inside() {
     assert_eq!(label.1 + label.3, 672.0 - 0.6 * 16.0);
 }
 
-/// `source` laid out with `look` on a page whose area is `width` wide.
-fn narrow(source: &str, look: &Look, width: f32, wide: Wide) -> Page {
-    let document = parse(source);
-    let blocks: Vec<&Block> = document.blocks.iter().collect();
-    let frame = Frame {
-        width,
-        area: width,
-        wide,
-        ..FRAME
-    };
-    lay_out(&blocks, look, &Fonts::fixture(), (&Plain, &Plain), frame)
-}
-
 #[test]
 fn a_name_ends_a_little_inside_its_box_at_every_width() {
     for look in [&LOOK, &FRAMED] {
         for width in [672.0, 200.0, 80.0, 50.0, 30.0, 10.0] {
-            let page = narrow("```rust\nx\n```\n", look, width, Wide::Wrap);
+            let page = framed("```rust\nx\n```\n", look, Wide::Wrap, Some(width));
             let texts = texts(&page);
             let label = text(&texts, "rust");
             let right = label.1 + label.3;
@@ -2247,7 +2239,7 @@ fn a_band_draws_its_name_a_little_inside_its_right_edge() {
     let source = format!("```rust\n{}\n```\n", "a".repeat(200));
     for look in [&LOOK, &FRAMED] {
         for width in [672.0, 200.0, 80.0, 50.0, 30.0] {
-            let mut page = narrow(&source, look, width, Wide::Scroll);
+            let mut page = framed(&source, look, Wide::Scroll, Some(width));
             let band = &page.bands[0];
             let paragraph = |of: &text::Paragraph| of.width();
             let label_width = band.label_as(paragraph).expect("a name");
@@ -2282,7 +2274,7 @@ fn a_whole_file_and_a_look_without_a_frame_have_none() {
         code_frame: false,
         ..FRAMED
     };
-    assert!(frames(&framed("```rust\nx\n```\n", &none, Wide::Wrap)).is_empty());
+    assert!(frames(&framed("```rust\nx\n```\n", &none, Wide::Wrap, None)).is_empty());
     let document = crate::typeset::parse::file("fn main() {}\n", Some("rust"));
     let blocks: Vec<&Block> = document.blocks.iter().collect();
     let page = lay_out(&blocks, &FRAMED, &Fonts::fixture(), (&Plain, &Plain), FRAME);
@@ -2326,7 +2318,7 @@ fn a_cut_code_block_has_one_top_and_one_bottom() {
 #[test]
 fn the_outline_of_a_band_scrolls_with_the_code_and_its_name_stays() {
     let source = format!("```rust\n{}\n```\n", "a".repeat(200));
-    let page = framed(&source, &FRAMED, Wide::Scroll);
+    let page = framed(&source, &FRAMED, Wide::Scroll, None);
     let [band] = &page.bands[..] else {
         panic!("one band");
     };
@@ -2899,7 +2891,7 @@ fn the_blocks_of_a_definition_list_are_laid_out_with_the_paths_of_its_items() {
 #[test]
 fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
     // The rectangle of an outline is the outline's.
-    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap);
+    let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap, None);
     let rects = |page: &Page| -> Vec<(f32, f32, f32, f32)> {
         (page.codes.iter())
             .map(|code| code.rect)
@@ -2912,7 +2904,7 @@ fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
     let wide = "x".repeat(200);
     let source =
         format!("```\n{wide}\n```\n\n```\n\n```\n\n> ```\n> {wide}\n> ```\n\n```\nshort\n```\n");
-    let page = framed(&source, &FRAMED, Wide::Scroll);
+    let page = framed(&source, &FRAMED, Wide::Scroll, None);
     let bands: Vec<_> = page.codes.iter().map(|code| code.band).collect();
     assert_eq!(bands, [Some(0), Some(1), None]);
     for (code, band) in page.codes.iter().zip(&page.bands) {

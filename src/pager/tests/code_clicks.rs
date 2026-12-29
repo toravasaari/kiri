@@ -157,7 +157,20 @@ fn a_click_on_front_matter_shown_as_source_copies_nothing() {
             harness = harness.reading(reading());
         }
         let shown = harness.seen().last().expect("a frame").text();
-        assert!(in_pages || shown.contains("title: x"), "{shown:?}");
+        // On a page the text is in the picture: the front matter takes rows
+        // there, which a page without it does not have.
+        match in_pages {
+            false => assert!(shown.contains("title: x"), "{shown:?}"),
+            true => {
+                let mut without = Harness::new(source, (40, 10))
+                    .caps(Capabilities::kitty_with_cells(40))
+                    .front_matter(FrontMatterStyle::Hide)
+                    .reading(reading());
+                without.seen();
+                let rows = (harness.laid().lines().len(), without.laid().lines().len());
+                assert!(rows.0 > rows.1 + 2, "{rows:?}");
+            }
+        }
         for row in 1..10 {
             for column in (1..=40).step_by(3) {
                 harness.keys(&click(column, row));
