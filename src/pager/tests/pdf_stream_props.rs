@@ -574,6 +574,19 @@ fn page_up_moves_a_window_past_short_pages_above_the_view() {
     assert_eq!(differs(&files, false, &[], &events), None);
 }
 
+#[test]
+fn text_above_failed_pages_stays_through_larger_text_after_a_turn() {
+    // A case the property once failed on.
+    let files = [
+        words("a", 3),
+        pdf("b", &[PORTRAIT]),
+        pdf("c", &[PORTRAIT; 3]),
+    ];
+    let failed = [(2, 0), (2, 1), (1, 0)];
+    let events = [Event::TurnDown, Event::Larger];
+    assert_eq!(differs(&files, false, &failed, &events), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 

@@ -505,8 +505,10 @@ impl DocumentState {
         let held = self.hold_place(layout);
         // The same content again, as when a picture comes, keeps the row on
         // the screen in text, so that nothing moves under the reader's eyes;
-        // the place stays, and a later layout goes back to it.
-        let row = self.next.keep_top && !self.on_page();
+        // the place stays, and a later layout goes back to it. On a page of a
+        // PDF the place is used, also a place in text that a layout with the
+        // pages drawn has put on one.
+        let row = self.next.keep_top && !self.on_page() && ReaderPlace::on_row(layout).is_none();
         let anchor = (held.filter(|_| !row))
             .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top));
         let Some(edition) = &self.edition else {
