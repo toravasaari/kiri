@@ -544,8 +544,8 @@ mod tests {
     }
 
     /// `source`, whose only code block is selected, painted in the text
-    /// layout of `inputs` with `rgb`, beside what it was before; the columns
-    /// and the rows of the block's box.
+    /// layout of `inputs` with `rgb`, beside what it is with `more` alone;
+    /// the columns and the rows of the block's box.
     struct SelectedBlock {
         before: Vec<Line>,
         after: Vec<Line>,
@@ -573,12 +573,7 @@ mod tests {
                 Some(left..left + usize::from(own.width.get()))
             })
             .expect("a row with cells");
-        let mut set = vec![Highlight {
-            range: code,
-            paint: Paint::SelectedCode,
-            z: 1,
-        }];
-        set.extend_from_slice(more);
+        let mut set = more.to_vec();
         let marks = marks();
         let look = Look {
             marks: &marks,
@@ -588,9 +583,15 @@ mod tests {
                 behind_images: true,
             },
         };
+        let before = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
+        set.push(Highlight {
+            range: code,
+            paint: Paint::SelectedCode,
+            z: 1,
+        });
         let after = paint(&stream.lines, 0..stream.lines.len(), &map, &set, &look);
         SelectedBlock {
-            before: stream.lines,
+            before,
             after,
             rows,
             columns,
@@ -675,15 +676,42 @@ mod tests {
         assert_ne!(lines[0], stream.lines[top]);
     }
 
+    /// The cell layout without code padding, and as `-M` sets it, without
+    /// margins too.
+    fn unpadded() -> [(Inputs, Range<usize>); 2] {
+        let mut padding = inputs(false, 30);
+        padding.theme.code_padding = false;
+        let mut margins = inputs(false, 30);
+        margins.theme = margins.theme.without_margins();
+        // The margins and the list's indent are beside the box.
+        [(padding, 4..28), (margins, 2..30)]
+    }
+
     #[test]
     fn a_selected_block_without_padding_is_lighter_as_wide_as_the_text() {
         let rgb = rgb();
-        let mut inputs = inputs(false, 30);
-        inputs.theme.code_padding = false;
-        let block = selected_block(CODE, &inputs, Some(&rgb), &[]);
-        // The margins and the list's indent are beside it.
-        assert_eq!(block.columns, 4..28);
-        block.assert_lighter(&rgb);
+        for (inputs, columns) in unpadded() {
+            let block = selected_block(CODE, &inputs, Some(&rgb), &[]);
+            assert_eq!(block.columns, columns);
+            block.assert_lighter(&rgb);
+        }
+    }
+
+    #[test]
+    fn a_selected_block_in_a_changed_range_is_mixed_twice() {
+        let rgb = rgb();
+        let tint = [Highlight {
+            range: targets([&parse(CODE)]).codes.remove(0).range,
+            paint: Paint::Tint { amount: 0.15 },
+            z: 0,
+        }];
+        let [_, (without_margins, _)] = unpadded();
+        for inputs in [inputs(false, 30), without_margins] {
+            let plain = selected_block(CODE, &inputs, Some(&rgb), &[]);
+            let changed = selected_block(CODE, &inputs, Some(&rgb), &tint);
+            assert_ne!(changed.before, plain.before, "tinted");
+            changed.assert_lighter(&rgb);
+        }
     }
 
     #[test]
