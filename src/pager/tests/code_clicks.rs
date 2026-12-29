@@ -5,9 +5,11 @@ use std::ops::Range;
 use super::reading::reading;
 use super::*;
 use crate::session::step::harness::Harness;
+use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::theme::Theme;
 
 /// The wide window of most tests, so that the margins show.
 const SIZE: (u16, u16) = (100, 24);
@@ -118,6 +120,54 @@ fn a_click_beside_the_box_and_on_the_notice_below_copies_nothing() {
 }
 
 #[test]
+fn without_margins_a_click_anywhere_on_a_row_of_code_copies_it() {
+    for in_pages in [false, true] {
+        let mut harness = Harness::new(CODE, SIZE)
+            .caps(Capabilities::kitty_with_cells(SIZE.0))
+            .theme(Theme::default().without_margins());
+        if in_pages {
+            harness = harness.reading(reading());
+        }
+        harness.seen();
+        let (rows, columns) = box_of(&mut harness, 1);
+        for (line, columns) in rows.zip(columns) {
+            // Far wider than the code, which is ten cells.
+            assert!(columns.len() > 40, "{in_pages}: {columns:?}");
+            for column in [columns.start, columns.end - 1] {
+                let before = harness.copied().len();
+                harness.keys(&click(column + 1, line + 1));
+                assert_eq!(
+                    &harness.copied()[before..],
+                    ["make build\nmake check"],
+                    "{in_pages}: line {line}, column {column}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_click_on_front_matter_shown_as_source_copies_nothing() {
+    let source = "---\ntitle: x\n---\n\nText.\n";
+    for in_pages in [false, true] {
+        let mut harness = Harness::new(source, (40, 10))
+            .caps(Capabilities::kitty_with_cells(40))
+            .front_matter(FrontMatterStyle::Code);
+        if in_pages {
+            harness = harness.reading(reading());
+        }
+        let shown = harness.seen().last().expect("a frame").text();
+        assert!(in_pages || shown.contains("title: x"), "{shown:?}");
+        for row in 1..10 {
+            for column in (1..=40).step_by(3) {
+                harness.keys(&click(column, row));
+            }
+        }
+        assert!(harness.copied().is_empty(), "{in_pages}");
+    }
+}
+
+#[test]
 fn a_click_on_a_whole_file_front_matter_or_blank_lines_copies_nothing() {
     let code = |code: &str, whole_file| Block::CodeBlock {
         language: None,
@@ -161,7 +211,7 @@ fn a_click_on_a_block_that_scrolls_sideways_selects_it_for_the_arrows() {
     harness.seen();
     let (rows, columns) = box_of(&mut harness, 1);
     harness.keys(&click(columns[0].start + 3, rows.start + 1));
-    assert_eq!(harness.copied().len(), 1);
+    assert_eq!(harness.copied(), [format!("second {long}")]);
     harness.keys(b"\x1b[C");
     let second = Pos::block(0, &[1]);
     let first = Pos::block(0, &[0]);

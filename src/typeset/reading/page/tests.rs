@@ -3206,14 +3206,39 @@ fn a_selection_that_moves_between_blocks_and_a_link_names_their_parts_anew() {
         paragraphs("between"),
         paragraphs("after")
     );
-    let [a, b, link] = each(&source).map(|keys| -> Vec<usize> {
-        assert!(!keys.is_empty());
-        keys.into_iter().map(|(line, _)| line).collect()
+    let (document, stream, map) = laid_reading(&source, Wide::Wrap);
+    let found = targets([&document]);
+    let painted = [
+        (&found.codes[0].range, Paint::SelectedCode),
+        (&found.codes[1].range, Paint::SelectedCode),
+        (&found.links[0].range, Paint::Selected),
+    ]
+    .map(|(range, paint)| selected(&stream, &map, range.clone(), paint));
+    let apart = painted.each_ref().map(|lines| -> Vec<usize> {
+        let over: Vec<usize> = drawn_over(lines)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert!(!over.is_empty());
+        over
     });
     assert!(
-        a.last() < b.first() && b.last() < link.first(),
-        "{a:?} {b:?} {link:?}"
+        apart[0].last() < apart[1].first() && apart[1].last() < apart[2].first(),
+        "{apart:?}"
     );
+    // With one of them selected, the parts of the other two have the names
+    // they had with nothing selected.
+    for (now, lines) in painted.iter().enumerate() {
+        for (before, over) in apart.iter().enumerate() {
+            for &line in over.iter().filter(|_| before != now) {
+                assert_eq!(
+                    part_keys(&lines[line..=line]),
+                    part_keys(&stream.lines[line..=line]),
+                    "{now} selected, line {line}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

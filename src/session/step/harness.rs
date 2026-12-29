@@ -75,7 +75,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::bookmarks::Bookmarks;
 use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::input::Input;
-use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::{FrontMatterStyle, Inputs};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::{Document, File};
 use crate::typeset::parse::parse;
@@ -158,6 +158,11 @@ impl Harness {
     /// As `self`, with `theme`.
     pub(crate) fn theme(self, theme: Theme) -> Self {
         self.set_up(|setup| setup.inputs.theme = theme)
+    }
+
+    /// As `self`, with front matter shown in `style`.
+    pub(crate) fn front_matter(self, style: FrontMatterStyle) -> Self {
+        self.set_up(|setup| setup.inputs.front_matter = style)
     }
 
     /// As `self`, with the settings the reader's choices make for the pager.
