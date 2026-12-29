@@ -34,6 +34,7 @@ use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
 use crate::typeset::images::ImageKey;
 use crate::typeset::inputs::Inputs;
+use crate::typeset::layers::Paint;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -705,14 +706,14 @@ impl DocumentState {
 
     /// The lines `window` of `layout` with the highlights over them: the
     /// matches of the last search while it is shown, the current one faded
-    /// by `fade`, the range of the change tinted at `now`, and the range of
-    /// the `selected` link.
+    /// by `fade`, the range of the change tinted at `now`, and the
+    /// `selected` link or block of code, its range and paint.
     pub(crate) fn marked(
         &self,
         layout: &Layout,
         window: Range<usize>,
         (now, fade): (Instant, Option<Fade>),
-        selected: Option<Range<Pos>>,
+        selected: Option<(Range<Pos>, Paint)>,
     ) -> Vec<Line> {
         let highlights = Highlights {
             tint: layout.rgb.and_then(|_| self.tint(now)),

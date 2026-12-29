@@ -19,6 +19,10 @@ pub(crate) fn paint(lines: &mut [Line], map: &Map, highlights: &[&Highlight]) {
         let mut marks = Vec::new();
         let mut link = None;
         for highlight in highlights {
+            // Its range is the whole code, which nothing here is to walk.
+            if highlight.paint == Paint::SelectedCode {
+                continue;
+            }
             let spots = map.page_spots(&page.parts, &highlight.range);
             match highlight.paint {
                 Paint::Match { current, .. } => {
@@ -37,7 +41,7 @@ pub(crate) fn paint(lines: &mut [Line], map: &Map, highlights: &[&Highlight]) {
                         Spot::Picture(centre) => page.parts.link_at(centre),
                     });
                 }
-                Paint::Selected | Paint::Tint { .. } => {}
+                Paint::Selected | Paint::SelectedCode | Paint::Tint { .. } => {}
             }
         }
         if let Some(overlay) = page.parts.overlay(marks, link) {

@@ -245,11 +245,12 @@ not laid out yet is kept without a line, and gets it when the layout reaches
 it), with the pages of PDFs, whose text `src/session/page_texts.rs` has read a
 slice at a time while the search looks in them, and
 `src/session/layers.rs` lists what is highlighted as ranges of the document
-(the matches, the selected link, the tint of a change), each with a meaning
-and a `z`, which the engines paint: the text layout splits a line where a
-match starts and ends (`src/typeset/layout/layers.rs`), and reading mode lays
-an overlay over a page (`src/typeset/reading/layers.rs`), so the matches can be
-highlighted without a change to the writer;
+(the matches, the selected link or code block, the tint of a change), each
+with a meaning and a `z`, which the engines paint: the text layout splits a
+line where a match starts and ends, and lightens the box of a selected code
+block (`src/typeset/layout/layers.rs`), and reading mode lays an overlay over a
+page (`src/typeset/reading/layers.rs`), so the matches can be highlighted
+without a change to the writer;
 `src/session/fade.rs` mixes the colours a match fades through after a jump,
 those of the status line's `reloaded` as it fades out, and those of the
 warning line;

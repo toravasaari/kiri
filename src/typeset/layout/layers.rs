@@ -12,6 +12,12 @@
 //! touches it marks it whole, with a background and a frame, which the
 //! placeholders show and reverse video would not.
 //!
+//! The selected block of code is its box, which the layout marks on the
+//! lines (`Line::code_row`): the cells of the box get its background mixed
+//! toward the text colour. A block without a background, or colours that are
+//! not known as RGB, leave reverse video on the code, as on a link. Only the
+//! lines asked for are looked at.
+//!
 //! A match that a line break splits is painted on both lines, an image is
 //! marked whole, and `Marks` holds the colours that a theme and a terminal give
 //! a match.
@@ -20,14 +26,22 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Rgb, Underline};
 use crate::typeset::images::size::{Frame, Placement};
-use crate::typeset::layers::{Highlight, Look, Paint};
+use crate::typeset::layers::{Highlight, Look, Paint, tinted};
 use crate::typeset::layout::page_boxes::BoxColors;
 use crate::typeset::locate::Map;
+use crate::typeset::position::Pos;
 use crate::typeset::style::{Embed, Line, Origins, Span, Style};
 use crate::typeset::theme::{SearchColor, Theme};
+use crate::typeset::wrap;
+
+/// How much of the text colour the background of the selected block's box
+/// takes.
+const SELECTED_SHARE: f32 = 0.15;
 
 /// How matches are shown: the style laid over a match's text, and over
 /// the current match's, and the colours of a match on a picture.
@@ -78,13 +92,13 @@ fn color(color: SearchColor) -> Option<crate::typeset::color::Color> {
     }
 }
 
-/// Paints `lines`, which start at line `first` of the layout `map` is of,
-/// with the matches and the selection among `highlights`: the bytes they are
-/// of each line.
+/// Paints `lines`, which start at line `first` of the layout `laid` that
+/// `map` is of, with the matches and the selection among `highlights`: the
+/// bytes they are of each line, and the box of a selected block of code.
 pub(crate) fn paint(
     lines: &mut [Line],
     first: usize,
-    map: &Map,
+    (map, laid): (&Map, &[Line]),
     highlights: &[&Highlight],
     look: &Look,
 ) {
@@ -102,6 +116,11 @@ pub(crate) fn paint(
                 fade,
             },
             Paint::Selected => Ink::Reverse,
+            Paint::SelectedCode => {
+                let at = &highlight.range.start;
+                select_code((lines, first), (map, laid), at, look.rgb, &mut runs);
+                continue;
+            }
             Paint::Tint { .. } => continue,
         };
         for (line, bytes) in map.line_bytes(&highlight.range) {
@@ -114,6 +133,146 @@ pub(crate) fn paint(
         let line = &mut lines[line - first];
         *line = mark(line, &runs, look.rgb);
     }
+}
+
+/// Selects the block of code that `at` is in on `lines`, which start at line
+/// `first` of the layout `laid`: the cells of its box are mixed toward the
+/// text colour, or its code goes to `runs` to be in reverse video where the
+/// block has no background or the colours are not known as RGB.
+fn select_code(
+    (lines, first): (&mut [Line], usize),
+    (map, laid): (&Map, &[Line]),
+    at: &Pos,
+    rgb: Option<&Rgb>,
+    runs: &mut BTreeMap<usize, Vec<Run>>,
+) {
+    let Some(rows) = map.code_box(laid, at) else {
+        return;
+    };
+    let shown = rows.start.max(first)..rows.end.min(first + lines.len());
+    // Where the box is on every row: an empty row of code has no cells of its
+    // own to show it.
+    let columns = map.code_columns(laid, at, (shown.start, rows.start));
+    // The block's background, when it has one, as the layout made the rows:
+    // the top row of the box has it, and without padding a row of code.
+    let background = (std::iter::once(rows.start).chain(shown.clone()))
+        .find_map(|row| first_cell(laid.get(row)?))
+        .filter(|style| !style.reverse)
+        .and_then(|style| style.bg);
+    let rgb = (rgb.zip(background))
+        .filter(|(rgb, background)| rgb.tinted(Some(*background), SELECTED_SHARE).is_some());
+    for row in shown {
+        let line = &mut lines[row - first];
+        let Some(code) = line.code_row else {
+            continue;
+        };
+        match rgb {
+            Some((rgb, background)) => {
+                let columns = columns.clone().unwrap_or_else(|| {
+                    let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
+                    let left = cells.saturating_sub(usize::from(code.own));
+                    left..left + usize::from(code.width.get())
+                });
+                lighten(line, columns, rgb, background);
+            }
+            None => {
+                let mut start = 0;
+                for span in &line.spans {
+                    // Code shows the document; the frame and the padding
+                    // round it do not.
+                    for origin in span.origins.iter() {
+                        let shown = origin.shown.start as usize..origin.shown.end as usize;
+                        let bytes = start + shown.start..start + shown.end;
+                        let ink = Ink::Reverse;
+                        runs.entry(row).or_default().push(Run { bytes, ink });
+                    }
+                    start += span.text.len();
+                }
+            }
+        }
+    }
+}
+
+/// Mixes the cells `columns` of `line`, a row of a box on `background`,
+/// toward the text colour, and fills those that the row does not reach. The
+/// cells beside them stay as they are.
+fn lighten(line: &mut Line, columns: Range<usize>, rgb: &Rgb, background: Color) {
+    let lighter = |style: &Style| {
+        let style = Style {
+            bg: style.bg.or(Some(background)),
+            ..style.clone()
+        };
+        tinted(&style, rgb, SELECTED_SHARE)
+    };
+    let mut at = 0;
+    for spans in [&mut line.lead, &mut line.spans, &mut line.trail] {
+        let mut cut = Vec::with_capacity(spans.len());
+        for span in spans.drain(..) {
+            let width = wrap::width(std::slice::from_ref(&span));
+            // The bytes of the span before the box and in it.
+            let from = bytes_of(&span, columns.start.saturating_sub(at));
+            let to = bytes_of(&span, columns.end.saturating_sub(at));
+            at += width;
+            if from == to {
+                cut.push(span);
+                continue;
+            }
+            if from > 0 {
+                cut.push(span.part(0..from));
+            }
+            let mut inside = span.part(from..to);
+            // Reverse video, which marks a hidden character, stays.
+            if !inside.style.reverse {
+                inside.style = lighter(&inside.style);
+            }
+            cut.push(inside);
+            if to < span.text.len() {
+                cut.push(span.part(to..span.text.len()));
+            }
+        }
+        *spans = cut;
+    }
+    if at < columns.start {
+        let gap = " ".repeat(columns.start - at);
+        line.trail.push(Span::new(&gap, Style::default()));
+        at = columns.start;
+    }
+    if at < columns.end {
+        let rest = " ".repeat(columns.end - at);
+        line.trail
+            .push(Span::new(&rest, lighter(&Style::default())));
+    }
+}
+
+/// The style of the first cell of the box on `line`, a row of one; `None`
+/// for a row without cells of its own, such as an empty row of code without
+/// a box.
+fn first_cell(line: &Line) -> Option<&Style> {
+    let own = usize::from(line.code_row.filter(|row| row.own > 0)?.own);
+    let mut left = (wrap::width(&line.lead) + wrap::width(&line.spans)).checked_sub(own)?;
+    let mut spans = line.lead.iter().chain(&line.spans);
+    spans.find_map(|span| {
+        let width = wrap::width(std::slice::from_ref(span));
+        match left < width {
+            true => Some(&span.style),
+            false => {
+                left -= width;
+                None
+            }
+        }
+    })
+}
+
+/// How many bytes of `span`'s text its first `cells` cells show.
+fn bytes_of(span: &Span, cells: usize) -> usize {
+    let mut used = 0;
+    for (byte, grapheme) in span.text.grapheme_indices(true) {
+        if used >= cells {
+            return byte;
+        }
+        used += span.style.size.width(grapheme);
+    }
+    span.text.len()
 }
 
 /// The images of `painted` that a mark gave a placement of their own, with

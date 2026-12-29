@@ -4,15 +4,15 @@
 //!
 //! The state engine decides what is highlighted where, as a
 //! [`Highlight`] (`typeset/layers.rs`): a range of the document, what it
-//! means (a change to tint, a match, the selected link) and a `z`. How a
+//! means (a change to tint, a match, the selected link or block) and a `z`. How a
 //! meaning is painted is each layout's: the engines paint the list, the text
 //! layout in colours and reverse video and reading mode with boxes and a
 //! frame. The list goes from the bottom up by `z`: the tint 0, the
 //! selection 1, a match 2 and the current match 3, so that a match in a
 //! selected link stays a match.
 //!
-//! `stack` makes the list from the tint, the search and the selected link, and
-//! the engines paint it.
+//! `stack` makes the list from the tint, the search and the selected link or
+//! block, and the engines paint it.
 
 use std::ops::Range;
 
@@ -31,13 +31,14 @@ pub struct Highlights<'a> {
     pub search: Option<&'a Search>,
     /// The fade of the current match.
     pub fade: Option<Fade<'a>>,
-    /// The range of the selected link, or of the code of the selected block.
-    pub selected: Option<Range<Pos>>,
+    /// The range of the selected link, or of the code of the selected block,
+    /// with the paint that says which.
+    pub selected: Option<(Range<Pos>, Paint)>,
 }
 
 /// The highlights of `highlights` that may be on the lines `window` of the
-/// layout `map` is of, from the bottom up: the tint, the matches and the
-/// selected link. The matches that are off the window are left out.
+/// layout `map` is of, from the bottom up: the tint, the selected link or
+/// block and the matches. The matches that are off the window are left out.
 pub fn stack(highlights: &Highlights, map: &Map, window: Range<usize>) -> Vec<Highlight> {
     let mut layers = Vec::new();
     if let Some((range, amount)) = &highlights.tint {
@@ -47,10 +48,10 @@ pub fn stack(highlights: &Highlights, map: &Map, window: Range<usize>) -> Vec<Hi
             z: 0,
         });
     }
-    if let Some(selected) = &highlights.selected {
+    if let Some((range, paint)) = &highlights.selected {
         layers.push(Highlight {
-            range: selected.clone(),
-            paint: Paint::Selected,
+            range: range.clone(),
+            paint: *paint,
             z: 1,
         });
     }
@@ -120,7 +121,7 @@ mod tests {
         let range = search.current().unwrap().range.clone();
         let all = Highlights {
             tint: Some((range.clone(), 0.15)),
-            selected: Some(range),
+            selected: Some((range, Paint::Selected)),
             ..highlights(&search)
         };
         let layers = stack(&all, &map, 0..stream.lines.len());

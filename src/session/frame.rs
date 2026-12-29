@@ -4,7 +4,6 @@
 //! The pieces are `Layout`, `Status` and the `Frame` they make, with the frame
 //! of the help panel round the lines the loop laid out for it.
 
-use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -32,7 +31,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::page_links::MOST_PIECES;
 use crate::typeset::images::size::{LinkPlace, PageRoom, Placement, Shows};
 use crate::typeset::inputs::Inputs;
-use crate::typeset::layers::Reach;
+use crate::typeset::layers::{Paint, Reach};
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
@@ -333,13 +332,6 @@ impl Status<'_> {
             spans,
         }]
     }
-}
-
-/// The places that are in both `a` and `b`, when there are any.
-fn overlap(a: &Range<Pos>, b: &Range<Pos>) -> Option<Range<Pos>> {
-    let start = (&a.start).max(&b.start);
-    let end = (&a.end).min(&b.end);
-    (start < end).then(|| start.clone()..end.clone())
 }
 
 /// How many characters of a line of code the status line is given.
@@ -819,15 +811,15 @@ impl Layout<'_> {
                 // too, so that a mark on the image's text row shows on its
                 // rows in view.
                 let wide = painted_range(self.lines, visible.clone());
-                // A link is highlighted, and the code of a block; the frame
+                // A link is highlighted, and a block of code; the frame
                 // of an animation selected is drawn below.
-                let selected = link.as_ref().and_then(|at| match at.stop.kind {
-                    Kind::Link { .. } => Some(at.stop.range.clone()),
-                    // Only what of the code is by the window, as the painters
-                    // walk all of the range.
-                    Kind::Code => (self.map.span_of(wide.clone()))
-                        .and_then(|shown| overlap(&at.stop.range, &shown)),
-                    Kind::Picture { .. } => None,
+                let selected = link.as_ref().and_then(|at| {
+                    let paint = match at.stop.kind {
+                        Kind::Link { .. } => Paint::Selected,
+                        Kind::Code => Paint::SelectedCode,
+                        Kind::Picture { .. } => return None,
+                    };
+                    Some((at.stop.range.clone(), paint))
                 });
                 let mut painted =
                     state

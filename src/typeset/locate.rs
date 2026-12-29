@@ -1352,11 +1352,25 @@ impl Map {
         } else if matches!(laid.measured.as_deref(), Some(Measured::Page(_))) {
             true
         } else {
-            let (first, last) = self.block_text(&at)?;
-            let of = [line, rows.start, first.rows.start, last.rows.end - 1];
-            Self::box_columns(lines, of).is_none_or(|columns| columns.contains(&column))
+            let columns = self.code_columns(lines, &at, (line, rows.start));
+            columns.is_none_or(|columns| columns.contains(&column))
         };
         over.then_some(at)
+    }
+
+    /// The columns of the box of the code block that `at` is in, in the cell
+    /// layout, looked for on the two rows `near` and on the first and the
+    /// last row of the block's text; `None` when none of them shows where
+    /// the box is.
+    pub(crate) fn code_columns(
+        &self,
+        lines: &[Line],
+        at: &Pos,
+        near: (usize, usize),
+    ) -> Option<Range<usize>> {
+        let (first, last) = self.block_text(at)?;
+        let of = [near.0, near.1, first.rows.start, last.rows.end - 1];
+        Self::box_columns(lines, of)
     }
 
     /// The columns of a box of the cell layout, by the first of its rows

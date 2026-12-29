@@ -3,6 +3,7 @@
 use super::reading::{WINDOW, reading};
 use super::*;
 use crate::session::step::harness::Harness;
+use crate::typeset::color::Color;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::page::Wide;
 
@@ -50,6 +51,39 @@ fn tab_stops_at_a_code_block_between_two_links() {
             assert!(line.contains(expected), "{in_pages}: {told:#?}");
         }
     }
+}
+
+#[test]
+fn the_selected_code_block_is_lighter_in_the_text_layout() {
+    let caps = Capabilities {
+        foreground: Some(Color::Rgb(200, 200, 200)),
+        background: Some(Color::Rgb(0, 0, 0)),
+        ..Capabilities::kitty(WINDOW.0)
+    };
+    let mut harness = Harness::new(BETWEEN, WINDOW).caps(caps);
+    // The style of the first letter of the code, on the screen.
+    let style = |harness: &mut Harness| {
+        let seen = harness.seen();
+        let screen = seen.last().expect("a frame");
+        let row = (screen.rows.iter()).find_map(|row| {
+            let at = row.cells.windows(10).position(|cells| {
+                cells
+                    .iter()
+                    .map(|cell| cell.text.as_str())
+                    .collect::<String>()
+                    == "make build"
+            })?;
+            Some(row.cells[at].style.clone())
+        });
+        row.expect("the code")
+    };
+    let plain = style(&mut harness);
+    for keys in [TAB, TAB] {
+        harness.keys(keys);
+    }
+    let selected = style(&mut harness);
+    assert_ne!(selected.bg, plain.bg);
+    assert!(!selected.reverse && selected.fg == plain.fg);
 }
 
 #[test]
