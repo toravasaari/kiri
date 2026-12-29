@@ -234,6 +234,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`html.rs`](../src/typeset/reading/page/html.rs) | Raw HTML in reading mode's page, which is shown as its source until there is an HTML backend. |
 | [`list.rs`](../src/typeset/reading/page/list.rs) | Lists in reading mode's page: their items, markers and task boxes. |
 | [`origins.rs`](../src/typeset/reading/page/origins.rs) | What of the document a page's texts and pictures show: the bookkeeping of the flow that the map in `places.rs` reads. |
+| [`overlay.rs`](../src/typeset/reading/page/overlay.rs) | What is drawn over a reading-mode page without laying it out again: the marks of a search and the box round the selected link. |
 | [`picture.rs`](../src/typeset/reading/page/picture.rs) | Pictures in reading mode's flow: images, diagrams and formulas, placed at the left or centred, and what a picture that is not ready shows instead. |
 | [`quote.rs`](../src/typeset/reading/page/quote.rs) | Block quotes and GitHub alerts in reading mode's page: the blocks of a quote indented past a bar, and an alert with its title in the kind's colour. |
 | [`reach.rs`](../src/typeset/reading/page/reach.rs) | How far right a reading-mode page draws, part by part (30 rows each). |
