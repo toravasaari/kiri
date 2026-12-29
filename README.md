@@ -150,6 +150,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | ***Pager*** | | |
 | Paging | :white_check_mark: | whatever is longer than the window opens in a pager, images too: `kiri *.png`; `-p` always, `-P` never |
 | Search | :white_check_mark: | `/`, `n` and `N`, as in `less` |
+| Jump to a line/page | :white_check_mark: | `:12` or any other number and <kbd>Enter</kbd>; page in PDF, line number in others |
 | Several files | :white_check_mark: | `:n` and `:p` move between them |
 | Reload | :white_check_mark: | `r` |
 | Fit a long table's columns | :white_check_mark: | `:w` fits them to all rows |
@@ -158,6 +159,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | Choosing links with the keyboard | :yellow_circle: | <kbd>Tab</kbd> selects a link, <kbd>Enter</kbd> follows the link to a document or copies its address |
 | Following links to other documents | :white_check_mark: | |
 | Copying code blocks | :white_check_mark: | with a mouse click, or <kbd>Tab</kbd> selects a code block, <kbd>c</kbd> or <kbd>Enter</kbd> copies it |
+| Open editor | :white_check_mark: | `E` opens the file in your editor; requires `VISUAL` or `EDITOR` env variable |
 | ***Look*** | | |
 | Themes | :white_check_mark: | your own theme file with `--theme`; `--light` and `--dark` pages |
 | Built-in themes by name | :clipboard: | |
