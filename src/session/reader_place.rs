@@ -249,7 +249,8 @@ impl ReaderPlace {
     /// the first document shown numbered `first`. A page that failed since the place
     /// was taken on it, or that is to be drawn after all, takes the place to
     /// its first line, where it stays; or to the blank line after its reason,
-    /// when a page failed of which the window showed the last row alone.
+    /// when a page failed of which the window showed the last row alone and
+    /// the page after it is drawn.
     pub(crate) fn scale(
         &mut self,
         anchor: &mut Anchor,
@@ -265,13 +266,14 @@ impl ReaderPlace {
         };
         let room = inputs.page_room();
         let rows = page_rows(page.points(), room);
+        // Where row `into` of a page of `of` rows is now.
+        let now = |into: usize, of: usize| (into * rows + of / 2) / of;
         match (
             within,
             page_failed(&inputs.images, page, room, first + pos.file),
         ) {
             (Within::Page(into, of), false) => {
-                let into = (into * rows + of / 2) / of;
-                *lines = into.min(rows.saturating_sub(1)) as isize;
+                *lines = now(into, of).min(rows.saturating_sub(1)) as isize;
             }
             // As the reader left it in the reason.
             (Within::Reason, true) => {}
@@ -280,7 +282,7 @@ impl ReaderPlace {
             // after it: the place is that line, or the last row of the window
             // would go out of it.
             (Within::Page(into, of), true)
-                if into + 1 == of
+                if now(into, of) + 1 >= rows
                     && let Some(next) = drawn_after(content, pos, inputs, first) =>
             {
                 self.anchor = Anchor::At {

@@ -1,8 +1,9 @@
 //! A place inside a page of a PDF that turns out to have failed is that
 //! page's error line, or the blank line after it when only the page's last row
-//! showed, and the view moves only when the reader moves: paging
-//! down to the pages after failed ones shows every row of theirs, a page down
-//! never moves the view up, nor a page up down, whenever the failures come.
+//! showed and the next page is drawn, and the view moves only when the reader
+//! moves: paging down to the pages after failed ones shows every row of
+//! theirs, a page down never moves the view up, nor a page up down, whenever
+//! the failures come.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -381,6 +382,20 @@ fn a_page_that_r_draws_after_all_has_the_reader_at_its_top() {
     // at the top is blank.
     assert!(tops[held].starts_with("\u{27e6}p4 r0\u{27e7}"), "{tops:?}");
     assert!(tops[held + 1].starts_with(&last), "{tops:?}");
+}
+
+#[test]
+fn a_page_that_fails_after_a_zoom_out_left_its_last_row_alone_pushes_no_row_out() {
+    // The second to last row of page 3 is at the top when the page is made
+    // smaller, which leaves its last row alone in the window.
+    let mut keys = vec![Some(b" ".as_slice()); 6];
+    keys.extend(std::iter::repeat_n(Some(b"j".as_slice()), PAGE_ROWS - 2));
+    keys.extend([Some(b"Z".as_slice()); 3]);
+    let held = keys.len();
+    keys.push(Some(b""));
+    let tops = tops_of_a_page_that_fails_once(COLUMNS, held, &keys);
+    // The smaller page is in the middle of the window.
+    assert!(tops[held].contains("\u{27e6}p4 r0\u{27e7}"), "{tops:?}");
 }
 
 #[test]
