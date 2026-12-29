@@ -382,10 +382,11 @@ impl<'a> Run<'a> {
         let mut place = left.place.clone();
         if left.above != self.look.edits.above {
             let block = place.path.first_mut().expect("a block");
-            *block = if self.look.edits.above {
-                *block + 1
-            } else {
-                *block - 1
+            *block = match (self.look.edits.above, *block) {
+                (true, block) => block + 1,
+                // The paragraph that held the place is taken away.
+                (false, 0) => return Ok(()),
+                (false, block) => block - 1,
             };
         }
         let line = self.harness.laid().map().line_of(&place);
@@ -414,6 +415,22 @@ fn groups() -> impl Strategy<Value = Vec<(Vec<Move>, Vec<Change>)>> {
         prop::collection::vec(change(), 0..5),
     );
     prop::collection::vec(group, 1..5)
+}
+
+#[test]
+fn a_place_in_a_paragraph_that_is_taken_away_is_not_looked_for() {
+    // A case the property once failed on, in its own check.
+    let docs = Docs::Alone(vec![
+        Part::Paragraph(15),
+        Part::Paragraph(21),
+        Part::Code(3),
+    ]);
+    let mut run = Run::new(&docs, true, false);
+    run.apply(Change::Above(true));
+    run.keys(b"j");
+    let left = run.left().expect("a place in the added paragraph");
+    run.apply(Change::Above(false));
+    assert!(run.has(&left).is_ok());
 }
 
 proptest! {

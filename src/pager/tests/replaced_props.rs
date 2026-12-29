@@ -194,9 +194,11 @@ fn is_gone(pos: &Pos, files: &[usize]) -> bool {
 #[derive(Clone, Debug)]
 enum Place {
     /// The place at the top, and how many lines below its first the top is,
-    /// as within a tall row of a table. Those lines are of the layout it was
-    /// kept in, and another mode or width may count them on to the next row.
-    At(Pos, usize),
+    /// as within a tall row of a table, or above it, as on the blank line
+    /// above a block, which in another mode may show the end of the block
+    /// before. Those lines are of the layout it was kept in, and another mode
+    /// or width may count them on to the next row.
+    At(Pos, isize),
     /// The end of the stream, wherever it is.
     End,
 }
@@ -296,7 +298,7 @@ impl Reader {
     fn kept_at(&mut self, top: usize) -> Place {
         let pos = self.place_at(top);
         let line = self.harness.laid().map().line_of(&pos).expect("a line");
-        Place::At(pos, top.saturating_sub(line))
+        Place::At(pos, top as isize - line as isize)
     }
 
     /// The top of the last page.
@@ -324,7 +326,7 @@ impl Reader {
         let top = self.harness.view().top();
         match self.harness.view().need().cloned() {
             Some(Need::End | Need::KeptEnd) => Place::End,
-            Some(Need::Place { pos, lines }) => Place::At(pos, lines.max(0) as usize),
+            Some(Need::Place { pos, lines }) => Place::At(pos, lines),
             Some(Need::Reveal(range, _)) => Place::At(range.start, 0),
             Some(Need::Line(_)) | None if self.stands.is_some() => {
                 self.stands.clone().expect("a place")
@@ -439,7 +441,7 @@ impl Reader {
         self.harness.waited_out();
         let (top, last) = (self.harness.view().top(), self.last_top());
         let whole = self.harness.laid().is_whole();
-        let Place::At(pos, below) = place else {
+        let &Place::At(ref pos, below) = place else {
             prop_assert!(whole && top == last, "at {top}, not at the end, {last}");
             return Ok(());
         };
@@ -447,8 +449,11 @@ impl Reader {
         let map = self.harness.laid().map();
         let (line, at) = (map.line_of(pos), map.line_of(&shown));
         let short = whole && top == last && line.is_none_or(|line| line >= top);
+        let rows = |line: usize| {
+            line.saturating_add_signed(below.min(0))..=line.saturating_add_signed(below.max(0))
+        };
         prop_assert!(
-            line == at || short || line.is_some_and(|line| (line..=line + below).contains(&top)),
+            line == at || short || line.is_some_and(|line| rows(line).contains(&top)),
             "at {shown:?} on line {top}, not {pos:?}, line {line:?}"
         );
         Ok(())
@@ -533,7 +538,7 @@ impl Reader {
             Some(Need::End) => self.is_at(&Place::End)?,
             Some(Need::KeptEnd) => self.is_at(&old_end)?,
             Some(Need::Place { pos, lines }) => {
-                self.is_at(&after(&Place::At(pos, lines.max(0) as usize)))?;
+                self.is_at(&after(&Place::At(pos, lines)))?;
             }
             Some(Need::Reveal(range, _)) if !gone(&range) => {
                 self.harness.waited_out();
@@ -836,6 +841,56 @@ fn a_waited_g_that_lands_on_a_far_page_draws_no_blank_screen() {
         let mut above = shown.lines().rev().skip(1);
         let drawn = above.any(|line| !line.trim().is_empty());
         assert!(drawn, "frame {at}: {shown:?}");
+    }
+}
+
+#[test]
+fn a_row_of_text_stays_through_m_after_files_are_replaced_around_it() {
+    // A case the property once failed on.
+    let mut reader = Reader::new(&[Kind::Pages(20); 3], true);
+    reader.press(b"M");
+    reader
+        .replace(&[(2, Kind::Note), (1, Kind::Text(155))])
+        .unwrap();
+    reader.press(b"G");
+    reader.does(&Event::Wait).unwrap();
+    reader.press(b":1\r");
+    reader.does(&Event::Resize(59, 12)).unwrap();
+    reader
+        .replace(&[(0, Kind::Pages(20)), (2, Kind::Pages(20))])
+        .unwrap();
+    reader.does(&Event::Back).unwrap();
+    reader.does(&Event::Wait).unwrap();
+    reader.press(b":1\r");
+    reader.press(b"M");
+    while !reader.kept.is_empty() {
+        reader.does(&Event::Back).unwrap();
+    }
+}
+
+#[test]
+fn going_back_to_a_blank_line_stays_above_the_block_in_reading_mode() {
+    // A case the property once failed on: the blank line was the top in text
+    // mode, and on a reading page the row above the block shows the one
+    // before.
+    let mut reader = Reader::new(&[Kind::Pages(20); 3], true);
+    reader.press(b"M");
+    reader
+        .replace(&[(2, Kind::Note), (1, Kind::Text(155))])
+        .unwrap();
+    reader.press(b"G");
+    reader.does(&Event::Wait).unwrap();
+    reader.press(b":1\r");
+    reader.does(&Event::Resize(59, 12)).unwrap();
+    reader
+        .replace(&[(0, Kind::Pages(20)), (2, Kind::Pages(20))])
+        .unwrap();
+    reader.does(&Event::Back).unwrap();
+    reader.does(&Event::Wait).unwrap();
+    reader.press(b":1\r");
+    reader.press(b"M");
+    while !reader.kept.is_empty() {
+        reader.does(&Event::Back).unwrap();
     }
 }
 
