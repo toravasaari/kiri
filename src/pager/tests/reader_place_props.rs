@@ -6,10 +6,11 @@
 //! changes in any order, and the second only their sum: one window of the last
 //! size, `V` and as many `z` or `Z` as it takes, `M` when the mode differs, and
 //! one reread of the last text. After each group the two show the same rows.
-//! Against a mistake that both runs make, the place that began the row the
-//! reader left at the top is still on the top row, unless the end holds the
-//! view back. A row of a reading page may begin with a place whose first row
-//! is the one above; the top may then be as many rows below that place.
+//! Against a mistake that both runs make, the first run's top is held to where
+//! the reader left it: at the start or the end, or as many rows from the row
+//! that shows the first place from the top down as it was then, which is above
+//! it on a blank line. Only the end of the document holds the view short of
+//! that.
 //!
 //! The documents are whole at once: no view waits here.
 
@@ -356,56 +357,81 @@ impl<'a> Run<'a> {
             .collect()
     }
 
-    /// The place that begins the top row; none at the start of the document,
-    /// or on a row with nothing on it.
-    fn left(&mut self) -> Option<Left> {
-        let top = self.harness.view().top();
+    /// Where the top is, as a move leaves it.
+    fn left(&mut self) -> Left {
+        let view = self.harness.view();
+        let (top, at_end) = (view.top(), view.at_end());
+        if top == 0 {
+            return Left::Start;
+        }
+        if at_end {
+            return Left::End;
+        }
         let map = self.harness.laid().map();
-        let place = map.first_on(top).cloned().filter(|_| top > 0)?;
-        let below = top - map.line_of(&place)?;
-        let above = self.look.edits.above;
-        Some(Left {
+        let above = || (0..top).rev().find_map(|line| map.first_on(line));
+        let place = map
+            .first_from(top)
+            .or_else(above)
+            .cloned()
+            .expect("a place");
+        let line = map.line_of(&place).expect("the line of a place");
+        Left::At {
             place,
-            below,
-            above,
-        })
+            below: top as isize - line as isize,
+            above: self.look.edits.above,
+        }
     }
 
-    /// Whether the place `left` is on the top row, or as many rows above it as
-    /// it was, or the end holds the view back.
+    /// Whether the top is where `left` has it, or short of it at the end.
     fn has(&mut self, left: &Left) -> Result<(), TestCaseError> {
         let view = self.harness.view();
-        let (top, held_back) = (view.top(), view.at_end() || view.top() == 0);
-        if held_back {
-            return Ok(());
+        let (top, at_end, shown) = (view.top(), view.at_end(), view.visible().end);
+        // A document that fits in the window is at its end at the start.
+        let at_end = at_end || top == 0 && shown >= self.harness.laid().len();
+        match left {
+            Left::Start => prop_assert_eq!(top, 0, "not at the start"),
+            Left::End => prop_assert!(at_end, "not at the end, {}", top),
+            Left::At {
+                place,
+                below,
+                above,
+            } => {
+                let mut place = place.clone();
+                if *above != self.look.edits.above {
+                    let block = place.path.first_mut().expect("a block");
+                    *block = match (self.look.edits.above, *block) {
+                        (true, block) => block + 1,
+                        // The paragraph that held the place is taken away.
+                        (false, 0) => return Ok(()),
+                        (false, block) => block - 1,
+                    };
+                }
+                let line = self.harness.laid().map().line_of(&place);
+                let wanted = line.map(|line| line.saturating_add_signed(*below));
+                prop_assert!(
+                    wanted.is_some_and(|wanted| wanted == top || at_end && wanted > top),
+                    "the top is line {top}, not {below} from {place:?} on line {line:?}"
+                );
+            }
         }
-        let mut place = left.place.clone();
-        if left.above != self.look.edits.above {
-            let block = place.path.first_mut().expect("a block");
-            *block = match (self.look.edits.above, *block) {
-                (true, block) => block + 1,
-                // The paragraph that held the place is taken away.
-                (false, 0) => return Ok(()),
-                (false, block) => block - 1,
-            };
-        }
-        let line = self.harness.laid().map().line_of(&place);
-        prop_assert!(
-            line.is_some_and(|line| (line..=line + left.below).contains(&top)),
-            "{place:?} on line {line:?} is not on the top row, {top}"
-        );
         Ok(())
     }
 }
 
-/// What began the top row when the reader last moved the view.
+/// Where the reader left the top when they last moved.
 #[derive(Debug)]
-struct Left {
-    place: Pos,
-    /// The rows from the first that shows the place down to the top.
-    below: usize,
-    /// Whether the text had a paragraph above.
-    above: bool,
+enum Left {
+    Start,
+    End,
+    At {
+        /// The first place from the top line down.
+        place: Pos,
+        /// The rows from the line that shows it down to the top: above it,
+        /// as on a blank line, when negative.
+        below: isize,
+        /// Whether the text had a paragraph above.
+        above: bool,
+    },
 }
 
 /// The groups of a run: the moves, and what changes after them.
@@ -428,9 +454,47 @@ fn a_place_in_a_paragraph_that_is_taken_away_is_not_looked_for() {
     let mut run = Run::new(&docs, true, false);
     run.apply(Change::Above(true));
     run.keys(b"j");
-    let left = run.left().expect("a place in the added paragraph");
+    let left = run.left();
+    assert!(matches!(left, Left::At { .. }), "{left:?}");
     run.apply(Change::Above(false));
     assert!(run.has(&left).is_ok());
+}
+
+/// Paragraphs of a few rows each, more than a window holds.
+fn some_paragraphs() -> Docs {
+    Docs::Alone(vec![Part::Paragraph(30); 8])
+}
+
+#[test]
+fn the_check_follows_a_blank_top_line() {
+    let docs = some_paragraphs();
+    let mut run = Run::new(&docs, false, false);
+    let blank = |run: &mut Run| {
+        let top = run.harness.view().top();
+        top > 0 && run.harness.laid().map().first_on(top).is_none()
+    };
+    for _ in 0..20 {
+        if !blank(&mut run) {
+            run.keys(b"j");
+        }
+    }
+    let left = run.left();
+    assert!(matches!(left, Left::At { below: -1, .. }), "{left:?}");
+    run.resize((40, START.1));
+    let held = run.has(&left);
+    assert!(held.is_ok(), "{held:?}");
+}
+
+#[test]
+fn the_check_follows_the_end() {
+    let docs = some_paragraphs();
+    let mut run = Run::new(&docs, false, false);
+    run.keys(b"G");
+    let left = run.left();
+    assert!(matches!(left, Left::End), "{left:?}");
+    run.resize((40, START.1));
+    let held = run.has(&left);
+    assert!(held.is_ok(), "{held:?}");
 }
 
 proptest! {
@@ -448,13 +512,14 @@ proptest! {
     ) {
         let mut many = Run::new(&docs, reading_mode, sticky);
         let mut one = Run::new(&docs, reading_mode, sticky);
-        let mut left = None;
+        let mut left = Left::Start;
         for (at, (moves, changes)) in groups.iter().enumerate() {
             for &a_move in moves {
                 let top = many.harness.view().top();
                 many.keys(a_move.key());
                 one.keys(a_move.key());
-                if many.harness.view().top() != top {
+                // `g` goes to the start also when the top stays on its line.
+                if many.harness.view().top() != top || matches!(a_move, Move::First) {
                     left = many.left();
                 }
             }
@@ -463,9 +528,7 @@ proptest! {
             }
             one.sum(many.look);
             prop_assert_eq!(many.rows(), one.rows(), "after group {}", at);
-            if let Some(left) = &left {
-                many.has(left)?;
-            }
+            many.has(&left)?;
         }
     }
 
