@@ -65,6 +65,9 @@ fn frames(case: &Case) -> Shown {
     let noted = reads.clone();
     let mut inputs = Inputs::new(caps());
     inputs.caps.height = Some(case.window);
+    // Cells a fraction of the usual size: the pictures of the pages are then
+    // small, and a case is drawn in half the time.
+    inputs.caps.cell_pixels = Some((2, 4));
     let (failed, late) = (case.failed.clone(), case.late.clone());
     let (seen, _) = drive_window(
         &pages_tall(case.pages, A4_HEIGHT),
@@ -412,6 +415,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "make props runs it, which CI does once a month"]
     fn paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back(case in case(false)) {
         let seen = frames(&case);
         prop_assert_eq!(missed(&seen, &case.failed), Vec::<(usize, usize)>::new());
@@ -420,6 +424,7 @@ proptest! {
     }
 
     #[test]
+    #[ignore = "make props runs it, which CI does once a month"]
     fn paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back(case in case(true)) {
         let mut seen = frames(&case);
         // From the end on: the way there is no page up.

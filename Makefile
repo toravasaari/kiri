@@ -155,8 +155,6 @@ SLOW_TESTS = \
 	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
 	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
 	pager::tests::pdf_standins_props::every_page_picture_a_stand_in_holds_is_one_the_store_holds \
-	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back \
-	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back \
 	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
 	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
 	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
@@ -443,6 +441,12 @@ SAMPLED_TESTS = \
 	typeset::reading::places::tests::what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows \
 	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document
 
+# The tests that only `make props` runs, as they are too slow for `check` or
+# find a fault too rarely there. Each also has `#[ignore]` in the code.
+PROPS_ONLY_TESTS = \
+	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back \
+	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back
+
 # A list of tests as a cargo-nextest filter; the name of the list is the
 # argument.
 empty :=
@@ -450,6 +454,7 @@ space := $(empty) $(empty)
 list_filter = $(subst $(space), | ,$(strip $(foreach test,$($(1)),test(=$(test)))))
 SLOW_FILTER = $(call list_filter,SLOW_TESTS)
 SAMPLED_FILTER = $(call list_filter,SAMPLED_TESTS)
+PROPS_ONLY_FILTER = $(call list_filter,PROPS_ONLY_TESTS)
 SLOW_SKIPS = $(foreach test,$(SLOW_TESTS),--skip $(test))
 
 # The tests on SAMPLED_TESTS run on a sample in the targets that leave out the
@@ -589,11 +594,15 @@ PROPTEST_CASES ?= 10000
 
 .PHONY: props
 props:
-	@if command -v cargo-nextest >/dev/null; then \
-		PROPTEST_CASES=$(PROPTEST_CASES) cargo nextest run --lib --test it props; \
+	@status=0; export PROPTEST_CASES=$(PROPTEST_CASES); \
+	if command -v cargo-nextest >/dev/null; then \
+		cargo nextest run --lib --test it props || status=1; \
+		cargo nextest run --lib --run-ignored only -E '$(PROPS_ONLY_FILTER)' || status=1; \
 	else \
-		PROPTEST_CASES=$(PROPTEST_CASES) cargo test --lib --test it props; \
-	fi
+		cargo test --lib --test it props || status=1; \
+		cargo test --lib -- --ignored --exact $(PROPS_ONLY_TESTS) || status=1; \
+	fi; \
+	exit $$status
 
 # Fails when a dependency has a licence that kiri's MIT licence cannot ship
 # with, as listed in deny.toml. Runs when cargo-deny is installed, and CI

@@ -139,7 +139,9 @@ Run everything through `make` so local runs match CI:
   --dry-run` lists what would go; its tests are `scripts/test_sweep.py`.
 - `make props` runs only the property tests, with `PROPTEST_CASES` cases
   each (10000 by default); `make check` runs them with a few cases. A
-  property that fails gets its smallest case as an ordinary test first.
+  property that fails gets its smallest case as an ordinary test first. It
+  also runs the tests that `make check` leaves out, those on
+  `PROPS_ONLY_TESTS` in the Makefile.
 - `make fmt` formats the code.
 - Run `make check` and the other checks in the foreground. A job started
   in the background of a non-interactive shell, as `( make check & )` or
