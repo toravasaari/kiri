@@ -426,6 +426,14 @@ impl Effect {
 
 /// Takes `msg` in `pager`, and says what is to be done.
 pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
+    let effects = take(pager, msg);
+    // Whatever the message did, it may have replaced that of a click's copy.
+    pager.state.settle_click();
+    effects
+}
+
+/// [`step`] before the selection is matched to what the status line shows.
+fn take(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
     match msg {
         Msg::Shown(now) => shown(pager, now),
         Msg::Input(bytes, now) => input(pager, &bytes, now),

@@ -41,6 +41,7 @@ mod animations;
 mod arrivals;
 mod bar_place;
 mod budget;
+mod click_selection;
 mod code_clicks;
 mod code_stops;
 mod commands;

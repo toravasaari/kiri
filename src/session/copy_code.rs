@@ -9,6 +9,12 @@
 //! click in the box of a code block selects the block and copies it, whether
 //! or not the code itself is in the window. While the status line shows that
 //! the selected block was copied, its copy icon is a check mark.
+//!
+//! A click's selection lasts as long as the message of its copy: it is let go
+//! when the message fades, when the next key takes it or when another message
+//! takes its place. Tab, Shift+Tab, Enter and `c` use or move the selection:
+//! they act on the block first, and the selection then stays until Esc, as
+//! one they make does. A click on a block selected so makes it a click's.
 
 use std::ops::Range;
 use std::time::Instant;
@@ -44,8 +50,13 @@ impl State {
             .map(|code| &code.range)
             .find(|range| range.start.file == at.file && range.start.path == at.path)?
             .clone();
-        doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
-        Some(self.copy_text(&range, true, now))
+        doc.stop_selection
+            .select_by_click(Held::new(edition, range.clone()));
+        let effects = self.copy_text(&range, true, now);
+        if let Some(told) = &mut self.told {
+            told.of_click = true;
+        }
+        Some(effects)
     }
 
     /// Answers `c`: copies the selected stop on the screen, or else the first
@@ -59,7 +70,7 @@ impl State {
             Some((range, whole_file)) => {
                 // A whole file is no stop, so it is copied without a selection.
                 if let (false, Some(edition)) = (whole_file, doc.edition.as_ref()) {
-                    doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
+                    doc.stop_selection.select(Held::new(edition, range.clone()));
                 }
                 self.copy_text(&range, !whole_file, now)
             }

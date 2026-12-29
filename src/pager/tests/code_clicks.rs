@@ -29,7 +29,7 @@ fn harness(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
 
 /// The rows of the box of top-level block `number`, and the columns of the
 /// box on each, counted from 0.
-fn box_of(harness: &mut Harness, number: usize) -> (Range<usize>, Vec<Range<usize>>) {
+pub(super) fn box_of(harness: &mut Harness, number: usize) -> (Range<usize>, Vec<Range<usize>>) {
     let laid = harness.laid();
     let at = Pos::block(0, &[number]);
     let rows = (laid.map().code_box(laid.lines(), &at)).expect("a box");
@@ -271,7 +271,7 @@ fn a_click_that_closes_the_help_copies_nothing() {
 /// How many code boxes of the last frame show the check mark for their icon:
 /// the `✓` on the screen of the text layout, the overlays of reading mode
 /// that draw it.
-fn checks(harness: &mut Harness, in_pages: bool) -> usize {
+pub(super) fn checks(harness: &mut Harness, in_pages: bool) -> usize {
     if in_pages {
         let frame = harness.frame();
         let marked = frame.lines.iter().any(|line| {
@@ -291,7 +291,7 @@ fn checks(harness: &mut Harness, in_pages: bool) -> usize {
 }
 
 /// A harness that shows copy icons.
-fn with_icons(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
+pub(super) fn with_icons(source: &str, window: (u16, u16), in_pages: bool) -> Harness {
     let mut harness = Harness::new(source, window)
         .caps(Capabilities::kitty_with_cells(window.0))
         .copy_icon();

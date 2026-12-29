@@ -294,6 +294,9 @@ pub(crate) struct Told {
     /// The view whose selected block of code the message reports as copied,
     /// while it is one.
     pub(crate) copied_in: Option<ViewId>,
+    /// Whether it reports what a click on a block of code copied, or did
+    /// not: the click's selection lasts as long as the message.
+    pub(crate) of_click: bool,
 }
 
 impl Told {
@@ -304,6 +307,7 @@ impl Told {
             message: disarmed(&message.into()).into_owned(),
             fades: None,
             copied_in: None,
+            of_click: false,
         }
     }
 
@@ -659,6 +663,13 @@ impl State {
         layout: &mut Layout,
         run: &Run,
     ) -> Vec<Effect> {
+        let effects = self.pressed(key, now, layout, run);
+        self.settle_click();
+        effects
+    }
+
+    /// [`State::press`] before the selection is matched to the message.
+    fn pressed(&mut self, key: Key, now: Instant, layout: &mut Layout, run: &Run) -> Vec<Effect> {
         self.end_drag(key);
         if self.panel_pointer(key, layout) {
             return Vec::new();
@@ -681,6 +692,7 @@ impl State {
         }
         self.nowhere = false;
         self.told = None;
+        self.click_selection_at_key(action);
         if let Some(effects) = self.first_answer(action, layout) {
             return effects;
         }
@@ -781,6 +793,19 @@ impl State {
         Vec::new()
     }
 
+    /// What the key that asks `action` does to a click's selection, before
+    /// it is answered: it goes with its message, unless the key uses or
+    /// moves it. Esc takes any selection itself.
+    fn click_selection_at_key(&mut self, action: Option<Action>) {
+        match action {
+            Some(Action::SelectLink { .. } | Action::Enter | Action::Copy) => {
+                doc!(self).stop_selection.keep();
+            }
+            Some(Action::Dismiss) => {}
+            _ => self.settle_click(),
+        }
+    }
+
     /// Scrolls a wide block sideways, as the bands of the layout allow.
     fn sideways(&mut self, step: crate::session::bands::Step, layout: &Layout) {
         let doc = doc!(self);
@@ -838,7 +863,7 @@ impl State {
         let at = (doc.stops(layout).into_iter()).find(|at| {
             matches!(at.stop.kind, Kind::Link { .. }) && at.stop.range.contains(&place)
         })?;
-        doc.stop_selection.selected = Some(Held::new(edition, at.stop.range));
+        doc.stop_selection.select(Held::new(edition, at.stop.range));
         self.enter(layout, now)
     }
 
@@ -970,7 +995,7 @@ impl State {
         // As in a browser, Tab goes on from the target, not from the link
         // that was followed: the first stop on the screen is the next.
         let doc = doc!(self);
-        doc.stop_selection.selected = None;
+        doc.stop_selection.clear();
         // Nor is a place kept for the next layout, as Esc from a preview
         // keeps one: this is where the reader is now.
         doc.place = None;
@@ -2121,7 +2146,7 @@ impl State {
         *need = need.take().and_then(|held| held.align(moves, edition));
         let place = doc.place.take().filter(|held| !held.value().is_gone(moves));
         doc.place = place.and_then(|held| held.align(moves, edition));
-        let StopSelection { selected } = &mut doc.stop_selection;
+        let StopSelection { selected, .. } = &mut doc.stop_selection;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
@@ -2180,6 +2205,15 @@ impl State {
             told.fades
                 .is_none_or(|at| now.saturating_duration_since(at) < STAY + FADE_OUT)
         });
+        self.settle_click();
+    }
+
+    /// Lets go of a click's selection once the message of its copy is not
+    /// the one shown: the rule in `copy_code.rs`.
+    pub(crate) fn settle_click(&mut self) {
+        if !self.told.as_ref().is_some_and(|told| told.of_click) {
+            doc!(self).stop_selection.let_go_click();
+        }
     }
 
     /// The fade out of the message under way at `now`, mixing colours

@@ -229,6 +229,9 @@ fn place(stop: Stop, seen: Seen) -> Option<Placed> {
 pub(crate) struct StopSelection {
     /// The range of the stop, in the version it was selected in.
     pub(crate) selected: Option<Held<Range<Pos>>>,
+    /// Whether a click on a block of code made the selection, which then
+    /// lasts only as long as the message of the copy (`copy_code.rs`).
+    of_click: bool,
 }
 
 impl StopSelection {
@@ -276,7 +279,7 @@ impl StopSelection {
             }
         };
         let changed = at != Some(next);
-        self.selected = Some(Held::new(edition, all[next].stop.range.clone()));
+        self.select(Held::new(edition, all[next].stop.range.clone()));
         changed
     }
 
@@ -296,12 +299,38 @@ impl StopSelection {
                 })
             });
         let Some(placed) = chosen else { return false };
-        self.selected = Some(Held::new(edition, placed.stop.range.clone()));
+        self.select(Held::new(edition, placed.stop.range.clone()));
         true
+    }
+
+    /// Selects the stop of `range`, until something else takes it away.
+    pub fn select(&mut self, range: Held<Range<Pos>>) {
+        self.selected = Some(range);
+        self.of_click = false;
+    }
+
+    /// Selects the block of `range`, which a click copied.
+    pub fn select_by_click(&mut self, range: Held<Range<Pos>>) {
+        self.selected = Some(range);
+        self.of_click = true;
+    }
+
+    /// Makes a click's selection one that stays, as a key that uses or moves
+    /// the selection does.
+    pub fn keep(&mut self) {
+        self.of_click = false;
+    }
+
+    /// Selects no stop, when a click made the selection.
+    pub fn let_go_click(&mut self) {
+        if std::mem::take(&mut self.of_click) {
+            self.selected = None;
+        }
     }
 
     /// Selects no stop.
     pub fn clear(&mut self) -> bool {
+        self.of_click = false;
         self.selected.take().is_some()
     }
 
