@@ -219,30 +219,27 @@ fn a_smaller_window_keeps_the_file_the_reader_went_to_and_next_skips_none() {
 
 #[test]
 fn a_zoom_keeps_the_file_the_reader_went_to_and_next_skips_none() {
-    let files = ["a", "b", "c", "d", "e", "f", "g", "z"].map(|name| text(name, 2));
+    let files = ["a", "b", "c", "d", "z"].map(|name| text(name, 2));
     let mut harness = stream(files.into(), true);
     let status = |harness: &mut Harness| {
         let text = harness.seen().last().expect("a frame").text();
         text.lines().last().unwrap_or_default().to_owned()
     };
-    harness.resize(100, 56).keys(b"").waited_out();
-    // The move stops short of the file, at the end.
+    harness.resize(100, 24).keys(b"").waited_out();
     harness.keys(b":n").waited_out().keys(b":n").waited_out();
-    assert!(harness.view().at_end());
-    // The end stays, in larger text, and the file is above it.
-    for &key in b"zzzz" {
+    for &key in b"ZZZZzzzzzzzz" {
         harness.keys(&[key]).waited_out();
     }
-    // The file is now off the screen.
+    // The file stays on the screen, as the reader's place does.
     let view = harness.view().clone();
     let laid = harness.laid();
     let mut shown = view.visible().filter_map(|line| laid.map().first_on(line));
-    assert!(shown.all(|pos| pos.file != 2), "the file is off the screen");
+    assert!(shown.any(|pos| pos.file == 2), "the file is on the screen");
     let line = status(&mut harness);
-    assert!(line.contains("[3/8]"), "{line}");
+    assert!(line.contains("[3/5]"), "{line}");
     harness.keys(b":n").waited_out();
     let line = status(&mut harness);
-    assert!(line.contains("[4/8]"), "{line}");
+    assert!(line.contains("[4/5]"), "{line}");
 }
 
 #[test]

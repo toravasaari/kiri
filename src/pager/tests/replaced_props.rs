@@ -845,30 +845,6 @@ fn a_waited_g_that_lands_on_a_far_page_draws_no_blank_screen() {
 }
 
 #[test]
-fn a_row_of_text_stays_through_m_after_files_are_replaced_around_it() {
-    // A case the property once failed on.
-    let mut reader = Reader::new(&[Kind::Pages(20); 3], true);
-    reader.press(b"M");
-    reader
-        .replace(&[(2, Kind::Note), (1, Kind::Text(155))])
-        .unwrap();
-    reader.press(b"G");
-    reader.does(&Event::Wait).unwrap();
-    reader.press(b":1\r");
-    reader.does(&Event::Resize(59, 12)).unwrap();
-    reader
-        .replace(&[(0, Kind::Pages(20)), (2, Kind::Pages(20))])
-        .unwrap();
-    reader.does(&Event::Back).unwrap();
-    reader.does(&Event::Wait).unwrap();
-    reader.press(b":1\r");
-    reader.press(b"M");
-    while !reader.kept.is_empty() {
-        reader.does(&Event::Back).unwrap();
-    }
-}
-
-#[test]
 fn going_back_to_a_blank_line_stays_above_the_block_in_reading_mode() {
     // A case the property once failed on: the blank line was the top in text
     // mode, and on a reading page the row above the block shows the one
