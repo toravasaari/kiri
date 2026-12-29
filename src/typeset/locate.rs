@@ -1250,12 +1250,17 @@ impl Map {
         }
     }
 
-    /// The rows to bring into view for the box of the block of `at` to show
-    /// whole: those of [`Map::code_box`], and on a page of reading mode the
-    /// rows the box covers only in part, which hold the top of its frame and
-    /// icon or its bottom. A box is in the text layout on whole rows.
-    pub fn code_reach(&self, lines: &[Line], at: &Pos) -> Option<Range<usize>> {
-        let mut rows = self.code_box(lines, at)?;
+    /// The rows of [`Map::code_box`], and the rows to bring into view for the
+    /// box to show whole: those, and on a page of reading mode the rows the
+    /// box covers only in part, which hold the top of its frame and icon or
+    /// its bottom. A box is in the text layout on whole rows.
+    pub fn code_box_and_reach(
+        &self,
+        lines: &[Line],
+        at: &Pos,
+    ) -> Option<(Range<usize>, Range<usize>)> {
+        let boxed = self.code_box(lines, at)?;
+        let mut rows = boxed.clone();
         let block = self.blocks.find(at.file, &at.path)?;
         // A page that is let go keeps the rows of its boxes.
         let (first, last) = self.block_text(at)?;
@@ -1282,7 +1287,7 @@ impl Map {
                 rows = rows.start.min(first)..rows.end.max(end);
             }
         }
-        Some(rows)
+        Some((boxed, rows))
     }
 
     /// The block that `at` is in, by the table of the layout.

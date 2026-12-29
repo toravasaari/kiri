@@ -161,7 +161,8 @@ fn tab_shows_the_whole_box_of_a_code_block_top_row_and_all() {
 fn reach_of(harness: &mut Harness, number: usize) -> std::ops::Range<usize> {
     let laid = harness.laid();
     let at = Pos::block(0, &[number]);
-    (laid.map().code_reach(laid.lines(), &at)).expect("a box")
+    let found = laid.map().code_box_and_reach(laid.lines(), &at);
+    found.expect("a box").1
 }
 
 /// Scrolls with `j` until `there` holds for the view.

@@ -85,7 +85,7 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
 
 /// Brings a box of code into `view`, `rows` being the rows of its box and
 /// `reach` those it covers any of, its frame's top and bottom too
-/// (`Map::code_reach`). A block taller than the window keeps the view the
+/// (`Map::code_box_and_reach`). A block taller than the window keeps the view the
 /// reader scrolled into it, but not one on its first whole row, which would
 /// leave the top of the frame and the icon off the screen.
 fn bring_box(view: &mut View, rows: Range<usize>, reach: Range<usize>, count: usize) {
@@ -117,8 +117,7 @@ pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
     let line = line.saturating_add_signed(lines);
     let shown = match need {
         Need::Reveal(range, Show::Box) => {
-            let boxed = (at.map.code_box(at.lines, &range.start))
-                .zip(at.map.code_reach(at.lines, &range.start));
+            let boxed = at.map.code_box_and_reach(at.lines, &range.start);
             if let Some((rows, reach)) = &boxed {
                 bring_box(view, rows.clone(), reach.clone(), at.lines.len());
             }
@@ -195,8 +194,7 @@ fn reveal_box(
     view: &mut View,
     (bands, edition): (&mut Bands, &Edition),
 ) -> Result<bool, Hidden> {
-    let boxed =
-        (at.map.code_box(at.lines, &range.start)).zip(at.map.code_reach(at.lines, &range.start));
+    let boxed = at.map.code_box_and_reach(at.lines, &range.start);
     let Some((rows, lines)) = boxed else {
         // Without a box the block is not laid out yet, or a picture stands in
         // the place of its code.
