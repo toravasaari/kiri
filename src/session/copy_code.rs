@@ -17,6 +17,7 @@ use crate::session::frame::Layout;
 use crate::session::links::{Kind, Placed};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
+use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
 use crate::typeset::targets::Goes;
 
@@ -98,12 +99,17 @@ fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<P
     let seen = layout.seen();
     let visible = layout.view.uncovered();
     let shows = |rows: &Range<usize>| rows.start < visible.end && rows.end > visible.start;
+    // A whole file has no box. It is on the screen when its range may be shown
+    // on the visible lines (`Map::near`), which does not walk its text.
+    let shown = seen.map.span_of(visible.clone());
     edition
         .targets
         .codes
         .iter()
         .find(|code| match code.whole_file {
-            true => seen.shown(&code.range).is_ok_and(|(_, rows)| shows(&rows)),
+            true => shown
+                .as_ref()
+                .is_some_and(|span| Map::near(span, &code.range)),
             false => seen
                 .map
                 .code_box(seen.lines, &code.range.start)

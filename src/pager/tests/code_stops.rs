@@ -372,3 +372,78 @@ fn c_selects_the_first_code_block_it_copies_so_that_tab_goes_on_from_it() {
         );
     }
 }
+
+/// `lines` lines of code, each `name` and its number.
+fn named(name: &str, lines: usize) -> String {
+    (0..lines).map(|n| format!("{name} {n}\n")).collect()
+}
+
+/// What `c` copies after `keys`, in a document of `blocks`, each the code of
+/// a block and whether it is a whole file, in text mode or reading mode.
+fn copies_after(blocks: &[(String, bool)], keys: &[&[u8]], in_pages: bool) -> Vec<String> {
+    use crate::typeset::model::{Block, Document};
+    let document = Document::new(
+        (blocks.iter())
+            .map(|(code, whole_file)| Block::CodeBlock {
+                language: None,
+                code: code.clone().into(),
+                whole_file: *whole_file,
+            })
+            .collect(),
+    );
+    let mut harness = Harness::new("", WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .document(document);
+    if in_pages {
+        harness = harness.reading(reading());
+    }
+    harness.seen();
+    for keys in keys {
+        harness.keys(keys);
+        // Reading mode lays the far parts of a large document out later.
+        for _ in 0..50 {
+            harness.idle();
+        }
+    }
+    harness.keys(COPY);
+    harness.copied().to_vec()
+}
+
+#[test]
+fn c_copies_a_large_whole_file_seen_at_its_top_middle_and_end() {
+    let file = [(named("a", 6000), true)];
+    for in_pages in [false, true] {
+        for keys in [vec![], vec![b":3000\r".as_slice()], vec![b"G".as_slice()]] {
+            let copied = copies_after(&file, &keys, in_pages);
+            assert_eq!(copied.len(), 1, "{in_pages} {keys:?}");
+            assert!(copied[0].starts_with("a 0\n"), "{in_pages} {keys:?}");
+            assert!(copied[0].ends_with("a 5999"), "{in_pages} {keys:?}");
+        }
+    }
+}
+
+#[test]
+fn c_copies_a_large_block_in_the_middle_of_the_document() {
+    let source = format!("```\n{}```\n", named("line", 6000));
+    for in_pages in [false, true] {
+        let mut harness = harness(&source, WINDOW, in_pages);
+        harness.keys(b":3000\r");
+        harness.keys(COPY);
+        let copied = harness.copied().to_vec();
+        assert_eq!(copied.len(), 1, "{in_pages}");
+        assert!(copied[0].starts_with("line 0\n"), "{in_pages}");
+        assert!(copied[0].ends_with("line 5999"), "{in_pages}");
+    }
+}
+
+#[test]
+fn c_at_the_end_copies_the_whole_file_on_the_screen_among_several() {
+    let files = [(named("a", 6000), true), (named("b", 6000), true)];
+    for in_pages in [false, true] {
+        let copied = copies_after(&files, &[b"G"], in_pages);
+        assert_eq!(copied.len(), 1, "{in_pages}");
+        assert!(copied[0].starts_with("b 0\n"), "{in_pages}");
+        let copied = copies_after(&files, &[], in_pages);
+        assert!(copied[0].starts_with("a 0\n"), "{in_pages}");
+    }
+}
