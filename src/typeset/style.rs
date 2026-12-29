@@ -19,6 +19,7 @@ use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::Theme;
+use crate::typeset::wrap;
 
 /// How the wrapper treats spaces in a span, much like CSS `white-space`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -581,6 +582,15 @@ pub struct CodeRow {
     pub own: u16,
     /// The width of the box, in cells.
     pub width: NonZeroU16,
+}
+
+impl CodeRow {
+    /// The columns of the box on `line`, the row that records this.
+    pub fn columns(self, line: &Line) -> Range<usize> {
+        let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
+        let left = cells.saturating_sub(usize::from(self.own));
+        left..left + usize::from(self.width.get())
+    }
 }
 
 /// What a line shows besides its spans and its image. No line has both: the

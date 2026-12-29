@@ -1437,9 +1437,7 @@ impl Map {
             .inspect(|_| box_row_seen())
             .filter_map(|&at| lines.get(at))
             .find_map(|line| Some((line, line.code_row.filter(|row| row.own > 0)?)))?;
-        let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
-        let left = cells.saturating_sub(usize::from(row.own));
-        Some(left..left + usize::from(row.width.get()))
+        Some(row.columns(line))
     }
 
     /// The place of the link a click on column `column` of line `line`

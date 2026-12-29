@@ -173,11 +173,7 @@ fn select_code(
         }
         match rgb {
             Some((rgb, background)) => {
-                let columns = columns.clone().unwrap_or_else(|| {
-                    let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
-                    let left = cells.saturating_sub(usize::from(code.own));
-                    left..left + usize::from(code.width.get())
-                });
+                let columns = columns.clone().unwrap_or_else(|| code.columns(line));
                 lighten(line, columns, rgb, background);
             }
             None => {
@@ -264,8 +260,7 @@ fn lighten(line: &mut Line, columns: Range<usize>, rgb: &Rgb, background: Color)
 /// for a row without cells of its own, such as an empty row of code without
 /// a box.
 fn first_cell(line: &Line) -> Option<&Style> {
-    let own = usize::from(line.code_row.filter(|row| row.own > 0)?.own);
-    let mut left = (wrap::width(&line.lead) + wrap::width(&line.spans)).checked_sub(own)?;
+    let mut left = line.code_row.filter(|row| row.own > 0)?.columns(line).start;
     let mut spans = line.lead.iter().chain(&line.spans);
     spans.find_map(|span| {
         let width = wrap::width(std::slice::from_ref(span));
