@@ -324,6 +324,19 @@ pub(crate) fn maps_made() -> usize {
     MAPS_MADE.with(Counter::get)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many rows the queries of a code box looked at on this thread,
+    /// which the test of their cost counts.
+    static BOX_ROWS: Counter = const { Counter::new() };
+}
+
+/// Counts a row that a query of a code box looks at, in the tests.
+fn box_row_seen() {
+    #[cfg(test)]
+    BOX_ROWS.with(Counter::bump);
+}
+
 /// The lines of a stretch that is only measured, and the places from the
 /// first to the one after the last that they would show.
 #[derive(Debug)]
@@ -1214,32 +1227,64 @@ impl Map {
     /// that is let go has no rectangle to ask, and the answer is the rows of
     /// the text of the block, as for a link.
     ///
-    /// It goes by the first and the last row of the block's text, and walks
-    /// only what of the box is beyond them, not the text.
+    /// It is asked at every frame, so it does not walk the rows of the box:
+    /// it looks up the first and the last row of the block's text and of its
+    /// blank lines, and goes on from them only as far as the box does.
     pub fn code_box(&self, lines: &[Line], at: &Pos) -> Option<Range<usize>> {
         let block = self.blocks.find(at.file, &at.path)?;
-        let from = Pos::text(at.file, &at.path, 0, 0);
-        let to = Pos::text(at.file, &at.path, usize::MAX, usize::MAX);
-        let start = self.texts.partition_point(|shown| shown.lo < from);
-        let end = self.texts.partition_point(|shown| shown.lo <= to);
-        let texts = self.texts.get(start..end)?;
-        let on_rows = |shown: &&Shown| !shown.rows.is_empty();
-        let first = texts.iter().find(on_rows)?;
-        let last = texts.iter().rev().find(on_rows)?;
+        let (first, last) = self.block_text(at)?;
         let text = first.rows.start..last.rows.end;
         match first.at {
             At::Item { .. } | At::Drawn { .. } | At::Kept { .. } => {
                 self.page_box(block, text, [first, last])
             }
-            _ => Self::cell_box(lines, block, text),
+            _ => {
+                // An empty row of code shows no text: its line break is
+                // among the points.
+                let rows = (self.blank_rows(at)).map_or(text.clone(), |blank| {
+                    text.start.min(blank.start)..text.end.max(blank.end)
+                });
+                Self::cell_box(lines, block, rows)
+            }
         }
     }
 
-    /// [`Map::code_box`] in the cell layout, whose text is on the rows
-    /// `text`: the marked rows of `block` around them, and the lines of a
-    /// large block that are only measured, which have no mark.
+    /// The first and the last stretch of the text of the block of `at` that
+    /// are on a line.
+    fn block_text(&self, at: &Pos) -> Option<(&Shown, &Shown)> {
+        let (from, to) = Self::texts_of(at);
+        let start = self.texts.partition_point(|shown| shown.lo < from);
+        let end = self.texts.partition_point(|shown| shown.lo <= to);
+        let texts = self.texts.get(start..end)?;
+        let on_rows = |shown: &&Shown| !shown.rows.is_empty();
+        let first = texts.iter().find(on_rows)?;
+        Some((first, texts.iter().rev().find(on_rows)?))
+    }
+
+    /// The rows from the first to the last empty line of code that is laid
+    /// out in the block of `at`, in the cell layout.
+    fn blank_rows(&self, at: &Pos) -> Option<Range<usize>> {
+        let (from, to) = Self::texts_of(at);
+        let start = self.points.partition_point(|(at, _)| *at < from);
+        let end = self.points.partition_point(|(at, _)| *at <= to);
+        let points = self.points.get(start..end)?;
+        Some(points.first()?.1..points.last()?.1 + 1)
+    }
+
+    /// The first and the last place there can be in the texts of the block
+    /// of `at`.
+    fn texts_of(at: &Pos) -> (Pos, Pos) {
+        let from = Pos::text(at.file, &at.path, 0, 0);
+        (from, Pos::text(at.file, &at.path, usize::MAX, usize::MAX))
+    }
+
+    /// [`Map::code_box`] in the cell layout, whose lines of code are known
+    /// to reach over the rows `text`: the marked rows of `block` around them,
+    /// such as the top and the bottom row, and the lines of a large block
+    /// that are only measured, which have no mark.
     fn cell_box(lines: &[Line], block: BlockId, text: Range<usize>) -> Option<Range<usize>> {
         let of_box = |row: &usize| {
+            box_row_seen();
             lines.get(*row).is_some_and(|line| {
                 line.inner == Some(block)
                     && (line.code_row.is_some()
@@ -1307,16 +1352,22 @@ impl Map {
         } else if matches!(laid.measured.as_deref(), Some(Measured::Page(_))) {
             true
         } else {
-            Self::box_columns(lines.get(rows)?)?.contains(&column)
+            let (first, last) = self.block_text(&at)?;
+            let of = [line, rows.start, first.rows.start, last.rows.end - 1];
+            Self::box_columns(lines, of).is_none_or(|columns| columns.contains(&column))
         };
         over.then_some(at)
     }
 
-    /// The columns of the box whose rows are `rows` in the cell layout: by
-    /// the first row that has cells of its own, as an empty row of code
-    /// without a box has none, and no margin in front.
-    fn box_columns(rows: &[Line]) -> Option<Range<usize>> {
-        let (line, row) = (rows.iter())
+    /// The columns of a box of the cell layout, by the first of its rows
+    /// `of` that has cells of its own, as an empty row of code without a box
+    /// has none, and no margin in front. `None` when none of them has, as
+    /// where a large block without a box starts and ends with blank lines
+    /// and the rest is only measured: the whole row is then of the box.
+    fn box_columns(lines: &[Line], of: [usize; 4]) -> Option<Range<usize>> {
+        let (line, row) = (of.iter())
+            .inspect(|_| box_row_seen())
+            .filter_map(|&at| lines.get(at))
             .find_map(|line| Some((line, line.code_row.filter(|row| row.own > 0)?)))?;
         let cells = wrap::width(&line.lead) + wrap::width(&line.spans);
         let left = cells.saturating_sub(usize::from(row.own));

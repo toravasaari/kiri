@@ -2233,3 +2233,47 @@ fn the_box_of_a_large_block_reaches_over_its_measured_rows() {
         }
     }
 }
+
+/// The queries of a box are asked at every frame: they look at a few rows of
+/// it, however many rows of blank lines an end of the block has.
+#[test]
+fn the_box_of_a_block_is_found_without_walking_its_rows() {
+    let blanks = "\n".repeat(2_000);
+    let text: String = (0..2_000).map(|n| format!("line {n}\n")).collect();
+    for (name, code) in [
+        ("text", text),
+        ("blank first", format!("{blanks}alpha\n")),
+        ("blank last", format!("alpha\n{blanks}")),
+        ("blank at both ends", format!("{blanks}alpha\n{blanks}")),
+    ] {
+        let document = parse(&format!("```\n{code}```\n"));
+        for looks in [CodeLooks::Coloured, CodeLooks::Frame, CodeLooks::Unpadded] {
+            let with = looked(looks);
+            let content_of = Content::Document(&document);
+            let whole = content(content_of, &with);
+            let measured = crate::typeset::driver::laid_measured(content_of, 0, &with);
+            assert!(!measured.measured().is_empty(), "{name}");
+            for (how, lines, blocks) in [
+                ("whole", &whole.lines[..], &whole.blocks),
+                ("measured", measured.lines(), measured.blocks()),
+            ] {
+                let what = format!("{name} {looks:?} {how}");
+                let map = Map::new(lines, blocks);
+                let at = Pos::block(0, &[0]);
+                BOX_ROWS.with(|seen| seen.set(0));
+                // The top and bottom rows of the box are the first and last
+                // lines of the layout.
+                assert_eq!(map.code_box(lines, &at), Some(0..lines.len()), "{what}");
+                let seen = BOX_ROWS.with(Counter::get);
+                assert!(seen <= 4, "{what}: {seen} rows for the box");
+                // A click on the first row, and on one in the middle.
+                for row in [0, lines.len() / 2] {
+                    BOX_ROWS.with(|seen| seen.set(0));
+                    assert!(map.code_at(lines, row, 10).is_some(), "{what}: {row}");
+                    let seen = BOX_ROWS.with(Counter::get);
+                    assert!(seen <= 8, "{what}: {seen} rows at {row}");
+                }
+            }
+        }
+    }
+}
