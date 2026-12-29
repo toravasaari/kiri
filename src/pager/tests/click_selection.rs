@@ -347,3 +347,25 @@ fn a_key_that_leaves_a_clicked_block_below_the_window_lets_it_go() {
         }
     }
 }
+
+/// A link selected by a click is not the click's selection of a block.
+#[test]
+fn a_link_clicked_after_a_block_stays_selected() {
+    let source = "```\nalpha\n```\n\n[link](https://one.example/)\n";
+    for in_pages in [false, true] {
+        let mut harness = with_icons(source, SIZE, in_pages);
+        let (rows, columns) = box_of(&mut harness, 0);
+        harness.keys(&click(columns[0].start + 2, rows.start + 2));
+        let laid = harness.laid();
+        // The link begins its row, so the first place a click hits is on it.
+        let (line, column) = (rows.end..usize::from(SIZE.1))
+            .flat_map(|line| (0..usize::from(SIZE.0)).map(move |column| (line, column)))
+            .find(|&(line, column)| laid.map().link_hit(laid.lines(), line, column).is_some())
+            .expect("the link");
+        harness.keys(&click(column + 1, line + 1));
+        assert_eq!(harness.copied().len(), 2, "{in_pages}");
+        assert_eq!(selected(&mut harness).as_deref(), Some("link"));
+        harness.pass(STAY + FADE_OUT).idle();
+        assert_eq!(selected(&mut harness).as_deref(), Some("link"));
+    }
+}
