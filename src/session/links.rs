@@ -186,9 +186,13 @@ pub(crate) struct Placed {
 impl Placed {
     /// Whether any of its lines is among `visible`.
     pub(crate) fn is_on(&self, visible: &Range<usize>) -> bool {
-        (self.lines.as_ref())
-            .is_some_and(|lines| lines.start < visible.end && lines.end > visible.start)
+        (self.lines.as_ref()).is_some_and(|lines| overlap(lines, visible))
     }
+}
+
+/// Whether any line of `lines` is among `visible`.
+pub(crate) fn overlap(lines: &Range<usize>, visible: &Range<usize>) -> bool {
+    lines.start < visible.end && lines.end > visible.start
 }
 
 /// The stops among `stops` that the lines of `seen` show, with the lines,

@@ -17,7 +17,7 @@ use crate::present::clipboard;
 use crate::session::document::DocumentState;
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
-use crate::session::links::{Kind, Placed};
+use crate::session::links::{Kind, Placed, overlap};
 use crate::session::sources::ViewId;
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
@@ -144,7 +144,6 @@ fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<P
     let edition = doc.edition.as_ref()?;
     let seen = layout.seen();
     let visible = layout.view.uncovered();
-    let shows = |rows: &Range<usize>| rows.start < visible.end && rows.end > visible.start;
     edition
         .targets
         .codes
@@ -153,7 +152,9 @@ fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<P
             let at = &code.range.start;
             match code.whole_file {
                 true => seen.map.block_on(seen.lines, at, visible.clone()),
-                false => (seen.map.code_box(seen.lines, at)).is_some_and(|rows| shows(&rows)),
+                false => {
+                    (seen.map.code_box(seen.lines, at)).is_some_and(|rows| overlap(&rows, &visible))
+                }
             }
         })
         .map(|code| (code.range.clone(), code.whole_file))
