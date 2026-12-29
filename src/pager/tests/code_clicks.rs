@@ -227,9 +227,12 @@ fn a_click_on_a_block_that_scrolls_sideways_selects_it_for_the_arrows() {
     let (rows, columns) = box_of(&mut harness, 1);
     harness.keys(&click(columns[0].start + 3, rows.start + 1));
     assert_eq!(harness.copied(), [format!("second {long}")]);
-    harness.keys(b"\x1b[C");
     let second = Pos::block(0, &[1]);
     let first = Pos::block(0, &[0]);
+    // The frame of the click already shows the clicked block as the chosen.
+    assert!(super::reading::band_at(&mut harness, &second).1);
+    assert!(!super::reading::band_at(&mut harness, &first).1);
+    harness.keys(b"\x1b[C");
     assert!(super::reading::band_at(&mut harness, &second).0 > 0);
     assert_eq!(super::reading::band_at(&mut harness, &first).0, 0);
 }
