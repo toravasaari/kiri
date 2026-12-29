@@ -247,8 +247,9 @@ slice at a time while the search looks in them, and
 `src/session/layers.rs` lists what is highlighted as ranges of the document
 (the matches, the selected link or code block, the tint of a change), each
 with a meaning and a `z`, which the engines paint: the text layout splits a
-line where a match starts and ends, and lightens the box of a selected code
-block (`src/typeset/layout/layers.rs`), and reading mode lays an overlay over a
+line where a match starts and ends, lightens the box of a selected code
+block and writes `✓` in the place of its copy icon after a copy
+(`src/typeset/layout/layers.rs`), and reading mode lays an overlay over a
 page (`src/typeset/reading/layers.rs`), so the matches can be highlighted
 without a change to the writer;
 `src/session/fade.rs` mixes the colours a match fades through after a jump,
@@ -722,7 +723,8 @@ the band to it and selects it. The marks are drawn into the page's image, a
 box in the theme's match colours with the text drawn over it, and so is a box
 round the selected link, or a frame of the same thickness and colour round the
 selected block of code, which in a block that scrolls sideways is round what
-shows. What is drawn over a part is an overlay, named by a hash of the marks
+shows, and after a copy a check mark is drawn in the place of the block's copy
+icon. What is drawn over a part is an overlay, named by a hash of the marks
 and the selection in that part alone, in the key of the rows it is on, and
 kept by the encoder under its page and that hash, so that the
 terminal keeps the part with it and the part without and moving the current
@@ -788,9 +790,11 @@ stands for the topmost view it hides. Those places are in the history
 (`src/session/history.rs`), each the view's own `Anchor` and the view it is
 of, moved over a reload by `Align`; on a page of a PDF it is the reader's
 place in its pages instead, which survives a zoom. Enter on any other link
-copies its URL
-with OSC 52 (`src/present/clipboard.rs`), wrapped in tmux's passthrough where
-the images are. `Reading` also holds a cache of the pictures scaled for the
+copies its URL, and `c`, Enter or a click copies a code block's text
+(`src/session/copy_code.rs`), with OSC 52 (`src/present/clipboard.rs`),
+wrapped in tmux's passthrough where the images are. While the status line says
+that the selected block was copied, the block is painted as copied.
+`Reading` also holds a cache of the pictures scaled for the
 layout, by image, its pixels and size, so that a layout scales only what is
 new. It holds what the pages laid out use; a page let go as the layout goes on
 frees what no other page uses, and the end of the layout lets go of the rest.
@@ -1258,7 +1262,7 @@ writes as it is into a pipe.
 | Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` (in zellij `\n\n ESC M ESC M`) |
 | Block characters | SGR colours with Unicode block characters; no escape sequence of their own beyond them | `src/present/blocks/` | Pictures on terminals that draw no image protocol: each cell of a picture is a character of a set and two colours, found by `src/present/blocks/encode.rs`; the set depends on the terminal (`Fact`s in `src/typeset/facts.rs`) and links go through `src/present/cells.rs`. See [block-images.md](block-images.md) |
 | Hyperlinks | OSC 8 | `src/present/cells.rs` | Clickable links, also over the cells of an image |
-| Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL and a code block's text |
+| Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL and a code block's text, at most 512 KiB of it |
 | Text attributes and colours | SGR | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Bold, italic, colours; the id of the image a placeholder shows, as its foreground colour |
 | Styled underlines | SGR 4:x, SGR 58 | `src/present/output.rs` | Heading underline styles; the curly underline of reordered text in reverse video; the dashed underline between table rows in the border colour |
 | Cursor movement, erase | CSI C, CSI K, CSI H, CSI 2J, CSI X | `src/present/output.rs` | Backgrounds beside scaled headings and across the width; the pager's rows; erasing what a panel or the warning line covers below the top row of a large heading; a pager frame drawn whole |
@@ -1392,7 +1396,10 @@ the same holds.
 | command-line option | `src/cli.rs`, and the setting it sets in the registry in `src/config/` |
 | startup decision, such as whether a run pages | `src/session/plan.rs`, made by the startup plan; take what it needs from the terminal as values |
 | key or action | an entry in `COMMANDS` in `src/session/commands.rs`, and the pager's answer to its action |
-| what `c` and Enter copy, and the message after it | `src/session/copy_code.rs`, the methods of `State` that answer `Action::Copy` |
+| what `c` and Enter copy, and the message after it | `src/session/copy_code.rs`, the methods of `State` that answer `Action::Copy`; what the screen shows while the message is up is in `Told` |
+| limit or change of what goes on the clipboard | `src/present/clipboard.rs` |
+| what of a block can be copied | a method of `Block` in `src/typeset/model.rs` (`code_to_copy`, `copyable`), which the stops, the icon and the box ask |
+| stop of Tab | a `Kind` in `src/session/links.rs`, made from `src/typeset/targets.rs` or the layout |
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
@@ -1402,6 +1409,10 @@ the same holds.
 | image format | the decoder in `src/typeset/images/decode.rs` |
 | theme or look setting | `src/typeset/theme/` |
 | warning | a `Diagnostic` in `src/typeset/diagnostic.rs`, with a code of its own: where it came from, its kind and its text; one about an image or diagram is made in `src/typeset/images/warnings.rs` |
+| mark on a laid line or span that a painter or the map reads, such as the row of a code box or the copy icon | a field in `src/typeset/style.rs`; a `Line` stays within the size its test pins |
+| thing drawn over a reading-mode page without laying it out again | `Overlay` in `src/typeset/reading/page/overlay.rs`, with the place the page keeps for it, such as `CodePlace` in `page/code.rs` |
+| icon drawn in reading mode | its outline in the table of `src/typeset/reading/octicons.rs`, and in `notices/extra.md` |
+| thing a layout shows only where the pager turns it on | a field of `Inputs` in `src/typeset/inputs.rs`, set in `src/frontend/pager.rs` |
 | highlight, or anything else that changes from frame to frame | a `Highlight` (`src/typeset/layers.rs`): a range of the document, what it means and a `z`, which the state engine puts in the list that `stack` makes in `src/session/layers.rs` and the engines paint (`src/typeset/layout/layers.rs`, `src/typeset/reading/layers.rs`); nothing new in `marked` |
 | bringing something into view | `reveal` in `src/session/reveal.rs`, with a `Show` for how it is to be shown |
 | state that each view has of its own, such as its search, selected link, edition or the contents bar's place | a field of `DocumentState` in `src/session/document.rs` (`BarPlace` for the bar's); what the views share stays in `State` |
@@ -1417,7 +1428,7 @@ the same holds.
 | where something is shown on the screen, or what is at a cell of it, or how tall a layout is | `locate`, `hit` and the other queries of `Laid` in `src/typeset/laid.rs`, answered by the `Map` of `src/typeset/locate.rs`; a line, a column or a pixel never leaves the engines |
 | link that can be followed | its kind in `Goes` in `src/typeset/targets.rs`, and what following it does in `src/session/follow.rs` |
 | the headings of a document as a list, or the heading a line is under | `src/typeset/contents.rs`, made from `targets.named`, never by parsing again; the level and text come from the block at the place, and for a heading in a block of HTML from `Named::inner`, which `targets()` reads |
-| something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, made from the model and not from a layout |
+| something to search or select in a document, such as its text, its links, its code blocks or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links, code blocks and embeds, made from the model and not from a layout |
 | terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/`; what concerns how images are shown is a fact or an operation of the contract in `src/present/adapter.rs`, not a branch on the terminal's name |
 | piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The five parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not describe what it is for |
 | piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; the folder is made, with `budget.rs`, the rule that picks what a budget of bytes lets go of |

@@ -717,6 +717,39 @@ tmux with `mouse on` the wheel does not scroll the pager: tmux 3.6 drops it,
 and older tmux may go into its copy mode. A printed document leaves the mouse
 alone either way.
 
+## Copying
+
+In the pager, `c` copies what is selected: the code of a code block, or the
+address of a link as it is written. Enter copies a selected code block too,
+and a click anywhere in a block's box copies the block and selects it. With
+nothing selected on the screen, `c` takes the first code block on the screen.
+A file shown as code, such as `kiri main.rs`, is not selected and a click does
+not copy it, but `c` does. A selected animation and a link to a page of a PDF
+have no text to copy.
+
+With the mouse on, the top row of a box ends in a copy icon: `⧉` as text, and
+GitHub's icon in reading mode. In a narrow block the language's name goes
+first, then the icon. It is a check mark for as long as the status line shows
+`copied`. There is no icon with `--no-mouse`, with the margins left out (see
+[Margins](#margins)), on a file shown as code or on front matter, nor in
+print.
+
+The code is copied as it is in the document, without the wrapping, the frame,
+the name or the warning lines, and without the last line break, so that a
+one-line command waits for Enter where you paste it. Hidden characters and
+direction controls are copied too, and a `\r\n` or a lone `\r` becomes a line
+break. A text over 512 KiB is not copied, and the status line shows
+`too long to copy (over 512 KiB)`.
+
+kiri puts the text on the clipboard with the terminal's OSC 52 sequence, so it
+works over SSH too. A terminal gives no answer to it, so kiri shows `copied`
+also where the terminal ignores it. kitty, Ghostty and foot take it by
+default; xterm does not. zellij copies the text itself. Inside tmux, kiri
+wraps the sequence in tmux's passthrough as it does the images (see
+[Passthrough](#passthrough)). With `--passthrough none`, tmux gets the
+sequence itself and its `set-clipboard` option decides: with `external`, tmux
+ignores it.
+
 ## Contents bar
 
 In the pager, a bar at the left lists the headings of the document, with
@@ -871,7 +904,8 @@ to the next in the whole document, round at the end; Shift+Tab goes back. A code
 block is one that is fenced, indented or written as `<pre>`, or a diagram or
 formula block shown as its source; a file shown as code, front matter and a
 block of blank lines are not selected. The status line shows the first line of
-a selected block that is not blank. The view
+a selected block that is not blank, and `c` or
+Enter copies the block (see [Copying](#copying)). The view
 scrolls to show the selected piece whole, a code block with its top row, and a
 block that scrolls sideways is not scrolled. A piece cut at an edge of the window
 moves as little as it takes: a picture that is partly below the window comes up

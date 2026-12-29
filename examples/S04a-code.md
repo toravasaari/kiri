@@ -68,13 +68,28 @@ size = 3
 plain text, in the plain colour
 ```
 
+## Copying
+
+In the pager with the mouse on, each code block has a copy icon at the
+right end of its top row, after the language's name. Tab selects a block as it
+does a link: in reading mode a frame goes round it, as text its box turns
+lighter, and the status line shows its first line. `c`, Enter or a click
+anywhere in the box copies it, the code alone and without the last line break,
+and the icon is a check mark for as long as the status line shows `copied`.
+
+```sh
+echo "copy me"
+echo "and me"
+```
+
 ## A file shown as text
 
 Only a Markdown file is rendered. Any other text file is shown as it is,
 highlighted when kiri knows its language from its extension or name:
 `config.yaml`, `Makefile` and `.gitignore` are highlighted, `notes.txt` and
 `LICENSE` are not. It has no box, starts at the left margin, and wraps at
-the window's edge.
+the window's edge. It has no copy icon and Tab does not stop at it, but `c`
+copies it whole.
 
 ```sh
 kiri examples/S04b-config.yaml
