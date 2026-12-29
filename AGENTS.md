@@ -91,17 +91,17 @@ Run everything through `make` so local runs match CI:
   example PDFs, clippy with warnings as errors, the test suite, and the
   licence check of `make licences` when `cargo-deny` is installed. This is
   the definition of done.
-- `make check-fast` runs the formatting check, the module map check, clippy
-  of both builds and the tests of the default build, without the slow tests
-  that the Makefile lists in `SLOW_TESTS`. The tests on `SAMPLED_TESTS`, which
-  go through every example and fixture document, run on a sample of four
-  documents: the ones `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of
-  the last commit, so the sample changes with each commit. `test-<area>`
-  and `check-<area>` use the same sample. `make check` and `make test-slow`
-  run them on every document. To run a failure
-  again on its document, use `KIRI_DOCS=<file name>.md`; the failing test
-  prints the sample's names. The check of a count, and the check that every
-  known difference is seen, run only on every document.
+- `make check-fast` runs the formatting check, the module map check, and clippy
+  and the tests of the default build, without the slow tests that the Makefile
+  lists in `SLOW_TESTS`. `make clippy` also lints the build without the default
+  features. The tests on `SAMPLED_TESTS`, which go through every example and
+  fixture document, run on a sample of four documents: the ones
+  `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of the last commit, so the
+  sample changes with each commit. `test-<area>` and `check-<area>` use the
+  same sample. `make check` and `make test-slow` run them on every document. To
+  run a failure again on its document, use `KIRI_DOCS=<file name>.md`; the
+  failing test prints the sample's names. The check of a count, and the check
+  that every known difference is seen, run only on every document.
 - `make module-map` writes `docs/module-map.md` from the first sentences of
   the `//!` documents of `src/`, as `make fmt` writes the formatting;
   `make module-map-check` fails when the page is out of date. Run `make
@@ -218,7 +218,10 @@ work.
   row goes on the `SLOW_TESTS` list in the Makefile by itself: `make
   check`, `check-fast` and the targets of one part run nextest through
   `scripts/slow-tests.py`, which says when it changed the Makefile. Commit
-  that change on its own.
+  that change on its own. The list also has tests of 1 to 5 s, which were put
+  there once by hand. `check-fast` and the targets of one part leave out
+  every test on the list, so run one that your change adds or touches by its
+  name: `cargo nextest run <name>`.
 - A new test that goes through every document and is slow goes on
   `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
   `testing::sampled_documents()`, which returns them and whether they are all

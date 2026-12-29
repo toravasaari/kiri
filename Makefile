@@ -108,10 +108,11 @@ test:
 # each test took.
 NEXTEST = python3 scripts/slow-tests.py
 
-# The tests that take more than 5 s. `check` runs them; `check-fast` and the
-# checks and tests of one part leave them out. A test over 5 s (10 s in a
-# container) in two runs in a row goes on this list by itself, first in it,
-# through $(NEXTEST); commit the change. The tests that take their documents
+# The slow tests. `check` runs them; `check-fast` and the checks and tests of
+# one part leave them out. The tests over 1 s on a quiet machine were put here
+# once, by hand; since then a test over 5 s (10 s in a container) in two runs
+# in a row goes on this list by itself, first in it, through $(NEXTEST);
+# commit the change. The tests that take their documents
 # from `testing::sampled_documents()` are on SAMPLED_TESTS, not here.
 SLOW_TESTS = \
 	frontend::tests::pdf_open::a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing \
@@ -242,7 +243,172 @@ SLOW_TESTS = \
 	typeset::measured::grown::a_line_appended_to_a_log_of_100_000_lines_lays_out_its_last_stretch_alone \
 	examples::the_visual_check_documents_fit_every_mode \
 	pager::tests::stretches::a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_them \
-	guard_direction::non_test_code_uses_only_the_parts_above_it
+	guard_direction::non_test_code_uses_only_the_parts_above_it \
+	cli_csv::rows_past_the_cell_limit_are_counted_below_the_table \
+	cli_diagrams::a_mermaid_file_that_fails_tells_why_below_its_source_as_the_setting_says \
+	cli_diagrams::a_signal_ignored_when_kiri_starts_stays_ignored \
+	cli_diagrams::diagrams_off_shows_them_as_code_without_rendering_them \
+	cli_pager::a_killed_worker_is_replaced_for_the_next_page \
+	cli_pager::a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all \
+	cli_pager::the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit \
+	cli_worker_pdf::every_page_of_the_example_pdf_draws_but_the_broken_one \
+	frontend::tests::first_layout::a_contents_bar_makes_the_pager_lay_out_the_first_page_again_and_no_more \
+	frontend::tests::first_layout::a_list_of_image_files_lays_out_only_the_window_first \
+	frontend::tests::first_layout::the_first_frame_of_a_long_document_lays_out_its_first_page_once \
+	frontend::tests::pdf_open::a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing \
+	frontend::tests::pdf_outline::a_second_t_lets_go_of_a_bar_that_waits_for_the_outline \
+	load::loads::tests::halting_does_not_wait_for_the_programs_and_waiting_does \
+	load::runner::tests::a_page_that_was_stopped_is_not_told \
+	load::runner::tests::a_slow_page_holds_up_neither_the_threads_of_the_loads_nor_a_place_of_a_program \
+	load::worker::handle::tests::a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late \
+	load::worker::handle::tests::a_request_stopped_at_work_does_not_count \
+	load::worker::handle::tests::a_worker_that_closed_its_output_and_stayed_is_killed_and_its_page_asked_again \
+	load::worker::handle::tests::pool::the_worker_idle_the_longest_is_ended_for_another_document \
+	pager::layouts::again::tests::a_long_file_of_reading_mode_goes_on_in_pieces \
+	pager::tests::animations::in_ghostty_a_frame_that_is_due_and_not_built_holds_the_one_before_until_it_comes \
+	pager::tests::click_selection::a_click_s_selection_lasts_as_long_as_its_message \
+	pager::tests::code_stops::c_copies_a_large_whole_file_seen_at_its_top_middle_and_end \
+	pager::tests::code_stops::tab_shows_a_far_block_taller_than_the_window_from_its_top_row \
+	pager::tests::code_stops::tab_to_a_far_block_shows_it_from_the_top_of_its_frame \
+	pager::tests::copy_budget::a_layout_dropped_for_its_copies_keeps_the_row_and_the_place \
+	pager::tests::copy_budget::a_view_opened_on_the_way_holds_few_copies_and_lays_out_few_times \
+	pager::tests::copy_budget::at_the_smallest_zoom_few_copies_are_held \
+	pager::tests::copy_budget::going_through_many_files_holds_few_copies_and_lays_out_few_times \
+	pager::tests::going_on::a_view_that_waits_for_a_place_gets_the_layout_as_far_as_the_place \
+	pager::tests::going_on::a_view_that_waits_for_the_end_gets_the_rest_of_the_layout_and_the_last_page \
+	pager::tests::going_on::a_wait_for_the_layout_is_done_in_pieces_of_a_few_pages_that_keep_the_need \
+	pager::tests::going_on::an_idle_layout_that_is_not_whole_goes_on_a_piece_and_the_view_has_its_rows \
+	pager::tests::growing::a_reload_of_a_log_or_csv_grown_by_a_line_lays_out_its_last_stretch_alone \
+	pager::tests::idle::a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when_it_ends \
+	pager::tests::idle::a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not \
+	pager::tests::idle::an_animation_on_a_page_past_the_first_window_starts_once_the_page_is_laid \
+	pager::tests::idle::an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it \
+	pager::tests::idle::the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits \
+	pager::tests::image_budget::a_page_laid_out_again_in_the_round_loads_the_pictures_no_copy_holds \
+	pager::tests::image_budget::a_photo_let_go_of_and_back_in_view_shows_from_its_scaled_copy_without_a_read \
+	pager::tests::image_budget::a_picture_with_more_in_its_frames_than_the_budget_is_decoded_once_and_stays_let_go_of \
+	pager::tests::image_budget::photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget \
+	pager::tests::image_budget::the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted \
+	pager::tests::image_budget::the_status_line_counts_the_photos_rendering_and_not_the_measures \
+	pager::tests::image_budget::with_reading_mode_off_a_photo_let_go_of_with_a_spare_copy_is_read_again \
+	pager::tests::image_budget::with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_budget \
+	pager::tests::image_budget::with_the_sizes_not_yet_measured_the_boxes_have_three_rows_and_then_the_right_ones \
+	pager::tests::in_place::a_budget_that_stays_passed_does_not_have_the_files_laid_out_anew_each_round \
+	pager::tests::lend::e_at_every_top_row_gives_a_line_of_the_file_the_status_line_names \
+	pager::tests::loading::quitting_leaves_the_programs_ending_to_the_caller \
+	pager::tests::long_blocks::the_view_in_a_long_block_is_where_it_was_after_a_file_is_opened_and_left \
+	pager::tests::pdf_ahead::the_budget_lets_go_of_old_widths_before_any_picture_of_the_new_one \
+	pager::tests::pdf_contents::escape_from_a_preview_of_a_far_entry_comes_back_to_the_row_of_a_long_pdf \
+	pager::tests::pdf_far::a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_notch \
+	pager::tests::pdf_far::pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_each_move \
+	pager::tests::pdf_far::the_pages_after_a_run_of_failed_ones_in_the_middle_are_drawn \
+	pager::tests::pdf_links::a_link_on_the_top_row_leaves_the_place_as_it_is_through_a_zoom_and_a_narrower_window \
+	pager::tests::pdf_place::a_window_dragged_there_and_back_leaves_the_reader_where_they_were \
+	pager::tests::pdf_place::g_and_home_are_going_to_the_start_also_from_a_view_that_is_there \
+	pager::tests::pdf_place::g_on_a_view_that_a_zoom_left_at_the_end_is_going_to_the_end \
+	pager::tests::pdf_search::a_jump_past_the_laid_lines_is_made_also_when_the_outline_grows_in_the_same_poll \
+	pager::tests::pdf_search::the_view_moves_only_for_a_key_and_the_matches_end_as_with_all_read \
+	pager::tests::pdf_stream::a_bar_hidden_after_backspace_to_a_page_gives_the_place_of_the_focus_back \
+	pager::tests::pdf_stream::a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back \
+	pager::tests::pdf_stream::a_preview_of_a_page_of_a_stream_and_esc_lay_no_layout_anew \
+	pager::tests::pdf_stream::a_zoom_between_a_jump_and_backspace_keeps_the_row_of_a_page_in_proportion \
+	pager::tests::pdf_stream::a_zoom_keeps_the_place_on_a_page_of_a_second_pdf \
+	pager::tests::pdf_stream::backspace_after_a_jump_from_a_page_of_a_stream_comes_back_to_its_row \
+	pager::tests::pdf_stream::backspace_to_a_page_of_a_stream_lays_no_layout_anew \
+	pager::tests::pdf_stream::enter_after_a_preview_stays_there_and_backspace_comes_back_to_the_row_of_a_page \
+	pager::tests::pdf_stream::esc_from_a_preview_of_the_bar_comes_back_to_the_row_of_a_page_of_a_stream \
+	pager::tests::pdf_stream::giving_the_focus_back_after_a_preview_comes_back_to_the_row_of_a_page \
+	pager::tests::pdf_stream::moving_far_through_a_stream_of_long_pdfs_never_shows_a_stand_in \
+	pager::tests::pdf_zoom::between_pages_of_one_height_v_takes_the_one_with_more_rows_in_view \
+	pager::tests::reader_place::a_place_deep_in_a_long_document_stays_through_resizes_and_a_key_that_does_nothing \
+	pager::tests::reader_place::a_place_gone_back_to_stands_where_the_layout_takes_the_view_to \
+	pager::tests::reader_place::backspace_to_the_end_while_the_layout_goes_on_ends_at_the_end \
+	pager::tests::reader_place_props::any_order_of_changes_ends_as_their_sum_also_while_g_waits \
+	pager::tests::reader_place_props::changes_while_g_waits_in_a_long_document_are_tried \
+	pager::tests::reading_parts::a_band_scrolled_on_a_page_that_was_let_go_is_scrolled_again_when_the_page_is_laid_out \
+	pager::tests::reading_parts::a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out \
+	pager::tests::reading_parts::a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_it \
+	pager::tests::reading_parts::a_reload_at_a_place_past_the_frontier_keeps_the_place \
+	pager::tests::reading_parts::a_reload_during_the_wait_for_a_jump_keeps_the_jump_when_its_place_is_still_there \
+	pager::tests::reading_parts::a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line \
+	pager::tests::reading_parts::a_wait_for_the_end_goes_to_it_in_a_layout_that_is_whole_at_once \
+	pager::tests::reading_parts::the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_the_page_layout \
+	pager::tests::replaced::going_back_to_the_old_end_lands_on_its_line_before_the_layout_is_whole \
+	pager::tests::search::a_match_on_a_line_with_a_control_character_is_marked \
+	pager::tests::sidebar_mouse::in_reading_mode_ctrl_with_the_wheel_over_the_bar_scrolls_its_list_as_far_as_the_wheel_and_does_not_zoom \
+	pager::tests::stretches::a_jump_into_a_stretch_that_is_only_measured_shows_its_lines \
+	pager::tests::stretches::paging_through_a_large_file_shows_every_row_in_order \
+	pager::tests::waited_jumps::a_match_in_a_band_is_scrolled_to_after_a_reload_that_moves_its_block \
+	pager::tests::waited_jumps::a_match_in_a_band_is_scrolled_to_when_the_next_layout_is_whole \
+	pager::tests::waited_jumps::the_entry_jumped_to_from_the_bar_stays_after_a_resize_and_a_key_that_does_nothing \
+	rust_source::the_sources_are_the_non_test_files \
+	session::go_to::tests::every_line_of_a_whole_file_is_gone_to \
+	session::go_to::tests::every_line_of_every_fixture_is_gone_to_in_both_modes \
+	session::step::tests::a_click_on_a_cell_of_a_scrolled_band_follows_the_link_that_is_drawn_there \
+	session::unlaid::the_matches_of_a_band_laid_out_are_in_the_order_of_its_lines_not_of_its_places \
+	term::check::tests::kiri_does_not_wait_long_for_a_kitty_that_does_not_answer \
+	term::testing::tests::the_fake_kitty_gives_up_when_it_is_not_asked \
+	typeset::driver::tests::a_band_waiting_for_the_line_below_it_is_kept_by_a_checkpoint \
+	typeset::driver::tests::a_failing_line_leaves_the_block_in_its_geometry_and_stretches_equal_whole \
+	typeset::driver::tests::bands_settle_as_they_do_whole_wherever_the_steps_stop \
+	typeset::images::decode::tests::scales_raster_images_like_the_image_crate \
+	typeset::images::page_text::matching::tests::a_long_term_on_a_repetitive_page_is_searched_for_in_time \
+	typeset::images::pdf::destinations::tests::the_bytes_of_the_names_have_a_limit \
+	typeset::in_place::props::files_laid_out_again_in_place_are_as_laid_out_anew_in_cells \
+	typeset::in_place::tests::the_far_pages_of_the_files_are_let_go_and_the_near_ones_stay \
+	typeset::locate::tests::the_box_of_a_code_block_over_pages_is_one_and_let_go_is_its_text \
+	typeset::locate::tests::the_map_of_a_code_block_of_20000_lines_is_made_in_time \
+	typeset::measured::a_line_that_ends_in_two_carriage_returns_is_measured_as_it_is_laid_out \
+	typeset::measured::a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_one \
+	typeset::measured::a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work \
+	typeset::measured::grown::rows_appended_to_a_csv_make_cells_of_the_rows_near_the_view_only \
+	typeset::measured::past_the_time_a_stretch_stays_without_colours_when_guesses_do_badly_in_the_file \
+	typeset::measured::tables::a_long_table_is_cut_in_stretches_only_in_the_pager \
+	typeset::measured::tables::a_long_table_that_is_never_cut_is_not_measured_for_its_widths \
+	typeset::measured::tables::a_stacked_long_table_with_styled_headers_has_the_lines_of_the_whole_one \
+	typeset::measured::tables::a_table_drawn_in_stretches_keeps_its_stripes_and_rules_at_the_seams \
+	typeset::measured::tables::the_first_stretch_is_laid_out_without_the_rows_after_it \
+	typeset::measured::tables::what_r_measures_of_a_long_table_gives_the_widths_of_all_its_rows \
+	typeset::measured::without_time_for_the_highlighting_a_stretch_jumped_to_stays_without_colours \
+	typeset::near::tests::a_layout_that_lets_pages_go_keeps_the_newest_and_the_others_stand_in_as_many \
+	typeset::near::tests::a_page_let_go_leaves_its_pictures_in_the_cache_as_spares_and_laid_again_finds_them \
+	typeset::near::tests::a_page_that_is_let_go_has_its_rows_found_once_for_the_map_and_its_record \
+	typeset::near::tests::a_part_that_cut_laid_is_laid_again_from_its_saved_to_the_same_lines \
+	typeset::near::tests::a_part_that_cut_laid_is_let_go_far_from_the_view_and_laid_again_near_it \
+	typeset::near::tests::a_reading_layout_that_measures_is_as_tall_as_the_whole_one \
+	typeset::near::tests::a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest \
+	typeset::near::tests::the_width_a_long_block_is_given_is_the_width_of_the_same_lines_laid_out_whole \
+	typeset::parse::html::tests::many_stray_end_tags_in_a_paragraph_are_joined_in_linear_time \
+	typeset::parse::html::tests::table::a_block_of_many_centred_elements_is_read_in_linear_time \
+	typeset::parse::html::tests::table::a_block_of_many_stray_end_tags_is_read_in_linear_time \
+	typeset::parse::html::tests::table::a_block_of_many_summary_tags_is_read_in_linear_time \
+	typeset::parse::html::tests::table::many_items_and_many_lists_are_read_in_linear_time \
+	typeset::parse::html::tests::table::many_wrappers_that_never_end_are_read_in_linear_time \
+	typeset::parse::html::tree::tests::elements_one_in_another_cut_by_blank_lines_are_read_in_linear_time \
+	typeset::reading::copies::tests::a_picture_on_an_early_page_stays_in_the_cache_as_a_spare_when_the_page_is_let_go \
+	typeset::reading::engine::tests::a_document_cut_into_pages_is_within_a_row_a_cut_of_one_page \
+	typeset::reading::engine::tests::a_document_with_snapping_headings_is_within_a_row_a_cut_of_one_page \
+	typeset::reading::engine::tests::a_page_of_one_block_of_more_than_65_535_rows_is_not_cut_off \
+	typeset::reading::engine::tests::an_edit_in_the_last_block_of_a_long_run_leaves_the_first_page_s_keys_alone \
+	typeset::reading::engine::tests::highlighting_that_goes_on_from_where_the_lines_before_left_it_is_the_whole_texts \
+	typeset::reading::marking::tests::a_band_of_code_whose_lines_end_in_crlf_has_room_for_the_carriage_return \
+	typeset::reading::marking::tests::nested::every_layout_marks_the_selectors_that_the_document_calls_for \
+	typeset::reading::page::tests::a_code_block_of_over_65535_style_runs_is_laid_out \
+	typeset::reading::page::tests::a_table_that_shares_the_room_exactly_is_no_band \
+	typeset::reading::page::tests::props::a_code_box_has_the_same_whole_pixels_in_any_window \
+	typeset::reading::page::tests::props::a_code_box_has_the_same_whole_pixels_wherever_it_is_used \
+	typeset::reading::pen::tests::a_paragraph_of_twenty_thousand_lines_is_still_laid_out_whole \
+	typeset::reading::places::tests::the_links_of_rows_of_17_pixels_are_the_ones_a_scan_finds_too \
+	typeset::reading::places::tests::the_rows_of_every_text_of_a_long_paragraph_are_found_in_time \
+	typeset::reading::text::tests::every_piece_has_the_direction_of_the_whole_text \
+	typeset::size::tests::groups_hold_the_text_in_order_in_at_most_seven_cells \
+	typeset::size::tests::groups_of_every_short_text_are_pinned \
+	typeset::size::tests::no_gap_shows_inside_a_word_that_two_groups_hold \
+	typeset::size::tests::the_width_of_every_short_text_is_pinned \
+	typeset::source_lines::tests::the_first_word_of_every_line_is_in_the_block_that_the_line_is_in \
+	typeset::wrap::props::fill_appends_the_spaces_the_reference_does_at_a_small_fraction \
+	typeset::wrap::tests::filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces \
+	typeset::wrap::tests::wrapping_text_at_a_fraction_takes_time_in_line_with_its_length
 
 # The tests that go through every example and fixture, which take more than
 # 5 s with every document. `check-fast` and the checks and tests of one part
@@ -302,15 +468,14 @@ FULL_RUN = KIRI_DOCS=
 
 NO_NEXTEST = echo "$@: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"
 
-# Before each commit: the formatting, clippy of both builds and the tests of
-# the default build, without the slow tests; the tests that go through every
+# At the end of each step: the formatting, and clippy and the tests of the
+# default build, without the slow tests; the tests that go through every
 # document run on a sample (SAMPLED_RUN). `check`, before the merge, also
-# runs the slow tests, on every document, and the tests of the build without
-# the default features.
+# runs the slow tests, on every document, and clippy and the tests of the
+# build without the default features.
 .PHONY: check-fast
 check-fast: fmt-check module-map-check
 	cargo clippy --workspace --all-targets -- -D warnings
-	cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 	@if command -v cargo-nextest >/dev/null; then \
 		$(SAMPLED_RUN) $(NEXTEST) --workspace -E 'not ($(SLOW_FILTER))'; \
 	else \
@@ -400,16 +565,18 @@ check-testing: fmt-check ; $(call check_area,testing)
 check-typeset: fmt-check ; $(call check_area,typeset)
 
 # The slow tests and the tests on SAMPLED_TESTS alone, in both builds, on
-# every document.
+# every document. The filter and the names are each written out once: the
+# recipe is one argument of the shell, and Linux allows 128 KiB for one.
 .PHONY: test-slow
 test-slow:
-	@if command -v cargo-nextest >/dev/null; then \
-		$(FULL_RUN) cargo nextest run --workspace -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)' \
-			&& $(FULL_RUN) cargo nextest run --workspace --no-default-features -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)'; \
+	@filter='$(SLOW_FILTER) | $(SAMPLED_FILTER)'; tests='$(SLOW_TESTS) $(SAMPLED_TESTS)'; \
+	if command -v cargo-nextest >/dev/null; then \
+		$(FULL_RUN) cargo nextest run --workspace -E "$$filter" \
+			&& $(FULL_RUN) cargo nextest run --workspace --no-default-features -E "$$filter"; \
 	else \
 		$(NO_NEXTEST); \
-		$(FULL_RUN) cargo test --workspace -- $(SLOW_TESTS) $(SAMPLED_TESTS) \
-			&& $(FULL_RUN) cargo test --workspace --no-default-features -- $(SLOW_TESTS) $(SAMPLED_TESTS); \
+		$(FULL_RUN) cargo test --workspace -- $$tests \
+			&& $(FULL_RUN) cargo test --workspace --no-default-features -- $$tests; \
 	fi
 
 # The property tests alone (the tests of the `props` modules and of
