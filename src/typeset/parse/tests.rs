@@ -2003,6 +2003,14 @@ fn hiding_the_tags_leaves_out_an_item_whose_term_and_definitions_are_gone_and_ke
             vec![vec![term("B"), paragraph("two")]]
         )]
     );
+    // A term that keeps its text keeps it when a tag kiri does not read is hidden.
+    assert_eq!(
+        parse_hiding("<foo>API</foo>\n: def\n").blocks,
+        [definition_list(
+            true,
+            vec![vec![term("API"), paragraph("def")]]
+        )]
+    );
     // As written, an empty one stays: hiding takes out only what a tag held.
     let shown = parse("<u></u>\n: <u></u>\n");
     assert!(
