@@ -519,7 +519,7 @@ impl State {
         // Lines made again for the same content keep a blank top line as it
         // is, as does the reader's place in a PDF; otherwise it goes to the
         // start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top) || doc.place.is_some();
+        let exact = std::mem::take(&mut doc.next.keep_top) || doc.on_page();
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -556,7 +556,7 @@ impl State {
         let Some(edition) = &doc.edition else {
             return view;
         };
-        if self.follow.mode != settings::Follow::Auto || doc.place.is_some() {
+        if self.follow.mode != settings::Follow::Auto || doc.on_page() {
             return view;
         }
         let align = Align::new(0, &changes, &edition.text);
@@ -1004,7 +1004,10 @@ impl State {
             Some(Need::End | Need::KeptEnd) => layout.shown.lone_pdf().is_none(),
             _ => layout.view.waits_for_place(),
         };
-        let place = match doc.page_held(layout).filter(|_| !aims) {
+        let place = match doc
+            .page_held(layout)
+            .filter(|page| page.value().is_on_page() && !aims)
+        {
             Some(page) => Spot::Page(page),
             None => Spot::Anchor(Held::new(edition, layout.view.aim(layout.map))),
         };

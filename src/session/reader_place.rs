@@ -42,9 +42,17 @@ pub(crate) struct ReaderPlace {
     within: Option<Within>,
     /// The top line of the view that was last put here.
     top: usize,
+    /// Whether the place is on a page of a PDF. Every place is, for now; a
+    /// move to a place on a page takes a new layout.
+    on_page: bool,
 }
 
 impl ReaderPlace {
+    /// Whether this place is on a page of a PDF.
+    pub(crate) fn is_on_page(&self) -> bool {
+        self.on_page
+    }
+
     /// Where the view of `layout` is, when it shows the pages of a PDF. In a
     /// stream only a top that is on a page is a place in the pages: on text the
     /// view's ordinary anchor keeps it, as on a page that only stands in, where
@@ -91,6 +99,7 @@ impl ReaderPlace {
             anchor,
             within,
             top: layout.view.top(),
+            on_page: true,
         })
     }
 
@@ -103,6 +112,7 @@ impl ReaderPlace {
             },
             within: None,
             top,
+            on_page: true,
         }
     }
 
@@ -121,6 +131,7 @@ impl ReaderPlace {
             },
             within: into.map(|into| Within::Page(into, rows)),
             top: layout.view.top(),
+            on_page: true,
         })
     }
 
@@ -130,6 +141,7 @@ impl ReaderPlace {
             anchor: Anchor::End,
             within: None,
             top,
+            on_page: true,
         }
     }
 
@@ -225,6 +237,12 @@ impl ReaderPlace {
 }
 
 impl DocumentState {
+    /// Whether the reader's place is on a page of a PDF; `false` when there
+    /// is none.
+    pub(crate) fn on_page(&self) -> bool {
+        (self.place.as_ref()).is_some_and(|held| held.value().is_on_page())
+    }
+
     /// Notes that the view of the new layout, put at the place, has the top
     /// line `top`.
     pub(crate) fn put_at(&mut self, top: usize) {
