@@ -172,3 +172,175 @@ fn the_selected_code_block_stays_after_a_reload_that_adds_lines_above() {
         assert!(told.contains("omega"), "{in_pages}: {told:?}");
     }
 }
+
+const COPY: &[u8] = b"c";
+const ENTER: &[u8] = b"\r";
+
+#[test]
+fn c_copies_the_selected_code_block() {
+    for in_pages in [false, true] {
+        let mut harness = harness(BETWEEN, WINDOW, in_pages);
+        for keys in [TAB, TAB, COPY] {
+            harness.keys(keys);
+        }
+        assert_eq!(harness.copied(), ["make build\nmake check"], "{in_pages}");
+        let told = status(&mut harness, WINDOW.1);
+        assert!(told.contains("copied 2 lines"), "{in_pages}: {told:?}");
+    }
+}
+
+#[test]
+fn enter_copies_the_selected_code_block() {
+    for in_pages in [false, true] {
+        let mut harness = harness(BETWEEN, WINDOW, in_pages);
+        for keys in [TAB, TAB, ENTER] {
+            harness.keys(keys);
+        }
+        assert_eq!(harness.copied(), ["make build\nmake check"], "{in_pages}");
+    }
+}
+
+#[test]
+fn c_with_nothing_selected_takes_the_first_code_block_on_the_screen() {
+    for in_pages in [false, true] {
+        let mut harness = harness(BETWEEN, WINDOW, in_pages);
+        harness.keys(COPY);
+        assert_eq!(harness.copied(), ["make build\nmake check"], "{in_pages}");
+    }
+}
+
+#[test]
+fn c_takes_a_code_block_of_which_only_the_top_row_shows() {
+    for in_pages in [false, true] {
+        // Text after the block, so that the view can scroll until the top row
+        // of the box is its last row.
+        let tail: String = (0..20).map(|n| format!("Tail {n}\n\n")).collect();
+        let source = format!("{}{tail}", around(8, 3));
+        let mut harness = harness(&source, (80, 10), in_pages);
+        let block = box_of(&mut harness, 8);
+        // Scrolls down until the top row of the box is the last one shown.
+        for _ in 0..40 {
+            if harness.view().visible().end == block.start + 1 {
+                break;
+            }
+            harness.keys(b"j");
+        }
+        assert_eq!(harness.view().visible().end, block.start + 1, "{in_pages}");
+        harness.keys(COPY);
+        assert_eq!(harness.copied(), ["line 0\nline 1\nline 2"], "{in_pages}");
+    }
+}
+
+/// What `c` copies from the block of `source`, the only block of it.
+fn copied_by_c(source: &str) -> String {
+    let mut harness = harness(source, WINDOW, false);
+    harness.keys(COPY);
+    assert_eq!(harness.copied().len(), 1, "{source:?}");
+    harness.copied()[0].clone()
+}
+
+#[test]
+fn c_copies_the_code_exactly_as_the_document_has_it() {
+    let cases = [
+        // Tabs and spaces inside a line stay as they are.
+        ("```\na\tb\n  c\n```\n", "a\tb\n  c"),
+        // Hidden characters and direction controls too: kiri judges nothing.
+        (
+            "```\nabc\u{202e}def\u{200b}\n```\n",
+            "abc\u{202e}def\u{200b}",
+        ),
+        ("```\nesc \u{1b}[0m end\n```\n", "esc \u{1b}[0m end"),
+        // Text in other scripts.
+        ("```\n中文 and مرحبا\n```\n", "中文 and مرحبا"),
+        // Only the last line break is left out: a blank last line stays.
+        ("```\na\n\n```\n", "a\n"),
+        // The parser makes a line break of `\r\n` a `\n`, before the copy.
+        ("```\na\r\nb\r\n```\n", "a\nb"),
+        // CommonMark makes a NUL a replacement character.
+        ("```\na\u{0}b\n```\n", "a\u{0}b"),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(copied_by_c(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn c_copies_a_long_line_whole_though_the_window_wraps_it() {
+    let long = "word ".repeat(60);
+    let source = format!("```\n{long}\n```\n");
+    let mut harness = harness(&source, (40, 12), false);
+    harness.keys(COPY);
+    assert_eq!(harness.copied(), [long]);
+}
+
+#[test]
+fn c_on_a_code_block_is_one_copy_of_one_sequence() {
+    let mut harness = harness("```\none\n```\n", WINDOW, false);
+    harness.keys(COPY);
+    assert_eq!(harness.copied(), ["one"]);
+    assert_eq!(
+        harness
+            .effects()
+            .iter()
+            .filter(|kind| **kind == "copy")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn c_copies_a_whole_file_alone_and_a_block_after_it_once_selected() {
+    use crate::typeset::model::{Block, Document};
+    let block = |code: &str, whole_file| Block::CodeBlock {
+        language: None,
+        code: code.into(),
+        whole_file,
+    };
+    let document = Document::new(vec![
+        block("file one\nfile two\n", true),
+        block("block\n", false),
+    ]);
+    let mut harness = Harness::new("", WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .document(document);
+    harness.seen();
+    // Nothing selected: the whole file is the first code on the screen.
+    harness.keys(COPY);
+    assert_eq!(harness.copied(), ["file one\nfile two"]);
+    // A whole file is no stop, so Tab selects the block, and `c` copies it.
+    harness.keys(TAB);
+    harness.keys(COPY);
+    assert_eq!(harness.copied(), ["file one\nfile two", "block"]);
+}
+
+#[test]
+fn c_over_the_limit_says_so_and_copies_nothing() {
+    let line = format!("{}\n", "x".repeat(63));
+    let source = format!("```\n{}```\n", line.repeat(8193));
+    let mut harness = harness(&source, WINDOW, false);
+    harness.keys(COPY);
+    assert!(harness.copied().is_empty());
+    let told = status(&mut harness, WINDOW.1);
+    assert!(told.contains("too long to copy (over 512 KiB)"), "{told:?}");
+}
+
+#[test]
+fn c_in_the_search_prompt_is_a_letter() {
+    let mut harness = harness(BETWEEN, WINDOW, false);
+    harness.keys(TAB);
+    harness.keys(TAB);
+    harness.keys(b"/c");
+    assert!(harness.copied().is_empty(), "{:?}", harness.copied());
+    let frame = harness.seen().last().expect("a frame").text();
+    assert!(frame.contains("/c"), "{frame:?}");
+}
+
+#[test]
+fn c_with_the_contents_bar_focused_copies_as_in_the_document() {
+    let mut harness = harness("# Head\n\n```\ncode\n```\n", WINDOW, false);
+    harness.keys(b"T");
+    harness.keys(b"t");
+    // The bar does not take `c`: the document copies the first block on the screen.
+    harness.keys(COPY);
+    assert_eq!(harness.copied(), ["code"]);
+}

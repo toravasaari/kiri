@@ -1255,7 +1255,7 @@ writes as it is into a pipe.
 | Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` (in zellij `\n\n ESC M ESC M`) |
 | Block characters | SGR colours with Unicode block characters; no escape sequence of their own beyond them | `src/present/blocks/` | Pictures on terminals that draw no image protocol: each cell of a picture is a character of a set and two colours, found by `src/present/blocks/encode.rs`; the set depends on the terminal (`Fact`s in `src/typeset/facts.rs`) and links go through `src/present/cells.rs`. See [block-images.md](block-images.md) |
 | Hyperlinks | OSC 8 | `src/present/cells.rs` | Clickable links, also over the cells of an image |
-| Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |
+| Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL and a code block's text |
 | Text attributes and colours | SGR | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Bold, italic, colours; the id of the image a placeholder shows, as its foreground colour |
 | Styled underlines | SGR 4:x, SGR 58 | `src/present/output.rs` | Heading underline styles; the curly underline of reordered text in reverse video; the dashed underline between table rows in the border colour |
 | Cursor movement, erase | CSI C, CSI K, CSI H, CSI 2J, CSI X | `src/present/output.rs` | Backgrounds beside scaled headings and across the width; the pager's rows; erasing what a panel or the warning line covers below the top row of a large heading; a pager frame drawn whole |
@@ -1389,6 +1389,7 @@ the same holds.
 | command-line option | `src/cli.rs`, and the setting it sets in the registry in `src/config/` |
 | startup decision, such as whether a run pages | `src/session/plan.rs`, made by the startup plan; take what it needs from the terminal as values |
 | key or action | an entry in `COMMANDS` in `src/session/commands.rs`, and the pager's answer to its action |
+| what `c` and Enter copy, and the message after it | `src/session/copy_code.rs`, the methods of `State` that answer `Action::Copy` |
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |

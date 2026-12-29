@@ -745,9 +745,8 @@ impl State {
             Some(Action::Follow) => self.cycle_follow(run),
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),
-            Some(Action::Wide) => {
-                return vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }];
-            }
+            Some(Action::Copy) => return self.copy(layout, now),
+            Some(Action::Wide) => return self.flip_wide(),
             Some(Action::Snap) => return self.flip_snap(now),
             Some(Action::FitPage) => return self.zoom_to_page(layout, now),
             Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
@@ -780,14 +779,14 @@ impl State {
     /// Answers Enter on the stop selected on the screen: an animation
     /// starts or stops, a link to a place in a file shown goes there, a
     /// link to a Markdown file that is not shown opens it as a view, and
-    /// the address of any other link is copied. `None` when no stop is
-    /// selected on the screen, or a block of code, which Enter does nothing
-    /// to yet.
+    /// the address of any other link is copied, and a block of code is copied
+    /// (`copy_code.rs`). `None` when no stop is selected on the screen, so
+    /// that Enter goes down a line.
     fn enter(&mut self, layout: &mut Layout, now: Instant) -> Option<Vec<Effect>> {
         let doc = doc!(self);
         let at = doc.stop_on_screen(layout)?;
         Some(match at.stop.kind {
-            Kind::Code => return None,
+            Kind::Code => self.copy_stop(at, now),
             Kind::Picture { key, .. } => self.press_animation(&key, now),
             Kind::Link { url, goes, .. } => {
                 let from = at.stop.range.start.file;
@@ -1453,6 +1452,12 @@ impl State {
             return vec![Effect::Relayout { lines: Lines::Anew }];
         }
         vec![Effect::SwapReading, Effect::Relayout { lines: Lines::Anew }]
+    }
+
+    /// Switches wide blocks between wrapping and scrolling, and lays the
+    /// document out again.
+    fn flip_wide(&self) -> Vec<Effect> {
+        vec![Effect::FlipWide, Effect::Relayout { lines: Lines::Anew }]
     }
 
     /// Answers `:s`: headings on whole rows in reading mode, or off them,

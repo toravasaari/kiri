@@ -3132,3 +3132,17 @@ fn a_picture_in_a_line_and_the_same_one_below_it_play_apart() {
     assert_eq!(frames_on(&shown, after, 2), 3, "the block plays");
     assert_eq!(frames_on(&shown, after, 0), 1, "the one in the line");
 }
+
+#[test]
+fn c_on_an_animation_says_there_is_no_text_to_copy() {
+    let (_, inputs) = stops();
+    let document = crate::typeset::parse::parse("![first](anim.gif)\n");
+    let reads: [&[u8]; 4] = [b"\t", b"", b"c", b"q"];
+    let (out, terminal) = played_in(14, (document, inputs), &reads);
+    assert!(!out.contains("\x1b]52;"), "{out:?}");
+    let statuses = statuses(&terminal);
+    assert!(
+        statuses.iter().any(|line| line.contains("no text to copy")),
+        "{statuses:?}"
+    );
+}

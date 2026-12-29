@@ -354,6 +354,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`changes.rs`](../src/session/changes.rs) | Where a reload changed the document, as ranges of the new version, and which of the changes auto-follow moves the view to. |
 | [`commands.rs`](../src/session/commands.rs) | The pager's commands as data: each has its topic, its keys, its text in the help panel and the action it sends. |
 | [`contents_bar.rs`](../src/session/contents_bar.rs) | The contents bar's side of the state: its keys, what its entries do, the place that its selection previews and goes back to, and its scrolling and dragging. |
+| [`copy_code.rs`](../src/session/copy_code.rs) | Copying with `c` and Enter. |
 | [`deck.rs`](../src/session/deck.rs) | The deck of cards over the document: which is on top, where a key and the pointer go, what Escape closes and what the status line shows. Tests: `tests.rs`. |
 | [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected stop, its bands, its warnings and its animations. |
 | [`edit.rs`](../src/session/edit.rs) | What `E` opens: the line of the place at the top of the view, in the file that the status line names, as `:12` takes a line. |

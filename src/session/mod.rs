@@ -18,6 +18,7 @@ pub(crate) mod bands;
 pub mod changes;
 pub(crate) mod commands;
 pub(crate) mod contents_bar;
+mod copy_code;
 pub(crate) mod deck;
 pub(crate) mod document;
 pub(crate) mod edit;

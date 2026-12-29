@@ -1116,6 +1116,18 @@ mod tests {
     }
 
     #[test]
+    fn c_on_a_link_copies_its_address_as_written() {
+        let mut harness = Harness::new(
+            "A [first](https://one.example/) and [second](b.md) link.\n",
+            (60, 6),
+        );
+        harness.keys(b"\t").keys(b"c");
+        assert_eq!(harness.copied(), ["https://one.example/"]);
+        harness.keys(b"\t").keys(b"c");
+        assert_eq!(harness.copied(), ["https://one.example/", "b.md"]);
+    }
+
+    #[test]
     fn the_help_is_a_panel_the_harness_shows() {
         let mut harness = Harness::new("Text.\n", (60, 20));
         harness.keys(b"?");

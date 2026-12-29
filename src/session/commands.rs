@@ -86,6 +86,10 @@ pub(crate) enum Action {
     Bar,
     /// Scrolls a wide block sideways, a little or by most of its width.
     Sideways(Step),
+    /// Copies the selected stop: the text of a code block, or the address of
+    /// a link as written. With nothing selected on the screen, the first code
+    /// block on it. Says so when there is nothing to copy.
+    Copy,
     /// Selects the next or the previous link on the screen.
     SelectLink {
         back: bool,
@@ -226,10 +230,10 @@ pub const WHEEL: usize = 3;
 /// Every command the pager knows, in the order the help lists them.
 pub const COMMANDS: &[Command] = {
     use Action::{
-        Back, Background, Bar, Edit, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward,
-        GoTo, Help, Move, Next, NextFile, Pause, PdfLinks, Previous, PreviousFile, Quit, Reading,
-        Redraw, Reload, Search, SelectLink, Sideways, Snap, Suspend, ToggleContents, Wide, Widths,
-        Zoom,
+        Back, Background, Bar, Copy, Edit, Enter, FitPage, FocusContents, FocusDocument, Follow,
+        Forward, GoTo, Help, Move, Next, NextFile, Pause, PdfLinks, Previous, PreviousFile, Quit,
+        Reading, Redraw, Reload, Search, SelectLink, Sideways, Snap, Suspend, ToggleContents, Wide,
+        Widths, Zoom,
     };
     use Key::{Char, Ctrl};
     use Motion::*;
@@ -445,6 +449,13 @@ pub const COMMANDS: &[Command] = {
             "Alt+→",
             "go forward",
             Forward,
+        ),
+        Command::new(
+            Links,
+            &[Char('c')],
+            "c",
+            "copy the selected; code first",
+            Copy,
         ),
         Command::new(View, &[Char('W')], "W", "wide blocks: wrap, scroll", Wide),
         Command::new(

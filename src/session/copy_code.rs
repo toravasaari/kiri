@@ -1,0 +1,106 @@
+//! Copying with `c` and Enter.
+//!
+//! It copies the text of a selected code block and the address of a selected
+//! link. With nothing selected on the screen, `c` takes the first code block on
+//! it. The text of a block is the one the document model has, as a copy of the
+//! text between its two ends gives it: exact, without the last line break. A
+//! text over `clipboard::LIMIT` is not sent, and the status line says so. A
+//! whole file shown as code is copied by `c` alone, as it is no Tab stop.
+
+use std::ops::Range;
+use std::time::Instant;
+
+use crate::present::clipboard;
+use crate::session::document::DocumentState;
+use crate::session::frame::Layout;
+use crate::session::links::{Kind, Placed};
+use crate::session::state::{State, Told};
+use crate::session::step::Effect;
+use crate::typeset::position::Pos;
+use crate::typeset::targets::Goes;
+
+impl State {
+    /// Answers `c`: copies the selected stop on the screen, or else the first
+    /// code block on the screen, a whole file among them.
+    pub(super) fn copy(&mut self, layout: &mut Layout, now: Instant) -> Vec<Effect> {
+        let doc = doc!(self);
+        if let Some(at) = doc.stop_on_screen(layout) {
+            return self.copy_stop(at, now);
+        }
+        match first_code_on_screen(doc, layout) {
+            Some(range) => self.copy_text(&range, now),
+            None => {
+                self.told = Some(Told::fading("no code block on the screen", now));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Copies the selected stop `at`, as `c` and Enter both do: the text of
+    /// a code block, the address of a link as it is written. A picture, and a
+    /// link to a page of a PDF, have no text to copy.
+    pub(super) fn copy_stop(&mut self, at: Placed, now: Instant) -> Vec<Effect> {
+        match at.stop.kind {
+            Kind::Code => self.copy_text(&at.stop.range, now),
+            Kind::Link {
+                goes: Goes::Page(_),
+                ..
+            }
+            | Kind::Picture { .. } => {
+                self.told = Some(Told::fading("no text to copy", now));
+                Vec::new()
+            }
+            Kind::Link { url, .. } => self.send(url, "link copied", now),
+        }
+    }
+
+    /// Copies the text between the two ends of `range`, and says how many
+    /// lines it is.
+    fn copy_text(&mut self, range: &Range<Pos>, now: Instant) -> Vec<Effect> {
+        let doc = doc!(self);
+        let text = doc
+            .edition
+            .as_ref()
+            .map(|edition| edition.text.text(range))
+            .unwrap_or_default();
+        let lines = text.split('\n').count();
+        let said = match lines {
+            1 => "copied 1 line".to_owned(),
+            lines => format!("copied {lines} lines"),
+        };
+        self.send(text, &said, now)
+    }
+
+    /// Puts `text` on the clipboard and says `said`, or says that it is too
+    /// long, and puts nothing there.
+    fn send(&mut self, text: String, said: &str, now: Instant) -> Vec<Effect> {
+        if !clipboard::fits(&text) {
+            self.told = Some(Told::new(clipboard::TOO_LONG.to_owned()));
+            return Vec::new();
+        }
+        self.told = Some(Told::fading(said, now));
+        vec![Effect::Copy(text)]
+    }
+}
+
+/// The range of the first code block on the screen, a whole file included:
+/// the first whose box or, for a whole file, whose text shows on a line that
+/// is not covered.
+fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<Range<Pos>> {
+    let edition = doc.edition.as_ref()?;
+    let seen = layout.seen();
+    let visible = layout.view.uncovered();
+    let shows = |rows: &Range<usize>| rows.start < visible.end && rows.end > visible.start;
+    edition
+        .targets
+        .codes
+        .iter()
+        .find(|code| match code.whole_file {
+            true => seen.shown(&code.range).is_ok_and(|(_, rows)| shows(&rows)),
+            false => seen
+                .map
+                .code_box(seen.lines, &code.range.start)
+                .is_some_and(|rows| shows(&rows)),
+        })
+        .map(|code| code.range.clone())
+}
