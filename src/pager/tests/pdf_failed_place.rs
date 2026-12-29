@@ -67,7 +67,7 @@ fn frames(case: &Case) -> Shown {
     let mut inputs = Inputs::new(caps());
     inputs.caps.height = Some(case.window);
     // Cells a fraction of the usual size: the pictures of the pages are then
-    // small, and a case is drawn in half the time.
+    // small, and a case is drawn in much less time.
     inputs.caps.cell_pixels = Some((2, 4));
     let (failed, late) = (case.failed.clone(), case.late.clone());
     let (seen, _) = drive_window(

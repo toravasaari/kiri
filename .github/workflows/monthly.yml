@@ -29,7 +29,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-about
+          # With nextest, a name on PROPS_ONLY_TESTS that no test has fails
+          # the run; `cargo test` would run nothing and pass.
+          tool: cargo-deny,cargo-about,cargo-nextest
 
       # Each check goes on when another has failed, so that one run reports
       # all of them.
@@ -64,7 +66,7 @@ jobs:
         run: make props
 
       - name: Report
-        if: steps.advisories.outcome == 'failure' || steps.ratex.outcome == 'failure' || steps.notices.outcome == 'failure' || steps.props.outcome == 'failure'
+        if: steps.advisories.outcome == 'failure' || steps.ratex.outcome == 'failure' || steps.notices.outcome == 'failure' || steps.props.outcome != 'success'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ADVISORIES: ${{ steps.advisories.outcome }}
