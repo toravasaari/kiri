@@ -1879,6 +1879,9 @@ impl State {
             return;
         };
         go_to_file(file, layout);
+        // The reader has moved, also when the file is on the screen already
+        // and the view stays.
+        doc!(self).place = None;
         // A jump ends the reader's own scroll of the bar, also one that the
         // view waits for, and would else end where it was.
         if layout.view.waits_for_place() {

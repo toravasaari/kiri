@@ -447,3 +447,17 @@ fn a_place_gone_back_to_stands_where_the_layout_takes_the_view_to() {
     resized(&mut harness, &[WINDOW]);
     assert_eq!(top_place(&mut harness), row);
 }
+
+#[test]
+fn a_move_to_a_file_already_on_the_screen_drops_the_place() {
+    on_both(|read| {
+        let mut harness = stream(vec![text("a", 30), note()], read);
+        harness.keys(b"G").waited_out().keys(b"kkkkkk");
+        assert_eq!(top_of(&mut harness).0, 0, "read {read}");
+        // In a taller window the end holds the view back, so `:n` moves nothing.
+        harness.resize(WINDOW.0, 40).keys(b"").waited_out();
+        harness.keys(b":n").waited_out();
+        harness.resize(WINDOW.0, WINDOW.1).keys(b"").waited_out();
+        assert!(harness.view().at_end(), "read {read}: the file is off");
+    });
+}
