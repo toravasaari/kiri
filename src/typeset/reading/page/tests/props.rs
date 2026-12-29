@@ -110,7 +110,7 @@ fn check(page: &Page, area: f32) -> Result<(), TestCaseError> {
             }
             // The outline scrolls with the code, and the frame is round what
             // the band shows, so their right sides are apart.
-            Some(_) => {
+            Some(band) => {
                 let [of_left, of_top, of_right, of_bottom] = frame;
                 prop_assert_eq!(
                     [of_left, of_top, of_bottom],
@@ -122,6 +122,12 @@ fn check(page: &Page, area: f32) -> Result<(), TestCaseError> {
                 prop_assert!(
                     of_right <= area,
                     "band {number}: ends at {of_right} of {area}"
+                );
+                // Scrolled to its end, the outline ends where the area does.
+                let shown = right - page.bands[band].most();
+                prop_assert!(
+                    (shown - area).abs() <= 0.501,
+                    "band {number}: scrolled to its end, the outline ends at {shown} of {area}"
                 );
             }
         }
