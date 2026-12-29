@@ -289,11 +289,12 @@ the reader came to; in reading mode it is the same paragraph and as many lines
 into it. A blank line at the top stays there. A layout of the same content, as
 when an image came, keeps the row on the screen instead, so that nothing moves
 under the reader, and a later one goes back to the place. A place at the end of
-the document goes to the new end, so a document that grew shows what was added. Following on auto then moves the view to a
-change: `src/session/changes.rs` finds the runs of blocks that changed or were
-added, as ranges of the new version, and the place of a removal with neither
-beside it, as an empty range. A change is of the innermost block: a paragraph
-that changed in a list is the change, not the whole list. It chooses one by
+the document goes to the new end, so a document that grew shows what was added.
+Following on auto then moves the view to a change: `src/session/changes.rs`
+finds the runs of blocks that changed or were added, as ranges of the new
+version, and the place of a removal with neither beside it, as an empty range.
+A change is of the innermost block: a paragraph that changed in a list is the
+change, not the whole list. It chooses one by
 the follow jump setting, and the lines of that change get a lighter background
 for a moment (`Paint::Tint`, painted for both layouts in
 `src/typeset/layers.rs`), fading out through `src/session/fade.rs`. The tint
