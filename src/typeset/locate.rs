@@ -2003,7 +2003,11 @@ impl Hit {
 
 /// The byte of the text of `span` that is drawn `cells` cells into it: where
 /// the grapheme there starts, or where the group of text packed at a fraction
-/// starts, whichever the span draws.
+/// starts, whichever the span draws; `None` past the end of the text.
+/// `bytes_of` in `layout/layers.rs` walks a span by cells too, but it counts
+/// the bytes before a cell, to cut the text there: it takes a wide character
+/// the cell is in the middle of as before it, gives the length of the text
+/// past its end, and knows neither embeds nor packed groups.
 fn byte_at(span: &Span, cells: usize) -> Option<usize> {
     if span.embed.is_some() {
         return Some(0);

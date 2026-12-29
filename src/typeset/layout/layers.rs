@@ -274,7 +274,11 @@ fn first_cell(line: &Line) -> Option<&Style> {
     })
 }
 
-/// How many bytes of `span`'s text its first `cells` cells show.
+/// How many bytes of `span`'s text its first `cells` cells show. `byte_at` in
+/// `locate.rs` walks a span by cells too, but it gives the start of what is
+/// drawn at a cell: here a wide character the cell is in the middle of is
+/// among the first cells, and past the end of the text the answer is its
+/// length, not none.
 fn bytes_of(span: &Span, cells: usize) -> usize {
     let mut used = 0;
     for (byte, grapheme) in span.text.grapheme_indices(true) {
