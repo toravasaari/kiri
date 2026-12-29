@@ -16,7 +16,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use image::{RgbaImage, imageops};
+use image::RgbaImage;
 
 use crate::typeset::caps::Effort;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
@@ -315,7 +315,7 @@ pub fn build(job: &FramesJob, stop: &AtomicBool) -> Option<Vec<RgbaImage>> {
 /// shown size, laid on it at `at`.
 pub fn on_canvas(shown: &RgbaImage, canvas: (u32, u32), at: (i64, i64)) -> RgbaImage {
     let mut pixels = RgbaImage::new(canvas.0, canvas.1);
-    imageops::replace(&mut pixels, shown, at.0, at.1);
+    kiri_tr_image_utils::replace(&mut pixels, shown, at.0, at.1);
     pixels
 }
 
@@ -347,7 +347,7 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
         } => {
             let mut pixels = base.clone();
             let shown = animation.render(index, size.0, size.1);
-            imageops::overlay(&mut pixels, &shown, at.0, at.1);
+            kiri_tr_image_utils::overlay(&mut pixels, &shown, at.0, at.1);
             if let Some((rgb, line)) = outline {
                 rectangle(&mut pixels, (at.0, at.1, size.0, size.1), *rgb, *line);
             }

@@ -11,7 +11,7 @@
 //! The marks are drawn into the pixels, as a cell shows one image and nothing
 //! can be laid over it.
 
-use image::{Rgba, RgbaImage, imageops};
+use image::{Rgba, RgbaImage};
 use resvg::tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
 };
@@ -98,7 +98,7 @@ pub fn draw(image: &mut RgbaImage, (x, y, width, height): (i64, i64, u32, u32), 
             (replay_icon(size), x + i64::from(dx), y + i64::from(dy))
         }
     };
-    imageops::overlay(image, &icon, left, top);
+    kiri_tr_image_utils::overlay(image, &icon, left, top);
 }
 
 fn paint(red: u8, green: u8, blue: u8, alpha: u8) -> Paint<'static> {

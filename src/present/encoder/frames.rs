@@ -14,7 +14,7 @@ use std::io::{self, Write};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use image::{RgbaImage, imageops};
+use image::RgbaImage;
 
 use super::{
     Command, Encoder, Overlays, Pages, Scaled, canvas, cells_of, counted, fit_frame, frame_of,
@@ -154,7 +154,7 @@ impl<'a> Frames<'a> {
             height,
             ..
         } = part.rect;
-        imageops::crop_imm(&whole, x, y, width, height).to_image()
+        kiri_tr_image_utils::crop(&whole, x, y, width, height)
     }
 }
 
@@ -274,7 +274,8 @@ impl Encoder {
                 // the part.
                 let rect = parts.rect(slice, pic, *top)?;
                 let base = parts.draw_frame(slice, overlay, &pictures, &drawn, others);
-                let base = imageops::crop_imm(&base, rect.x, rect.y, rect.width, rect.height);
+                let base =
+                    kiri_tr_image_utils::crop(&base, rect.x, rect.y, rect.width, rect.height);
                 // And round this one, in each frame, when it is selected.
                 let mine = (selected.as_ref().zip(chosen))
                     .filter(|(_, number)| Some(*number) == this)
@@ -282,7 +283,7 @@ impl Encoder {
                 Some(FramesJob::Part {
                     animation: Arc::clone(&pic.animation),
                     from: 0,
-                    base: base.to_image(),
+                    base,
                     at: (
                         pic.x.round() as i64 - i64::from(rect.x),
                         top.round() as i64 - i64::from(rect.y),

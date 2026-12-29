@@ -143,8 +143,9 @@ scraper = { version = "0.29.0", default-features = false }
 # unoptimised; parley's own non-generic code is optimised below.
 # kiri-tr-image-utils is
 # optimised for that reason: it decodes raster images, whose BMP, TGA and
-# QOI decoders are generic, and scales them with fast_image_resize, most
-# of which is generic. The fern as a BMP takes 0.23 s instead of 1.8 s.
+# QOI decoders are generic, scales them with fast_image_resize, most of
+# which is generic, and places and crops pictures with image's imageops.
+# The fern as a BMP takes 0.23 s instead of 1.8 s.
 # Syntax highlighting is syntect with fancy-regex, which runs on
 # regex-automata and regex-syntax. A test that highlights the same 2700
 # lines of Rust once for each of their stretches takes 9 s instead of 58 s.
