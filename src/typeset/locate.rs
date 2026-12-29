@@ -33,7 +33,8 @@
 //! the box of a code block that can be copied, and `code_at` the block whose
 //! box is over a cell: the cell layout marks the rows of a box
 //! (`Line::code_row`), and a page of reading mode keeps its rectangle
-//! (`CodePlace`).
+//! (`CodePlace`). `block_on` says whether one of some lines is a row of a
+//! block.
 //!
 //! A page of reading mode that is let go has lines that only stand in the
 //! place of its rows, and a record of what they showed (`locate/page.rs`).
@@ -1331,6 +1332,19 @@ impl Map {
             }
         }
         boxed.then_some(rows)
+    }
+
+    /// Whether one of the lines `window` is a row of the block of `at`
+    /// itself, not of a block inside it: a row of its text or of a blank
+    /// line of it, a row a reading page puts round them or one under them
+    /// that is still the block's. A line that shows no text, which
+    /// [`Self::span_of`] does not place in the block, counts too.
+    pub fn block_on(&self, lines: &[Line], at: &Pos, window: Range<usize>) -> bool {
+        let Some(block) = self.blocks.find(at.file, &at.path) else {
+            return false;
+        };
+        let mut lines = lines.iter().take(window.end).skip(window.start);
+        lines.any(|line| line.inner == Some(block))
     }
 
     /// The code block whose box is over column `column` of line `line`, as

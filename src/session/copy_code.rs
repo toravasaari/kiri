@@ -17,7 +17,6 @@ use crate::session::frame::Layout;
 use crate::session::links::{Kind, Placed};
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
-use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
 use crate::typeset::targets::Goes;
 
@@ -95,19 +94,18 @@ impl State {
 /// and whether it is one.
 ///
 /// The rule: it is the first, in document order, of the blocks and whole
-/// files of which some row is in the window, on a line that is not covered.
-/// The rows of a block are those of its box, and the rows of a whole file
-/// every row that shows it, a blank one at its start or end too.
+/// files of which a row is in the window, on a line that is not covered.
+/// The rows of a block are those of its box: its code, its blank lines and
+/// the rows above and below them, but no notice under it. The rows of a
+/// whole file, which has no box, are all that are of its block: text, blank
+/// lines, the padding a reading page puts round them and the notices under
+/// them. The header of a file among several, which shows its name, is no row
+/// of the whole file.
 fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<Pos>, bool)> {
     let edition = doc.edition.as_ref()?;
     let seen = layout.seen();
     let visible = layout.view.uncovered();
     let shows = |rows: &Range<usize>| rows.start < visible.end && rows.end > visible.start;
-    // A whole file has no box. It is on the screen when the block it is may be
-    // shown on the visible lines (`Map::near`), which does not walk its text.
-    // The range of the block, not of the code: the blank rows of a text layout
-    // are at the place of the block, before its text.
-    let shown = seen.map.span_of(visible.clone());
     edition
         .targets
         .codes
@@ -115,10 +113,7 @@ fn first_code_on_screen(doc: &DocumentState, layout: &Layout) -> Option<(Range<P
         .find(|code| {
             let at = &code.range.start;
             match code.whole_file {
-                true => shown.as_ref().is_some_and(|span| {
-                    let block = Pos::block(at.file, &at.path)..Pos::end(at.file, &at.path);
-                    Map::near(span, &block)
-                }),
+                true => seen.map.block_on(seen.lines, at, visible.clone()),
                 false => (seen.map.code_box(seen.lines, at)).is_some_and(|rows| shows(&rows)),
             }
         })
