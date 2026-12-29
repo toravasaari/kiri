@@ -91,17 +91,17 @@ Run everything through `make` so local runs match CI:
   example PDFs, clippy with warnings as errors, the test suite, and the
   licence check of `make licences` when `cargo-deny` is installed. This is
   the definition of done.
-- `make check-fast` runs the formatting check, the module map check, clippy
-  of both builds and the tests of the default build, without the slow tests
-  that the Makefile lists in `SLOW_TESTS`. The tests on `SAMPLED_TESTS`, which
-  go through every example and fixture document, run on a sample of four
-  documents: the ones `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of
-  the last commit, so the sample changes with each commit. `test-<area>`
-  and `check-<area>` use the same sample. `make check` and `make test-slow`
-  run them on every document. To run a failure
-  again on its document, use `KIRI_DOCS=<file name>.md`; the failing test
-  prints the sample's names. The check of a count, and the check that every
-  known difference is seen, run only on every document.
+- `make check-fast` runs the formatting check, the module map check, and clippy
+  and the tests of the default build, without the slow tests that the Makefile
+  lists in `SLOW_TESTS`. `make clippy` also lints the build without the default
+  features. The tests on `SAMPLED_TESTS`, which go through every example and
+  fixture document, run on a sample of four documents: the ones
+  `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of the last commit, so the
+  sample changes with each commit. `test-<area>` and `check-<area>` use the
+  same sample. `make check` and `make test-slow` run them on every document. To
+  run a failure again on its document, use `KIRI_DOCS=<file name>.md`; the
+  failing test prints the sample's names. The check of a count, and the check
+  that every known difference is seen, run only on every document.
 - `make module-map` writes `docs/module-map.md` from the first sentences of
   the `//!` documents of `src/`, as `make fmt` writes the formatting;
   `make module-map-check` fails when the page is out of date. Run `make

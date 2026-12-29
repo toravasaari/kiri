@@ -469,15 +469,14 @@ FULL_RUN = KIRI_DOCS=
 
 NO_NEXTEST = echo "$@: cargo-nextest not installed, using cargo test (cargo install --locked cargo-nextest)"
 
-# Before each commit: the formatting, clippy of both builds and the tests of
-# the default build, without the slow tests; the tests that go through every
+# At the end of each step: the formatting, and clippy and the tests of the
+# default build, without the slow tests; the tests that go through every
 # document run on a sample (SAMPLED_RUN). `check`, before the merge, also
-# runs the slow tests, on every document, and the tests of the build without
-# the default features.
+# runs the slow tests, on every document, and clippy and the tests of the
+# build without the default features.
 .PHONY: check-fast
 check-fast: fmt-check module-map-check
 	cargo clippy --workspace --all-targets -- -D warnings
-	cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 	@if command -v cargo-nextest >/dev/null; then \
 		$(SAMPLED_RUN) $(NEXTEST) --workspace -E 'not ($(SLOW_FILTER))'; \
 	else \
