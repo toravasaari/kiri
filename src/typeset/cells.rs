@@ -1,8 +1,9 @@
 //! Which cells pixels cover: the rules by which links, in reading mode and on a
 //! PDF's pages, and the pictures that play in reading mode find theirs. The
 //! rules are functions of pixels and the size of a cell. Which of two links
-//! gets a cell that both claim is defined here too. Pure arithmetic, with no
-//! page or terminal in it. Tests: `props.rs`, `tests.rs`.
+//! gets a cell that both claim is defined here too, as is the range of rows
+//! from the first of several ranges to the end of the last ([`hull`]). Pure
+//! arithmetic, with no page or terminal in it. Tests: `props.rs`, `tests.rs`.
 
 #[cfg(test)]
 mod props;

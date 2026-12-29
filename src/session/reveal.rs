@@ -85,9 +85,9 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
 
 /// Brings a box of code into `view`, `rows` being the rows of its box and
 /// `reach` those it covers any of, its frame's top and bottom too
-/// (`Map::code_box_and_reach`). A block taller than the window keeps the view the
-/// reader scrolled into it, but not one on its first whole row, which would
-/// leave the top of the frame and the icon off the screen.
+/// (`Map::code_box_and_reach`). A block taller than the window keeps the view
+/// the reader scrolled into it, but not one on its first whole row, which
+/// would leave the top of the frame and the icon off the screen.
 fn bring_box(view: &mut View, rows: Range<usize>, reach: Range<usize>, count: usize) {
     if view.top() == rows.start && reach.start < rows.start {
         view.go_to(reach.start);

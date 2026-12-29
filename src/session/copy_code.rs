@@ -108,8 +108,8 @@ impl State {
     }
 
     /// Puts `text` on the clipboard and shows `message`, or shows that the
-    /// text is too long, and puts nothing there. `copied_in` is the view whose selected
-    /// block the text is of.
+    /// text is too long, and puts nothing there. `copied_in` is the view
+    /// whose selected block the text is of.
     pub(super) fn send(
         &mut self,
         text: String,
