@@ -708,3 +708,12 @@ fn the_code_blocks_are_listed_where_they_are() {
         [("[0]:0@0..12".to_owned(), true)]
     );
 }
+
+#[test]
+fn a_long_first_line_of_code_is_cut_at_a_character() {
+    let source = format!("```\n\na{}\n```\n", "😀".repeat(300));
+    let document = parse(&source);
+    let code = targets([&document]).codes.remove(0);
+    // One byte and 199 characters of four: the next would end past 800.
+    assert_eq!(code.first_line, 1..798);
+}

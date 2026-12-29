@@ -193,11 +193,7 @@ fn first_line_of(code: &str) -> Range<usize> {
     for line in code.split_inclusive('\n') {
         let text = line.trim_end_matches(['\n', '\r']);
         if !text.trim().is_empty() {
-            let mut end = (start + text.len()).min(start + FIRST_LINE_BYTES);
-            while !code.is_char_boundary(end) {
-                end -= 1;
-            }
-            return start..end;
+            return start..start + text.floor_char_boundary(FIRST_LINE_BYTES);
         }
         start += line.len();
     }
