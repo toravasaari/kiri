@@ -1,6 +1,7 @@
 //! Code blocks and diagrams in reading mode's page, and the bands that a long
 //! one is cut into.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -112,6 +113,26 @@ pub struct CodePlace {
     /// Where its copy icon is, in the page's pixels, on the stretch that has
     /// its top row. It does not scroll with a band.
     pub icon: Option<Piece>,
+}
+
+/// The copy icon's pictures drawn so far for a page, one for each side and
+/// colour: the blocks of the page, those inside others too, share them.
+#[derive(Clone, Default)]
+pub(super) struct CopyIcons(Rc<RefCell<Vec<Drawn>>>);
+
+/// The side and the colour of a picture, and the picture.
+type Drawn = ((u32, Brush), Rc<Pixels>);
+
+impl CopyIcons {
+    fn get(&self, side: u32, color: Brush) -> Rc<Pixels> {
+        let mut drawn = self.0.borrow_mut();
+        if let Some((_, pixels)) = drawn.iter().find(|(of, _)| *of == (side, color)) {
+            return Rc::clone(pixels);
+        }
+        let pixels = Rc::new(Pixels::new(octicons::icon(Icon::Copy, side, color)));
+        drawn.push(((side, color), Rc::clone(&pixels)));
+        pixels
+    }
 }
 
 impl CodePlace {
@@ -664,8 +685,10 @@ impl Flow<'_> {
         });
         let icon = icon.map(|color| {
             let side = label_size.round().max(1.0);
-            let pixels = Pixels::new(octicons::icon(Icon::Copy, side as u32, color));
-            (Rc::new(pixels), middle(side).round())
+            (
+                self.copy_icons.get(side as u32, color),
+                middle(side).round(),
+            )
         });
         let widths = (
             name.as_ref().map(|(name, _)| name.width()),

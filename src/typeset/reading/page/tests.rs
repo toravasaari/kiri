@@ -3597,3 +3597,22 @@ fn the_copy_icon_of_a_copied_block_is_a_check_mark() {
         }
     }
 }
+
+#[test]
+fn the_copy_icons_of_a_page_are_one_picture() {
+    let look = Look {
+        icon: Some([0x80; 3]),
+        ..LOOK
+    };
+    // Two blocks on the page and one inside a list.
+    let source = "```\na\n```\n\n```rust\nb\n```\n\n- item\n\n  ```\n  c\n  ```\n";
+    let page = framed(source, &look, Wide::Wrap, None);
+    let icons: Vec<&Rc<Pixels>> = (page.items.iter())
+        .filter_map(|item| match &item.shape {
+            Shape::Picture { pixels, .. } => Some(pixels),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(icons.len(), 3);
+    assert!(icons.iter().all(|icon| Rc::ptr_eq(icon, icons[0])));
+}

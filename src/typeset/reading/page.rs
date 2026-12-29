@@ -701,6 +701,7 @@ pub fn lay_out_from(
         loading: Vec::new(),
         linked: Vec::new(),
         codes: Vec::new(),
+        copy_icons: Default::default(),
         ids: Vec::new(),
         path: Vec::new(),
         extents: Vec::new(),
@@ -990,6 +991,8 @@ struct Flow<'a> {
     linked: Vec<LinkPlace>,
     /// The boxes of the code blocks laid out that can be copied.
     codes: Vec<CodePlace>,
+    /// The copy icons drawn for them.
+    copy_icons: code::CopyIcons,
     /// The pictures laid out, with their rows.
     ids: Vec<PictureAt>,
     /// Where the block being laid out is in the block of the page that it is
@@ -1050,6 +1053,7 @@ impl<'a> Flow<'a> {
             loading: Vec::new(),
             linked: Vec::new(),
             codes: Vec::new(),
+            copy_icons: self.copy_icons.clone(),
             ids: Vec::new(),
             path: self.path.clone(),
             extents: Vec::new(),
