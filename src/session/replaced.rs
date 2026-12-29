@@ -67,7 +67,7 @@ use crate::session::edition::Held;
 use crate::session::far_pages;
 use crate::session::frame::Layout;
 use crate::session::history::Spot;
-use crate::session::pages::PagePlace;
+use crate::session::reader_place::ReaderPlace;
 use crate::session::state::State;
 use crate::session::view::{Anchor, Motion, Need};
 use crate::typeset::driver::Content;
@@ -127,7 +127,7 @@ impl State {
                 view: &mut view,
                 ..*layout
             };
-            doc.end = Some(match PagePlace::on_row(&at_end) {
+            doc.end = Some(match ReaderPlace::on_row(&at_end) {
                 Some(page) => Spot::Page(Held::new(edition, page)),
                 None => {
                     let end = far_pages::anchor_in(at_end.lines, at_end.view, at_end.map, true);
@@ -150,8 +150,8 @@ impl State {
         };
         // The place is where the view is, and not one in the pages that the end
         // of the lines held the view back from: more lines would move it there.
-        let page = PagePlace::on_row(layout);
-        let anchor = page.as_ref().map(PagePlace::anchor);
+        let page = ReaderPlace::on_row(layout);
+        let anchor = page.as_ref().map(ReaderPlace::anchor);
         let anchor = anchor.unwrap_or_else(|| far_pages::anchor_of(layout, true));
         doc.next.anchor = Some(Held::new(edition, anchor));
         doc.next.page = page.map(|page| Held::new(edition, page));

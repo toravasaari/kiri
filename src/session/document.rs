@@ -22,7 +22,7 @@ use crate::session::history::Spot;
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
 use crate::session::page_texts::PageTexts;
-use crate::session::pages::PagePlace;
+use crate::session::reader_place::ReaderPlace;
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::settings_change;
@@ -127,7 +127,7 @@ pub(crate) struct Next {
     pub(crate) anchor: Option<Held<Anchor>>,
     /// The reader's place in the pages of a PDF, which `anchor` was made
     /// from. It stays from layout to layout while the reader does not move.
-    pub(crate) page: Option<Held<PagePlace>>,
+    pub(crate) page: Option<Held<ReaderPlace>>,
     /// The range of the search's current match then, until the search is
     /// made again.
     pub(crate) current: Option<Held<Range<Pos>>>,
