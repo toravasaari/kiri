@@ -1934,6 +1934,55 @@ fn a_name_that_does_not_fit_or_no_name_leaves_a_plain_top_line() {
 }
 
 #[test]
+fn the_name_ends_the_top_row_of_both_boxes_where_it_fits() {
+    let top_row = |inputs: &Inputs, language: &str, width: usize| {
+        with_layout(inputs, 0, |layout, _, _| {
+            let lines = layout.code_block(Some(language), "x\n", (false, false), width);
+            lines.into_iter().next().expect("a top row").spans
+        })
+    };
+    let coloured = Inputs::new(Capabilities::kitty(60));
+    let frame = Inputs::new(Capabilities::plain(60));
+    // A name of six narrow letters and one of two wide ones.
+    for (language, cells) in [("python", 6), ("漢字", 4)] {
+        for width in 1..=20 {
+            let spans = top_row(&coloured, language, width);
+            let expected = match cells + 2 <= width {
+                true => format!("{}{language} ", " ".repeat(width - cells - 1)),
+                false => " ".repeat(width),
+            };
+            assert_eq!(text(&spans), expected, "{width}");
+            let name = spans.iter().find(|span| span.text == language);
+            assert_eq!(name.is_some(), cells + 2 <= width, "{width}");
+            if let Some(name) = name {
+                assert!(name.style.fg.is_some() && name.style.bg.is_some());
+                assert_eq!(name.style.bg, spans[0].style.bg);
+            }
+        }
+        // The frame, from the narrowest block that has one.
+        for width in 6..=20 {
+            let expected = match cells + 6 <= width {
+                true => format!("╭{} {language} ─╮", "─".repeat(width - 5 - cells)),
+                false => format!("╭{}╮", "─".repeat(width - 2)),
+            };
+            assert_eq!(text(&top_row(&frame, language, width)), expected, "{width}");
+        }
+    }
+    // A look without names, and a block without one, has none.
+    let nameless = |mut inputs: Inputs| {
+        inputs.theme.show_language_label = false;
+        inputs
+    };
+    let rules = format!("╭{}╮", "─".repeat(18));
+    let coloured_off = nameless(Inputs::new(Capabilities::kitty(60)));
+    assert_eq!(text(&top_row(&coloured_off, "python", 20)), " ".repeat(20));
+    let frame_off = nameless(Inputs::new(Capabilities::plain(60)));
+    assert_eq!(text(&top_row(&frame_off, "python", 20)), rules);
+    assert_eq!(text(&top_row(&coloured, "", 20)), " ".repeat(20));
+    assert_eq!(text(&top_row(&frame, "", 20)), rules);
+}
+
+#[test]
 fn a_block_under_six_cells_wide_has_no_frame_and_one_of_six_cells_has_one() {
     // The block as the layout gives it, at the width it is laid out in.
     let at = |width: usize| {

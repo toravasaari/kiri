@@ -2213,6 +2213,69 @@ fn a_code_block_without_a_background_has_an_outline_and_its_name_inside() {
     assert_eq!(label.1 + label.3, 672.0 - 0.6 * 16.0);
 }
 
+/// `source` laid out with `look` on a page whose area is `width` wide.
+fn narrow(source: &str, look: &Look, width: f32, wide: Wide) -> Page {
+    let document = parse(source);
+    let blocks: Vec<&Block> = document.blocks.iter().collect();
+    let frame = Frame {
+        width,
+        area: width,
+        wide,
+        ..FRAME
+    };
+    lay_out(&blocks, look, &Fonts::fixture(), (&Plain, &Plain), frame)
+}
+
+#[test]
+fn a_name_ends_a_little_inside_its_box_at_every_width() {
+    for look in [&LOOK, &FRAMED] {
+        for width in [672.0, 200.0, 80.0, 50.0, 30.0, 10.0] {
+            let page = narrow("```rust\nx\n```\n", look, width, Wide::Wrap);
+            let texts = texts(&page);
+            let label = text(&texts, "rust");
+            let right = label.1 + label.3;
+            assert!(
+                (right - (width - 0.6 * 16.0)).abs() < 0.01,
+                "{width}: {right}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_band_draws_its_name_a_little_inside_its_right_edge() {
+    let source = format!("```rust\n{}\n```\n", "a".repeat(200));
+    for look in [&LOOK, &FRAMED] {
+        for width in [672.0, 200.0, 80.0, 50.0, 30.0] {
+            let mut page = narrow(&source, look, width, Wide::Scroll);
+            let band = &page.bands[0];
+            let paragraph = |of: &text::Paragraph| of.width();
+            let label_width = band.label_as(paragraph).expect("a name");
+            let left = band.x + band.visible - 0.6 * 16.0 - label_width;
+            let mut glyphs = GlyphCache::default();
+            let rows = 0.0..band.height;
+            let mut draw =
+                |page: &Page| page.draw_band_with(&mut glyphs, 0, 0.0, false, rows.clone(), None);
+            let named = draw(&page);
+            page.bands[0].label = None;
+            let unnamed = draw(&page);
+            let ink: Vec<u32> = changed(&unnamed, &named)
+                .into_iter()
+                .map(|at| at.0)
+                .collect();
+            let (from, to) = (ink.iter().min(), ink.iter().max());
+            let (from, to) = (*from.expect("ink") as f32, *to.expect("ink") as f32);
+            let end = left + label_width;
+            // The letters fill the label's width, but for their side bearings.
+            assert!(to < end.ceil() && to >= end - 4.0, "{width}: {to} {end}");
+            assert!(
+                left < 0.0 || (from >= left.floor() && from < left + 4.0),
+                "{width}: {from}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_whole_file_and_a_look_without_a_frame_have_none() {
     let none = Look {
