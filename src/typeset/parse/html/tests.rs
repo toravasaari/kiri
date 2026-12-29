@@ -225,6 +225,10 @@ fn reads_a_percentage() {
         inline_img("<img src=a.png width=\"33.4%\">"),
         sized(Some(Length::Percent(33)), None)
     );
+    assert_eq!(
+        inline_img("<img src=a.png width=\"33.33%\">"),
+        sized(Some(Length::Percent(33)), None)
+    );
 }
 
 #[test]
