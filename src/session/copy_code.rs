@@ -12,9 +12,10 @@
 //!
 //! A click's selection lasts as long as the message of its copy: it is let go
 //! when the message fades, when the next key takes it or when another message
-//! takes its place. Tab, Shift+Tab, Enter and `c` use or move the selection:
-//! they act on the block first, and the selection then stays until Esc, as
-//! one they make does. A click on a block selected so makes it a click's.
+//! takes its place. Tab and Shift+Tab move the selection, and Enter and `c`
+//! use it when its block is on the screen: they act on the block first, and
+//! the selection then stays until Esc, as one they make does. A click on a
+//! block selected so makes it a click's.
 
 use std::ops::Range;
 use std::time::Instant;

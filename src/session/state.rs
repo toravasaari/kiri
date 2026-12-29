@@ -692,7 +692,7 @@ impl State {
         }
         self.nowhere = false;
         self.told = None;
-        self.click_selection_at_key(action);
+        self.click_selection_at_key(action, layout);
         if let Some(effects) = self.first_answer(action, layout) {
             return effects;
         }
@@ -795,10 +795,12 @@ impl State {
 
     /// What the key that asks `action` does to a click's selection, before
     /// it is answered: it goes with its message, unless the key uses or
-    /// moves it. Esc takes any selection itself.
-    fn click_selection_at_key(&mut self, action: Option<Action>) {
+    /// moves it, which Enter and `c` do only to a block on the screen. Esc
+    /// takes any selection itself.
+    fn click_selection_at_key(&mut self, action: Option<Action>, layout: &Layout) {
         match action {
-            Some(Action::SelectLink { .. } | Action::Enter | Action::Copy) => {
+            Some(Action::SelectLink { .. }) => doc!(self).stop_selection.keep(),
+            Some(Action::Enter | Action::Copy) if doc!(self).stop_on_screen(layout).is_some() => {
                 doc!(self).stop_selection.keep();
             }
             Some(Action::Dismiss) => {}

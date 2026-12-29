@@ -1,5 +1,7 @@
 //! The selection a click makes: it lasts as long as the message of its copy.
 
+use std::ops::Range;
+
 use proptest::prelude::*;
 
 use super::code_clicks::{box_of, checks, with_icons};
@@ -12,6 +14,9 @@ use crate::testing::props_config;
 
 /// A window that shows all three blocks, so that no key scrolls.
 const SIZE: (u16, u16) = (80, 40);
+
+/// The height of a window made smaller, which does not show them all.
+const SMALL: u16 = 8;
 
 const THREE: &str =
     "```\nalpha\n```\n\nBetween.\n\n```\nbeta\n```\n\nBetween.\n\n```\ngamma\n```\n";
@@ -31,6 +36,10 @@ enum Event {
     Escape,
     /// A key that has nothing to do with the selection.
     Other,
+    /// The window is made smaller, or as large as at the start.
+    Resize {
+        small: bool,
+    },
     /// Time in which the message stays, or is fading.
     Wait,
     /// Time in which the message goes.
@@ -47,15 +56,73 @@ fn event() -> impl Strategy<Value = Event> {
         1 => Just(Event::Copy),
         1 => Just(Event::Escape),
         1 => Just(Event::Other),
+        2 => any::<bool>().prop_map(|small| Event::Resize { small }),
         1 => Just(Event::Wait),
         2 => Just(Event::Fade),
     ]
+}
+
+/// Which lines the window shows, and which lines each block's box is on.
+struct Sight {
+    visible: Range<usize>,
+    boxes: [Range<usize>; 3],
+}
+
+impl Sight {
+    fn of(harness: &mut Harness) -> Self {
+        let visible = harness.view().uncovered();
+        let boxes = [0, 2, 4].map(|block| box_of(harness, block).0);
+        Self { visible, boxes }
+    }
+
+    fn shows(&self, block: usize) -> bool {
+        let rows = &self.boxes[block];
+        rows.start < self.visible.end && self.visible.start < rows.end
+    }
+
+    /// The first block of which a row is in the window.
+    fn first(&self) -> Option<usize> {
+        (0..3).find(|&block| self.shows(block))
+    }
+
+    /// The block Tab selects when none is selected, or Shift+Tab when `back`.
+    fn entered(&self, back: bool) -> usize {
+        match back {
+            false => (self.first())
+                .or_else(|| (0..3).find(|&n| self.boxes[n].start >= self.visible.end))
+                .unwrap_or(0),
+            true => ((0..3).rev().find(|&n| self.shows(n)))
+                .or_else(|| {
+                    (0..3)
+                        .rev()
+                        .find(|&n| self.boxes[n].start < self.visible.start)
+                })
+                .unwrap_or(2),
+        }
+    }
+
+    /// The bytes of a click on the first row of `block` in the window.
+    fn click_on(&self, block: usize, column: usize) -> Option<Vec<u8>> {
+        let line = self.boxes[block].start.max(self.visible.start);
+        self.shows(block)
+            .then(|| click(column, line - self.visible.start + 1))
+    }
+
+    /// The bytes of a click on a row that no box is on.
+    fn click_beside(&self) -> Vec<u8> {
+        let line = (self.visible.clone())
+            .find(|line| !self.boxes.iter().any(|rows| rows.contains(line)))
+            .expect("a row between the blocks");
+        click(1, line - self.visible.start + 1)
+    }
 }
 
 /// What a message on the status line reports.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Message {
     of_click: bool,
+    /// It reports a copy of a block.
+    copied: bool,
     /// How long it has been there, in halves of its whole time.
     halves: u32,
 }
@@ -77,37 +144,52 @@ impl Model {
         }
     }
 
-    fn copy(&mut self, block: usize, of_click: bool) {
-        self.copied.push(CODE[block]);
-        self.selected = Some((block, of_click));
+    fn say(&mut self, of_click: bool, copied: bool) {
         self.message = Some(Message {
             of_click,
+            copied,
             halves: 0,
         });
     }
 
-    fn takes(&mut self, event: Event) {
+    fn copy(&mut self, block: usize, of_click: bool) {
+        self.copied.push(CODE[block]);
+        self.selected = Some((block, of_click));
+        self.say(of_click, true);
+    }
+
+    /// Takes `event`, which came when the window showed `sight`.
+    fn takes(&mut self, event: Event, sight: &Sight) {
         let chosen = self.selected.map(|(block, _)| block);
+        let on_screen = chosen.filter(|&block| sight.shows(block));
         match event {
-            Event::Click(block) => self.copy(block, true),
-            Event::ClickBeside => {}
+            // A block outside the window cannot be clicked.
+            Event::Click(block) if sight.shows(block) => self.copy(block, true),
+            Event::Click(_) | Event::ClickBeside | Event::Resize { .. } => {}
             Event::Tab | Event::BackTab => {
                 self.message = None;
-                let next = match (event, chosen) {
-                    (Event::Tab, None) => 0,
-                    (Event::Tab, Some(block)) => (block + 1) % 3,
-                    (_, None) => 2,
-                    (_, Some(block)) => (block + 2) % 3,
+                let back = matches!(event, Event::BackTab);
+                let next = match chosen {
+                    Some(block) => (block + if back { 2 } else { 1 }) % 3,
+                    None => sight.entered(back),
                 };
                 self.selected = Some((next, false));
             }
-            Event::Enter => {
-                self.message = None;
-                if let Some(block) = chosen {
-                    self.copy(block, false);
+            Event::Enter => match on_screen {
+                Some(block) => self.copy(block, false),
+                // Enter goes down a line, as a key that leaves the block does.
+                None => self.take_message(),
+            },
+            Event::Copy => match on_screen {
+                Some(block) => self.copy(block, false),
+                None => {
+                    self.take_message();
+                    match sight.first() {
+                        Some(block) => self.copy(block, false),
+                        None => self.say(false, false),
+                    }
                 }
-            }
-            Event::Copy => self.copy(chosen.unwrap_or(0), false),
+            },
             Event::Escape => {
                 self.message = None;
                 self.selected = None;
@@ -137,30 +219,31 @@ fn selected(harness: &mut Harness) -> Option<String> {
 
 fn run(events: &[Event], in_pages: bool) -> Result<(), TestCaseError> {
     let mut harness = with_icons(THREE, SIZE, in_pages);
-    let clicks: Vec<Vec<u8>> = [0, 2, 4]
-        .into_iter()
-        .map(|block| {
-            let (rows, columns) = box_of(&mut harness, block);
-            click(columns[0].start + 2, rows.start + 2)
-        })
-        .collect();
-    let beside = click(1, usize::from(SIZE.1) - 2);
+    let columns = [0, 2, 4].map(|block| box_of(&mut harness, block).1[0].start + 2);
     let mut model = Model::default();
     for (number, &event) in events.iter().enumerate() {
+        let sight = Sight::of(&mut harness);
         match event {
-            Event::Click(block) => harness.keys(&clicks[block]),
-            Event::ClickBeside => harness.keys(&beside),
+            Event::Click(block) => match sight.click_on(block, columns[block]) {
+                Some(bytes) => harness.keys(&bytes),
+                None => &mut harness,
+            },
+            Event::ClickBeside => harness.keys(&sight.click_beside()),
             Event::Tab => harness.keys(b"\t"),
             Event::BackTab => harness.keys(b"\x1b[Z"),
             Event::Enter => harness.keys(b"\r"),
             Event::Copy => harness.keys(b"c"),
             Event::Escape => harness.keys(b"\x1b").idle(),
             Event::Other => harness.keys(b"x"),
+            Event::Resize { small } => {
+                let rows = if small { SMALL } else { SIZE.1 };
+                harness.resize(SIZE.0, rows).idle()
+            }
             // Just under half of the time it stays and fades.
             Event::Wait => harness.pass((STAY + FADE_OUT) * 2 / 5).idle(),
             Event::Fade => harness.pass(STAY + FADE_OUT).idle(),
         };
-        model.takes(event);
+        model.takes(event, &sight);
         let so_far = &events[..=number];
         let now = selected(&mut harness);
         prop_assert_eq!(
@@ -171,14 +254,21 @@ fn run(events: &[Event], in_pages: bool) -> Result<(), TestCaseError> {
             so_far
         );
         prop_assert_eq!(harness.copied(), &model.copied, "{:?}", so_far);
-        // The check mark: the message reports the copy of the selected block.
-        let marked = model.message.is_some() && model.selected.is_some();
-        prop_assert_eq!(
-            checks(&mut harness, in_pages),
-            usize::from(marked),
-            "{:?}",
-            so_far
-        );
+        // The check mark: the message reports the copy of the selected
+        // block. It is on the block's top row; with that row scrolled out
+        // and others in the window, the icon may show in part.
+        let sight = Sight::of(&mut harness);
+        let reported = model.message.is_some_and(|message| message.copied);
+        let marked = match model.selected {
+            Some((block, _)) if reported && sight.shows(block) => {
+                let top = sight.visible.contains(&sight.boxes[block].start);
+                top.then_some(1)
+            }
+            _ => Some(0),
+        };
+        if let Some(marked) = marked {
+            prop_assert_eq!(checks(&mut harness, in_pages), marked, "{:?}", so_far);
+        }
     }
     Ok(())
 }
@@ -237,4 +327,23 @@ fn a_reload_that_takes_the_message_takes_a_click_s_selection() {
     assert_eq!(then.asked, 1, "{out:?}");
     assert!(out.contains("reloaded"), "{out:?}");
     assert_eq!(out.matches("\x1b]52;c;").count(), 1, "{out:?}");
+}
+
+/// Enter and `c` do not use a block that is below a window made smaller: it
+/// is let go, and `c` takes the first block on the screen.
+#[test]
+fn a_key_that_leaves_a_clicked_block_below_the_window_lets_it_go() {
+    for in_pages in [false, true] {
+        for (key, after) in [(b"\r", None), (b"c", Some("alpha"))] {
+            let mut harness = with_icons(THREE, SIZE, in_pages);
+            let (rows, columns) = box_of(&mut harness, 4);
+            harness.keys(&click(columns[0].start + 2, rows.start + 2));
+            harness.resize(SIZE.0, SMALL).idle().keys(key);
+            assert_eq!(
+                selected(&mut harness).as_deref(),
+                after,
+                "{in_pages} {key:?}"
+            );
+        }
+    }
 }
