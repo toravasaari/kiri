@@ -204,7 +204,9 @@ impl Parts {
             let rows = (marks.iter())
                 .map(|(item, range, _)| self.page.mark_rows(*item, range.clone()))
                 .collect();
-            let selected_rows = selected.as_ref().map(|it| self.page.selected_rows(it));
+            let selected_rows = (selected.iter())
+                .flat_map(|it| self.page.selected_rows(it))
+                .collect();
             Rc::new(Overlay {
                 colors: self.marks,
                 marks,
@@ -266,7 +268,10 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
         };
         let hash_of =
             |parts: Option<&Rc<Parts>>, band: Option<u32>, slice: u32| match (overlay, parts) {
-                (Some(overlay), Some(parts)) => overlay.hash_over(covered(parts, band, slice)),
+                (Some(overlay), Some(parts)) => {
+                    let of = band.map(|band| band as usize);
+                    overlay.hash_over(of, covered(parts, band, slice))
+                }
                 _ => 0,
             };
         let Some(mut key) = image.placement.key.reading().cloned() else {

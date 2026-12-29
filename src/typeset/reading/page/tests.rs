@@ -8,6 +8,7 @@ use crate::typeset::layers::{self as highlights, Paint};
 use crate::typeset::locate::Map;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
+use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::{self, Reading};
 use crate::typeset::reading::inlines::runs;
 use crate::typeset::reading::layers;
@@ -1101,7 +1102,7 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
         ],
         selected: Some(Selected::Link(0)),
         rows: Vec::new(),
-        selected_rows: None,
+        selected_rows: Vec::new(),
     };
     let plain = page.draw(0, 672, 24);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&overlay));
@@ -1120,7 +1121,7 @@ fn marks_and_the_selected_link_are_drawn_over_the_page_in_a_page_or_a_band() {
     let unselected = Overlay {
         selected: None,
         rows: Vec::new(),
-        selected_rows: None,
+        selected_rows: Vec::new(),
         ..overlay
     };
     let image = page.draw_with(&mut GlyphCache::default(), 0, 672, 24, Some(&unselected));
@@ -1135,7 +1136,7 @@ fn the_box_of_the_selected_link_reaches_a_little_past_it_on_a_light_ground() {
         marks: Vec::new(),
         selected: Some(Selected::Link(0)),
         rows: Vec::new(),
-        selected_rows: None,
+        selected_rows: Vec::new(),
     };
     let plain = page.draw(0, 672, 40);
     let marked = page.draw_with(&mut GlyphCache::default(), 0, 672, 40, Some(&overlay));
@@ -1172,7 +1173,7 @@ fn a_mark_in_a_band_is_drawn_where_the_band_shows_it() {
         marks: vec![(hits[0].item, hits[0].range.clone(), true)],
         selected: None,
         rows: Vec::new(),
-        selected_rows: None,
+        selected_rows: Vec::new(),
     };
     let rows = 0.0..page.bands[0].height;
     let shown = |offset| {
@@ -2879,6 +2880,14 @@ fn the_box_of_a_block_cut_in_stretches_is_open_where_it_goes_on() {
 /// lines, and the same with its first code block that can be copied
 /// highlighted as selected.
 fn with_selected_code(source: &str, wide: Wide) -> (Vec<Line>, Vec<Line>) {
+    let (document, stream, map) = laid_reading(source, wide);
+    let code = targets([&document]).codes.remove(0).range;
+    let painted = selected(&stream, &map, code, Paint::SelectedCode);
+    (stream.lines, painted)
+}
+
+/// `source` laid out as reading mode does, `wide` for its long lines.
+fn laid_reading(source: &str, wide: Wide) -> (Document, driver::Stream, Map) {
     let document = parse(source);
     let mut inputs = Inputs::new(Capabilities {
         cell_pixels: Some((10, 20)),
@@ -2890,14 +2899,15 @@ fn with_selected_code(source: &str, wide: Wide) -> (Vec<Line>, Vec<Line>) {
     });
     let stream = driver::content(Content::Document(&document), &inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
-    let selected = highlights::Highlight {
-        range: targets([&document]).codes.remove(0).range,
-        paint: Paint::SelectedCode,
-        z: 1,
-    };
+    (document, stream, map)
+}
+
+/// The lines of `stream` with `range` highlighted as `paint` selects it.
+fn selected(stream: &driver::Stream, map: &Map, range: Range<Pos>, paint: Paint) -> Vec<Line> {
+    let selection = highlights::Highlight { range, paint, z: 1 };
     let mut painted = stream.lines.clone();
-    layers::paint(&mut painted, &map, &[&selected]);
-    (stream.lines, painted)
+    layers::paint(&mut painted, map, &[&selection]);
+    painted
 }
 
 /// The pixels of a part of a page of reading mode: the pixel row of the page
@@ -3100,4 +3110,35 @@ fn the_frame_of_a_block_that_scrolls_sideways_is_round_what_shows() {
         differ
     };
     assert_eq!(frame_at(0), frame_at(parts.band_most(band)));
+}
+
+/// What names each part of the pages on `lines`, in order: its band, its
+/// slice and the hash of what is drawn over it, 0 for nothing.
+fn part_keys(lines: &[Line]) -> Vec<(Option<u32>, u32, u64)> {
+    let mut keys: Vec<(Option<u32>, u32, u64)> = (lines.iter())
+        .filter_map(|line| match line.image.as_ref()?.placement.key.reading()? {
+            &ReadingKey::Page { slice, overlay, .. } => Some((None, slice, overlay)),
+            &ReadingKey::Band {
+                band,
+                slice,
+                overlay,
+                ..
+            } => Some((Some(band), slice, overlay)),
+        })
+        .collect();
+    keys.dedup();
+    keys
+}
+
+#[test]
+fn the_frame_of_a_block_that_scrolls_sideways_names_no_part_beside_it() {
+    let wide = "x".repeat(200);
+    let source = format!("above\n\n```\n{wide}\n```\n\nbelow\n");
+    let (_, painted) = with_selected_code(&source, Wide::Scroll);
+    let keys = part_keys(&painted);
+    let page: Vec<_> = keys.iter().filter(|(band, ..)| band.is_none()).collect();
+    let band: Vec<_> = keys.iter().filter(|(band, ..)| band.is_some()).collect();
+    assert!(!page.is_empty() && !band.is_empty(), "{keys:?}");
+    assert!(page.iter().all(|&&(.., overlay)| overlay == 0), "{keys:?}");
+    assert!(band.iter().all(|&&(.., overlay)| overlay != 0), "{keys:?}");
 }

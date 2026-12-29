@@ -36,27 +36,30 @@ pub struct Overlay {
     pub colors: MarkColors,
     pub marks: Vec<(ItemRef, Range<usize>, bool)>,
     pub selected: Option<Selected>,
-    /// The pixel rows from the top of the page that each mark covers, and
-    /// what is selected.
+    /// The pixel rows from the top of the page that each mark covers.
     pub rows: Vec<Range<u32>>,
-    pub selected_rows: Option<Range<u32>>,
+    /// Where what is selected is drawn: the band it is in, or the page
+    /// itself, and the pixel rows from the top of the page, one for each of
+    /// its boxes.
+    pub selected_rows: Vec<(Option<usize>, Range<u32>)>,
 }
 
 impl Overlay {
     /// A hash of what the overlay draws over the pixel rows `rows` of the
-    /// page, and 0 when it draws nothing there: a part with no mark in it
-    /// is the part it was.
-    pub fn hash_over(&self, rows: Range<u32>) -> u64 {
+    /// page, in a part of the band `band` or of the page itself (`None`),
+    /// and 0 when it draws nothing there: a part with no mark in it is the
+    /// part it was. What is selected is drawn on the parts of its own band
+    /// alone.
+    pub fn hash_over(&self, band: Option<usize>, rows: Range<u32>) -> u64 {
         use std::hash::{Hash, Hasher};
         let over = |covered: &Range<u32>| covered.start < rows.end && rows.start < covered.end;
         let marks: Vec<_> = (self.marks.iter().zip(&self.rows))
             .filter(|(_, covered)| over(covered))
             .map(|(mark, _)| mark)
             .collect();
-        let selected = self
-            .selected
-            .as_ref()
-            .filter(|_| self.selected_rows.as_ref().is_some_and(over));
+        let selected = self.selected.as_ref().filter(|_| {
+            (self.selected_rows.iter()).any(|(of, covered)| *of == band && over(covered))
+        });
         if marks.is_empty() && selected.is_none() {
             return 0;
         }
@@ -85,18 +88,24 @@ impl Overlay {
 }
 
 impl Page {
-    /// The pixel rows from the top of the page that `selected` covers.
-    pub(in crate::typeset::reading) fn selected_rows(&self, selected: &Selected) -> Range<u32> {
+    /// Where `selected` is drawn, as [`Overlay::selected_rows`] has it.
+    pub(in crate::typeset::reading) fn selected_rows(
+        &self,
+        selected: &Selected,
+    ) -> Vec<(Option<usize>, Range<u32>)> {
         match selected {
-            Selected::Link(number) => self.link_rows(*number),
+            Selected::Link(number) => (self.links.get(*number))
+                .map(|link| (link.band, self.link_rows(*number)))
+                .into_iter()
+                .collect(),
             Selected::Code(numbers) => (numbers.iter())
                 .filter_map(|&number| self.codes.get(number))
                 .map(|code| {
                     let rect = code.rect;
-                    rect.y.floor() as u32..(rect.y + rect.height).ceil() as u32
+                    let rows = rect.y.floor() as u32..(rect.y + rect.height).ceil() as u32;
+                    (code.band, rows)
                 })
-                .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
-                .unwrap_or(0..0),
+                .collect(),
         }
     }
 
