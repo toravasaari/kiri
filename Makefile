@@ -583,8 +583,8 @@ test-slow:
 # tests/it/props_layout.rs), each with PROPTEST_CASES cases instead of the
 # few `check` runs. A failing property prints the seed and the smallest case
 # it found; the case is saved under proptest-regressions/ (or
-# tests/proptest-regressions/) to be committed with its fix. Takes a few
-# minutes; CI runs it monthly.
+# tests/proptest-regressions/) to be committed with its fix. Takes about an
+# hour on 16 cores; CI runs it monthly.
 PROPTEST_CASES ?= 10000
 
 .PHONY: props

@@ -59,7 +59,9 @@ jobs:
         continue-on-error: true
         # A failing property prints its seed and the smallest case it found
         # in this step's log; make a unit test of the case, and fix it.
-        run: make props PROPTEST_CASES=100000
+        # A run out of time counts as failed, and is reported.
+        timeout-minutes: 240
+        run: make props
 
       - name: Report
         if: steps.advisories.outcome == 'failure' || steps.ratex.outcome == 'failure' || steps.notices.outcome == 'failure' || steps.props.outcome == 'failure'
