@@ -218,7 +218,10 @@ work.
   row goes on the `SLOW_TESTS` list in the Makefile by itself: `make
   check`, `check-fast` and the targets of one part run nextest through
   `scripts/slow-tests.py`, which says when it changed the Makefile. Commit
-  that change on its own.
+  that change on its own. The list also has tests of 1 to 5 s, which were put
+  there once by hand. `check-fast` and the targets of one part leave out
+  every test on the list, so run one that your change adds or touches by its
+  name: `cargo nextest run <name>`.
 - A new test that goes through every document and is slow goes on
   `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
   `testing::sampled_documents()`, which returns them and whether they are all
