@@ -24,18 +24,21 @@
 //! The view stays, and with it the last search and its match, the selected
 //! link, the bands, the places of the history and what the contents bar
 //! keeps. The view is short of its place only where the stream has too few
-//! lines left below it.
+//! lines left below it. A place in text that the reader came to is kept for the
+//! layouts that follow, unless the end holds the view back from it and no wait
+//! goes on.
 //!
-//! Going back to a place puts a blank line at its top out of view, as it does
-//! without a file replaced. An end that is kept before any layout of the old
-//! files went that far, as by a jump from a `G` that still waits, is the end
-//! of the new files: no line shows where the old one was.
+//! Going back to a place keeps a blank line at its top, as it does without a
+//! file replaced. An end that is kept before any layout of the old files went
+//! that far, as by a jump from a `G` that still waits, is the end of the new
+//! files: no line shows where the old one was.
 //!
-//! What the view waits for is no place the reader has. It is where they are
-//! going, and a jump that waited ends as the same jump on a whole layout of
-//! the new files: a `G` at the new end, a jump to a replaced file on its
-//! header. A jump that has landed waits for nothing. Going back to the end is
-//! no `G`: it ends where the end was.
+//! While the view waits, the row on the screen is not read as the place. What
+//! it waits for is where the reader is going, which a `G` or a way back keeps
+//! as their place, and a jump that waited ends as the same jump on a whole
+//! layout of the new files: a `G` at the new end, a jump to a replaced file on
+//! its header. A jump that has landed waits for nothing. Going back to the end
+//! is no `G`: it ends where the end was.
 //!
 //! In the contents bar the selected entry and the one last jumped to stay the
 //! same entries. A selected heading of a replaced file becomes the entry of
@@ -67,7 +70,7 @@ use crate::session::edition::Held;
 use crate::session::far_pages;
 use crate::session::frame::Layout;
 use crate::session::history::Spot;
-use crate::session::pages::PagePlace;
+use crate::session::reader_place::ReaderPlace;
 use crate::session::state::State;
 use crate::session::view::{Anchor, Motion, Need};
 use crate::typeset::driver::Content;
@@ -127,7 +130,7 @@ impl State {
                 view: &mut view,
                 ..*layout
             };
-            doc.end = Some(match PagePlace::on_row(&at_end) {
+            doc.end = Some(match ReaderPlace::on_row(&at_end) {
                 Some(page) => Spot::Page(Held::new(edition, page)),
                 None => {
                     let end = far_pages::anchor_in(at_end.lines, at_end.view, at_end.map, true);
@@ -150,11 +153,23 @@ impl State {
         };
         // The place is where the view is, and not one in the pages that the end
         // of the lines held the view back from: more lines would move it there.
-        let page = PagePlace::on_row(layout);
-        let anchor = page.as_ref().map(PagePlace::anchor);
+        let page = ReaderPlace::on_row(layout);
+        let anchor = page.as_ref().map(ReaderPlace::anchor);
         let anchor = anchor.unwrap_or_else(|| far_pages::anchor_of(layout, true));
         doc.next.anchor = Some(Held::new(edition, anchor));
-        doc.next.page = page.map(|page| Held::new(edition, page));
+        // While the view waits for a place or the end, the place stays as it
+        // is: it is where the reader is going, not what is on the screen.
+        let waits = layout.view.need().is_some_and(Need::outlasts_layout);
+        // A place in text stays, as the row does, unless the end holds the view
+        // back from it, as it does where the place is the end: then it is read
+        // off the new view.
+        let held_back = !waits
+            && (layout.view.at_end()
+                || layout.view.top() == 0 && layout.view.visible().end >= layout.lines.len());
+        doc.place = match page {
+            Some(page) if !waits => Some(Held::new(edition, page)),
+            _ => doc.place.take().filter(|_| !held_back),
+        };
         // The end is a place only as a layout of the old files had it.
         if let Some(end) = doc.end.take().filter(|end| end.is_of(edition)) {
             self.history.pin_end(edition, &end);
@@ -169,9 +184,11 @@ impl State {
             }
             if goes_back || next.place() == Some(&Anchor::End) {
                 next.anchor = Some(end.anchor());
-                next.page = match end {
+                doc.place = match end {
                     Spot::Page(page) => Some(page),
-                    Spot::Anchor(_) => None,
+                    Spot::Anchor(end) => {
+                        goes_back.then(|| end.map(|end| ReaderPlace::unput(end.clone())))
+                    }
                 };
             }
         }

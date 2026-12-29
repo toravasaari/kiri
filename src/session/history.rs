@@ -5,7 +5,7 @@
 //! A place is the view's own [`Anchor`], the one that keeps the view where
 //! it was over a reload, so that going back after a reload comes to the same
 //! block as `r` would leave the view at; in a PDF it is the reader's
-//! [`PagePlace`], which keeps the page and the place in it over a zoom. It
+//! [`ReaderPlace`], which keeps the page and the place in it over a zoom. It
 //! names the view it is a place of, which is the one the edition is of until
 //! a link opens another.
 //!
@@ -18,7 +18,7 @@
 use std::path::PathBuf;
 
 use crate::session::edition::{Edition, Held, Moves};
-use crate::session::pages::PagePlace;
+use crate::session::reader_place::ReaderPlace;
 use crate::session::sources::ViewId;
 use crate::session::view::Anchor;
 
@@ -38,7 +38,7 @@ pub(crate) struct Back {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Spot {
     Anchor(Held<Anchor>),
-    Page(Held<PagePlace>),
+    Page(Held<ReaderPlace>),
 }
 
 impl Spot {
@@ -47,7 +47,7 @@ impl Spot {
     pub(crate) fn anchor(&self) -> Held<Anchor> {
         match self {
             Spot::Anchor(anchor) => anchor.clone(),
-            Spot::Page(page) => page.map(PagePlace::anchor),
+            Spot::Page(page) => page.map(ReaderPlace::anchor),
         }
     }
 

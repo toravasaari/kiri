@@ -50,11 +50,11 @@ fn the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_t
 
 /// How many sections `sections` has: some pages of reading mode, with room
 /// to jump into the middle and still have pages after it.
-const SECTIONS: usize = 1500;
+pub(super) const SECTIONS: usize = 1500;
 
 /// `count` sections, each a heading and a paragraph that has its own word,
 /// `m{n}z`, and the first with `top` before them.
-fn sections(count: usize, top: &str) -> String {
+pub(super) fn sections(count: usize, top: &str) -> String {
     let body: String = (0..count)
         .map(|n| {
             format!("## Section {n}\n\nParagraph m{n}z of section {n}, with words to wrap.\n\n")

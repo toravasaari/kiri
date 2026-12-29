@@ -104,6 +104,43 @@ fn after_a_lend_the_frame_is_drawn_whole_with_the_same_top_line() {
 }
 
 #[test]
+fn a_lend_in_a_narrow_window_leaves_the_reader_their_place() {
+    // Ctrl+Z, and `E` with its reread: the window made wide again shows the
+    // row that was at the top before it was made narrow.
+    let words: String = (1..=200).map(|n| format!("w{n} ")).collect();
+    let document = crate::typeset::parse::parse(&words);
+    for (key, done) in [(STOP, Done::Stopped(true)), (EDIT, Done::Edited(0))] {
+        let mut reload = Then::new([Reloaded::Document(document.clone())]);
+        let reads: &[&[u8]] = &[b"jjj", b"", b"", key, b"", b"", b""];
+        let mut terminal = Fake::new(80, 8, reads);
+        terminal.done = Some(done);
+        let sizes = [window(80, 8); 2].into_iter();
+        let sizes = sizes.chain([window(47, 8); 3]).chain([window(80, 8); 3]);
+        terminal.sizes = sizes.collect();
+        let mut inputs = Inputs::new(Capabilities::ansi(80));
+        let options = Options {
+            files: Some(&mut reload),
+            editor: Some("vi".into()),
+            ..Options::new(SearchCase::Smart)
+        };
+        run_document(&document, &mut inputs, options, &mut terminal);
+        let screens = terminal.screens();
+        let rows = |screen: &[String]| {
+            (1..8)
+                .map(|row| unstyled(screen_row(screen, row)))
+                .collect()
+        };
+        let tops: Vec<Vec<String>> = screens.iter().map(|screen| rows(screen)).collect();
+        let narrow = tops
+            .iter()
+            .position(|rows| rows.iter().all(|row| row.len() < 47));
+        assert!(narrow.is_some(), "{screens:#?}");
+        let wide = &tops[narrow.expect("a narrow screen") - 1];
+        assert_eq!(tops.last(), Some(wide), "{screens:#?}");
+    }
+}
+
+#[test]
 fn a_stop_that_did_not_happen_is_told_on_the_status_line() {
     let terminal = lent(&[STOP], Done::Stopped(false));
     assert!(status(&terminal).contains("no shell to go back to"));

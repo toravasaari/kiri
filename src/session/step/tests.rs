@@ -2988,8 +2988,8 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
             let (_, inputs) = linked_pages(None);
             let Stream { lines, blocks } = content(content_of, &inputs);
             let map = Map::new(&lines, &blocks);
-            let next = &mut pager.state.document_mut().next;
-            next.scale_place(content_of, &inputs, 0);
+            let doc = pager.state.document_mut();
+            doc.scale_place(content_of, &inputs, 0);
             let view = pager.state.view_for(
                 Some(pager.layout.view.clone()),
                 (heights(&lines), (&lines, &map), (rows, true)),
@@ -3000,6 +3000,40 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
             assert_eq!(map.first_on(view.top()), Some(&Pos::block(0, &[2])));
             let rows: Vec<u16> = top.page_links().iter().map(|link| link.row).collect();
             assert_eq!(rows, [32], "the top line is row {}", view.top());
+        },
+    );
+}
+
+#[test]
+fn keeping_the_place_in_text_leaves_the_jump_of_the_bar() {
+    // A view may have moved on without a key, as following moves it: the
+    // jump of the bar is ended by a move of the reader, not by keeping the
+    // place for the next layout.
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let document = crate::typeset::parse::parse("# Title\n\nText.\n");
+    let session = Session::new(["a.md"]);
+    let content_of = Content::Document(&document);
+    let edition = Edition::new(content_of, &session, session.base().id(), None);
+    state.document_mut().edition = Some(edition);
+    let inputs = Inputs::new(Capabilities::kitty(60));
+    let Stream { lines, blocks } = content(content_of, &inputs);
+    let map = Map::new(&lines, &blocks);
+    let shown = Shown::new(content_of, false);
+    with_shown(
+        (&lines, &map),
+        shown,
+        2,
+        (&mut state, run(now), now),
+        |pager| {
+            pager
+                .layout
+                .view
+                .scroll(crate::session::view::Motion::Down(1));
+            let doc = pager.state.document_mut();
+            doc.bar.reach(0, Some(0));
+            doc.keep_place(pager.layout, false);
+            assert!(doc.bar.reached.is_some());
         },
     );
 }

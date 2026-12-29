@@ -117,15 +117,18 @@ pub(crate) fn inner_turn(
 ) -> Again {
     let before = laid.len();
     let was_whole = laid.is_whole();
-    let waited = view.waits_for_place();
+    let waited = view.need().cloned();
     let changed = extend::went_on(laid, idle, (content, inputs), view, now);
     // The state has the lines that came and those that changed; a turn that
     // did neither has nothing for it.
     if laid.len() != before || !changed.is_empty() {
         state.extended((laid.map(), laid.lines()));
     }
-    if waited && !view.waits_for_place() {
-        state.landed(view);
+    if let Some(need) = waited
+        && view.need().is_none()
+    {
+        let came = (need.place()).is_none_or(|(pos, _)| laid.map().line_of(pos).is_some());
+        state.landed(view, &need, came);
     }
     // The animations among the lines that came, and those of a page laid out
     // again, are known as those laid before are: `animate::plan` scans the
