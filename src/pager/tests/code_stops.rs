@@ -570,3 +570,19 @@ fn tab_shows_a_far_block_taller_than_the_window_from_its_top_row() {
         assert_eq!(harness.view().top(), reach.start, "{before}: {reach:?}");
     }
 }
+
+#[test]
+fn tab_to_a_far_block_shows_it_from_the_top_of_its_frame() {
+    // In reading mode a long document is not laid out whole at once, so the
+    // view waits for the layout and goes to the box when it has it.
+    for lines in [30, 6000] {
+        let mut harness = harness(&around(2000, lines), (80, 10), true);
+        harness.keys(TAB);
+        assert!(!harness.laid().is_whole(), "{lines}");
+        for _ in 0..50 {
+            harness.idle();
+        }
+        let reach = reach_of(&mut harness, 2000);
+        assert_eq!(harness.view().top(), reach.start, "{lines}: {reach:?}");
+    }
+}
