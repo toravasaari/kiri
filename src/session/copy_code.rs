@@ -4,10 +4,10 @@
 //! link. With nothing selected on the screen, `c` takes the first code block on
 //! it. The text of a block is the one the document model has, as a copy of the
 //! text between its two ends gives it: exact, without the last line break. A
-//! text over `clipboard::LIMIT` is not sent, and the status line says so. A
+//! text over `clipboard::LIMIT` is not sent, and the status line shows why. A
 //! whole file shown as code is copied by `c` alone, as it is no Tab stop. A
 //! click in the box of a code block selects the block and copies it, whether
-//! or not the code itself is in the window. While the status line says that
+//! or not the code itself is in the window. While the status line shows that
 //! the selected block was copied, its copy icon is a check mark.
 
 use std::ops::Range;
@@ -88,9 +88,9 @@ impl State {
         }
     }
 
-    /// Copies the text between the two ends of `range`, and says how many
-    /// lines it is. `selected` says that the range is the selected block's,
-    /// which then shows that it was copied.
+    /// Copies the text between the two ends of `range`, and shows how many
+    /// lines it is. With `selected`, the range is the selected block's, which
+    /// then shows that it was copied.
     fn copy_text(&mut self, range: &Range<Pos>, selected: bool, now: Instant) -> Vec<Effect> {
         let doc = doc!(self);
         let copied_in = selected.then_some(doc.view);
@@ -100,20 +100,20 @@ impl State {
             .map(|edition| edition.text.text(range))
             .unwrap_or_default();
         let lines = text.split('\n').count();
-        let said = match lines {
+        let message = match lines {
             1 => "copied 1 line".to_owned(),
             lines => format!("copied {lines} lines"),
         };
-        self.send(text, &said, copied_in, now)
+        self.send(text, &message, copied_in, now)
     }
 
-    /// Puts `text` on the clipboard and says `said`, or says that it is too
-    /// long, and puts nothing there. `copied_in` is the view whose selected
+    /// Puts `text` on the clipboard and shows `message`, or shows that the
+    /// text is too long, and puts nothing there. `copied_in` is the view whose selected
     /// block the text is of.
     pub(super) fn send(
         &mut self,
         text: String,
-        said: &str,
+        message: &str,
         copied_in: Option<ViewId>,
         now: Instant,
     ) -> Vec<Effect> {
@@ -123,7 +123,7 @@ impl State {
         }
         self.told = Some(Told {
             copied_in,
-            ..Told::fading(said, now)
+            ..Told::fading(message, now)
         });
         vec![Effect::Copy(text)]
     }

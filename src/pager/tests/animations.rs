@@ -3134,7 +3134,7 @@ fn a_picture_in_a_line_and_the_same_one_below_it_play_apart() {
 }
 
 #[test]
-fn c_on_an_animation_says_there_is_no_text_to_copy() {
+fn c_on_an_animation_reports_no_text_to_copy() {
     let (_, inputs) = stops();
     let document = crate::typeset::parse::parse("![first](anim.gif)\n");
     let reads: [&[u8]; 4] = [b"\t", b"", b"c", b"q"];

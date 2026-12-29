@@ -747,8 +747,8 @@ also where the terminal ignores it. kitty, Ghostty and foot take it by
 default; xterm does not. zellij copies the text itself.
 
 Inside tmux, kiri wraps the sequence in tmux's passthrough as it does the images
-(see [Passthrough](#passthrough)). The terminal then gets it whatever tmux's
-`set-clipboard` option says, if the pane's `allow-passthrough` is `on` or `all`;
+(see [Passthrough](#passthrough)). The terminal then gets it however tmux's
+`set-clipboard` option is set, if the pane's `allow-passthrough` is `on` or `all`;
 if it is `off`, tmux drops it. kiri does not wrap the sequence with
 `--passthrough none` or `--mode ansi`: tmux then gets the sequence itself, and
 passes it on only when `set-clipboard` is `on`, not with `external` or `off`.

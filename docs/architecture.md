@@ -792,7 +792,7 @@ of, moved over a reload by `Align`; on a page of a PDF it is the reader's
 place in its pages instead, which survives a zoom. Enter on any other link
 copies its URL, and `c`, Enter or a click copies a code block's text
 (`src/session/copy_code.rs`), with OSC 52 (`src/present/clipboard.rs`),
-wrapped in tmux's passthrough where the images are. While the status line says
+wrapped in tmux's passthrough where the images are. While the status line shows
 that the selected block was copied, the block is painted as copied.
 `Reading` also holds a cache of the pictures scaled for the
 layout, by image, its pixels and size, so that a layout scales only what is

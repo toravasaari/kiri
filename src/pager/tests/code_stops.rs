@@ -420,7 +420,7 @@ fn c_copies_a_whole_file_alone_and_a_block_after_it_once_selected() {
 }
 
 #[test]
-fn c_over_the_limit_says_so_and_copies_nothing() {
+fn c_over_the_limit_reports_it_and_copies_nothing() {
     let line = format!("{}\n", "x".repeat(63));
     let source = format!("```\n{}```\n", line.repeat(8193));
     let mut harness = harness(&source, WINDOW, false);

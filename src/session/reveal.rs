@@ -216,7 +216,7 @@ fn reveal_box(
 }
 
 impl DocumentState {
-    /// Shows the stop at `range` as `show` says, which is what `Kind::show`
+    /// Shows the stop at `range` in the way `show`, which `Kind::show`
     /// gives for it, and scrolls the band it is in to it, though not for a
     /// block of code. A link of a far page of a PDF is on a blank line that
     /// stands in for many rows: the place is then kept on the link's row.

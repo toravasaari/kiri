@@ -25,7 +25,7 @@ macro_rules! limit_kib {
 /// at all. tmux's `input-buffer-size` is 1 MiB, which is the bound there.
 pub const LIMIT: usize = limit_kib!() * 1024;
 
-/// What the status line says when a text over [`LIMIT`] is not copied.
+/// What the status line shows when a text over [`LIMIT`] is not copied.
 pub const TOO_LONG: &str = concat!("too long to copy (over ", limit_kib!(), " KiB)");
 
 /// Whether `text` is at most [`LIMIT`] bytes, so that `copy` sends all of it.

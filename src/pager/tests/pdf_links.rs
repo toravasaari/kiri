@@ -753,7 +753,7 @@ fn links_dropped_past_the_limit_come_back_when_their_page_is_drawn_again() {
 }
 
 #[test]
-fn c_on_a_link_to_a_page_says_there_is_no_text_to_copy() {
+fn c_on_a_link_to_a_page_reports_no_text_to_copy() {
     let links = vec![placed(75.0, 30.0, LinkTarget::Page(2))];
     let seen = following(links, &[TAB, b"c"]);
     let text = seen.last().expect("a frame").text();

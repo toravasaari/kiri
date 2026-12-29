@@ -88,7 +88,7 @@ pub(crate) enum Action {
     Sideways(Step),
     /// Copies the selected stop: the text of a code block, or the address of
     /// a link as written. With nothing selected on the screen, the first code
-    /// block on it. Says so when there is nothing to copy.
+    /// block on it. The status line shows when there is nothing to copy.
     Copy,
     /// Selects the next or the previous link on the screen.
     SelectLink {

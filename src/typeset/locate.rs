@@ -33,7 +33,7 @@
 //! the box of a code block that can be copied, and `code_at` the block whose
 //! box is over a cell: the cell layout marks the rows of a box
 //! (`Line::code_row`), and a page of reading mode keeps its rectangle
-//! (`CodePlace`). `block_on` says whether one of some lines is a row of a
+//! (`CodePlace`). `block_on` answers whether one of some lines is a row of a
 //! block.
 //!
 //! A page of reading mode that is let go has lines that only stand in the
@@ -1339,7 +1339,7 @@ impl Map {
         };
         let before = (0..text.start).rev().take_while(of_box).last();
         let first = before.unwrap_or(text.start);
-        // The first row of a block is never only measured, so it says
+        // The first row of a block is never only measured, so it shows
         // whether the block is one that has a box.
         lines.get(first)?.code_row?;
         let end = (text.end..lines.len()).take_while(of_box).last();

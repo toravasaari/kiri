@@ -32,7 +32,7 @@ pub struct Highlights<'a> {
     /// The fade of the current match.
     pub fade: Option<Fade<'a>>,
     /// The range of the selected link, or of the code of the selected block,
-    /// with the paint that says which.
+    /// with the paint that tells the two apart.
     pub selected: Option<(Range<Pos>, Paint)>,
 }
 

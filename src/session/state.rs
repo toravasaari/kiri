@@ -291,7 +291,7 @@ pub(crate) struct Told {
     pub(crate) message: String,
     /// When it was told, for a message that fades out.
     pub(crate) fades: Option<Instant>,
-    /// The view whose selected block of code the message says was copied,
+    /// The view whose selected block of code the message reports as copied,
     /// while it is one.
     pub(crate) copied_in: Option<ViewId>,
 }

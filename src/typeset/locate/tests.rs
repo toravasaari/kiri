@@ -1819,7 +1819,7 @@ fn with_code(document: &Document, inputs: &Inputs, path: Option<Vec<usize>>) -> 
     (stream, map, Pos::block(0, &path))
 }
 
-/// Whether `code_at` says the block `at` at column `column` of line `line`.
+/// Whether `code_at` finds the block `at` at column `column` of line `line`.
 fn over(map: &Map, lines: &[Line], at: &Pos, line: usize, column: usize) -> bool {
     let found = map.code_at(lines, line, column);
     assert!(found.is_none() || found.as_ref() == Some(at), "{found:?}");

@@ -815,7 +815,7 @@ impl Layout<'_> {
                     let paint = match at.stop.kind {
                         Kind::Link { .. } => Paint::Selected,
                         Kind::Code => Paint::SelectedCode {
-                            // While the status line says so.
+                            // While the status line shows the message.
                             copied: (state.told.as_ref())
                                 .is_some_and(|told| told.copied_in == Some(state.document().view)),
                         },
