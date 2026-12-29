@@ -939,6 +939,8 @@ fn the_copy_icon_is_in_the_pager_alone_and_only_with_the_mouse() {
         (false, Paging::Always, false),
         (true, Paging::Never, false),
         (false, Paging::Never, false),
+        // The document fits in the window, so it is printed.
+        (true, Paging::Auto, false),
     ] {
         let ran = Sim::new(40, 8)
             .file("document.md", code)
