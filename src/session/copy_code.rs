@@ -1,11 +1,13 @@
-//! Copying with `c` and Enter.
+//! Copying with `c`, Enter and a click.
 //!
 //! It copies the text of a selected code block and the address of a selected
 //! link. With nothing selected on the screen, `c` takes the first code block on
 //! it. The text of a block is the one the document model has, as a copy of the
 //! text between its two ends gives it: exact, without the last line break. A
 //! text over `clipboard::LIMIT` is not sent, and the status line says so. A
-//! whole file shown as code is copied by `c` alone, as it is no Tab stop.
+//! whole file shown as code is copied by `c` alone, as it is no Tab stop. A
+//! click in the box of a code block selects the block and copies it, whether
+//! or not the code itself is in the window.
 
 use std::ops::Range;
 use std::time::Instant;
@@ -21,6 +23,29 @@ use crate::typeset::position::Pos;
 use crate::typeset::targets::Goes;
 
 impl State {
+    /// Answers a click at column `column`, counted from 1, of line `line`
+    /// that is in the box of a code block: the block is selected and copied.
+    /// `None` when no box is there.
+    pub(super) fn click_code(
+        &mut self,
+        line: usize,
+        column: u16,
+        layout: &Layout,
+        now: Instant,
+    ) -> Option<Vec<Effect>> {
+        let doc = doc!(self);
+        let edition = doc.edition.as_ref()?;
+        let seen = layout.seen();
+        let column = usize::from(column).checked_sub(1)?;
+        let at = seen.map.code_at(seen.lines, line, column)?;
+        let range = (edition.targets.codes.iter())
+            .map(|code| &code.range)
+            .find(|range| range.start.file == at.file && range.start.path == at.path)?
+            .clone();
+        doc.stop_selection.selected = Some(Held::new(edition, range.clone()));
+        Some(self.copy_text(&range, now))
+    }
+
     /// Answers `c`: copies the selected stop on the screen, or else the first
     /// code block on the screen, a whole file among them.
     pub(super) fn copy(&mut self, layout: &mut Layout, now: Instant) -> Vec<Effect> {

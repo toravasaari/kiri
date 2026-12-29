@@ -827,6 +827,27 @@ impl State {
         self.enter(layout, now)
     }
 
+    /// Starts or stops the animation on line `line`, as a click there does.
+    /// `None` when no animation is on the line, or the click does nothing to
+    /// it.
+    fn click_animation(
+        &mut self,
+        line: usize,
+        layout: &mut Layout,
+        now: Instant,
+    ) -> Option<Vec<Effect>> {
+        let key = (doc!(self).stops(layout).into_iter()).find_map(|at| match at.stop.kind {
+            Kind::Picture { key, .. }
+                if (at.lines.as_ref()).is_some_and(|lines| lines.contains(&line)) =>
+            {
+                Some(key)
+            }
+            _ => None,
+        })?;
+        let effects = self.press_animation(&key, now);
+        (!effects.is_empty()).then_some(effects)
+    }
+
     /// Moves the view to the place named `id` in file `file`, as a browser
     /// goes to an anchor: the place is on the top line. Without an `id`
     /// it goes to the start of the file. The place the reader left is
@@ -1752,28 +1773,23 @@ impl State {
                     return Ok(effects);
                 }
                 // An animation on the row starts, or stops.
-                if let Some(line) = line {
-                    let key =
-                        (doc!(self).stops(layout).into_iter()).find_map(|at| match at.stop.kind {
-                            Kind::Picture { key, .. }
-                                if (at.lines.as_ref())
-                                    .is_some_and(|lines| lines.contains(&line)) =>
-                            {
-                                Some(key)
-                            }
-                            _ => None,
-                        });
-                    if let Some(key) = key {
-                        let effects = self.press_animation(&key, now);
-                        if !effects.is_empty() {
-                            return Ok(effects);
-                        }
-                    }
+                if let Some(line) = line
+                    && let Some(effects) = self.click_animation(line, layout, now)
+                {
+                    return Ok(effects);
                 }
+                // A click in the box of a code block copies it, and selects
+                // the band the block is in, as any click on a band does.
+                let copied = line.and_then(|line| self.click_code(line, column, layout, now));
                 let doc = doc!(self);
                 let edition = doc.edition.as_ref();
                 let shown = layout.map;
-                edition.is_some_and(|edition| doc.bands.click(edition, shown, raw))
+                let banded = edition.is_some_and(|edition| doc.bands.click(edition, shown, raw));
+                if let Some(effects) = copied {
+                    doc.bands_moved |= banded;
+                    return Ok(effects);
+                }
+                banded
             }
             Action::Wheel {
                 right,

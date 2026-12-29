@@ -689,8 +689,9 @@ While the pager has the mouse, a click on a link follows it at once, as
 a browser does and as Enter does on a selected link: a link to a place in
 the document jumps there (Backspace comes back), a link to a Markdown file
 opens it, and any other address is copied. A click on a picture that is in
-a link follows the link. A click on a picture that plays starts it, and
-a click on text with no link does nothing. Kitty selects text when you
+a link follows the link. A click on a picture that plays starts it, a click
+on a code block copies it, and a click on other text with no link does
+nothing. Kitty selects text when you
 hold Shift as you drag, and a click with Shift is kitty's, not the
 pager's. With more than one view open, the status line shows the path of their
 file names, without directories (`start.md › other.md`), and a click on a name
