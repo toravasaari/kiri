@@ -21,6 +21,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::typeset::block::BlockId;
+use crate::typeset::cells;
 use crate::typeset::reading::engine;
 use crate::typeset::style::{Line, Measured, Origin};
 
@@ -191,10 +192,11 @@ impl PageRecord {
 
     /// [`Parts::code_touched_rows`] of the page.
     pub fn code_touched_rows(&self, block: BlockId) -> Option<Range<usize>> {
-        (self.codes.iter())
-            .filter(|(code, _)| *code == block)
-            .map(|(_, rows)| rows.clone())
-            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+        cells::hull(
+            (self.codes.iter())
+                .filter(|(code, _)| *code == block)
+                .map(|(_, rows)| rows.clone()),
+        )
     }
 
     /// Whether the text numbered `text` is a text of the page, which has

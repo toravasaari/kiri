@@ -18,6 +18,12 @@ pub fn cells_over(pixels: Range<u32>, cell: u32, most: u16) -> Range<u16> {
     cells(pixels.start / cell)..cells(pixels.end.div_ceil(cell))
 }
 
+/// From the first row of several ranges of rows to the end of the last; none
+/// when there is no range.
+pub fn hull(rows: impl Iterator<Item = Range<usize>>) -> Option<Range<usize>> {
+    rows.reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+}
+
 /// The columns a piece covers, `left..right` in pixels, with cells `cell_width`
 /// wide: each column as `(column, over)`, where `over` says that the column's
 /// centre is over the piece. A piece over no column's centre claims only the

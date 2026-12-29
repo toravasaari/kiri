@@ -19,6 +19,7 @@ use std::rc::Rc;
 use unicode_segmentation::GraphemeCursor;
 
 use crate::typeset::block::BlockId;
+use crate::typeset::cells;
 use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, ReadingKey};
 use crate::typeset::model::Block;
@@ -224,19 +225,20 @@ impl Parts {
     /// middles it covers; none when the page has no box of it.
     pub fn code_rows(&self, block: BlockId) -> Option<Range<usize>> {
         let height = f32::from(self.cell.1);
-        (self.codes_of(block))
-            .map(|(_, code)| covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height))
-            .map(|(first, end)| first..end)
-            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+        cells::hull(
+            (self.codes_of(block))
+                .map(|(_, code)| {
+                    covered_rows(&(code.rect.y..code.rect.y + code.rect.height), height)
+                })
+                .map(|(first, end)| first..end),
+        )
     }
 
     /// The rows of the page that any of the code box of `block` is on, as
     /// its frame draws it: those of [`Parts::code_rows`] and the ones the
     /// box covers only in part, above and below.
     pub fn code_touched_rows(&self, block: BlockId) -> Option<Range<usize>> {
-        (self.codes_of(block))
-            .map(|(_, code)| self.touched_rows(code))
-            .reduce(|all, rows| all.start.min(rows.start)..all.end.max(rows.end))
+        cells::hull((self.codes_of(block)).map(|(_, code)| self.touched_rows(code)))
     }
 
     /// Whether the code box of `block` is over the cell at `column` of row
