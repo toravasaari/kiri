@@ -30,7 +30,7 @@ highlighted YAML on a code background, not one more table.
 
 A code block is coloured by its language, the word after the opening
 fence: keywords, strings, comments and numbers each have a colour, and the
-language's name is in the box's top right corner.
+language's name is at the right end of the box's top row.
 
 ```sh
 if make check; then

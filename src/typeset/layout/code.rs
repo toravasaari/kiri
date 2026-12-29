@@ -240,8 +240,10 @@ impl Layout<'_> {
         let mut lines = Vec::new();
         if ends.first {
             match kind {
-                CodeBox::Frame => lines.push(self.frame_top(language, width)),
-                CodeBox::Coloured => lines.push(self.coloured_top(language, background, width)),
+                CodeBox::Frame => lines.push(self.frame_top(language, run.copyable, width)),
+                CodeBox::Coloured => {
+                    lines.push(self.coloured_top(language, run.copyable, background, width));
+                }
                 _ => {}
             }
         }
@@ -298,14 +300,14 @@ impl Layout<'_> {
         self.style(Style::fg(self.look.table_border))
     }
 
-    /// The top line of a frame `width` cells wide: its rules, with the name
-    /// one rule from the right corner, a space on each side, when the
-    /// block has a name and it fits; otherwise only rules.
-    fn frame_top(&self, language: Option<&str>, width: usize) -> Line {
+    /// The top line of a frame `width` cells wide: its rules, with what
+    /// [`Self::top_row`] places one rule from the right corner, a space on
+    /// each side; otherwise only rules.
+    fn frame_top(&self, language: Option<&str>, copyable: bool, width: usize) -> Line {
         let border = self.frame_border();
         let ends = [("╭", "─", " "), (" ─╮", "", "")];
         let styles = [&border, &border];
-        self.top_row(language, None, width, ends, styles)
+        self.top_row((language, copyable), None, width, ends, styles)
             .unwrap_or_else(|| border_line(&[width - FRAME_CELLS], ["╭", "", "╮"], &border))
     }
 
@@ -354,12 +356,13 @@ impl Layout<'_> {
         lines.extend(self.code_notices(code, whole_file, width));
     }
 
-    /// The top padding line of a coloured box `width` cells wide, with the
-    /// name of `language` at its right end, one cell from the edge as the
-    /// code is at the left, when the block has a name and it fits.
+    /// The top padding line of a coloured box `width` cells wide, with what
+    /// [`Self::top_row`] places at its right end, one cell from the edge as
+    /// the code is at the left.
     fn coloured_top(
         &self,
         language: Option<&str>,
+        copyable: bool,
         background: Option<Color>,
         width: usize,
     ) -> Line {
@@ -368,33 +371,51 @@ impl Layout<'_> {
             ..Style::default()
         };
         let ends = [("", " ", ""), (" ", "", "")];
-        self.top_row(language, background, width, ends, [&style, &style])
-            .unwrap_or_else(|| padded_line(Vec::new(), width, background))
+        self.top_row(
+            (language, copyable),
+            background,
+            width,
+            ends,
+            [&style, &style],
+        )
+        .unwrap_or_else(|| padded_line(Vec::new(), width, background))
     }
 
     /// The top row of a box `width` cells wide, on `background`, with what it
-    /// holds, its hidden characters marked as in code, at its right end.
+    /// holds at its right end: the name of its language, its hidden
+    /// characters marked as in code, and two cells after it the copy icon.
     /// Before the pieces are the first of `ends` in the first of `styles`: a
     /// start, what fills the row from there up to them, and what goes right
-    /// before them. After them is the second, in the second. `None` when the
-    /// row holds nothing, or there is not a cell of the filling left beside
-    /// what it holds.
+    /// before them. After them is the second, in the second. Without room for
+    /// both pieces the name goes first. `None` when the row holds nothing, or
+    /// there is not a cell of the filling left beside what it holds.
     fn top_row(
         &self,
-        language: Option<&str>,
+        (language, copyable): (Option<&str>, bool),
         background: Option<Color>,
         width: usize,
         [(start, fill, gap), (end, ..)]: [(&str, &str, &str); 2],
         [before, after]: [&Style; 2],
     ) -> Option<Line> {
-        let name = TopRow::of(language, self.look.code.show_language_label).name?;
-        let pieces = self.label_name(name, background);
-        let taken = wrap::width(&pieces)
-            + [start, gap, end]
-                .iter()
-                .map(|end| end.width())
-                .sum::<usize>();
-        let filling = width.checked_sub(taken).filter(|&cells| cells > 0)?;
+        let icon = self.copy_icon && copyable;
+        let row = TopRow::of(language, self.look.code.show_language_label, icon);
+        let name = row.name.map(|name| self.label_name(name, background));
+        let icon = (row.icon).then(|| Span::new("⧉", self.label_style(background)));
+        let both = name.clone().zip(icon.clone()).map(|(mut pieces, icon)| {
+            pieces.extend([Span::new("  ", before.clone()), icon]);
+            pieces
+        });
+        // What the row would hold, the most first.
+        let choices = match icon {
+            Some(icon) => [both, Some(vec![icon])],
+            None => [name, None],
+        };
+        let ends: usize = [start, gap, end].iter().map(|end| end.width()).sum();
+        let (pieces, filling) = choices.into_iter().flatten().find_map(|pieces| {
+            let taken = wrap::width(&pieces) + ends;
+            let filling = width.checked_sub(taken).filter(|&cells| cells > 0)?;
+            Some((pieces, filling))
+        })?;
         let mut spans = Vec::new();
         push(
             &mut spans,
@@ -411,7 +432,13 @@ impl Layout<'_> {
     /// The name of a block's `language` in the label colour, on
     /// `box_background`, with its hidden characters marked as in code.
     fn label_name(&self, language: &str, box_background: Option<Color>) -> Vec<Span> {
-        let label = Style {
+        let label = self.label_style(box_background);
+        self.marked_code(vec![Span::new(language, label)], false)
+    }
+
+    /// The style of what stands on the top row of a box on `box_background`.
+    fn label_style(&self, box_background: Option<Color>) -> Style {
+        Style {
             fg: match self.look.code.language_label {
                 LabelColor::CodeBlock => {
                     let text = highlight::foreground(self.code_theme()).flatten();
@@ -421,8 +448,7 @@ impl Layout<'_> {
             },
             bg: box_background,
             ..Style::default()
-        };
-        self.marked_code(vec![Span::new(language, label)], false)
+        }
     }
 
     pub(super) fn inline_code_background(&self) -> Option<Color> {
@@ -466,8 +492,10 @@ impl Layout<'_> {
         // Whether a block has a place for a name; which block has a name is
         // the page's to see.
         let named = boxed && self.look.code.show_language_label;
+        // The copy icon stands on the top row too, names or not.
+        let icon = boxed && self.copy_icon;
         let label = match self.look.code.language_label {
-            _ if !named => None,
+            _ if !named && !icon => None,
             LabelColor::CodeBlock => halfway(text, background),
             LabelColor::Color(color) => color,
         };
@@ -478,6 +506,7 @@ impl Layout<'_> {
             label,
             frame: kind == CodeBox::Frame,
             named,
+            icon,
         }
     }
 
@@ -689,7 +718,8 @@ impl Cells<'_> {
 
 /// How code blocks look in reading mode: the highlighting theme, when code
 /// is highlighted, the block's background and text colour, the colour of its
-/// language label, when colours give it one, and which box and name it has.
+/// language label, when colours give it one, and which box, name and copy
+/// icon it has.
 #[derive(Debug, Clone, Default)]
 pub struct CodeColors {
     pub theme: Option<String>,
@@ -700,6 +730,8 @@ pub struct CodeColors {
     pub frame: bool,
     /// Whether a block shows the name of its language.
     pub named: bool,
+    /// Whether a block that can be copied shows the copy icon.
+    pub icon: bool,
 }
 
 /// The colour halfway between two RGB colours, rounded up; `a` when

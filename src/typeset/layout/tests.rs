@@ -1,6 +1,7 @@
 use super::*;
 use crate::typeset::driver::{Content, content, layout};
 use crate::typeset::images::Placeholder;
+use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::parse::parse;
@@ -1914,55 +1915,135 @@ fn a_frame_is_not_drawn_with_no_margins_with_colours_or_for_a_whole_file() {
     assert!(rows(PYTHON, &plain).iter().any(|line| line.contains('╭')));
 }
 
+/// The spans of the top row of a block in `language` that can be copied,
+/// `width` cells wide.
+fn top_row_of(inputs: &Inputs, language: Option<&str>, width: usize) -> Vec<Span> {
+    with_layout(inputs, 0, |layout, _, _| {
+        let lines = layout.code_block(language, "x\n", (false, true), width);
+        lines.into_iter().next().expect("a top row").spans
+    })
+}
+
+/// `inputs` with the copy icon when `icon`.
+fn with_icon(mut inputs: Inputs, icon: bool) -> Inputs {
+    inputs.copy_icon = icon;
+    inputs
+}
+
 #[test]
-fn the_name_ends_the_top_row_of_both_boxes_where_it_fits() {
-    let top_row = |inputs: &Inputs, language: &str, width: usize| {
-        with_layout(inputs, 0, |layout, _, _| {
-            let lines = layout.code_block(Some(language), "x\n", (false, false), width);
-            lines.into_iter().next().expect("a top row").spans
-        })
-    };
-    let coloured = Inputs::new(Capabilities::kitty(60));
-    let frame = Inputs::new(Capabilities::plain(60));
-    // A name of six narrow letters, one of two wide ones, and one that fits
-    // at no width here.
+fn the_top_row_ends_in_the_copy_icon() {
+    let coloured = || Inputs::new(Capabilities::kitty(60));
+    let frame = || Inputs::new(Capabilities::plain(60));
+    // A name of six narrow letters, one of two wide ones, one that fits at no
+    // width here, and none.
     let long = "a-language-name-too-long-to-fit";
-    for (language, cells) in [("python", 6), ("漢字", 4), (long, long.len())] {
+    let names = [("python", 6), ("漢字", 4), (long, long.len()), ("", 0)];
+    for (icon, (language, cells)) in [false, true]
+        .into_iter()
+        .flat_map(|icon| names.map(|name| (icon, name)))
+    {
+        let inputs = (with_icon(coloured(), icon), with_icon(frame(), icon));
         for width in 1..=20 {
-            let spans = top_row(&coloured, language, width);
-            let expected = match cells + 2 <= width {
-                true => format!("{}{language} ", " ".repeat(width - cells - 1)),
-                false => " ".repeat(width),
+            let spans = top_row_of(&inputs.0, Some(language), width);
+            // The name, two cells, the icon; without room for both, the name
+            // goes first.
+            let taken = |cells: usize| cells + 1 + 1;
+            let both = icon && cells > 0 && taken(cells + 3) <= width;
+            let alone = icon && !both && width >= 3;
+            let named = !icon && cells > 0 && taken(cells) <= width;
+            let pieces = if both {
+                format!("{language}  ⧉")
+            } else if alone {
+                "⧉".into()
+            } else if named {
+                language.into()
+            } else {
+                String::new()
             };
-            assert_eq!(text(&spans), expected, "{width}");
-            let name = spans.iter().find(|span| span.text == language);
-            assert_eq!(name.is_some(), cells + 2 <= width, "{width}");
-            if let Some(name) = name {
-                assert!(name.style.fg.is_some() && name.style.bg.is_some());
-                assert_eq!(name.style.bg, spans[0].style.bg);
+            let taken: usize = match () {
+                () if both => cells + 3,
+                () if alone => 1,
+                () if named => cells,
+                () => 0,
+            };
+            let expected = match pieces.is_empty() {
+                true => " ".repeat(width),
+                false => format!("{}{pieces} ", " ".repeat(width - taken - 1)),
+            };
+            assert_eq!(text(&spans), expected, "{icon} {language} {width}");
+            for span in spans.iter().filter(|span| span.text == "⧉") {
+                assert!(span.style.fg.is_some() && span.style.bg.is_some());
+                assert_eq!(span.style.bg, spans[0].style.bg);
             }
         }
-        // The frame, from the narrowest block that has one.
+        // The frame, from the narrowest block that has one: a rule, a space,
+        // the pieces, a space, a rule and the corner.
         for width in 6..=20 {
-            let expected = match cells + 6 <= width {
-                true => format!("╭{} {language} ─╮", "─".repeat(width - 5 - cells)),
-                false => format!("╭{}╮", "─".repeat(width - 2)),
+            let room = |cells: usize| cells + 6 <= width;
+            let both = icon && cells > 0 && room(cells + 3);
+            let pieces = if both {
+                format!("{language}  ⧉")
+            } else if icon && room(1) {
+                "⧉".into()
+            } else if !icon && cells > 0 && room(cells) {
+                language.into()
+            } else {
+                String::new()
             };
-            assert_eq!(text(&top_row(&frame, language, width)), expected, "{width}");
+            let taken: usize = match () {
+                () if both => cells + 3,
+                () if icon => 1,
+                () => cells,
+            };
+            let expected = match pieces.is_empty() {
+                true => format!("╭{}╮", "─".repeat(width - 2)),
+                false => format!("╭{} {pieces} ─╮", "─".repeat(width - 5 - taken)),
+            };
+            let top = text(&top_row_of(&inputs.1, Some(language), width));
+            assert_eq!(top, expected, "{icon} {language} {width}");
         }
     }
-    // A look without names, and a block without one, has none.
+}
+
+#[test]
+fn the_icon_stands_alone_without_a_name_and_not_where_nothing_can_be_copied() {
+    let coloured = || Inputs::new(Capabilities::kitty(60));
+    let frame = || Inputs::new(Capabilities::plain(60));
+    // A look without names, and a block without a language, has the icon
+    // alone.
     let nameless = |mut inputs: Inputs| {
         inputs.theme.show_language_label = false;
-        inputs
+        with_icon(inputs, true)
     };
-    let rules = format!("╭{}╮", "─".repeat(18));
-    let coloured_off = nameless(Inputs::new(Capabilities::kitty(60)));
-    assert_eq!(text(&top_row(&coloured_off, "python", 20)), " ".repeat(20));
-    let frame_off = nameless(Inputs::new(Capabilities::plain(60)));
-    assert_eq!(text(&top_row(&frame_off, "python", 20)), rules);
-    assert_eq!(text(&top_row(&coloured, "", 20)), " ".repeat(20));
-    assert_eq!(text(&top_row(&frame, "", 20)), rules);
+    let alone = format!("{}⧉ ", " ".repeat(18));
+    let top = top_row_of(&nameless(coloured()), Some("python"), 20);
+    assert_eq!(text(&top), alone);
+    let top = top_row_of(&with_icon(coloured(), true), None, 20);
+    assert_eq!(text(&top), alone);
+    let rules = format!("╭{} ⧉ ─╮", "─".repeat(14));
+    let top = top_row_of(&nameless(frame()), Some("python"), 20);
+    assert_eq!(text(&top), rules);
+    // None on front matter, on a whole file, nor without a top row.
+    let whole_file = Document::new(vec![Block::CodeBlock {
+        language: Some("python".into()),
+        code: "import random\n".into(),
+        whole_file: true,
+    }]);
+    let mut front = with_icon(frame(), true);
+    front.front_matter = FrontMatterStyle::Code;
+    let mut unpadded = with_icon(frame(), true);
+    unpadded.theme = unpadded.theme.without_margins();
+    let fence = parse(PYTHON);
+    let front_matter = parse("---\ntitle: x\n---\n");
+    for inputs in [with_icon(coloured(), true), with_icon(frame(), true)] {
+        assert!(rows_of(&whole_file, &inputs).concat().contains("import"));
+        assert!(!rows_of(&whole_file, &inputs).concat().contains('⧉'));
+        assert!(rows_of(&fence, &inputs).concat().contains('⧉'));
+    }
+    for (document, inputs) in [(&front_matter, &front), (&fence, &unpadded)] {
+        let rows = rows_of(document, inputs).concat();
+        assert!(!rows.is_empty() && !rows.contains('⧉'), "{rows:?}");
+    }
 }
 
 #[test]

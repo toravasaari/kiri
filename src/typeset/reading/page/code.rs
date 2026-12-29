@@ -4,6 +4,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -13,9 +14,12 @@ use crate::typeset::marking::starts_file;
 use crate::typeset::model::Block;
 use crate::typeset::reading::inlines::push_run;
 use crate::typeset::reading::marking::Ground;
+use crate::typeset::reading::octicons::{self, Icon};
 use crate::typeset::reading::page::{
     BAR_ROOM, Band, FITS, Flow, Label, Picture, Piece, Shape, UNBOUNDED, Wide, push_with,
 };
+use crate::typeset::reading::paint::Canvas;
+use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Run};
 use crate::typeset::style::{Origin, Origins};
@@ -209,11 +213,28 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
-/// Where the name on the top row of a code box starts, whose left edge and
-/// width, as far as it shows, are `left` and `width`: a little inside the
-/// right edge, at the size of the text `size`.
-pub(super) fn name_left((left, width): (f32, f32), size: f32, name: &text::Paragraph) -> f32 {
-    left + width - 0.6 * size - name.width()
+/// Where the pieces on the top row of a code box start, whose left edge and
+/// width, as far as it shows, are `left` and `width`, at the size of the text
+/// `size`: the icon, `icon` wide, a little inside the right edge, and the
+/// name, `name` wide, before it, the icon's width apart. A piece that is not
+/// there, or has no room beside the icon, has no place: the name goes first.
+/// Without an icon the name stays, however narrow the box.
+pub(super) fn top_row_places(
+    (left, width): (f32, f32),
+    size: f32,
+    (name, icon): (Option<f32>, Option<f32>),
+) -> (Option<f32>, Option<f32>) {
+    let inset = 0.6 * size;
+    let right = left + width - inset;
+    let Some(icon) = icon else {
+        return (name.map(|name| right - name), None);
+    };
+    let at = right - icon;
+    if at < left + inset {
+        return (None, None);
+    }
+    let name = name.map(|name| at - icon - name);
+    (name.filter(|&name| name >= left + inset), Some(at))
 }
 
 #[cfg(test)]
@@ -223,7 +244,35 @@ impl Band {
         &self,
         of: impl Fn(&text::Paragraph) -> T,
     ) -> Option<T> {
-        self.label.as_ref().map(|label| of(&label.paragraph))
+        let label = self.label.as_ref()?;
+        label.name.as_ref().map(|(name, _)| of(name))
+    }
+}
+
+impl Label {
+    /// The same label with its tops from `top`, the band's.
+    fn below(self, top: f32) -> Self {
+        Self {
+            name: self.name.map(|(name, y)| (name, y - top)),
+            icon: self.icon.map(|(icon, y)| (icon, y - top)),
+        }
+    }
+
+    /// Draws the label of a band whose left edge and width, as far as it
+    /// shows, are `shown`, on a canvas whose top is `from` pixels below the
+    /// band's, at the size of the text `size`.
+    pub(super) fn draw(&self, canvas: &mut Canvas, shown: (f32, f32), size: f32, from: f32) {
+        let widths = (
+            self.name.as_ref().map(|(name, _)| name.width()),
+            self.icon.as_ref().map(|(icon, _)| icon.width() as f32),
+        );
+        let (name, icon) = top_row_places(shown, size, widths);
+        if let (Some(x), Some((paragraph, y))) = (name, &self.name) {
+            canvas.text(paragraph, x, y - from, None);
+        }
+        if let (Some(x), Some((pixels, y))) = (icon, &self.icon) {
+            canvas.picture(pixels, x.round(), y - from);
+        }
     }
 }
 
@@ -496,11 +545,9 @@ impl Flow<'_> {
         // Only the first stretch of a block has its top row, and a whole
         // file without a background has no box to have one.
         let language = source.language.filter(|_| first && !frameless);
-        let name = TopRow::of(language, look.label.is_some()).name;
-        let label = match (name, look.label) {
-            (Some(name), Some(color)) => self.label(name, color, (x, top, width), banded),
-            _ => None,
-        };
+        let icon = look.icon.filter(|_| source.copyable && first && !frameless);
+        let row = TopRow::of(language, look.label.is_some(), icon.is_some());
+        let label = self.top_row(row, icon, (x, top, width), banded);
         self.y = top + height;
         label
     }
@@ -573,47 +620,65 @@ impl Flow<'_> {
         }
     }
 
-    /// The language label of a code block `block_width` pixels wide whose
-    /// box starts at `top`, its hidden characters marked as in code, in the
-    /// padding above the code, in one line of its own height, so that a long
-    /// first line never runs under it. A band draws it at its own corner,
-    /// whatever the offset, and not scrolled with the code: it is given back
-    /// then.
-    fn label(
+    /// What stands on the top row of a code block `block_width` pixels wide
+    /// whose box starts at `top`, in the padding above the code: the name of
+    /// its language, in one line of its own height, so that a long first line
+    /// never runs under it, its hidden characters marked as in code, and the
+    /// copy icon in the colour `icon`, as high as the name is large. A band
+    /// draws them at its own corner, whatever the offset, and not scrolled
+    /// with the code: they are given back then.
+    fn top_row(
         &mut self,
-        language: &str,
-        color: Brush,
+        row: TopRow,
+        icon: Option<Brush>,
         (x, top, block_width): (f32, f32, f32),
         banded: bool,
     ) -> Option<Label> {
         let size = self.look.size;
         let padding = self.look.spacing.code_padding * size;
-        let style = text::Look {
-            size: size * self.look.spacing.label_size,
-            line_height: 1.0,
-            color,
-            ..text::Look::PLAIN
-        };
-        let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
-        let label = text::lay_out(self.fonts, &runs, &style, block_width);
-        let label_y = top + ((padding - label.height()) / 2.0).max(0.0);
+        let label_size = size * self.look.spacing.label_size;
+        let middle = |height: f32| top + ((padding - height) / 2.0).max(0.0);
+        let name = row.name.zip(self.look.label).map(|(language, color)| {
+            let style = text::Look {
+                size: label_size,
+                line_height: 1.0,
+                color,
+                ..text::Look::PLAIN
+            };
+            let runs = (self.look.hidden).code(vec![Run::new(language)], self.ground(color), false);
+            let name = text::lay_out(self.fonts, &runs, &style, block_width);
+            let y = middle(name.height());
+            (Box::new(name), y)
+        });
+        let icon = icon.map(|color| {
+            let side = label_size.round().max(1.0);
+            let pixels = Pixels::new(octicons::icon(Icon::Copy, side as u32, color));
+            (Rc::new(pixels), middle(side).round())
+        });
         if banded {
-            return Some(Label {
-                paragraph: Box::new(label),
-                y: label_y,
-            });
+            return (name.is_some() || icon.is_some()).then_some(Label { name, icon });
         }
-        let label_x = name_left((x, block_width), size, &label);
-        let label_height = label.height();
-        self.push(
-            label_y..label_y + label_height,
-            Shape::Text {
-                paragraph: Box::new(label),
-                x: label_x,
-                y: label_y,
-                chip: None,
-            },
+        let widths = (
+            name.as_ref().map(|(name, _)| name.width()),
+            icon.as_ref().map(|(icon, _)| icon.width() as f32),
         );
+        let (name_x, icon_x) = top_row_places((x, block_width), size, widths);
+        if let (Some(x), Some((name, y))) = (name_x, name) {
+            self.push(
+                y..y + name.height(),
+                Shape::Text {
+                    paragraph: name,
+                    x,
+                    y,
+                    chip: None,
+                },
+            );
+        }
+        if let (Some(x), Some((pixels, y))) = (icon_x, icon) {
+            let height = pixels.height() as f32;
+            let x = x.round();
+            self.push(y..y + height, Shape::Picture { x, y, pixels });
+        }
         None
     }
 
@@ -695,10 +760,7 @@ impl Flow<'_> {
             content,
             bar,
             continues,
-            label: label.map(|label| Label {
-                y: label.y - top,
-                ..label
-            }),
+            label: label.map(|label| label.below(top)),
             items,
         });
         self.y = top + rows * row;

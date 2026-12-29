@@ -720,9 +720,13 @@ fn page(
     let mut tables = Default::default();
     crate::typeset::driver::scanned(content, inputs, &mut tables);
     inputs.tables = Some(tables);
+    // With the mouse on, a click copies a code block, and the icon shows it.
+    inputs.copy_icon = settings.mouse;
     let laid = first_layout(content, inputs, (paging, height));
-    // Kept for the pager, whose first round takes them as they are.
+    // Kept for the pager, whose first round takes them as they are. Neither
+    // is for a document that is printed after all.
     let tables = inputs.tables.take();
+    inputs.copy_icon = false;
     let rows = match pdfs.waits() {
         true => usize::MAX,
         false => laid.height(&inputs.caps),
@@ -753,6 +757,7 @@ fn page(
     let kept = laid.is_whole() || crate::typeset::driver::lays_on_later(inputs);
     let laid_out = (!inputs.images.loading() && kept).then_some(laid);
     inputs.tables = tables;
+    inputs.copy_icon = settings.mouse;
     let result = crate::pager::run(
         content,
         laid_out,

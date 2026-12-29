@@ -930,3 +930,30 @@ fn what_is_told_of_documents_and_image_files_comes_in_the_order_of_the_files() {
     assert!(file.is_some() && document.is_some(), "{err:?}");
     assert!(file < document, "{err:?}");
 }
+
+#[test]
+fn the_copy_icon_is_in_the_pager_alone_and_only_with_the_mouse() {
+    let code = "```sh\nmake build\n```\n";
+    for (mouse, paging, shown) in [
+        (true, Paging::Always, true),
+        (false, Paging::Always, false),
+        (true, Paging::Never, false),
+        (false, Paging::Never, false),
+    ] {
+        let ran = Sim::new(40, 8)
+            .file("document.md", code)
+            .settings(move |settings| {
+                settings.paging = paging;
+                settings.mouse = mouse;
+            })
+            .keys(10, "q")
+            .kiri(&["document.md"]);
+        assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+        let text = match ran.frames().is_empty() {
+            true => plain(&ran.out),
+            false => ran.texts().concat(),
+        };
+        assert!(text.contains("make build"), "{text:?}");
+        assert_eq!(text.contains('⧉'), shown, "{mouse} {paging:?}: {text:?}");
+    }
+}

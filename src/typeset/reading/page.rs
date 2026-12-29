@@ -103,6 +103,9 @@ pub struct Look {
     pub code_frame: bool,
     /// The colour of a code block's language label; `None` for no label.
     pub label: Option<Brush>,
+    /// The colour of the copy icon on the top row of a code block that can be
+    /// copied; `None` for no icon.
+    pub icon: Option<Brush>,
     /// The colour of a table's borders, and of every second body row;
     /// `None` for no shading.
     pub table_border: Brush,
@@ -337,17 +340,18 @@ pub struct Band {
     /// Whether it goes on from the band before it: a stretch of a code block
     /// after its first scrolls with the stretches before it, as one band.
     pub continues: bool,
-    /// A code block's language, which stays at the band's top right corner
-    /// as the code scrolls under it.
+    /// What stands on a code block's top row, which stays at the band's top
+    /// right corner as the code scrolls under it.
     label: Option<Label>,
     /// What it draws, from its own top left.
     pub(super) items: Vec<Item>,
 }
 
-/// A band's label, and its top from the band's.
+/// A band's label: the name and the copy icon, each with its top from the
+/// band's.
 struct Label {
-    paragraph: Box<Paragraph>,
-    y: f32,
+    name: Option<(Box<Paragraph>, f32)>,
+    icon: Option<(Rc<Pixels>, f32)>,
 }
 
 impl Band {
@@ -844,8 +848,7 @@ impl Page {
             });
         }
         if let Some(label) = &band.label {
-            let left = code::name_left((band.x, band.visible), size, &label.paragraph);
-            canvas.text(&label.paragraph, left, label.y - rows.start, None);
+            label.draw(&mut canvas, (band.x, band.visible), size, rows.start);
         }
         if let Some(overlay) = overlay {
             let top = band.top + rows.start;

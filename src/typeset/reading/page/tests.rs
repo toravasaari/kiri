@@ -114,6 +114,7 @@ const LOOK: Look = Look {
     code_text: [0xc0; 3],
     code_frame: false,
     label: Some([0x80; 3]),
+    icon: None,
     table_border: [0x3d, 0x44, 0x4d],
     // The look the older tests were written for; the new ones say.
     table_style: TableStyle::Grid,
@@ -3314,5 +3315,118 @@ fn a_selected_band_names_anew_the_parts_of_its_own_band_alone() {
         );
         let parts = keys.iter().filter(|(band, ..)| *band == own).count();
         assert!(parts > [2, 0][number], "band {number}: {keys:?}");
+    }
+}
+
+#[test]
+fn the_top_row_of_a_page_ends_in_the_copy_icon() {
+    let icon_look = |look: &Look| Look {
+        icon: Some([0x80; 3]),
+        ..*look
+    };
+    // The pictures of `items`, as their left edge and width.
+    let icons = |items: &[Item]| -> Vec<(f32, f32)> {
+        (items.iter())
+            .filter_map(|item| match &item.shape {
+                Shape::Picture { x, pixels, .. } => Some((*x, pixels.width() as f32)),
+                _ => None,
+            })
+            .collect()
+    };
+    let inset = 0.6 * 16.0;
+    for look in [icon_look(&LOOK), icon_look(&FRAMED)] {
+        // With a name and without, the icon ends a little inside the box, and
+        // the name before it.
+        for source in ["```rust\nx\n```\n", "```\nx\n```\n"] {
+            let page = framed(source, &look, Wide::Wrap, None);
+            let [(x, size)] = icons(&page.items)[..] else {
+                panic!("one icon: {source}");
+            };
+            assert!((x + size - (672.0 - inset)).abs() <= 1.0, "{x} {size}");
+            if let Some(label) = texts(&page).iter().find(|text| text.0 == "rust") {
+                assert!(label.1 + label.3 < x - 4.0, "{label:?} {x}");
+            }
+        }
+        // Too narrow for both, the name goes; too narrow for the icon, too.
+        let source = "```a-long-name-of-a-language\nx\n```\n";
+        for (width, shown) in [(80.0, 1), (50.0, 1), (10.0, 0)] {
+            let page = framed(source, &look, Wide::Wrap, Some(width));
+            assert_eq!(icons(&page.items).len(), shown, "{width}");
+            let names = texts(&page)
+                .iter()
+                .filter(|text| text.0.starts_with("a-long"))
+                .count();
+            assert_eq!(names, 0, "{width}");
+        }
+        // In a band the icon is in the label, which does not scroll.
+        let source = format!("```rust\n{}\n```\n", "a".repeat(200));
+        let mut page = framed(&source, &look, Wide::Scroll, None);
+        assert!(icons(&page.bands[0].items).is_empty());
+        let mut glyphs = GlyphCache::default();
+        let rows = 0.0..page.bands[0].height;
+        let draw = |page: &Page, glyphs: &mut GlyphCache, offset: f32| {
+            page.draw_band_with(glyphs, 0, offset, false, rows.clone(), None)
+        };
+        let named = draw(&page, &mut glyphs, 0.0);
+        let scrolled = draw(&page, &mut glyphs, 40.0);
+        page.bands[0].label = None;
+        let unnamed = draw(&page, &mut glyphs, 0.0);
+        let band = &page.bands[0];
+        let right = band.x + band.visible - inset;
+        let ink: Vec<_> = changed(&unnamed, &named)
+            .into_iter()
+            .filter(|at| at.0 as f32 > right - 12.0)
+            .collect();
+        assert!(!ink.is_empty(), "an icon at the right end");
+        assert!(ink.iter().all(|at| (at.0 as f32) < right.ceil()), "{ink:?}");
+        for &(x, y) in &ink {
+            assert_eq!(named.get_pixel(x, y), scrolled.get_pixel(x, y));
+        }
+    }
+    // A whole file and front matter have none, and no block has one in a look
+    // without it.
+    let look = icon_look(&LOOK);
+    let document = crate::typeset::parse::file("fn main() {}\n", Some("rust"));
+    let blocks: Vec<&Block> = document.blocks.iter().collect();
+    let page = lay_out(&blocks, &look, &Fonts::fixture(), (&Plain, &Plain), FRAME);
+    assert!(icons(&page.items).is_empty());
+    let document = parse("---\ntitle: x\n---\n");
+    let blocks: Vec<&Block> = document.blocks.iter().collect();
+    let frame = Frame {
+        front_matter: FrontMatterShown::Code,
+        ..FRAME
+    };
+    let page = lay_out(&blocks, &look, &Fonts::fixture(), (&Plain, &Plain), frame);
+    assert!(!texts(&page).is_empty() || !page.items.is_empty());
+    assert!(icons(&page.items).is_empty());
+    let page = framed("```rust\nx\n```\n", &LOOK, Wide::Wrap, None);
+    assert!(icons(&page.items).is_empty());
+}
+
+#[test]
+fn a_line_as_long_as_its_box_does_not_run_under_the_copy_icon() {
+    let source = format!("```rust\n{}\n```\n", "a".repeat(200));
+    // The text's size at zoom 50, 100 and 300 %.
+    for size in [8.0, 16.0, 48.0] {
+        let look = Look {
+            icon: Some([0x80; 3]),
+            size,
+            ..LOOK
+        };
+        let page = framed(&source, &look, Wide::Wrap, None);
+        let (top, bottom) = (page.items.iter())
+            .find_map(|item| match &item.shape {
+                Shape::Picture { y, pixels, .. } => Some((*y, *y + pixels.height() as f32)),
+                _ => None,
+            })
+            .expect("an icon");
+        let code = (page.items.iter())
+            .find_map(|item| match &item.shape {
+                Shape::Text { paragraph, y, .. } if paragraph.text().starts_with('a') => Some(*y),
+                _ => None,
+            })
+            .expect("the code");
+        assert!(bottom - top >= 0.7 * size, "{size}: {top} {bottom}");
+        assert!(bottom <= code, "{size}: {bottom} {code}");
     }
 }

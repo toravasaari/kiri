@@ -213,7 +213,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, with the boxes of matches and a frame round what is selected. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
 | [`marking.rs`](../src/typeset/reading/marking.rs) | The marks of hidden characters in reading mode: their colours, and the runs that they cut. Tests: `tests.rs`. |
-| [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts, drawn as pictures: reading mode's text has no symbols font to take them from. |
+| [`octicons.rs`](../src/typeset/reading/octicons.rs) | The icons GitHub shows on its alerts and on a block of code to copy, drawn as pictures: reading mode's text has no symbols font to take them from. |
 | [`page.rs`](../src/typeset/reading/page.rs) | A run of a document's text blocks laid out as a page, as GitHub sets them, with their margins collapsing between blocks as in CSS. Tests: `finds.rs`, `summary.rs`, `tests.rs`. |
 | [`paint.rs`](../src/typeset/reading/paint.rs) | Laid-out text drawn as pixels: its glyphs' outlines, through skrifa, filled with tiny-skia. Tests: `tests.rs`. |
 | [`parts_draw.rs`](../src/typeset/reading/parts_draw.rs) | Drawing the parts of a reading-mode page: the pixels of a part, and of a slice of a band, through the glyphs every part shares. |

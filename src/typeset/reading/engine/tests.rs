@@ -1245,6 +1245,7 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
         label: None,
         frame: false,
         named: false,
+        icon: false,
     };
     let mut reading = inputs(caps.clone()).reading.expect("reading mode");
     reading.wide = wide;
@@ -1908,4 +1909,16 @@ fn a_page_of_one_block_of_more_than_65_535_rows_is_not_cut_off() {
     // The last line is there, with its link.
     let linked = rows.iter().rposition(|row| !row.links.is_empty());
     assert!(linked.is_some_and(|at| at > 70_000), "{linked:?}");
+}
+
+#[test]
+fn the_copy_icon_is_in_the_page_s_key() {
+    let key = |copy_icon| {
+        let mut inputs = inputs(kitty(80));
+        inputs.copy_icon = copy_icon;
+        let lines = driver::layout(&parse("```\nx\n```\n"), &inputs);
+        lines[0].image.as_ref().unwrap().placement.key.clone()
+    };
+    assert_eq!(key(true), key(true));
+    assert_ne!(key(true), key(false));
 }

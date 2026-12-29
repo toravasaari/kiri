@@ -173,6 +173,7 @@ impl Derived {
             headings,
             table_rows,
             render_errors,
+            copy_icon,
             tables,
             near_pages,
             zoom,
@@ -191,6 +192,7 @@ impl Derived {
             headings: *headings,
             table_rows: *table_rows,
             render_errors: *render_errors,
+            copy_icon: *copy_icon,
             document: number,
             keys,
             looks: &self.looks,
@@ -556,6 +558,9 @@ pub(crate) struct Layout<'a> {
     headings: Headings,
     table_rows: TableRows,
     render_errors: RenderErrors,
+    /// Whether the top row of a code block that can be copied ends in the
+    /// copy icon.
+    copy_icon: bool,
     /// The number of the document laid out among those shown together:
     /// the file its blocks are of.
     document: usize,
