@@ -739,12 +739,12 @@ scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
 links of the document and its blocks of code, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
 the order of the document, and the status line shows where a link goes; a
-selected block of code has its highlight alone. A block of code is a stop whether or not the
-terminal shows links, its lines are the rows of its box (`Map::code_box`), so
-one that a picture stands in the place of is none, and a frame finds them
-without walking its code. Two
-rules are kept there, as they are how a terminal shows links: a link without an
-address is no stop, and links of one address that touch are one stop. The links
+selected block of code has its highlight alone. A block of code is a stop
+whether or not the terminal shows links, its lines are the rows of its box
+(`Map::code_box`), so one that a picture stands in the place of is none, and a
+frame finds them without walking its code. Two rules are kept there, as they
+are how a terminal shows links: a link without an address is no stop, and links
+of one address that touch are one stop. The links
 of a PDF's pages are stops too: they are taken from the layout's `Map`, as they
 come with the pages' pictures, and one inside the PDF goes to the top of its
 page. The store keeps 64 MB of them (`src/typeset/images/store/links.rs`):
