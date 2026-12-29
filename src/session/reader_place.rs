@@ -248,7 +248,8 @@ impl ReaderPlace {
     /// Makes `anchor`, that of this place, fit the page as `inputs` show it,
     /// the first document shown numbered `first`. A page that failed since the place
     /// was taken on it, or that is to be drawn after all, takes the place to
-    /// its first line, where it stays.
+    /// its first line, where it stays; or to the blank line after its reason,
+    /// when a page failed of which the window showed the last row alone.
     pub(crate) fn scale(
         &mut self,
         anchor: &mut Anchor,
@@ -274,6 +275,21 @@ impl ReaderPlace {
             }
             // As the reader left it in the reason.
             (Within::Reason, true) => {}
+            // Of the page only its last row was in the window, and the reason
+            // is a row longer, as a blank line sets it apart from a drawn page
+            // after it: the place is that line, or the last row of the window
+            // would go out of it.
+            (Within::Page(into, of), true)
+                if into + 1 == of
+                    && let Some(next) = drawn_after(content, pos, inputs, first) =>
+            {
+                self.anchor = Anchor::At {
+                    pos: next.clone(),
+                    lines: -1,
+                };
+                self.within = None;
+                (*pos, *lines) = (next, -1);
+            }
             (_, failed) => {
                 *lines = 0;
                 if let Anchor::At { lines, .. } = &mut self.anchor {
@@ -286,6 +302,20 @@ impl ReaderPlace {
             }
         }
     }
+}
+
+/// The start of the page right after the one that `pos` is in, in the same
+/// file, when there is one that has not failed; the first document shown is
+/// numbered `first`.
+fn drawn_after(content: Content, pos: &Pos, inputs: &Inputs, first: usize) -> Option<Pos> {
+    let at = PageAt::of(pos)?;
+    let next = page_start(PageAt {
+        page: at.page + 1,
+        ..at
+    });
+    let page = page_of(content, &next)?;
+    let failed = page_failed(&inputs.images, page, inputs.page_room(), first + at.file);
+    (!failed).then_some(next)
 }
 
 /// Whether the page that `pos` is in is laid out as a page to be drawn, its

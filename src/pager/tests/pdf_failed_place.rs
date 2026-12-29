@@ -1,5 +1,6 @@
 //! A place inside a page of a PDF that turns out to have failed is that
-//! page's error line, and the view moves only when the reader moves: paging
+//! page's error line, or the blank line after it when only the page's last row
+//! showed, and the view moves only when the reader moves: paging
 //! down to the pages after failed ones shows every row of theirs, a page down
 //! never moves the view up, nor a page up down, whenever the failures come.
 
@@ -367,6 +368,19 @@ fn a_page_that_r_draws_after_all_has_the_reader_at_its_top() {
     let tops = tops_of_a_page_that_fails_once(COLUMNS, 11, &keys);
     assert!(tops[11].contains("page 3: too slow"), "{tops:?}");
     assert!(tops[12].starts_with("\u{27e6}p3 r0\u{27e7}"), "{tops:?}");
+
+    // With only the last row of the page at the top when it fails, the reader
+    // is on the blank line after the reason, and `r` puts that row back.
+    let mut keys = vec![Some(turn); 6];
+    keys.extend(std::iter::repeat_n(Some(down), PAGE_ROWS - 1));
+    let held = keys.len();
+    keys.extend([Some(b"".as_slice()), Some(b"r".as_slice())]);
+    let tops = tops_of_a_page_that_fails_once(COLUMNS, held, &keys);
+    let last = format!("\u{27e6}p3 r{}\u{27e7}", PAGE_ROWS - 1);
+    // The first row with text after the failure is the next page's: the line
+    // at the top is blank.
+    assert!(tops[held].starts_with("\u{27e6}p4 r0\u{27e7}"), "{tops:?}");
+    assert!(tops[held + 1].starts_with(&last), "{tops:?}");
 }
 
 #[test]
@@ -379,6 +393,43 @@ fn a_reason_that_wraps_keeps_the_line_the_reader_is_on() {
     assert!(tops[2].contains("page 3"), "{tops:?}");
     assert!(!tops[3].contains("page 3"), "{tops:?}");
     assert_eq!(tops[4], tops[3], "{tops:?}");
+}
+
+/// The cases a random run found: the failure is taken in with the page up that
+/// comes to the last row of the page, before that row is drawn. The failure
+/// is also taken in a read before and after that, on the same keys.
+#[test]
+fn a_page_that_fails_at_its_last_row_pushes_no_row_out_of_the_window() {
+    let cases = [
+        (34..=35, 33, vec![1, 1, 1, 1, 1, 1, 5, 1], 3..=5),
+        (
+            33..=34,
+            24,
+            vec![1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 2, 1],
+            5..=7,
+        ),
+    ];
+    for (failed, window, gaps, lates) in cases {
+        let mut keys: Vec<(&[u8], usize)> = vec![(b"\x1b[F", SETTLE)];
+        keys.extend(gaps.iter().map(|&gap| (PAGE_UP, gap)));
+        keys.push((b"", SETTLE));
+        for late in lates {
+            let case = Case {
+                pages: 40,
+                failed: failed.clone(),
+                window,
+                late: vec![late],
+                keys: keys.clone(),
+            };
+            let seen = frames(&case);
+            // The page after the failed ones, from its first row on, below
+            // the line above it.
+            let rows = document_rows(seen.after.last().unwrap());
+            let page = failed.end() + 1;
+            let last = rows.last().and_then(|row| marker(row));
+            assert_eq!(last, Some((page, rows.len() - 2)), "late {late}: {rows:?}");
+        }
+    }
 }
 
 fn case(up: bool) -> impl Strategy<Value = Case> {

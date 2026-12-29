@@ -6,3 +6,5 @@
 # everyone who runs the test benefits from these saved cases.
 cc 86a67aba1c1ac42c90da68c521c4b278071363aff6b175554fc0454f55b3c38c # shrinks to case = Case { pages: 40, failed: 1..=5, window: 12, late: [10], keys: [([27, 91, 54, 126], 1), ([], 40)] }
 cc 17e9ac7205469fd7e06255a320a6b611291aa803728888fa362df518ad5a6a83 # shrinks to case = Case { pages: 40, failed: 38..=39, window: 8, late: [0], keys: [([27, 91, 70], 40), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([], 40)] }
+cc 922361d6a7fef3a298e8dbaa7da31b93f476e21f171b11f065e71524f4f6b136
+cc aa437aff4a7542d8a5e01c34b7a9a9ecf4867e9451cf9d116e577e524580d94f
