@@ -2945,17 +2945,17 @@ fn changed(plain: &RgbaImage, marked: &RgbaImage) -> Vec<(u32, u32)> {
         .collect()
 }
 
-#[test]
-fn a_selected_code_block_has_a_frame_on_its_page() {
-    let text = |name: &str| -> String { (0..40).map(|n| format!("{name} {n}\n\n")).collect() };
-    let source = format!(
-        "{}```\nfn main() {{}}\n```\n\n{}",
-        text("above"),
-        text("below")
-    );
-    let (plain, painted) = with_selected_code(&source, Wide::Wrap);
+/// Forty paragraphs that start with `name`.
+fn paragraphs(name: &str) -> String {
+    (0..40).map(|n| format!("{name} {n}\n\n")).collect()
+}
+
+/// Checks that of the parts of the pages those that a code box is on, and no
+/// others, have a new key in `painted`: the lines of them, and how many lines
+/// are of other parts.
+fn keyed_parts<'a>(plain: &[Line], painted: &'a [Line]) -> (Vec<&'a Line>, usize) {
     let (mut on, mut off) = (Vec::new(), 0);
-    for (before, after) in plain.iter().zip(&painted) {
+    for (before, after) in plain.iter().zip(painted) {
         let Some(image) = &after.image else { continue };
         let parts = image.page.as_ref().expect("a page");
         let Some(&ReadingKey::Page { slice, overlay, .. }) = image.placement.key.reading() else {
@@ -2963,10 +2963,7 @@ fn a_selected_code_block_has_a_frame_on_its_page() {
         };
         let height = f32::from(engine::PART_ROWS) * f32::from(parts.cells().1.1);
         let rows = slice as f32 * height..(slice + 1) as f32 * height;
-        let boxed = parts
-            .page
-            .codes
-            .iter()
+        let boxed = (parts.page.codes.iter())
             .any(|code| code.rect.y < rows.end && rows.start < code.rect.y + code.rect.height);
         let old = &before.image.as_deref().expect("a part").placement.key;
         assert_eq!(overlay != 0, boxed, "part {slice}");
@@ -2976,6 +2973,18 @@ fn a_selected_code_block_has_a_frame_on_its_page() {
             false => off += 1,
         }
     }
+    (on, off)
+}
+
+#[test]
+fn a_selected_code_block_has_a_frame_on_its_page() {
+    let source = format!(
+        "{}```\nfn main() {{}}\n```\n\n{}",
+        paragraphs("above"),
+        paragraphs("below")
+    );
+    let (plain, painted) = with_selected_code(&source, Wide::Wrap);
+    let (on, off) = keyed_parts(&plain, &painted);
     assert!(!on.is_empty() && off > 0, "{} {off}", on.len());
 
     let (top, before, after) = drawn_part(on[0]);
@@ -3117,13 +3126,13 @@ fn the_frame_of_a_block_that_scrolls_sideways_is_round_what_shows() {
 fn part_keys(lines: &[Line]) -> Vec<(Option<u32>, u32, u64)> {
     let mut keys: Vec<(Option<u32>, u32, u64)> = (lines.iter())
         .filter_map(|line| match line.image.as_ref()?.placement.key.reading()? {
-            &ReadingKey::Page { slice, overlay, .. } => Some((None, slice, overlay)),
-            &ReadingKey::Band {
+            ReadingKey::Page { slice, overlay, .. } => Some((None, *slice, *overlay)),
+            ReadingKey::Band {
                 band,
                 slice,
                 overlay,
                 ..
-            } => Some((Some(band), slice, overlay)),
+            } => Some((Some(*band), *slice, *overlay)),
         })
         .collect();
     keys.dedup();
@@ -3141,4 +3150,89 @@ fn the_frame_of_a_block_that_scrolls_sideways_names_no_part_beside_it() {
     assert!(!page.is_empty() && !band.is_empty(), "{keys:?}");
     assert!(page.iter().all(|&&(.., overlay)| overlay == 0), "{keys:?}");
     assert!(band.iter().all(|&&(.., overlay)| overlay != 0), "{keys:?}");
+}
+
+#[test]
+fn a_selected_tall_block_names_anew_each_part_its_box_is_on() {
+    let code: String = (0..100).map(|n| format!("line {n}\n")).collect();
+    let source = format!(
+        "{}```\n{code}```\n\n{}",
+        paragraphs("above"),
+        paragraphs("below")
+    );
+    let (plain, painted) = with_selected_code(&source, Wide::Wrap);
+    let (on, off) = keyed_parts(&plain, &painted);
+    let mut parts: Vec<_> = on
+        .iter()
+        .map(|line| part_keys(std::slice::from_ref(*line)))
+        .collect();
+    parts.dedup();
+    assert!(parts.len() > 2 && off > 0, "{} {off}", parts.len());
+}
+
+/// The lines, by their numbers, whose parts have something drawn over them,
+/// with the hash of it.
+fn drawn_over(lines: &[Line]) -> Vec<(usize, u64)> {
+    (lines.iter().enumerate())
+        .flat_map(|(number, line)| {
+            let keys = part_keys(std::slice::from_ref(line));
+            keys.into_iter().map(move |(.., overlay)| (number, overlay))
+        })
+        .filter(|&(_, overlay)| overlay != 0)
+        .collect()
+}
+
+#[test]
+fn a_selection_that_moves_between_blocks_and_a_link_names_their_parts_anew() {
+    // What names the parts with each of the two blocks and the link selected.
+    let each = |source: &str| -> [Vec<(usize, u64)>; 3] {
+        let (document, stream, map) = laid_reading(source, Wide::Wrap);
+        let found = targets([&document]);
+        let to =
+            |range: &Range<Pos>, paint| drawn_over(&selected(&stream, &map, range.clone(), paint));
+        [
+            to(&found.codes[0].range, Paint::SelectedCode),
+            to(&found.codes[1].range, Paint::SelectedCode),
+            to(&found.links[0].range, Paint::Selected),
+        ]
+    };
+    // All in one part, which has a name of its own for each.
+    let near = each("```\na\n```\n\n```\nb\n```\n\n[c](u)\n");
+    let [a, b, link] = near.map(|keys| keys.first().expect("a key").1);
+    assert!(a != b && b != link && a != link, "{a} {b} {link}");
+    // Parts apart: what was selected is named as it was before.
+    let source = format!(
+        "```\na\n```\n\n{}```\nb\n```\n\n{}[c](u)\n",
+        paragraphs("between"),
+        paragraphs("after")
+    );
+    let [a, b, link] = each(&source).map(|keys| -> Vec<usize> {
+        assert!(!keys.is_empty());
+        keys.into_iter().map(|(line, _)| line).collect()
+    });
+    assert!(
+        a.last() < b.first() && b.last() < link.first(),
+        "{a:?} {b:?} {link:?}"
+    );
+}
+
+#[test]
+fn a_selected_band_names_anew_the_parts_of_its_own_band_alone() {
+    let tall: String = (0..80)
+        .map(|n| format!("{n} {}\n", "x".repeat(200)))
+        .collect();
+    let short = "y".repeat(200);
+    let source = format!("above\n\n```\n{tall}```\n\n```\n{short}\n```\n\nbelow\n");
+    let (document, stream, map) = laid_reading(&source, Wide::Scroll);
+    for (number, code) in targets([&document]).codes.into_iter().enumerate() {
+        let painted = selected(&stream, &map, code.range, Paint::SelectedCode);
+        let keys = part_keys(&painted);
+        let own = Some(number as u32);
+        assert!(
+            (keys.iter()).all(|&(band, _, overlay)| (overlay != 0) == (band == own)),
+            "band {number}: {keys:?}"
+        );
+        let parts = keys.iter().filter(|(band, ..)| *band == own).count();
+        assert!(parts > [2, 0][number], "band {number}: {keys:?}");
+    }
 }
