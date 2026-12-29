@@ -23,6 +23,13 @@ fn anchor_ids_are_the_id_and_the_name_of_a_tags() {
     assert!(anchor_ids("no tags <not a tag").is_empty());
 }
 
+#[test]
+fn a_comment_between_two_texts_of_a_heading_leaves_one_space() {
+    let found = headings("<h2>a <!-- c --> b</h2>");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].content, [Inline::Text("a b".into())]);
+}
+
 fn img(src: &str, alt: &str) -> Option<Img> {
     Some(Img {
         src: src.into(),
