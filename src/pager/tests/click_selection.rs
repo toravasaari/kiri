@@ -369,3 +369,17 @@ fn a_link_clicked_after_a_block_stays_selected() {
         assert_eq!(selected(&mut harness).as_deref(), Some("link"));
     }
 }
+
+/// The message of a text too long to copy does not fade, and the selection
+/// lasts as long as it does.
+#[test]
+fn a_clicked_block_too_long_to_copy_stays_selected_until_the_next_key() {
+    let code = "a line of code\n".repeat(40_000);
+    let mut harness = with_icons(&format!("```\n{code}```\n"), SIZE, false);
+    harness.keys(&click(5, 2));
+    harness.pass(STAY + FADE_OUT).idle();
+    assert!(harness.copied().is_empty());
+    assert!(selected(&mut harness).is_some());
+    harness.keys(b"x");
+    assert_eq!(selected(&mut harness), None);
+}
