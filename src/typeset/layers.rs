@@ -696,6 +696,9 @@ mod tests {
         }
     }
 
+    /// It pins a known unevenness too: with `-M` the cells after the code's
+    /// text mix the page's colour and not the block's, so the box has two
+    /// tones while the change is tinted.
     #[test]
     fn a_selected_block_in_a_changed_range_is_mixed_twice() {
         let rgb = rgb();
