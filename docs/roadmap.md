@@ -1400,9 +1400,9 @@ Needs G1.10.1, G6.3.2, G7.3.1 and G7.3.2.
 
 Needs G1.10.1 for byte ranges and G7.12.
 
-- An editor and kiri side by side in kitty with live reload, and a key to
-  open the editor at the current position.
-- Ctrl+Z puts kiri in the background, and `fg` brings it back.
+- An editor and kiri side by side in kitty with live reload. A key that
+  opens the editor at the current position is done.
+- (done) Ctrl+Z puts kiri in the background, and `fg` brings it back.
 
 ### 5.7 Plugins
 
@@ -2032,7 +2032,7 @@ pages do.
 
 #### G7.11 A panel whose rows can be chosen
 
-#### G7.12 The terminal lent to a program and taken back
+#### G7.12 The terminal lent to a program and taken back (done)
 
 ## Uncategorized (extras)
 
