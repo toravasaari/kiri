@@ -44,8 +44,7 @@ pub(crate) fn zoom_said(points: (f64, f64), room: PageRoom) -> String {
 
 impl State {
     /// Moves the view by `motion`. `G`, `End`, `g` and Home are going to the
-    /// end or the start of the pages of a PDF also from a view that is there
-    /// and does not move.
+    /// end or the start also from a view that is there and does not move.
     pub(crate) fn travel(&mut self, motion: Motion, layout: &mut Layout) {
         layout.scroll(motion);
         match motion {
@@ -231,19 +230,6 @@ impl DocumentState {
             && let Some(place) = ReaderPlace::on_page_row(at, row, layout)
         {
             self.place = Some(Held::new(edition, place));
-        }
-    }
-
-    /// Takes the reader to the end of the pages of the PDF that `layout`
-    /// shows alone, as `G` does, also when the view is there and does not
-    /// move.
-    fn go_to_end(&mut self, layout: &Layout) {
-        if let Some(edition) = &self.edition
-            && layout.shown.lone_pdf().is_some()
-        {
-            let end = ReaderPlace::end(layout.view);
-            self.place = Some(Held::new(edition, end));
-            self.bar.leave_reached();
         }
     }
 }

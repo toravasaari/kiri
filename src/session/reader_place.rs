@@ -5,7 +5,9 @@
 //! layout, and the view is put back at the place, not at the top line of the
 //! layout before it. The place is read off the view once the reader has moved.
 //! It is a place in the text of a document, or in a page of a PDF how far into
-//! the page. While the view waits for the layout, no place is kept in text.
+//! the page. While the view waits for the layout, the place is where the
+//! reader is going, such as the end after `G`, and no layout is put at it:
+//! each takes the row on the screen and waits on.
 
 use crate::session::document::{DocumentState, Went};
 use crate::session::edition::{Aligned, Held, Moves};
@@ -84,7 +86,7 @@ impl ReaderPlace {
     /// Where the view of `layout` is: on a page of a PDF, or else in text.
     /// `None` where there is no place to keep, on a page that only stands in,
     /// where a jump such as `G` came before the pages there were laid out, and
-    /// in text while the view waits.
+    /// in text while the view waits for a line.
     fn of(layout: &Layout, went: Option<Went>) -> Option<Self> {
         let row = Self::on_row(layout).or_else(|| Self::in_text(layout))?;
         // At a page's top the place is that page, also where the view is at
@@ -189,13 +191,34 @@ impl ReaderPlace {
         })
     }
 
-    /// The end of the pages of a PDF, from `view`.
-    pub(super) fn end(view: &View) -> Self {
+    /// The end of the document, from `view`; `on_page` when it is in the
+    /// pages of a PDF.
+    pub(super) fn end(view: &View, on_page: bool) -> Self {
         Self {
             anchor: Anchor::End,
             within: None,
             stands: Stands::of(view),
-            on_page: true,
+            on_page,
+        }
+    }
+
+    /// The place at `anchor`, one in text that no view has been put at yet:
+    /// the next layout does that.
+    pub(super) fn unput(anchor: Anchor) -> Self {
+        Self {
+            anchor,
+            within: None,
+            stands: Stands::On(0),
+            on_page: false,
+        }
+    }
+
+    /// What this place waits for, a place or the end, when the view was left
+    /// waiting for that.
+    fn waiting(&self) -> Option<&Need> {
+        match &self.stands {
+            Stands::Waits(need) if need.outlasts_layout() => Some(need),
+            _ => None,
         }
     }
 
@@ -279,8 +302,14 @@ impl Aligned for ReaderPlace {
     /// The same place in another version of the file, which a reload is not a
     /// move from.
     fn aligned(&self, moves: &Moves) -> Option<Self> {
+        // A place whose wait names what is gone is none.
+        let stands = match &self.stands {
+            Stands::Waits(need) if need.outlasts_layout() => Stands::Waits(need.aligned(moves)?),
+            stands => stands.clone(),
+        };
         Some(Self {
             anchor: self.anchor.aligned(moves)?,
+            stands,
             ..self.clone()
         })
     }
@@ -303,15 +332,63 @@ impl DocumentState {
     }
 
     /// Notes that `view`, that of the new layout, was put at the place, on
-    /// the line `top`. In text none is kept while the view waits.
-    pub(crate) fn put_at(&mut self, view: &View, top: usize) {
-        self.place = self
-            .place
-            .take()
-            .filter(|held| held.value().is_on_page() || view.need().is_none());
+    /// the line `put`, and then taken to `need`, what it waited for, where
+    /// that is still there. A place that waited for something else, or for
+    /// what is gone, is none.
+    pub(crate) fn put_at(&mut self, view: &View, put: usize, need: Option<&Need>) {
+        let waited = (self.place.as_ref()).and_then(|held| held.value().waiting());
+        let top = match waited {
+            Some(waited) if Some(waited) != need => {
+                self.place = None;
+                return;
+            }
+            // The wait ended here, or goes on.
+            Some(_) => view.top(),
+            None => put,
+        };
         if let Some(place) = &mut self.place {
             place.value_mut().put(view, top);
         }
+    }
+
+    /// The wait for `need` ended in `view`: the place that waited for it
+    /// stands where the view is now, unless `came` is false, as when no line
+    /// shows what was waited for. A place that did not wait for it is none.
+    pub(crate) fn land_place(&mut self, view: &View, need: &Need, came: bool) {
+        self.place =
+            (self.place.take()).filter(|held| came && held.value().waiting() == Some(need));
+        if let Some(place) = &mut self.place {
+            place.value_mut().put(view, view.top());
+        }
+    }
+
+    /// Takes the reader to the end of the document that `layout` shows, as
+    /// `G` does, also when the view is there and does not move. In a PDF
+    /// alone it lets go of the entry of the contents bar.
+    pub(super) fn go_to_end(&mut self, layout: &Layout) {
+        let Some(edition) = &self.edition else {
+            return;
+        };
+        let lone = layout.shown.lone_pdf().is_some();
+        self.place = Some(Held::new(edition, ReaderPlace::end(layout.view, lone)));
+        if lone {
+            self.bar.leave_reached();
+        }
+    }
+
+    /// Keeps `held`, a place gone back to that the view of `layout` was just
+    /// put at, or waits for. On a page of a PDF that the view has come to,
+    /// none is kept: it is read off the view, which says how far into the
+    /// page.
+    pub(super) fn go_back_to(&mut self, held: &Held<Anchor>, layout: &Layout) {
+        let on_page = layout.view.need().is_none() && ReaderPlace::on_row(layout).is_some();
+        self.place = (!on_page).then(|| {
+            held.map(|anchor| {
+                let mut place = ReaderPlace::unput(anchor.clone());
+                place.put(layout.view, layout.view.top());
+                place
+            })
+        });
     }
 
     /// Makes the place fit a layout of `content` with `inputs`, the document
@@ -319,7 +396,10 @@ impl DocumentState {
     /// proportion, as it was, and on the reason of one that failed. Called
     /// before anything reads the place of the next layout (`Next::place`).
     pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs, first: usize) {
+        // While the view waits, the anchor of the next layout is the row on
+        // the screen, and not the place.
         if let Some(page) = &mut self.place
+            && page.value().waiting().is_none()
             && let Some(anchor) = &mut self.next.anchor
         {
             page.value_mut()
@@ -329,14 +409,22 @@ impl DocumentState {
 
     /// The reader's place in what `layout` shows: the one they came to, or
     /// where the view is when they have moved since. `None` where there is no
-    /// place to keep, as [`ReaderPlace::of`] says.
+    /// place to keep, as [`ReaderPlace::of`] says, and while the view waits
+    /// for a place or the end that no kept place is for.
     pub(super) fn place_held(&self, layout: &Layout) -> Option<Held<ReaderPlace>> {
         let edition = self.edition.as_ref()?;
         let kept = (self.place.as_ref()).filter(|held| {
             held.get(edition)
                 .is_some_and(|place| place.stays_in(layout.view))
         });
-        (kept.cloned()).or_else(|| Some(Held::new(edition, ReaderPlace::of(layout, self.went)?)))
+        (kept.cloned()).or_else(|| {
+            // While the view waits for a place or the end, nothing is read off
+            // it and kept.
+            if layout.view.need().is_some_and(Need::outlasts_layout) {
+                return None;
+            }
+            Some(Held::new(edition, ReaderPlace::of(layout, self.went)?))
+        })
     }
 
     /// Drops an end in text that new lines of the same content, as pictures
@@ -354,7 +442,16 @@ impl DocumentState {
     /// Keeps the reader's place in what `layout` shows for the layout that
     /// follows it, and gives its anchor; `None` where there is none to keep.
     pub(crate) fn hold_place(&mut self, layout: &Layout) -> Option<Anchor> {
-        let held = self.place_held(layout);
+        let mut held = self.place_held(layout);
+        // The end of a stream may be on a page, which following leaves as it
+        // is.
+        if layout.view.need().is_none()
+            && let Some(held) = &mut held
+            && held.value().anchor == Anchor::End
+            && ReaderPlace::on_row(layout).is_some()
+        {
+            held.value_mut().on_page = true;
+        }
         if held.as_ref().is_some_and(|held| held.value().is_on_page()) {
             // A jump from the bar whose view has moved since is over. In text
             // a view may have moved on without a key, as when following, which

@@ -10,7 +10,8 @@
 //!
 //! - on a page it is the page and the row in proportion, or the end;
 //! - elsewhere it is the first place from the top line down, with the lines
-//!   from it to the top, or the start or the end.
+//!   from it to the top, or the start or the end;
+//! - after `G` and End it is the end, wherever that leaves the view.
 
 use proptest::prelude::*;
 
@@ -280,7 +281,11 @@ impl Model<'_> {
             Event::HalfUp => self.go(top.saturating_sub(window / 2), &lines),
             // To the start, also when the view does not move.
             Event::First => (self.top, self.place) = (0, None),
-            Event::Last | Event::EndKey => self.go(usize::MAX, &lines),
+            // To the end, also when the view does not move.
+            Event::Last | Event::EndKey => {
+                self.go(usize::MAX, &lines);
+                self.place = Some(Place::End);
+            }
             Event::Larger | Event::Smaller => {
                 let larger = matches!(event, Event::Larger);
                 let zoom = match self.top_page(&lines) {

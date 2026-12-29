@@ -517,6 +517,7 @@ impl State {
             return view;
         };
         let same_content = std::mem::take(&mut doc.next.keep_top);
+        let waited_on_page = std::mem::take(&mut doc.next.on_page);
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -534,13 +535,15 @@ impl State {
         // lines do not say: it goes on in the new one, and ends here when
         // that is whole, as it will not be laid out further.
         let seen = Seen { map, lines };
-        if let Some(need) = need {
+        // Whether the view is where the wait goes, or is still on its way.
+        let mut came = true;
+        if let Some(need) = &need {
             match whole {
-                true => land(&mut view, &need, seen),
-                false => view.carry(need),
+                true => came = land(&mut view, need, seen),
+                false => view.carry(need.clone()),
             }
         }
-        doc.put_at(&view, put);
+        doc.put_at(&view, put, need.as_ref().filter(|_| came));
         if same_content {
             doc.drop_pushed_end(&view, lines.len());
         }
@@ -558,7 +561,7 @@ impl State {
         let Some(edition) = &doc.edition else {
             return view;
         };
-        if self.follow.mode != settings::Follow::Auto || doc.on_page() {
+        if self.follow.mode != settings::Follow::Auto || doc.on_page() || waited_on_page {
             return view;
         }
         let align = Align::new(0, &changes, &edition.text);
@@ -571,12 +574,18 @@ impl State {
             return view;
         };
         let bands = (&mut doc.bands, edition);
+        let top = view.top();
         // A change the layout has not laid out has no lines to go to yet, and
         // is kept without them, to be tinted when it has some.
         if let Err(why) = reveal(change, Show::Change, seen, &mut view, bands)
             && why != Hidden::NotLaidOut
         {
             return view;
+        }
+        // Following moved the reader: the place kept is where they were, and
+        // the next layout would jump back to it.
+        if view.top() != top {
+            doc.place = None;
         }
         // The tint is of what the change is of the document: a removal has
         // no lines to tint, and the colours may not allow a tint at all. Its
@@ -1001,11 +1010,9 @@ impl State {
     pub(super) fn here(&self, from: usize, layout: &Layout) -> Option<Back> {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
-        // A `G` that waits in a PDF alone has kept the end as its place.
-        let aims = match layout.view.need() {
-            Some(Need::End | Need::KeptEnd) => layout.shown.lone_pdf().is_none(),
-            _ => layout.view.waits_for_place(),
-        };
+        // A view that waits for a place is read as that place, and one that
+        // waits for the end has kept the end as its place.
+        let aims = layout.view.waits_for_place();
         let place = match doc
             .place_held(layout)
             .filter(|page| page.value().is_on_page() && !aims)
@@ -1185,8 +1192,7 @@ impl State {
                 let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
                 anchor.map(|anchor| {
                     layout.view.restore(anchor, layout.map, true);
-                    // The place gone back to is read off the view.
-                    doc.place = None;
+                    doc.go_back_to(&held, layout);
                     Vec::new()
                 })
             }
@@ -1991,12 +1997,18 @@ impl State {
         self.keep_nowhere();
     }
 
-    /// The layout put `view` where a jump waited to take it: the jump has
-    /// its top there, and a scroll of the bar made meanwhile stays.
-    pub(crate) fn landed(&mut self, view: &View) {
+    /// The layout that went on ended the wait of `view` for `need`, `came`
+    /// to it or not. A jump that waited has its top there, and a scroll of
+    /// the bar made meanwhile stays, but not one that a wait for a line
+    /// ends, which is a scroll of the document. The place that waited for
+    /// `need` stands there.
+    pub(crate) fn landed(&mut self, view: &View, need: &Need, came: bool) {
         let doc = doc!(self);
-        doc.bar.note_view_top(view.top());
-        doc.land(view);
+        if need.outlasts_layout() {
+            doc.bar.note_view_top(view.top());
+            doc.land(view);
+        }
+        doc.land_place(view, need, came);
     }
 
     /// Goes on after the layout `shown` was laid out further than it was when
@@ -2070,6 +2082,7 @@ impl State {
             anchor,
             current,
             need,
+            on_page: _,
             keep_top: _,
             changes: _,
             hashes: _,

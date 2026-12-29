@@ -92,6 +92,13 @@ impl Need {
             Self::End | Self::KeptEnd | Self::Line(_) => None,
         }
     }
+
+    /// Whether a new layout waits for this too: a place or the end. A line
+    /// is of its layout, so a wait for one ends with it, on the row on the
+    /// screen.
+    pub(crate) fn outlasts_layout(&self) -> bool {
+        !matches!(self, Self::Line(_))
+    }
 }
 
 impl Aligned for Need {

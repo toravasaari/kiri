@@ -12,7 +12,11 @@
 //! it on a blank line. Only the end of the document holds the view short of
 //! that.
 //!
-//! The documents are whole at once: no view waits here.
+//! In reading mode a long document is laid out a part at a time, and `G`
+//! waits for its end. When it is the last move of a group, the first run gets
+//! its windows of other sizes, keys that do nothing and empty reads during the
+//! wait, and waits it out before any other change. The other orders during a
+//! wait have their tests in `reader_place` and `reading_parts`.
 
 use proptest::prelude::*;
 
@@ -29,6 +33,10 @@ use crate::typeset::reading::zoom_step;
 
 /// The window a run starts in.
 const START: (u16, u16) = (60, 14);
+
+/// The paragraphs that make a document long: more lines than what reading
+/// mode lays out for the first frames.
+const LONG: usize = 900;
 
 /// The narrowest window in which `T` shows the contents bar.
 const BAR_FITS: u16 = 60;
@@ -89,8 +97,8 @@ enum Docs {
 fn docs() -> impl Strategy<Value = Docs> {
     let file = |parts: std::ops::Range<usize>| prop::collection::vec(part(), parts);
     prop_oneof![
-        2 => file(4..10).prop_map(Docs::Alone),
-        1 => prop::collection::vec(file(1..5), 3).prop_map(Docs::Stream),
+        4 => file(4..10).prop_map(Docs::Alone),
+        2 => prop::collection::vec(file(1..5), 3).prop_map(Docs::Stream),
     ]
 }
 
@@ -261,6 +269,29 @@ impl<'a> Run<'a> {
 
     fn keys(&mut self, keys: &[u8]) {
         self.harness.keys(keys).waited_out();
+    }
+
+    fn waits(&mut self) -> bool {
+        self.harness.view().need().is_some()
+    }
+
+    /// `change` as it comes while the view waits, when it is one of those
+    /// that may; `false` when it may not, and nothing is done.
+    fn apply_waiting(&mut self, change: Change) -> bool {
+        match change {
+            Change::Resize(columns, rows) => {
+                self.look.size = (columns, rows);
+                self.harness.resize(columns, rows).keys(b"x");
+            }
+            Change::Idle => {
+                self.harness.keys(b"x");
+            }
+            Change::Empty => {
+                self.harness.keys(b"");
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn resize(&mut self, size: (u16, u16)) {
@@ -443,6 +474,75 @@ fn groups() -> impl Strategy<Value = Vec<(Vec<Move>, Vec<Change>)>> {
     prop::collection::vec(group, 1..5)
 }
 
+/// Makes the groups of `groups` in two runs on `docs`, the changes of one in
+/// their order and those of the other as their sum, and holds the first to
+/// the second and to where the reader left it. How many changes came while
+/// the view waited.
+fn ends_as_their_sum(
+    docs: &Docs,
+    reading_mode: bool,
+    sticky: bool,
+    groups: &[(Vec<Move>, Vec<Change>)],
+) -> Result<usize, TestCaseError> {
+    let mut many = Run::new(docs, reading_mode, sticky);
+    let mut one = Run::new(docs, reading_mode, sticky);
+    let mut left = Left::Start;
+    let mut waited = 0;
+    for (at, (moves, changes)) in groups.iter().enumerate() {
+        for (nth, &a_move) in moves.iter().enumerate() {
+            let top = many.harness.view().top();
+            // The changes may come while the last `G` of a group waits.
+            match nth + 1 == moves.len() && matches!(a_move, Move::Last) {
+                true => {
+                    many.harness.keys(a_move.key());
+                }
+                false => many.keys(a_move.key()),
+            }
+            one.keys(a_move.key());
+            // `G` and `g` go to the end and the start also when the top stays
+            // on its line.
+            if matches!(a_move, Move::Last) {
+                left = Left::End;
+            } else if many.harness.view().top() != top || matches!(a_move, Move::First) {
+                left = many.left();
+            }
+        }
+        for &change in changes {
+            if many.waits() && many.apply_waiting(change) {
+                waited += 1;
+                continue;
+            }
+            many.harness.waited_out();
+            many.apply(change);
+        }
+        many.harness.waited_out();
+        one.sum(many.look);
+        prop_assert_eq!(many.rows(), one.rows(), "after group {}", at);
+        many.has(&left)?;
+    }
+    Ok(waited)
+}
+
+/// A document that reading mode lays out a part at a time: `parts` around
+/// `filler` paragraphs.
+fn long_docs(filler: usize) -> impl Strategy<Value = Docs> {
+    let parts = || prop::collection::vec(part(), 1..4);
+    (parts(), parts()).prop_map(move |(mut above, below)| {
+        above.extend([Part::Paragraph(30)].repeat(filler));
+        above.extend(below);
+        Docs::Alone(above)
+    })
+}
+
+#[test]
+fn changes_while_g_waits_in_a_long_document_are_tried() {
+    let docs = Docs::Alone(vec![Part::Paragraph(30); LONG]);
+    let changes = vec![Change::Resize(40, 10), Change::Idle, Change::Mode];
+    let groups = [(vec![Move::Last], changes)];
+    let waited = ends_as_their_sum(&docs, true, false, &groups);
+    assert!(matches!(waited, Ok(2)), "{waited:?}");
+}
+
 #[test]
 fn a_place_in_a_paragraph_that_is_taken_away_is_not_looked_for() {
     // A case the property once failed on, in its own check.
@@ -510,26 +610,7 @@ proptest! {
         sticky in any::<bool>(),
         groups in groups(),
     ) {
-        let mut many = Run::new(&docs, reading_mode, sticky);
-        let mut one = Run::new(&docs, reading_mode, sticky);
-        let mut left = Left::Start;
-        for (at, (moves, changes)) in groups.iter().enumerate() {
-            for &a_move in moves {
-                let top = many.harness.view().top();
-                many.keys(a_move.key());
-                one.keys(a_move.key());
-                // `g` goes to the start also when the top stays on its line.
-                if many.harness.view().top() != top || matches!(a_move, Move::First) {
-                    left = many.left();
-                }
-            }
-            for &change in changes {
-                many.apply(change);
-            }
-            one.sum(many.look);
-            prop_assert_eq!(many.rows(), one.rows(), "after group {}", at);
-            many.has(&left)?;
-        }
+        ends_as_their_sum(&docs, reading_mode, sticky, &groups)?;
     }
 
     #[test]
@@ -550,5 +631,25 @@ proptest! {
         }
         run.sum(look);
         prop_assert_eq!(run.rows(), rows);
+    }
+}
+
+proptest! {
+    // Few cases, as a long document takes long to lay out.
+    #![proptest_config(proptest::test_runner::Config {
+        cases: (props_config().cases / 400).max(1),
+        ..props_config()
+    })]
+
+    #[test]
+    fn any_order_of_changes_ends_as_their_sum_also_while_g_waits(
+        docs in long_docs(LONG),
+        sticky in any::<bool>(),
+        before in prop::collection::vec(a_move(), 0..4),
+        changes in prop::collection::vec(change(), 1..5),
+    ) {
+        let mut moves = before;
+        moves.push(Move::Last);
+        ends_as_their_sum(&docs, true, sticky, &[(moves, changes)])?;
     }
 }

@@ -132,6 +132,9 @@ pub(crate) struct Next {
     /// What the view waited for then, a place or the end and not a line,
     /// until the view of the new layout waits for it.
     pub(crate) need: Option<Held<Need>>,
+    /// Whether the view waited on a page of a PDF with no place of it kept,
+    /// which following leaves as it is.
+    pub(crate) on_page: bool,
 }
 
 impl Next {
@@ -503,14 +506,20 @@ impl DocumentState {
     /// version of the document.
     pub(crate) fn keep_place(&mut self, layout: &Layout, reload: bool) {
         let held = self.hold_place(layout);
+        // While the view waits for a place or the end, the new layout puts it
+        // on the row on the screen, where it waits on: the end as an anchor
+        // would lay a long document out whole at once.
+        let waits = layout.view.need().is_some_and(Need::outlasts_layout);
+        self.next.on_page = waits && held.is_none() && ReaderPlace::on_row(layout).is_some();
         // The same content again, as when a picture comes, keeps the row on
         // the screen in text, so that nothing moves under the reader's eyes;
         // the place stays, and a later layout goes back to it. On a page of a
         // PDF the place is used, also a place in text that a layout with the
         // pages drawn has put on one.
-        let row = self.next.keep_top && !self.on_page() && ReaderPlace::on_row(layout).is_none();
+        let row =
+            waits || self.next.keep_top && !self.on_page() && ReaderPlace::on_row(layout).is_none();
         let anchor = (held.filter(|_| !row))
-            .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top));
+            .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top || waits));
         let Some(edition) = &self.edition else {
             return;
         };
@@ -518,7 +527,7 @@ impl DocumentState {
         // A line of the old layout names no place in the new one: the anchor
         // keeps the top, and the other needs name places.
         self.next.need = (layout.view.need().cloned())
-            .filter(|need| !matches!(need, Need::Line(_)))
+            .filter(Need::outlasts_layout)
             .map(|need| Held::new(edition, need));
         // The search finds its matches again in a layout of the same
         // version, and only a new version needs its current match kept.
@@ -995,7 +1004,7 @@ mod tests {
         let next = &document.next;
         assert!(!next.keep_top && next.changes.is_none() && next.hashes.is_none());
         assert!(next.anchor.is_none() && next.current.is_none());
-        assert!(next.need.is_none());
+        assert!(next.need.is_none() && !next.on_page);
         assert!(document.deferred.is_empty());
         // What `State::new` started these with on the base branch: nothing
         // set, and the animator of the quick pacing.
