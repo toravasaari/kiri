@@ -721,7 +721,10 @@ alone either way.
 
 In the pager, `c` copies what is selected: the code of a code block, or the
 address of a link as it is written. Enter copies a selected code block too,
-and a click anywhere in a block's box copies the block and selects it. With
+and a click anywhere in a block's box copies the block and selects it. A click's
+selection lasts as long as the `copied` message does: it goes when the message
+fades or with the next key, unless that key is Tab, Shift+Tab, Enter or `c`,
+which act on the block and leave it selected until Esc. With
 nothing selected on the screen, `c` takes the first code block on the screen.
 A file shown as code, such as `kiri main.rs`, is not selected and a click does
 not copy it, but `c` does. A selected animation and a link to a page of a PDF

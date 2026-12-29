@@ -75,7 +75,8 @@ right end of its top row, after the language's name. Tab selects a block as it
 does a link: in reading mode a frame goes round it, and as text its box turns
 lighter. `c`, Enter or a click
 anywhere in the box copies it, the code alone and without the last line break,
-and the icon is a check mark for as long as the status line shows `copied`.
+and the icon is a check mark for as long as the status line shows `copied`. A
+block that a click selected lets go of its frame or highlight with the message.
 
 ```sh
 echo "copy me"
