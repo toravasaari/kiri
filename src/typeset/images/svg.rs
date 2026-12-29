@@ -119,7 +119,7 @@ impl Svg {
     }
 
     pub(crate) fn render(&self, width: u32, height: u32) -> RgbaImage {
-        let mut image = RgbaImage::new(width, height);
+        let image = RgbaImage::new(width, height);
         let Some(mut pixmap) = tiny_skia::Pixmap::new(width, height) else {
             // Too large for the renderer; left transparent.
             return image;
@@ -135,11 +135,9 @@ impl Svg {
         .pre_translate(-view.left(), -view.top());
         resvg::render(&self.tree, transform, &mut pixmap.as_mut());
         // The renderer works in premultiplied alpha, the terminal does not.
-        for (pixel, drawn) in image.pixels_mut().zip(pixmap.pixels()) {
-            let colour = drawn.demultiply();
-            pixel.0 = [colour.red(), colour.green(), colour.blue(), colour.alpha()];
-        }
-        image
+        let mut bytes = pixmap.take();
+        kiri_tr_image_utils::demultiply_in_place(&mut bytes);
+        RgbaImage::from_raw(width, height, bytes).expect("as many pixels as the pixmap has")
     }
 }
 

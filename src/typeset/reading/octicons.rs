@@ -101,7 +101,7 @@ pub fn icon(name: impl Into<Icon>, size: u32, color: Brush) -> RgbaImage {
          <path fill=\"#{red:02x}{green:02x}{blue:02x}\" d=\"{}\"/></svg>",
         outline(name.into())
     );
-    let mut image = RgbaImage::new(size, size);
+    let image = RgbaImage::new(size, size);
     let Ok(tree) =
         usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
     else {
@@ -117,11 +117,9 @@ pub fn icon(name: impl Into<Icon>, size: u32, color: Brush) -> RgbaImage {
         &mut pixmap.as_mut(),
     );
     // The renderer works in premultiplied alpha, the picture is not.
-    for (pixel, drawn) in image.pixels_mut().zip(pixmap.pixels()) {
-        let colour = drawn.demultiply();
-        pixel.0 = [colour.red(), colour.green(), colour.blue(), colour.alpha()];
-    }
-    image
+    let mut bytes = pixmap.take();
+    kiri_tr_image_utils::demultiply_in_place(&mut bytes);
+    RgbaImage::from_raw(size, size, bytes).expect("as many pixels as the pixmap has")
 }
 
 #[cfg(test)]
