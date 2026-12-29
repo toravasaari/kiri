@@ -376,6 +376,19 @@ mod tests {
             let status = run(command.as_ref(), &file, 1, std::process::Stdio::null());
             assert_eq!(status, 0, "{command}");
         }
+        // A script that records its arguments shows that the file is given to
+        // the program the shell runs last, not only that the shell ends.
+        let args = scratch.join("args.txt");
+        let body = format!("printf '%s\\n' \"$@\" > '{}'", args.display());
+        let script = script(&scratch, &body);
+        let quoted = format!("\"{}\"", script.display());
+        for command in [format!("true && {quoted}"), format!("A=1; {quoted}")] {
+            let _ = std::fs::remove_file(&args);
+            let status = run(command.as_ref(), &file, 1, std::process::Stdio::null());
+            assert_eq!(status, 0, "{command}");
+            let written = std::fs::read_to_string(&args).unwrap_or_default();
+            assert_eq!(written, format!("{}\n", file.display()), "{command}");
+        }
     }
 
     #[test]
