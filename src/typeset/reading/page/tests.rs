@@ -2896,7 +2896,7 @@ fn the_blocks_of_a_definition_list_are_laid_out_with_the_paths_of_its_items() {
 
 #[test]
 fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
-    // The rectangle of an outline is the outline's.
+    // An outline is the rectangle on whole pixels.
     let page = framed("```rust\nfn main() {}\n```\n", &FRAMED, Wide::Wrap, None);
     let rects = |page: &Page| -> Vec<(f32, f32, f32, f32)> {
         (page.codes.iter())
@@ -2904,7 +2904,13 @@ fn a_page_keeps_the_rectangle_of_each_code_box_it_draws() {
             .map(|rect| (rect.x, rect.y, rect.width, rect.height))
             .collect()
     };
-    assert_eq!(rects(&page), frames(&page));
+    let whole: Vec<_> = (rects(&page).into_iter())
+        .map(|(x, y, width, height)| {
+            let (from, to) = (y.round(), (y + height).round());
+            (x.round(), from, width.round(), to - from)
+        })
+        .collect();
+    assert_eq!(whole, frames(&page));
     // A band is named by its number among the page's bands, also when the
     // block is inside another, and a block of blank lines has no box.
     let wide = "x".repeat(200);

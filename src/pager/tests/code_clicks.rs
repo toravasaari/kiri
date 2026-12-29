@@ -412,3 +412,47 @@ fn a_view_gone_back_to_with_a_click_shows_no_check_mark() {
     );
     assert_eq!(checks(&mut harness, false), 0, "{shown}");
 }
+
+#[test]
+fn without_colors_every_row_of_a_box_on_a_page_answers_a_click() {
+    let source = include_str!("../../../examples/S04a-code.md");
+    let mut boxes = 0;
+    let mut missed = Vec::new();
+    // Widths that wrap the text above the boxes differently, so that their
+    // edges fall at many places of a row.
+    for width in [40, 60, 80, 100] {
+        let mut harness = Harness::new(source, (width, 24))
+            .caps(Capabilities {
+                color: false,
+                ..Capabilities::kitty_with_cells(width)
+            })
+            .theme(Theme::default().without_colors())
+            .reading(crate::typeset::reading::engine::Reading {
+                snap: true,
+                ..reading()
+            });
+        harness.seen();
+        let laid = harness.laid();
+        let (map, lines) = (laid.map(), laid.lines());
+        for number in 0..60 {
+            let at = Pos::block(0, &[number]);
+            let Some(rows) = map.code_box(lines, &at) else {
+                continue;
+            };
+            boxes += 1;
+            let hit = |line| {
+                (0..usize::from(width)).any(|column| map.code_at(lines, line, column).is_some())
+            };
+            missed.extend(
+                rows.filter(|&line| !hit(line))
+                    .map(|line| (width, number, line)),
+            );
+        }
+    }
+    assert!(boxes > 30, "{boxes}");
+    assert_eq!(
+        missed,
+        [],
+        "rows of a box, by width and block, that no click hits"
+    );
+}

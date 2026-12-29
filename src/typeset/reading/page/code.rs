@@ -506,7 +506,7 @@ impl Flow<'_> {
         // name.
         let frameless = look.code_frame && source.whole_file;
         let framed = look.code_frame && !frameless;
-        let mut rect = Piece {
+        let rect = Piece {
             x,
             y: top,
             width,
@@ -541,19 +541,13 @@ impl Flow<'_> {
             // are moved to its own corner, which is where it starts.
             let left = if banded { x } else { x.round() };
             let (from, to) = (top.round(), (top + height).round());
-            rect = Piece {
-                x: left,
-                y: from,
-                width: width.round(),
-                height: to - from,
-            };
             self.push(
                 from..to,
                 Shape::Frame {
                     x: left,
                     y: from,
-                    width: rect.width,
-                    height: rect.height,
+                    width: width.round(),
+                    height: to - from,
                     radius,
                     color: look.table_border,
                     open: (!first, !last),
