@@ -175,6 +175,33 @@ pub struct Code {
     pub range: Range<Pos>,
     /// Whether it is a whole file and no block of a document.
     pub whole_file: bool,
+    /// The bytes of the code's first line that is not blank, in the code's
+    /// text, cut to at most `FIRST_LINE_BYTES`: the status line shows it,
+    /// so that a selected block does not search its blank lines at each frame.
+    pub first_line: Range<usize>,
+}
+
+/// The most bytes of a code block's first line that is kept: the status line
+/// shows 200 characters of it, which take at most four bytes each.
+const FIRST_LINE_BYTES: usize = 800;
+
+/// The bytes of the first line of `code` that has something on it, cut to
+/// [`FIRST_LINE_BYTES`] at a character. Blank lines before it are read once,
+/// when the targets are made. A block with no such line has none.
+fn first_line_of(code: &str) -> Range<usize> {
+    let mut start = 0;
+    for line in code.split_inclusive('\n') {
+        let text = line.trim_end_matches(['\n', '\r']);
+        if !text.trim().is_empty() {
+            let mut end = (start + text.len()).min(start + FIRST_LINE_BYTES);
+            while !code.is_char_boundary(end) {
+                end -= 1;
+            }
+            return start..end;
+        }
+        start += line.len();
+    }
+    0..0
 }
 
 /// The links and the embeds of the shown documents, each in the order of
@@ -299,10 +326,11 @@ pub fn targets<'a>(files: impl IntoIterator<Item = &'a Document>) -> Targets {
             let whole = || Pos::block(file, &path)..Pos::end(file, &path);
             // Also a block in a diagram language, which the embeds list too.
             if let Some(whole_file) = block.code_to_copy() {
-                let end = pieces.first().map_or(0, |piece| piece.text.len());
+                let code = pieces.first().map_or("", |piece| &*piece.text);
                 found.codes.push(Code {
-                    range: at(0, 0..end),
+                    range: at(0, 0..code.len()),
                     whole_file,
+                    first_line: first_line_of(code),
                 });
             }
             match block {

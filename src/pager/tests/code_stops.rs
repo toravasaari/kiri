@@ -344,3 +344,12 @@ fn c_with_the_contents_bar_focused_copies_as_in_the_document() {
     harness.keys(COPY);
     assert_eq!(harness.copied(), ["code"]);
 }
+
+#[test]
+fn the_status_line_shows_the_first_line_after_a_long_run_of_blank_lines() {
+    let source = format!("```\n{}after\n```\n", "\n".repeat(5000));
+    let mut harness = harness(&source, (120, 12), false);
+    harness.keys(TAB);
+    let told = status(&mut harness, 12);
+    assert!(told.contains("after"), "{told:?}");
+}

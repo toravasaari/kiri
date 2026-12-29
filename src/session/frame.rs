@@ -258,10 +258,15 @@ impl Status<'_> {
     /// The piece that names the selected block of code at `at`: its first line
     /// that is not blank.
     fn code_piece(&self, state: &State, at: &Pos) -> status::Selected {
-        let code = (state.document().edition.as_ref())
-            .and_then(|edition| edition.text.texts(at.file, &at.path).get(0));
+        let line = state.document().edition.as_ref().and_then(|edition| {
+            let codes = &edition.targets.codes;
+            let found = codes.binary_search_by(|code| code.range.start.cmp(at));
+            let code = &codes[found.ok()?];
+            let text = edition.text.texts(at.file, &at.path).get(0)?;
+            text.text.get(code.first_line.clone()).map(str::to_owned)
+        });
         status::Selected {
-            name: first_line(code.as_deref().map_or("", |code| &code.text)),
+            name: first_line(line.as_deref().unwrap_or_default()),
             style: self.chrome.styles.link.clone(),
             url: false,
         }
@@ -340,12 +345,12 @@ fn overlap(a: &Range<Pos>, b: &Range<Pos>) -> Option<Range<Pos>> {
 /// How many characters of a line of code the status line is given.
 const FIRST_LINE: usize = 200;
 
-/// The first line of `code` that is not blank, without its indentation and
-/// cut at [`FIRST_LINE`] characters, with its tabs as spaces. Only as much of
-/// the code is read, however long its lines are.
-fn first_line(code: &str) -> String {
-    let code = code.trim_start();
-    let line = code.chars().take_while(|c| *c != '\n').take(FIRST_LINE);
+/// `line`, the first line of a code block that has something on it, without
+/// its indentation and cut at [`FIRST_LINE`] characters, with its tabs as
+/// spaces. Only as much of the line is read as the status line shows.
+fn first_line(line: &str) -> String {
+    let line = line.trim_start();
+    let line = line.chars().take(FIRST_LINE);
     let line: String = line.map(|c| if c == '\t' { ' ' } else { c }).collect();
     line.trim_end().to_owned()
 }
