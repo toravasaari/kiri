@@ -565,16 +565,18 @@ check-testing: fmt-check ; $(call check_area,testing)
 check-typeset: fmt-check ; $(call check_area,typeset)
 
 # The slow tests and the tests on SAMPLED_TESTS alone, in both builds, on
-# every document.
+# every document. Each list is written out once: the recipe is one argument of
+# the shell, and Linux allows 128 KiB for one.
 .PHONY: test-slow
 test-slow:
-	@if command -v cargo-nextest >/dev/null; then \
-		$(FULL_RUN) cargo nextest run --workspace -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)' \
-			&& $(FULL_RUN) cargo nextest run --workspace --no-default-features -E '$(SLOW_FILTER) | $(SAMPLED_FILTER)'; \
+	@filter='$(SLOW_FILTER) | $(SAMPLED_FILTER)'; tests='$(SLOW_TESTS) $(SAMPLED_TESTS)'; \
+	if command -v cargo-nextest >/dev/null; then \
+		$(FULL_RUN) cargo nextest run --workspace -E "$$filter" \
+			&& $(FULL_RUN) cargo nextest run --workspace --no-default-features -E "$$filter"; \
 	else \
 		$(NO_NEXTEST); \
-		$(FULL_RUN) cargo test --workspace -- $(SLOW_TESTS) $(SAMPLED_TESTS) \
-			&& $(FULL_RUN) cargo test --workspace --no-default-features -- $(SLOW_TESTS) $(SAMPLED_TESTS); \
+		$(FULL_RUN) cargo test --workspace -- $$tests \
+			&& $(FULL_RUN) cargo test --workspace --no-default-features -- $$tests; \
 	fi
 
 # The property tests alone (the tests of the `props` modules and of
