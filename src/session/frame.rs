@@ -36,9 +36,8 @@ use crate::typeset::layout::layers::Marks;
 use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
 use crate::typeset::model::PdfPage;
-use crate::typeset::position::{Pos, Within};
+use crate::typeset::position::Within;
 use crate::typeset::style::{self, DrawnLink, Line, Span, Style};
-use crate::typeset::targets::FIRST_LINE_CHARS;
 use crate::typeset::wrap;
 
 /// The look of the chrome: the status line, the contents bar and the
@@ -234,12 +233,8 @@ impl Status<'_> {
                             style: self.chrome.styles.link.clone(),
                             url: title.is_none(),
                         }),
-                        // The block of code that is selected, by its first
-                        // line, in the colour of the links.
-                        Some(Kind::Code) => {
-                            selected.map(|stop| self.code_piece(state, &stop.range.start))
-                        }
-                        None => None,
+                        // A selected block of code has its highlight alone.
+                        Some(Kind::Code) | None => None,
                     },
                 };
                 status::spans_named(
@@ -252,23 +247,6 @@ impl Status<'_> {
                     &self.chrome.styles,
                 )
             }
-        }
-    }
-
-    /// The piece that names the selected block of code at `at`: its first line
-    /// that is not blank.
-    fn code_piece(&self, state: &State, at: &Pos) -> status::Selected {
-        let line = state.document().edition.as_ref().and_then(|edition| {
-            let codes = &edition.targets.codes;
-            let found = codes.binary_search_by(|code| code.range.start.cmp(at));
-            let code = &codes[found.ok()?];
-            let text = edition.text.texts(at.file, &at.path).get(0)?;
-            text.text.get(code.first_line.clone()).map(str::to_owned)
-        });
-        status::Selected {
-            name: first_line(line.as_deref().unwrap_or_default()),
-            style: self.chrome.styles.link.clone(),
-            url: false,
         }
     }
 
@@ -333,16 +311,6 @@ impl Status<'_> {
             spans,
         }]
     }
-}
-
-/// `line`, the first line of a code block that has something on it, without
-/// its indentation and cut at [`FIRST_LINE_CHARS`] characters, with its tabs as
-/// spaces. Only as much of the line is read as the status line shows.
-fn first_line(line: &str) -> String {
-    let line = line.trim_start();
-    let line = line.chars().take(FIRST_LINE_CHARS);
-    let line: String = line.map(|c| if c == '\t' { ' ' } else { c }).collect();
-    line.trim_end().to_owned()
 }
 
 /// What a layout shows, as a search looks into it: the document or files

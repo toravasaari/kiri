@@ -184,13 +184,11 @@ fn p_with_a_code_block_selected_starts_the_first_animation() {
     let document = crate::typeset::parse::parse(
         "```sh\nmake build\n```\n\n![first](anim.gif)\n\n![second](other.gif)\n",
     );
-    let reads: [&[u8]; 4] = [b"\t", b"", b"p", b"q"];
-    let (out, terminal) = played_in(14, (document, inputs), &reads);
-    // The block is selected, and `p` leaves it so.
-    let statuses = statuses(&terminal);
-    let block = |line: &String| line.contains("make build");
-    assert!(statuses.iter().any(block), "{statuses:?}");
-    assert!(statuses.last().is_some_and(block), "{statuses:?}");
+    let reads: [&[u8]; 5] = [b"\t", b"", b"p", b"\r", b"q"];
+    let (out, _) = played_in(14, (document, inputs), &reads);
+    // The block is selected, and `p` leaves it so: Enter copies it.
+    let copy = "\x1b]52;c;bWFrZSBidWlsZA==\x1b\\";
+    assert!(out.contains(copy), "{out:?}");
     // The first of the two, and not the second.
     assert_eq!(told(&out), ["c=1,s=3,v=4"], "{out:?}");
     let starts = controlled(&out)

@@ -906,9 +906,9 @@ Tab selects the first animation, link or code block on the screen, and goes on
 to the next in the whole document, round at the end; Shift+Tab goes back. A code
 block is one that is fenced, indented or written as `<pre>`, or a diagram or
 formula block shown as its source; a file shown as code, front matter and a
-block of blank lines are not selected. The status line shows the first line of
-a selected block that is not blank, and `c` or
-Enter copies the block (see [Copying](#copying)). The view
+block of blank lines are not selected. A selected block has its highlight alone,
+with nothing about it on the status line, and `c` or Enter copies it (see
+[Copying](#copying)). The view
 scrolls to show the selected piece whole, a code block with its top row, and a
 block that scrolls sideways is not scrolled. A piece cut at an edge of the window
 moves as little as it takes: a picture that is partly below the window comes up

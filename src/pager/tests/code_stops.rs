@@ -42,22 +42,14 @@ fn status(harness: &mut Harness, rows: u16) -> String {
 #[test]
 fn tab_stops_at_a_code_block_between_two_links() {
     for in_pages in [false, true] {
-        let rows = WINDOW.1;
         let mut harness = harness(BETWEEN, WINDOW, in_pages);
-        let mut told = Vec::new();
+        let mut stops = Vec::new();
         for keys in [TAB, TAB, TAB, BACK_TAB] {
             harness.keys(keys);
-            told.push(status(&mut harness, rows));
+            stops.push(selected(&mut harness));
         }
-        let expected = [
-            "https://one.example/",
-            "make build",
-            "https://two.example/",
-            "make build",
-        ];
-        for (line, expected) in told.iter().zip(expected) {
-            assert!(line.contains(expected), "{in_pages}: {told:#?}");
-        }
+        let code = "make build\nmake check";
+        assert_eq!(stops, ["first", code, "second", code], "{in_pages}");
     }
 }
 
@@ -105,22 +97,29 @@ fn tab_stops_at_a_code_block_where_links_are_no_stops() {
     let mut harness = Harness::new(BETWEEN, WINDOW).caps(caps);
     for keys in [TAB, TAB] {
         harness.keys(keys);
-        let told = status(&mut harness, WINDOW.1);
-        assert!(told.contains("make build"), "{told:?}");
+        assert_eq!(selected(&mut harness), "make build\nmake check");
     }
 }
 
 #[test]
-fn the_status_line_shows_the_first_line_of_the_code_that_is_not_blank() {
-    let long = "x".repeat(300);
-    let source = format!("```\n\n   \n\t{long}\nsecond\n```\n");
-    let mut harness = harness(&source, (400, 24), false);
-    harness.keys(TAB);
-    let told = status(&mut harness, 24);
-    // Without its indentation, and cut at 200 characters.
-    assert!(told.contains(&format!(" {} ", "x".repeat(200))), "{told:?}");
-    assert!(!told.contains(&"x".repeat(201)), "{told:?}");
-    assert!(!told.contains("second"), "{told:?}");
+fn the_status_line_shows_nothing_of_a_selected_code_block() {
+    for in_pages in [false, true] {
+        let mut harness = harness(BETWEEN, WINDOW, in_pages);
+        let before = status(&mut harness, WINDOW.1);
+        // Past the first link to the block.
+        harness.keys(TAB);
+        harness.keys(TAB);
+        assert_eq!(selected(&mut harness), "make build\nmake check");
+        assert_eq!(status(&mut harness, WINDOW.1), before, "{in_pages}");
+    }
+}
+
+/// The text between the ends of the selected stop, or nothing.
+fn selected(harness: &mut Harness) -> String {
+    let document = harness.state().document();
+    let edition = document.edition.as_ref().expect("an edition");
+    let range = (document.stop_selection.selected.as_ref()).and_then(|held| held.get(edition));
+    range.map_or_else(String::new, |range| edition.text.text(range))
 }
 
 /// `before` paragraphs, then a code block of `lines` lines, then as many
@@ -223,8 +222,8 @@ fn tab_shows_a_code_block_taller_than_the_window_from_its_top_row() {
         harness.keys(TAB);
         let block = box_of(&mut harness, 5);
         assert_eq!(harness.view().top(), block.start, "{in_pages}");
-        let told = status(&mut harness, 10);
-        assert!(told.contains("line 0"), "{in_pages}: {told:?}");
+        let code = selected(&mut harness);
+        assert!(code.starts_with("line 0"), "{in_pages}: {code:?}");
     }
 }
 
@@ -247,7 +246,7 @@ fn tab_leaves_a_wide_block_where_the_reader_scrolled_it() {
     for keys in [TAB, TAB] {
         harness.keys(keys);
     }
-    assert!(status(&mut harness, WINDOW.1).contains("wide wide"));
+    assert!(selected(&mut harness).contains("wide wide"));
     let (after, _) = harness.state().document().bands.scrolled_and_selected();
     assert_eq!(after, scrolled);
 }
@@ -263,14 +262,10 @@ fn the_selected_code_block_stays_after_a_reload_that_adds_lines_above() {
         }
         harness.keys(TAB);
         harness.keys(TAB);
-        assert!(
-            status(&mut harness, WINDOW.1).contains("omega"),
-            "{in_pages}"
-        );
+        assert_eq!(selected(&mut harness), "omega", "{in_pages}");
         let added = format!("Added above.\n\nAnd more.\n\n{source}");
         harness.edit(&added).keys(b"r");
-        let told = status(&mut harness, WINDOW.1);
-        assert!(told.contains("omega"), "{in_pages}: {told:?}");
+        assert_eq!(selected(&mut harness), "omega", "{in_pages}");
     }
 }
 
@@ -452,22 +447,12 @@ fn c_with_the_contents_bar_focused_copies_as_in_the_document() {
 }
 
 #[test]
-fn the_status_line_shows_the_first_line_after_a_long_run_of_blank_lines() {
-    let source = format!("```\n{}after\n```\n", "\n".repeat(5000));
-    let mut harness = harness(&source, (120, 12), false);
-    harness.keys(TAB);
-    let told = status(&mut harness, 12);
-    assert!(told.contains("after"), "{told:?}");
-}
-
-#[test]
 fn c_selects_the_first_code_block_it_copies_so_that_tab_goes_on_from_it() {
     for in_pages in [false, true] {
         let mut harness = harness(BETWEEN, WINDOW, in_pages);
         harness.keys(COPY);
         assert_eq!(harness.copied(), ["make build\nmake check"], "{in_pages}");
-        let told = status(&mut harness, WINDOW.1);
-        assert!(told.contains("make build"), "{in_pages}: {told:?}");
+        assert_eq!(selected(&mut harness), "make build\nmake check");
         harness.keys(TAB);
         let told = status(&mut harness, WINDOW.1);
         assert!(

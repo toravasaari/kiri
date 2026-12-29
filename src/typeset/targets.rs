@@ -175,32 +175,6 @@ pub struct Code {
     pub range: Range<Pos>,
     /// Whether it is a whole file and no block of a document.
     pub whole_file: bool,
-    /// The bytes of the code's first line that is not blank, in the code's
-    /// text, cut to at most `FIRST_LINE_BYTES`: the status line shows it,
-    /// so that a selected block does not search its blank lines at each frame.
-    pub first_line: Range<usize>,
-}
-
-/// How many characters of a code block's first line the status line is given.
-pub const FIRST_LINE_CHARS: usize = 200;
-
-/// The most bytes of a code block's first line that is kept: a character
-/// takes at most four.
-const FIRST_LINE_BYTES: usize = 4 * FIRST_LINE_CHARS;
-
-/// The bytes of the first line of `code` that has something on it, cut to
-/// [`FIRST_LINE_BYTES`] at a character. Blank lines before it are read once,
-/// when the targets are made. A block with no such line has none.
-fn first_line_of(code: &str) -> Range<usize> {
-    let mut start = 0;
-    for line in code.split_inclusive('\n') {
-        let text = line.trim_end_matches(['\n', '\r']);
-        if !text.trim().is_empty() {
-            return start..start + text.floor_char_boundary(FIRST_LINE_BYTES);
-        }
-        start += line.len();
-    }
-    0..0
 }
 
 /// The links and the embeds of the shown documents, each in the order of
@@ -329,7 +303,6 @@ pub fn targets<'a>(files: impl IntoIterator<Item = &'a Document>) -> Targets {
                 found.codes.push(Code {
                     range: at(0, 0..code.len()),
                     whole_file,
-                    first_line: first_line_of(code),
                 });
             }
             match block {

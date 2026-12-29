@@ -72,8 +72,8 @@ plain text, in the plain colour
 
 In the pager with the mouse on, each code block has a copy icon at the
 right end of its top row, after the language's name. Tab selects a block as it
-does a link: in reading mode a frame goes round it, as text its box turns
-lighter, and the status line shows its first line. `c`, Enter or a click
+does a link: in reading mode a frame goes round it, and as text its box turns
+lighter. `c`, Enter or a click
 anywhere in the box copies it, the code alone and without the last line break,
 and the icon is a check mark for as long as the status line shows `copied`.
 

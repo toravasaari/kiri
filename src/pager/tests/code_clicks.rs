@@ -67,7 +67,8 @@ fn a_click_on_a_code_block_copies_it() {
         }
         let told = harness.seen().last().expect("a frame").row(SIZE.1);
         assert!(told.contains("copied 2 lines"), "{in_pages}: {told:?}");
-        assert!(told.contains("make build"), "{in_pages}: {told:?}");
+        // The message alone: nothing of the block itself.
+        assert!(!told.contains("make build"), "{in_pages}: {told:?}");
     }
 }
 
