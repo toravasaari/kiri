@@ -144,8 +144,8 @@ pub struct Tags {
     pub warnings: Option<Warned>,
     /// The animation that plays or played last, once one has started.
     pub pill: Option<Pill>,
-    /// The animation or link that is selected, also while the animation is
-    /// the one in the pill.
+    /// The animation, link or block of code that is selected, also while the
+    /// animation is the one in the pill.
     pub selected: Option<Selected>,
     /// The names of the views below the one the line is of, from the first,
     /// when the deck holds more than one: the line tells them as a path
@@ -160,7 +160,8 @@ pub struct Selected {
     pub name: String,
     pub style: Style,
     /// Whether it is a link, whose address is cut in the middle when it
-    /// does not fit, and not an animation, whose name is cut at the end.
+    /// does not fit, and not an animation or a block of code, whose name or
+    /// line is cut at the end.
     pub url: bool,
 }
 

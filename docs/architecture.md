@@ -727,9 +727,13 @@ match draws only the parts it leaves and enters. A link is an OSC 8 hyperlink
 round the placeholders it covers (written by `src/present/cells.rs`), which
 kitty opens as it does a link in text; in a band the cells move with the
 scrolling. `src/session/links.rs` makes the stops of Tab and Shift+Tab: the
-links of the document, listed as ranges of its text
+links of the document and its blocks of code, listed as ranges of its text
 (`src/typeset/targets.rs`), and the animated pictures that are in no link, in
-the order of the document, and the status line shows where a link goes. Two
+the order of the document, and the status line shows where a link goes and the
+first line of a block of code. A block of code is a stop whether or not the
+terminal shows links, its lines are the rows of its box (`Map::code_box`), so
+one that a picture stands in the place of is none, and a frame finds them
+without walking its code. Two
 rules are kept there, as they are how a terminal shows links: a link without an
 address is no stop, and links of one address that touch are one stop. The links
 of a PDF's pages are stops too: they are taken from the layout's `Map`, as they

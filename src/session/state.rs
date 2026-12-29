@@ -781,11 +781,13 @@ impl State {
     /// starts or stops, a link to a place in a file shown goes there, a
     /// link to a Markdown file that is not shown opens it as a view, and
     /// the address of any other link is copied. `None` when no stop is
-    /// selected on the screen.
+    /// selected on the screen, or a block of code, which Enter does nothing
+    /// to yet.
     fn enter(&mut self, layout: &mut Layout, now: Instant) -> Option<Vec<Effect>> {
         let doc = doc!(self);
         let at = doc.stop_on_screen(layout)?;
         Some(match at.stop.kind {
+            Kind::Code => return None,
             Kind::Picture { key, .. } => self.press_animation(&key, now),
             Kind::Link { url, goes, .. } => {
                 let from = at.stop.range.start.file;
@@ -1218,9 +1220,9 @@ impl State {
         };
         let visible = layout.view.uncovered();
         doc.stop_selection.select_next(edition, &all, visible, back);
-        let range = (doc.stop_selection.selected(edition, &all)).map(|at| at.stop.range.clone());
-        if let Some(range) = range {
-            doc.show_stop(&range, layout);
+        let stop = (doc.stop_selection.selected(edition, &all)).map(|at| at.stop.clone());
+        if let Some(stop) = stop {
+            doc.show_stop(&stop.range, stop.kind.show(), layout);
         }
     }
 
@@ -1262,19 +1264,16 @@ impl State {
     fn pause(&mut self, now: Instant, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
         let selected = doc.stop_on_screen(layout);
-        let key = match selected {
-            Some(found) => match found.stop.kind {
-                Kind::Picture { key, .. } => Some(key),
-                // A picture in a link: the link is the stop, and the
-                // animation is on its lines.
-                Kind::Link { .. } => (found.lines.and_then(|lines| layout.lines.get(lines)))
-                    .and_then(|lines| {
-                        (animation::keys_in(lines, &doc.animation).into_iter()).next()
-                    }),
-            },
-            // Nothing selected: the first animation on the screen, or else
-            // the one the pill tells of, which the window then goes to.
-            None => {
+        let key = match selected.map(|found| (found.stop.kind, found.lines)) {
+            Some((Kind::Picture { key, .. }, _)) => Some(key),
+            // A picture in a link: the link is the stop, and the animation
+            // is on its lines.
+            Some((Kind::Link { .. }, lines)) => (lines.and_then(|lines| layout.lines.get(lines)))
+                .and_then(|lines| (animation::keys_in(lines, &doc.animation).into_iter()).next()),
+            // Nothing selected, or a block of code, which is no picture: the
+            // first animation on the screen, or else the one the pill tells
+            // of, which the window then goes to.
+            Some((Kind::Code, _)) | None => {
                 let lines = layout
                     .lines
                     .get(layout.view.uncovered())

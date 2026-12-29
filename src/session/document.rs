@@ -808,8 +808,9 @@ impl DocumentState {
         }
     }
 
-    /// The stops of the layout, in the order of the document: the links
-    /// and the animations that no link has, which some line shows.
+    /// The stops of the layout, in the order of the document: the links, the
+    /// animations that no link has and the blocks of code, which some line
+    /// shows.
     pub(crate) fn stops(&self, layout: &Layout) -> Vec<Placed> {
         let seen = layout.seen();
         links::placed(self.unplaced_stops(layout), seen)
@@ -846,6 +847,10 @@ impl DocumentState {
             .selected_of(edition, all, layout.seen())?;
         if !found.is_on(&layout.view.uncovered()) {
             return None;
+        }
+        // The box of a block of code shows at any offset of a band it is in.
+        if found.stop.kind == links::Kind::Code {
+            return Some(found);
         }
         // In a band that is scrolled clear of it, a stop has nothing to show.
         let seen = layout.seen();

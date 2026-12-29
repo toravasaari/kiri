@@ -55,7 +55,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |
 | [`stretch.rs`](../src/typeset/stretch.rs) | Where a large block is cut: its lines in stretches, each a range of whole lines that the layout lays out on its own. |
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |
-| [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed or drawn: its links and its embeds, as stretches of its text. Tests: `tests.rs`. |
+| [`targets.rs`](../src/typeset/targets.rs) | What a document has that can be followed, drawn or copied: its links, its embeds and its blocks of code, as stretches of its text. Tests: `tests.rs`. |
 | [`text.rs`](../src/typeset/text.rs) | The text of a document: the texts of each block, and the text of the shown documents as a whole. Tests: `props.rs`, `tests.rs`. |
 | [`walk.rs`](../src/typeset/walk.rs) | The walk over the pieces of a file, as a place that can be kept, so that a walk that stops can go on where it stopped. |
 | [`wrap.rs`](../src/typeset/wrap.rs) | Word wrapping for styled text. Tests: `props.rs`, `tests.rs`. |
@@ -367,7 +367,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`go_to.rs`](../src/session/go_to.rs) | Going to a number typed after a colon: page 12 of a PDF, or line 12 of a file. |
 | [`history.rs`](../src/session/history.rs) | The places to go back to, as in a browser: where the reader was before they jumped, by a link or a typed number, so that Backspace brings them back. |
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
-| [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
+| [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, the pictures that play and the blocks of code, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | How one version of a document is distinguished from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`outline.rs`](../src/session/outline.rs) | The outline of a PDF as the pager reads on in it: which slice is wanted next, and what one that came does to the contents. Tests: `tests.rs`. |

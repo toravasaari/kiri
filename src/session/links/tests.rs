@@ -23,6 +23,7 @@ fn urls(found: &[Stop]) -> Vec<&str> {
         .map(|stop| match &stop.kind {
             Kind::Link { url, .. } => url.as_str(),
             Kind::Picture { name, .. } => name.as_str(),
+            Kind::Code => "code",
         })
         .collect()
 }
@@ -185,6 +186,7 @@ fn selected_url(links: &StopSelection, edition: &Edition, all: &[Placed]) -> Opt
     links.selected(edition, all).map(|at| match &at.stop.kind {
         Kind::Link { url, .. } => url.clone(),
         Kind::Picture { name, .. } => name.clone(),
+        Kind::Code => "code".to_owned(),
     })
 }
 
@@ -294,6 +296,7 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
                     .map(|at| match &at.stop.kind {
                         Kind::Link { url, .. } => url.clone(),
                         Kind::Picture { name, .. } => name.clone(),
+                        Kind::Code => "code".to_owned(),
                     })
                     .collect();
                 if !urls.is_empty() {
@@ -319,5 +322,53 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
             }
         }
         assert_eq!(out, expected, "the sampled documents {sampled:?}");
+    }
+}
+
+#[test]
+fn a_block_of_code_is_a_stop_on_the_rows_of_its_box() {
+    // A diagram that is drawn stands in the place of its code, and is no
+    // stop; a block of blank lines and a whole file are none either.
+    let diagram = "graph TD; A-->B\n";
+    let source = format!("```\nalpha\n```\n\n```mermaid\n{diagram}```\n\n```\n\n```\n");
+    let document = parse(&source);
+    for reading in [false, true] {
+        let mut inputs = Inputs::new(Capabilities::kitty_with_cells(80));
+        if reading {
+            inputs.reading = Some(Reading {
+                pictures: Default::default(),
+                glyphs: Default::default(),
+                fonts: Rc::new(Fonts::fixture()),
+                wide: Wide::Wrap,
+                snap: false,
+            });
+        }
+        let key = inputs.drawn(ImageKey::rendered("mermaid", diagram));
+        let picture = image::RgbaImage::from_pixel(40, 40, image::Rgba([9; 4]));
+        inputs.images.insert(
+            key,
+            Ok(crate::typeset::images::Source::Raster(picture.into())),
+        );
+        let Stream { lines, blocks } = content(Content::Document(&document), &inputs);
+        let map = Map::new(&lines, &blocks);
+        let seen = Seen {
+            map: &map,
+            lines: &lines,
+        };
+        let session = Session::new(["a.md"]);
+        let edition = Edition::new(
+            Content::Document(&document),
+            &session,
+            session.base().id(),
+            None,
+        );
+        let all = on_layout(&edition, &Animator::new(Pacing::new(0)), seen, true);
+        let code = map.code_box(&lines, &Pos::block(0, &[0]));
+        assert!(
+            code.as_ref().is_some_and(|rows| rows.len() == 3),
+            "{code:?}"
+        );
+        let found: Vec<_> = all.iter().map(|placed| placed.lines.clone()).collect();
+        assert_eq!(found, [code], "{reading}");
     }
 }

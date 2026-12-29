@@ -3005,7 +3005,8 @@ fn showing_a_link_of_a_far_page_puts_its_row_at_the_top() {
                 lines.iter().map(|line| usize::from(line.rows())).collect()
             };
             *pager.layout.view = View::new(heights(pager.layout.lines), rows);
-            pager.state.document_mut().show_stop(&range, pager.layout);
+            let document = pager.state.document_mut();
+            document.show_stop(&range, crate::session::reveal::Show::Whole, pager.layout);
             pager.state.document_mut().keep_place(pager.layout, false);
             // The layout that follows has the page as its rows.
             let (_, inputs) = linked_pages(None);

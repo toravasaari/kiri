@@ -420,7 +420,7 @@ pub const COMMANDS: &[Command] = {
             Links,
             &[Ctrl('i')],
             "Tab Shift+Tab",
-            "select a link or animation",
+            "select link, animation, code",
             SelectLink { back: false },
         ),
         Command::also(Links, &[Key::BackTab], SelectLink { back: true }),

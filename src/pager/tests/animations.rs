@@ -179,6 +179,29 @@ fn p_with_nothing_selected_starts_the_first_animation_on_the_screen() {
 }
 
 #[test]
+fn p_with_a_code_block_selected_starts_the_first_animation() {
+    let (_, inputs) = stops();
+    let document = crate::typeset::parse::parse(
+        "```sh\nmake build\n```\n\n![first](anim.gif)\n\n![second](other.gif)\n",
+    );
+    let reads: [&[u8]; 4] = [b"\t", b"", b"p", b"q"];
+    let (out, terminal) = played_in(14, (document, inputs), &reads);
+    // The block is selected, and `p` leaves it so.
+    let statuses = statuses(&terminal);
+    let block = |line: &String| line.contains("make build");
+    assert!(statuses.iter().any(block), "{statuses:?}");
+    assert!(statuses.last().is_some_and(block), "{statuses:?}");
+    // The first of the two, and not the second.
+    assert_eq!(told(&out), ["c=1,s=3,v=4"], "{out:?}");
+    let starts = controlled(&out)
+        .into_iter()
+        .filter(|(_, keys)| keys.starts_with("c=1,s=3"))
+        .map(|(id, _)| id)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(starts.len(), 1, "{starts:?}");
+}
+
+#[test]
 fn p_with_no_animation_on_the_screen_says_so() {
     // Twelve lines of text, and the window shows the end of them.
     let (document, inputs) = animated(12, Plays::Forever);

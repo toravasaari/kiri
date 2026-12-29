@@ -302,3 +302,27 @@ fn a_band_whose_block_a_reload_removes_is_forgotten_and_the_next_keeps_its_place
     // one after it stays scrolled as it was.
     assert_eq!(shown(&again), [(0, false), (64, false)], "{bands:?}");
 }
+
+#[test]
+fn a_band_that_waits_for_code_is_selected_and_not_scrolled() {
+    let long = "a".repeat(200);
+    let (mut lines, map, edition) = laid_out_from(&format!(
+        "```\n{long}\n```\n\nText.\n\n```\nb\n{long}\n```\n"
+    ));
+    // The reader scrolled the second block, and then the first.
+    let second = map.bands()[1].lines.start;
+    let mut bands = Bands::default();
+    for line in [second, map.bands()[0].lines.start] {
+        bands.select_at(&edition, &map, line);
+        assert!(bands.scroll(&edition, &map, Step::Right));
+    }
+    let step = map.bands()[1].step();
+    // The first line of the second block is short, and out of the window.
+    let code = Pos::text(0, &[2], 0, 0)..Pos::text(0, &[2], 0, 202);
+    bands.wait_to_select(&code);
+    assert!(bands.show_waiting(&edition, (&map, &lines)));
+    bands.apply(&edition, &mut lines, &map);
+    assert_eq!(shown(&lines), [(step, false), (step, true)]);
+    // It waits no more.
+    assert!(!bands.show_waiting(&edition, (&map, &lines)));
+}

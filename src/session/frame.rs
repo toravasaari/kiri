@@ -4,6 +4,7 @@
 //! The pieces are `Layout`, `Status` and the `Frame` they make, with the frame
 //! of the help panel round the lines the loop laid out for it.
 
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -16,7 +17,7 @@ use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
-use crate::session::links::{self, Kind};
+use crate::session::links::{self, Kind, Stop};
 use crate::session::pages::{PageAt, has_drawn_pages, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
@@ -36,7 +37,7 @@ use crate::typeset::layout::layers::Marks;
 use crate::typeset::layout::page_boxes::{ShownPage, bands};
 use crate::typeset::locate::Map;
 use crate::typeset::model::PdfPage;
-use crate::typeset::position::Within;
+use crate::typeset::position::{Pos, Within};
 use crate::typeset::style::{self, DrawnLink, Line, Span, Style};
 use crate::typeset::wrap;
 
@@ -159,7 +160,7 @@ impl Status<'_> {
         (view, position): (&View, Position),
         state: &State,
         (fade, out, counted): (Option<Fade>, Option<Fade>, Option<Fade>),
-        (selected, frame): (Option<&Kind>, Color),
+        (selected, frame): (Option<&Stop>, Color),
         now: Instant,
     ) -> (Vec<Span>, Vec<Named>) {
         if !self.bar {
@@ -213,7 +214,7 @@ impl Status<'_> {
                     pill: state.document().animation.pill_drawn(now),
                     // The picture Tab selected, also when it is the one the
                     // pill tells of: the text goes with the frame.
-                    selected: match selected {
+                    selected: match selected.map(|stop| &stop.kind) {
                         // The animation Tab selected, in the colour of its
                         // frame.
                         Some(Kind::Picture { name, .. }) => Some(status::Selected {
@@ -233,6 +234,11 @@ impl Status<'_> {
                             style: self.chrome.styles.link.clone(),
                             url: title.is_none(),
                         }),
+                        // The block of code that is selected, by its first
+                        // line, in the colour of the links.
+                        Some(Kind::Code) => {
+                            selected.map(|stop| self.code_piece(state, &stop.range.start))
+                        }
                         None => None,
                     },
                 };
@@ -246,6 +252,18 @@ impl Status<'_> {
                     &self.chrome.styles,
                 )
             }
+        }
+    }
+
+    /// The piece that names the selected block of code at `at`: its first line
+    /// that is not blank.
+    fn code_piece(&self, state: &State, at: &Pos) -> status::Selected {
+        let code = (state.document().edition.as_ref())
+            .and_then(|edition| edition.text.texts(at.file, &at.path).get(0));
+        status::Selected {
+            name: first_line(code.as_deref().map_or("", |code| &code.text)),
+            style: self.chrome.styles.link.clone(),
+            url: false,
         }
     }
 
@@ -310,6 +328,26 @@ impl Status<'_> {
             spans,
         }]
     }
+}
+
+/// The places that are in both `a` and `b`, when there are any.
+fn overlap(a: &Range<Pos>, b: &Range<Pos>) -> Option<Range<Pos>> {
+    let start = (&a.start).max(&b.start);
+    let end = (&a.end).min(&b.end);
+    (start < end).then(|| start.clone()..end.clone())
+}
+
+/// How many characters of a line of code the status line is given.
+const FIRST_LINE: usize = 200;
+
+/// The first line of `code` that is not blank, without its indentation and
+/// cut at [`FIRST_LINE`] characters, with its tabs as spaces. Only as much of
+/// the code is read, however long its lines are.
+fn first_line(code: &str) -> String {
+    let code = code.trim_start();
+    let line = code.chars().take_while(|c| *c != '\n').take(FIRST_LINE);
+    let line: String = line.map(|c| if c == '\t' { ' ' } else { c }).collect();
+    line.trim_end().to_owned()
 }
 
 /// What a layout shows, as a search looks into it: the document or files
@@ -766,10 +804,7 @@ impl Layout<'_> {
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.
-            (
-                link.as_ref().map(|at| &at.stop.kind),
-                selected_frame(self.marks),
-            ),
+            (link.as_ref().map(|at| &at.stop), selected_frame(self.marks)),
             now,
         );
         let panel = self.panel_rows(state);
@@ -779,10 +814,14 @@ impl Layout<'_> {
                 // too, so that a mark on the image's text row shows on its
                 // rows in view.
                 let wide = painted_range(self.lines, visible.clone());
-                // A link is highlighted; the frame of an animation selected
-                // is drawn below.
+                // A link is highlighted, and the code of a block; the frame
+                // of an animation selected is drawn below.
                 let selected = link.as_ref().and_then(|at| match at.stop.kind {
                     Kind::Link { .. } => Some(at.stop.range.clone()),
+                    // Only what of the code is by the window, as the painters
+                    // walk all of the range.
+                    Kind::Code => (self.map.span_of(wide.clone()))
+                        .and_then(|shown| overlap(&at.stop.range, &shown)),
                     Kind::Picture { .. } => None,
                 });
                 let mut painted =

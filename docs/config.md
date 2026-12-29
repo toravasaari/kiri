@@ -853,10 +853,10 @@ its right edge: a mark (▶ playing, ■ stopped or ended), the picture's alt te
 animation under a minute and `1:03 / 2:10` from a minute on. It appears with
 the first start, stays when its picture is off the screen, and is drawn four
 times a second while the animation plays, its time moving in quarter-second
-steps. The animation or link Tab selected is shown after the file's name, an
-animation in the yellow of its frame and a link in blue, whole when the line
-has room and cut with `…` when it has not; it stays there while its frame is
-shown, also for the animation in the pill. While the pill is on the line the
+steps. The animation, link or code block Tab selected is shown after the
+file's name, an animation in the yellow of its frame and a link or a code block
+in blue, whole when the line has room and cut with `…` when it has not; it stays
+there while its frame is shown, also for the animation in the pill. While the pill is on the line the
 key hints (`? help`, `q quit`) are not shown; they return when the pill goes.
 When the window narrows, the file's name goes first, then the pill's time,
 then half its bar, then the words and the position, the selected animation or
@@ -865,9 +865,14 @@ a selected link or animation stays longer than the pill's time; with a search,
 a long selected piece is cut to the room that is left beside the search and
 the pill.
 
-Tab selects the first animation or link on the screen, and goes on to the next
-in the whole document, round at the end; Shift+Tab goes back. The view
-scrolls to show the selected piece whole. A piece cut at an edge of the window
+Tab selects the first animation, link or code block on the screen, and goes on
+to the next in the whole document, round at the end; Shift+Tab goes back. A code
+block is one that is fenced, indented or written as `<pre>`, or a diagram or
+formula block shown as its source; a file shown as code, front matter and a
+block of blank lines are not selected. The status line shows the first line of
+a selected block that is not blank. The view
+scrolls to show the selected piece whole, a code block with its top row, and a
+block that scrolls sideways is not scrolled. A piece cut at an edge of the window
 moves as little as it takes: a picture that is partly below the window comes up
 until its bottom edge is at the bottom, and one partly above goes down until
 its top edge is at the top. A piece that is wholly out of the window is shown

@@ -590,15 +590,19 @@ impl Block {
     /// is no block, and whether a diagram's picture stands in the place of
     /// its code is the layout's to know.
     pub(crate) fn copyable(&self) -> bool {
+        self.code_to_copy().is_some_and(|whole_file| !whole_file)
+    }
+
+    /// Whether there is code here to copy, a code block or a whole file with
+    /// a line that is not blank: `Some` of whether it is a whole file.
+    pub(crate) fn code_to_copy(&self) -> Option<bool> {
         let Self::CodeBlock {
-            code,
-            whole_file: false,
-            ..
+            code, whole_file, ..
         } = self
         else {
-            return false;
+            return None;
         };
-        code.lines().any(|line| !line.trim().is_empty())
+        (code.lines().any(|line| !line.trim().is_empty())).then_some(*whole_file)
     }
 
     /// The text a block has of its own, and which kind of text it is: the

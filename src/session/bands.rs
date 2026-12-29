@@ -55,13 +55,22 @@ impl Aligned for Scrolled {
 #[derive(Debug, Default)]
 pub(crate) struct Bands {
     held: Option<Held<Scrolled>>,
-    /// A range that was brought into view while the lines that show it were
-    /// not laid out, or were of a page that was let go: the band it is in is
-    /// scrolled to it when they are. The view's `Need::Reveal` holds the same
-    /// range and is not this: the view's is settled once the lines that
+    /// What was brought into view while the lines that show it were not laid
+    /// out, or were of a page that was let go: the band it is in is scrolled
+    /// to it, or selected, when they are. The view's `Need::Reveal` holds the
+    /// same range and is not this: the view's is settled once the lines that
     /// stand in for a page are past it, and this one only when the page
     /// itself is laid out, so each is cleared at its own time.
-    waiting: Option<Range<Pos>>,
+    waiting: Option<Waiting>,
+}
+
+/// What a band waits for.
+#[derive(Debug)]
+struct Waiting {
+    range: Range<Pos>,
+    /// Whether it is the code of a block, whose band is selected and not
+    /// scrolled.
+    code: bool,
 }
 
 /// Which way, and how far, a key scrolls.
@@ -105,7 +114,15 @@ impl Bands {
     /// Waits for the lines that show `range` to be laid out, to scroll the
     /// band that shows it to it then.
     pub(crate) fn wait_to_show(&mut self, range: &Range<Pos>) {
-        self.waiting = Some(range.clone());
+        let (range, code) = (range.clone(), false);
+        self.waiting = Some(Waiting { range, code });
+    }
+
+    /// Waits for the box of the block of code at `range` to be laid out, to
+    /// select the band it is in then.
+    pub(crate) fn wait_to_select(&mut self, range: &Range<Pos>) {
+        let (range, code) = (range.clone(), true);
+        self.waiting = Some(Waiting { range, code });
     }
 
     /// Scrolls the band that shows the range that waited for its lines, now
@@ -117,10 +134,19 @@ impl Bands {
         edition: &Edition,
         (map, lines): (&Map, &[Line]),
     ) -> bool {
-        let Some(range) = self.waiting.take() else {
+        let Some(waiting) = self.waiting.take() else {
             return false;
         };
-        match map.drawn_rows(lines, &range) {
+        let range = &waiting.range;
+        if waiting.code {
+            if map.code_box(lines, &range.start).is_none() {
+                self.waiting = map.not_laid_out(range).then_some(waiting);
+                return false;
+            }
+            let line = map.line_of(&range.start);
+            return line.and_then(|line| self.select_at(edition, map, line)) == Some(true);
+        }
+        match map.drawn_rows(lines, range) {
             Ok((parts, rows)) => {
                 let band = parts.iter().find_map(|part| part.band.as_ref());
                 if let Some(across) = band {
@@ -131,12 +157,12 @@ impl Bands {
                     .get(rows.start)
                     .is_some_and(|line| line.measured.is_some())
                 {
-                    self.waiting = Some(range);
+                    self.waiting = Some(waiting);
                 }
                 false
             }
             Err(Hidden::NotLaidOut) => {
-                self.waiting = Some(range);
+                self.waiting = Some(waiting);
                 false
             }
             Err(_) => false,
@@ -148,7 +174,10 @@ impl Bands {
     /// same way.
     pub(crate) fn align(&mut self, moves: &Moves, edition: &Edition) {
         self.held = self.held.take().and_then(|held| held.align(moves, edition));
-        self.waiting = self.waiting.take().and_then(|range| moves.range(&range));
+        self.waiting = self.waiting.take().and_then(|waiting| {
+            let range = moves.range(&waiting.range)?;
+            Some(Waiting { range, ..waiting })
+        });
     }
 
     /// Shows each band on `lines`, of which `map` is the map, as far

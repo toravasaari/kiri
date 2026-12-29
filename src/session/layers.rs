@@ -31,7 +31,7 @@ pub struct Highlights<'a> {
     pub search: Option<&'a Search>,
     /// The fade of the current match.
     pub fade: Option<Fade<'a>>,
-    /// The range of the selected link.
+    /// The range of the selected link, or of the code of the selected block.
     pub selected: Option<Range<Pos>>,
 }
 

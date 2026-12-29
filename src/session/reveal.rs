@@ -29,6 +29,11 @@ pub enum Show {
     /// All its lines in view when they fit, as a link or a picture Tab goes
     /// to (`View::show_whole`).
     Whole,
+    /// The whole box of the block of code at the range in view when it fits,
+    /// its top row and the rows under its code too, as a block Tab goes to
+    /// (`View::show_whole`). A band the block is in stays where it is
+    /// scrolled, as a part of the box shows at any offset.
+    Box,
     /// Its first line at the top, also when it is in view already, and on
     /// the last page as high as it goes: as a browser goes to an anchor
     /// (`View::go_to`).
@@ -73,7 +78,7 @@ pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usi
     match show {
         Show::Line => view.reveal(first),
         Show::Top => view.show_at_top(first),
-        Show::Whole => view.show_whole(lines),
+        Show::Whole | Show::Box => view.show_whole(lines),
         Show::Change => view.show_change(lines),
     }
 }
@@ -99,6 +104,10 @@ pub(crate) fn land(view: &mut View, need: &Need, at: Seen) {
     };
     let line = line.saturating_add_signed(lines);
     let shown = match need {
+        Need::Reveal(range, Show::Box) => {
+            let lines = at.map.code_box(at.lines, &range.start);
+            lines.map(|lines| (Show::Box, lines))
+        }
         Need::Reveal(range, show) => at.shown(range).ok().map(|(_, lines)| (*show, lines)),
         _ => None,
     };
@@ -119,6 +128,9 @@ pub(crate) fn reveal(
     view: &mut View,
     (bands, edition): (&mut Bands, &Edition),
 ) -> Result<bool, Hidden> {
+    if show == Show::Box {
+        return reveal_box(range, at, view, (bands, edition));
+    }
     let (parts, lines) = match at.shown(range) {
         Ok(shown) => shown,
         // A view that is not whole waits for the layout to reach the place,
@@ -156,11 +168,41 @@ pub(crate) fn reveal(
     Ok(scrolled == Some(true))
 }
 
+/// [`reveal`] for [`Show::Box`]: brings the box of the block of code at
+/// `range` into `view`, and selects the band it is in, which is not scrolled.
+/// The code is not walked, only the first and the last row of it.
+fn reveal_box(
+    range: &Range<Pos>,
+    at: Seen,
+    view: &mut View,
+    (bands, edition): (&mut Bands, &Edition),
+) -> Result<bool, Hidden> {
+    let Some(lines) = at.map.code_box(at.lines, &range.start) else {
+        // Without a box the block is not laid out yet, or a picture stands in
+        // the place of its code.
+        if !at.map.not_laid_out(range) {
+            return Err(Hidden::Picture);
+        }
+        view.wait_for(range.clone(), Show::Box);
+        bands.wait_to_select(range);
+        return Err(Hidden::NotLaidOut);
+    };
+    bring(view, Show::Box, lines.clone(), at.lines.len());
+    // As in `reveal`, the view may have stopped short of where it goes.
+    if lines.start + view.rows() > at.lines.len() {
+        view.wait_for(range.clone(), Show::Box);
+    }
+    let line = at.map.line_of(&range.start);
+    let selected = line.and_then(|line| bands.select_at(edition, at.map, line));
+    Ok(selected == Some(true))
+}
+
 impl DocumentState {
-    /// Shows the stop at `range` whole, and scrolls the band it is in to it.
-    /// A link of a far page of a PDF is on a blank line that stands in for
-    /// many rows: the place is then kept on the link's row.
-    pub(crate) fn show_stop(&mut self, range: &Range<Pos>, layout: &mut Layout) {
+    /// Shows the stop at `range` as `show` says, which is what `Kind::show`
+    /// gives for it, and scrolls the band it is in to it, though not for a
+    /// block of code. A link of a far page of a PDF is on a blank line that
+    /// stands in for many rows: the place is then kept on the link's row.
+    pub(crate) fn show_stop(&mut self, range: &Range<Pos>, show: Show, layout: &mut Layout) {
         let Some(edition) = &self.edition else {
             return;
         };
@@ -169,7 +211,7 @@ impl DocumentState {
             lines: layout.lines,
         };
         let bands = (&mut self.bands, edition);
-        let shown = reveal(range, Show::Whole, seen, layout.view, bands);
+        let shown = reveal(range, show, seen, layout.view, bands);
         self.bands_moved |= shown == Ok(true);
         self.place_on_far_link(range, layout);
     }
