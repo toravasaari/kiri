@@ -1216,6 +1216,29 @@ fn enter_on_a_markdown_link_asks_to_open_it_with_the_place_to_come_back_to() {
     assert_eq!(state.told.as_ref().unwrap().message, "opening docs/b.md…");
 }
 
+#[test]
+fn enter_on_a_link_too_long_to_copy_shows_that() {
+    let now = Instant::now();
+    let limit = crate::present::clipboard::LIMIT;
+    let address = format!("https://a.example/{}", "a".repeat(limit));
+    let document = crate::typeset::parse::parse(&format!("[go]({address}) here\n"));
+    let mut state = state_over(&document);
+    with_document(&document, 5, (&mut state, run(now), now), |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "\t", now);
+        let effects = typed(pager, "\r", now);
+        assert!(
+            !kinds(&effects).contains(&"copy"),
+            "no copy of an address over the limit: {:?}",
+            kinds(&effects)
+        );
+    });
+    assert_eq!(
+        state.told.as_ref().unwrap().message,
+        "link too long to copy"
+    );
+}
+
 fn opening(state: &State, path: &str, id: Option<&str>) -> Opening {
     Opening {
         path: path.into(),
