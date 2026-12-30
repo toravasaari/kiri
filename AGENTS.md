@@ -249,9 +249,11 @@ work.
   then flags no slow test either. `make check` on the host runs them: a
   timing test is checked there, with the machine quiet. Such a test calls
   `testing::timing_off()` (`common::timing_off()` in `tests/it`). A test that
-  times a call takes `testing::cpu_of(run)` for the time, which is the
-  processor time of its own thread, so a wait for a core does not count; work
-  that the call hands to another thread does not count either.
+  times a computation takes `testing::cpu_of(run)`, the processor time of its
+  own thread, so a wait for a core does not count. Work handed to another
+  thread does not count either, so assert a least time too where the call
+  takes several milliseconds. A test of a wait, such as for a program or a
+  signal, reads the wall clock.
 - Before rewriting code, pin its current behaviour with tests that pass on
   the old code, then keep them passing.
 - Fixture documents live in `tests/fixtures/`. Add one when you add support
