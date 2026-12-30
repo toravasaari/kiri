@@ -2640,6 +2640,8 @@ test of `Content::share_at`, not on the screen.
 
 One selector after each such character is not marked.
 
+#### B57 Slow HTML: many `<div>` inside deep quotes, and thousands of nested lists
+
 ### Upstream bugs
 
 Bugs in projects kiri uses. kiri works around most of them until they
