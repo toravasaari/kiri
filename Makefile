@@ -67,6 +67,11 @@ example-pdfs-check:
 roadmap-open:
 	@python3 scripts/roadmap.py
 
+# Turns on the commit-msg hook of scripts/hooks in this clone.
+.PHONY: hooks
+hooks:
+	git config core.hooksPath scripts/hooks
+
 # The tests of everything in scripts/: every scripts/test_*.py. Run it after a
 # change to scripts/. Not part of `make check`.
 .PHONY: test-scripts
