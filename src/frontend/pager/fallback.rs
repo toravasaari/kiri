@@ -162,7 +162,7 @@ fn images_after_all(
     let documents = &gathered.pictures.documents;
     // The images load first, and what they tell is told at each document's
     // place; the guard lives on to the end, as it does when they loaded before.
-    let mut images_told = match std::mem::replace(unloaded, Unloaded::Nothing) {
+    let mut images_told = match unloaded.take() {
         // The documents as gathered, a late PDF's note among them, as the
         // loads have always read them; `files` holds the PDF's document once
         // it has come.

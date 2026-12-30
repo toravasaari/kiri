@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use crate::images::{ImageKey, Images, Part};
 use crate::session::sources::FileKind;
 use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Block, Document, File};
 
@@ -37,6 +38,15 @@ impl Gathered {
     /// configuration can leave one file of several.
     pub(super) fn one(&self) -> bool {
         self.files.len() == 1
+    }
+}
+
+/// What the pager and printing lay out: the document of a lone file, else
+/// the files one after another.
+pub(super) fn content_of(files: &[File]) -> Content<'_> {
+    match files {
+        [file] => Content::Document(&file.document),
+        _ => Content::Files(files),
     }
 }
 

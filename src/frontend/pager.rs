@@ -50,7 +50,9 @@ use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told};
 use super::{Failure, Platform, shown, tell};
 use fallback::print_after_all;
-use gather::{Gathered, PagerOnly, Pictures, document_parts, gather, image_part, told_files};
+use gather::{
+    Gathered, PagerOnly, Pictures, content_of, document_parts, gather, image_part, told_files,
+};
 
 /// What the platform runs once as its screen opens.
 pub type Callback<'a> = Box<dyn FnOnce() + 'a>;
@@ -142,6 +144,13 @@ pub(super) enum Unloaded {
     Later,
 }
 
+impl Unloaded {
+    /// Takes what is left to load, and leaves `Nothing` in its place.
+    pub(super) fn take(&mut self) -> Self {
+        std::mem::replace(self, Unloaded::Nothing)
+    }
+}
+
 /// The editor that `E` starts, from the environment: `VISUAL`, else `EDITOR`,
 /// with blank values left out.
 pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
@@ -203,7 +212,6 @@ fn before_pager(
         adjusted,
         ..
     } = *show;
-    let one = gathered.one();
     let Gathered {
         files,
         messages,
@@ -212,10 +220,7 @@ fn before_pager(
         ..
     } = gathered;
     let files = &*files;
-    let content = match one {
-        true => Content::Document(&files[0].document),
-        false => Content::Files(files),
-    };
+    let content = content_of(files);
     let mut parts = document_parts(&pictures.documents, files);
     // Waiting, the reader can open the pager before they have all come, and
     // the rest then load in the background.
@@ -399,10 +404,7 @@ fn open_pager(
         outline: Default::default(),
         texts: Default::default(),
     });
-    let content = match one {
-        true => Content::Document(&files[0].document),
-        false => Content::Files(files),
-    };
+    let content = content_of(files);
     let told_before = Cell::new(false);
     let opening = || {
         (0..files.len()).for_each(|number| messages[number].tell_before(platform, failed));
@@ -450,7 +452,7 @@ fn open_pager(
     // The loads the reader skipped carry on in the pager; its loop loads
     // the rest of what the documents want.
     let start = |loads: &mut Loads| {
-        if let Unloaded::Skipped(still) = std::mem::replace(unloaded, Unloaded::Nothing) {
+        if let Unloaded::Skipped(still) = unloaded.take() {
             *loads = *still;
         }
     };
