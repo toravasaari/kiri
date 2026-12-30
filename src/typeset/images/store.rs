@@ -17,6 +17,7 @@ use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::page_links::PageLink;
 use crate::typeset::images::size::Unit;
 use crate::typeset::images::store::links::KeptLinks;
+use crate::typeset::images::svg::Svg;
 use crate::typeset::images::warnings;
 
 mod links;
@@ -88,6 +89,20 @@ fn fractions(image: &image::RgbaImage) -> Range<f64> {
         Some(rows) => f64::from(rows.start) / height..f64::from(rows.end) / height,
         None => 0.0..1.0,
     }
+}
+
+/// The most columns and rows of pixels an SVG is drawn in to find its opaque
+/// rows. The rows are found as fractions, so a larger drawing, which could
+/// take gigabytes for an image shown a line high, would only make them finer.
+const MEASURING_SIZE: (u32, u32) = (4096, 1024);
+
+/// The size `svg` is drawn at to find its opaque rows: its natural size, as
+/// far as [`MEASURING_SIZE`]. A longer side is squeezed on its own, so that a
+/// long formula keeps its rows.
+fn measuring_size(svg: &Svg) -> (u32, u32) {
+    let ((width, height), (wide, high)) = (svg.size, MEASURING_SIZE);
+
+    (width.clamp(1, wide), height.clamp(1, high))
 }
 
 /// What a block shows in place of its image while the image loads.
@@ -402,8 +417,9 @@ impl Images {
     /// The rows of the image under `key` that are not transparent (alpha
     /// above 8), as fractions of its height: `0.0..1.0` for an image that
     /// is wholly transparent. `None` when the key holds no image. An SVG
-    /// is drawn at its natural size to find them, a raster image is
-    /// scanned as it is; the answer is kept.
+    /// is drawn to find them, at its natural size when that is not large
+    /// ([`MEASURING_SIZE`]), a raster image is scanned as it is; the answer
+    /// is kept.
     pub fn opaque(&self, key: &ImageKey) -> Option<Range<f64>> {
         if let Some(rows) = self.opaques.borrow().get(key) {
             return Some(rows.clone());
@@ -413,8 +429,8 @@ impl Images {
             Source::Dense { image, .. } | Source::Text { image, .. } => fractions(image),
             Source::Animated(animation) => fractions(animation.first()),
             Source::Svg(svg) => {
-                let (width, height) = svg.size;
-                fractions(&svg.render(width.max(1), height.max(1)))
+                let (width, height) = measuring_size(svg);
+                fractions(&svg.render(width, height))
             }
         };
         self.opaques.borrow_mut().insert(key.clone(), rows.clone());

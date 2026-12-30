@@ -467,6 +467,29 @@ fn the_opaque_rows_of_an_image_are_found_once() {
 }
 
 #[test]
+fn the_opaque_rows_of_a_large_svg_are_found_on_a_small_drawing() {
+    // Drawn at their natural size, these would take 25 MB, and 4 GB.
+    for (width, height) in [(2_500, 2_500), (1_000_000_000, 40), (40, 100_000_000)] {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+            <rect y="25%" width="100%" height="50%" fill="red"/></svg>"#
+        );
+        let Ok(Source::Svg(svg)) = crate::typeset::images::decode::decode(
+            svg.as_bytes(),
+            crate::typeset::images::decode::DEFAULT_MAX_FILE_SIZE,
+            &crate::typeset::fonts::Fonts::none(),
+        ) else {
+            panic!("not an SVG");
+        };
+        let (wide, high) = measuring_size(&svg);
+        assert!(wide <= 4096 && high <= 1024, "{wide} by {high}");
+        let mut images = Images::new();
+        images.insert("a.svg", Ok(Source::Svg(svg)));
+        assert_eq!(images.opaque(&ImageKey::from("a.svg")), Some(0.25..0.75));
+    }
+}
+
+#[test]
 fn an_image_is_hashed_when_asked_and_once_and_not_when_it_is_inserted() {
     let mut images = Images::new();
     let pixels = |red| image::RgbaImage::from_pixel(8, 8, image::Rgba([red, 0, 0, 255]));
