@@ -304,8 +304,9 @@ pub(crate) fn duration_of(time: rustix::time::Timespec) -> Duration {
 
 /// The least processor time that the large size of [`growth`] may take. Work
 /// that moves to another thread leaves this thread's time near zero, which
-/// would pass every limit; the work of the smallest test takes 20 ms.
-const GROWTH_FLOOR: Duration = Duration::from_millis(2);
+/// would pass every limit. The smallest test takes 20 ms in a debug build and
+/// 2 ms in a release one.
+const GROWTH_FLOOR: Duration = Duration::from_micros(200);
 
 /// How the processor time of `run(&make(n))` grows from `n` to eight times
 /// `n`: the least of five runs at each size, the larger over the smaller.
