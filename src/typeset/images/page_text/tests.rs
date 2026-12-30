@@ -82,12 +82,12 @@ fn parts_asked_for_from_last_to_first_take_no_walk_of_the_text_each() {
     let line = "a".repeat(100_000);
     let page = page(&[&line]);
     let boxes = page.boxes();
-    let started = std::time::Instant::now();
-    for at in (90_000..100_000).rev() {
-        assert_eq!(boxes.of(at..at + 1).len(), 1);
-    }
+    let took = crate::testing::cpu_of(|| {
+        for at in (90_000..100_000).rev() {
+            assert_eq!(boxes.of(at..at + 1).len(), 1);
+        }
+    });
     // A walk from the start for each would be a thousand million characters.
-    let took = started.elapsed();
     assert!(
         crate::testing::timing_off() || took.as_secs_f32() < 1.0,
         "{took:?}"

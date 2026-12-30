@@ -150,22 +150,26 @@ fn a_hostile_page_is_searched_in_time_in_line_with_it() {
         ..PageText::default()
     };
     let letters = page(&[&"a".repeat(50_000)]);
-    let started = std::time::Instant::now();
-    let folded = breaks.folded();
-    let term = "中".repeat(100);
-    assert_eq!(folded.find(&term, true, usize::MAX).len(), 1_000);
-    assert_eq!(folded.find(&format!("{term}文"), true, 9), NONE);
-    let folded = letters.folded();
-    assert_eq!(
-        folded.find(&format!("{}b", "a ".repeat(50)), true, usize::MAX),
-        NONE
-    );
-    assert_eq!(folded.find(&"a".repeat(100), true, usize::MAX).len(), 500);
-    assert_eq!(folded.find(&format!("{}b", "a".repeat(100)), true, 9), NONE);
-    let took = started.elapsed();
+    let took = crate::testing::cpu_of(|| {
+        let folded = breaks.folded();
+        let term = "中".repeat(100);
+        assert_eq!(folded.find(&term, true, usize::MAX).len(), 1_000);
+        assert_eq!(folded.find(&format!("{term}文"), true, 9), NONE);
+        let folded = letters.folded();
+        assert_eq!(
+            folded.find(&format!("{}b", "a ".repeat(50)), true, usize::MAX),
+            NONE
+        );
+        assert_eq!(folded.find(&"a".repeat(100), true, usize::MAX).len(), 500);
+        assert_eq!(folded.find(&format!("{}b", "a".repeat(100)), true, 9), NONE);
+    });
     // Keeping each way the term may be apart would take far longer.
     assert!(
         crate::testing::timing_off() || took.as_secs_f32() < 3.0,
+        "{took:?}"
+    );
+    assert!(
+        crate::testing::timing_off() || took >= std::time::Duration::from_millis(1),
         "{took:?}"
     );
 }
@@ -275,14 +279,18 @@ proptest! {
 #[ignore = "slow"]
 fn a_long_term_on_a_repetitive_page_is_searched_for_in_time() {
     let folded = page(&[&"a".repeat(100_000)]).folded();
-    let started = std::time::Instant::now();
-    let term = "a".repeat(10_000);
-    assert_eq!(folded.find(&format!("{term}b"), true, usize::MAX), NONE);
-    assert_eq!(folded.find(&term, true, usize::MAX).len(), 10);
-    let took = started.elapsed();
+    let took = crate::testing::cpu_of(|| {
+        let term = "a".repeat(10_000);
+        assert_eq!(folded.find(&format!("{term}b"), true, usize::MAX), NONE);
+        assert_eq!(folded.find(&term, true, usize::MAX).len(), 10);
+    });
     // Keeping each way the term may be apart would take a minute.
     assert!(
         crate::testing::timing_off() || took.as_secs_f32() < 5.0,
+        "{took:?}"
+    );
+    assert!(
+        crate::testing::timing_off() || took >= std::time::Duration::from_millis(1),
         "{took:?}"
     );
 }

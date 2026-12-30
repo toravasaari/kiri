@@ -851,19 +851,23 @@ fn the_rows_of_every_text_of_a_long_paragraph_are_found_in_time() {
     );
     let (_, stream) = lay_out(&source, &inputs(100, Wide::Scroll, FrontMatterStyle::Hide));
     let mut asked = 0;
-    let started = std::time::Instant::now();
-    for parts in pages(&stream) {
-        for seen in parts.seen() {
-            let Some(item) = seen.item else { continue };
-            let shown = seen.origin.shown.clone();
-            parts.rows_of(item, shown.start as usize..shown.end as usize);
-            asked += 1;
+    let took = crate::testing::cpu_of(|| {
+        for parts in pages(&stream) {
+            for seen in parts.seen() {
+                let Some(item) = seen.item else { continue };
+                let shown = seen.origin.shown.clone();
+                parts.rows_of(item, shown.start as usize..shown.end as usize);
+                asked += 1;
+            }
         }
-    }
-    let took = started.elapsed();
+    });
     assert!(asked > 0);
     assert!(
         took < std::time::Duration::from_secs(5),
+        "{asked} texts, {took:?}"
+    );
+    assert!(
+        crate::testing::timing_off() || took >= std::time::Duration::from_millis(1),
         "{asked} texts, {took:?}"
     );
 }
@@ -900,11 +904,11 @@ fn the_whole_graphemes_of_a_range_in_a_long_text_are_found_in_time() {
     // 100 times as a large file's map does for its cuts; a scan of the
     // text each time took minutes in a debug build.
     let text = "2026-03-01 INFO request done\n".repeat(200_000);
-    let started = std::time::Instant::now();
-    for number in 0..100 {
-        let at = 29 * (number * 97 + 1) - 1;
-        assert!(whole_graphemes(&text, &(at..at + 1)).is_some());
-    }
-    let took = started.elapsed();
+    let took = crate::testing::cpu_of(|| {
+        for number in 0..100 {
+            let at = 29 * (number * 97 + 1) - 1;
+            assert!(whole_graphemes(&text, &(at..at + 1)).is_some());
+        }
+    });
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
 }
