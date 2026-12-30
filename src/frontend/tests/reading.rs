@@ -515,3 +515,62 @@ fn z_in_the_pager_steps_from_the_zoom_setting() {
     ok(&ran);
     assert!(plain(&ran.out).contains("zoom: 125 %"), "{:?}", ran.out);
 }
+
+/// `source`, an inline formula, as the loader brings it: RaTeX's SVG.
+fn drawn_formula(source: &str) -> crate::typeset::images::Source {
+    use crate::typeset::diagrams::renderer::{BuiltIn, Renderer};
+    use crate::typeset::diagrams::request::{INLINE_FORMULA, Request};
+    let request = Request::new(INLINE_FORMULA, source, crate::typeset::theme::Paper::Dark);
+    let svg = BuiltIn.render(&request).unwrap().text();
+    crate::typeset::images::decode(
+        svg.as_bytes(),
+        crate::typeset::images::DEFAULT_MAX_FILE_SIZE,
+        &crate::typeset::fonts::Fonts::none(),
+    )
+    .unwrap()
+}
+
+// Drawn at its natural size to find its opaque rows, such a formula would
+// take terabytes, and the failed allocation ends kiri.
+#[test]
+fn an_inline_formula_with_a_huge_rule_is_shown_in_both_layouts() {
+    use crate::typeset::diagrams::request::INLINE_FORMULA;
+    use crate::typeset::images::ImageKey;
+    let source = "\\rule{100000em}{100000em}\n";
+    let file = format!("Before ${}$ after\n", source.trim_end());
+    for reading in [true, false] {
+        let settings = crate::config::choose(
+            &Default::default(),
+            &crate::config::Environment::default(),
+            &crate::config::Config::default(),
+        )
+        .with_theme(crate::frontend::sim::fixed_theme());
+        let looks = crate::typeset::images::Looks {
+            diagram_base: crate::typeset::images::diagram_look_for(
+                &settings.theme,
+                &Capabilities::kitty(40),
+                settings.diagram_background_panel,
+            ),
+            fonts: Some(std::sync::Arc::new(
+                crate::typeset::fonts::Fonts::reading_fixture(),
+            )),
+            ..Default::default()
+        };
+        let key =
+            ImageKey::rendered(INLINE_FORMULA, source).with_look(looks.diagram_look_loading());
+        let mut sim = on_kitty(10);
+        if reading {
+            sim = sim.reading_by_default();
+        }
+        let ran = sim
+            .file("rule.md", &file)
+            .settings(|settings| settings.paging = Paging::Always)
+            .loads_key(key, Duration::ZERO, Ok(drawn_formula(source)))
+            .keys(1000, "q")
+            .kiri(&["rule.md"]);
+        ok(&ran);
+        // The formula's picture is on the screen, not its source.
+        assert!(ran.out.contains('\u{10eeee}'), "reading {reading}");
+        assert!(!ran.out.contains("rule{"), "reading {reading}");
+    }
+}
