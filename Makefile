@@ -121,8 +121,9 @@ LEFT_OUT_SKIPS = --skip __child --skip __manual --skip __known_bug --skip __mont
 # sample in the targets that leave out the slow tests: SAMPLE_SIZE documents,
 # chosen by the short id of the last commit (`--short=8`, so a host and a
 # container pick the same ones), or by `none` without git, so that the
-# documents change with the commits. A non-empty KIRI_DOCS, from the shell or the make command line, takes the place of that
-# sample, to run a failure again:
+# documents change with the commits. A non-empty KIRI_DOCS, from the shell
+# or the make command line, takes the place of that sample, to run a failure
+# again:
 # `make test-typeset KIRI_DOCS=S09-reading-mode.md`.
 # The full run clears KIRI_DOCS, also when the shell or the command line has set
 # it: `test` and `test-slow`, and so `check`, run every document.
