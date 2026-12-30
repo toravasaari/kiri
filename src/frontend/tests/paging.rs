@@ -667,8 +667,8 @@ fn a_drawn_diagram_alone_printed_with_paging_auto_is_snapshotted() {
 
 #[test]
 fn a_link_to_another_of_several_files_jumps_to_it_and_does_not_copy() {
-    // The files get their paths in `page_files`; without them the link would
-    // be copied, as one to a file that is not shown is.
+    // The files get their paths in `session_of` (`pager.rs`); without them
+    // the link would be copied, as one to a file that is not shown is.
     let filler: String = (1..=10).map(|n| format!("Filler {n}.\n\n")).collect();
     let ran = Sim::new(40, 8)
         .caps(crate::typeset::caps::Capabilities {
