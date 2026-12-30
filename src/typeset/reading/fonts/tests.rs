@@ -219,7 +219,7 @@ fn a_font_file_removed_after_the_collection_is_built_does_not_panic() {
 
 #[test]
 #[ignore = "kiri panics: whether to accept, keep the maps or catch the panic is the maintainer's decision"]
-fn a_font_file_that_is_no_font_after_the_collection_is_built_does_not_panic() {
+fn a_font_file_that_is_no_font_after_the_collection_is_built_does_not_panic__known_bug() {
     let dir = Scratch::new("fonts-broken");
     let mut fonts = two_fonts(&dir);
     let broken = dir.join("broken");

@@ -131,7 +131,7 @@ fn cells(line: &kiri::typeset::style::Line) -> usize {
 /// make this pass.
 #[test]
 #[ignore = "B43: the bars of deeply nested quotes are wider than the window"]
-fn deeply_nested_quotes_fit_the_window() {
+fn deeply_nested_quotes_fit_the_window__known_bug() {
     for (levels, columns) in [(30, 40), (60, 80)] {
         let source = format!("{}deep\n", "> ".repeat(levels));
         let inputs = crate::common::fixed_inputs(Capabilities::plain(columns));
@@ -149,7 +149,7 @@ fn deeply_nested_quotes_fit_the_window() {
 /// four levels in a window of 20.
 #[test]
 #[ignore = "B43: nested task lists are wider than a narrow window"]
-fn nested_task_lists_fit_a_narrow_window() {
+fn nested_task_lists_fit_a_narrow_window__known_bug() {
     let inputs = crate::common::fixed_inputs(Capabilities::plain(10));
     let source = "* [ ] A\n    1. Ordered inside\n";
     let lines = kiri::typeset::driver::layout(&kiri::typeset::parse::parse(source), &inputs);
