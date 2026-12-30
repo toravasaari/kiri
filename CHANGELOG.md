@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+In this release, we focus on smaller &mdash; but rather usefull &mdash;
+improvements and security. Notable ones are: search in a PDF, copying code
+blocks, changing the code block default theme to _One Half Light/Dark_ for a
+better contrast, and marking bidirectional characters (bidi).
+
 ### Added
 
 - Copy a code block with a click, or with Tab and `c`.
