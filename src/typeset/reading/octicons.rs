@@ -101,7 +101,7 @@ pub fn icon(name: impl Into<Icon>, size: u32, color: Brush) -> RgbaImage {
          <path fill=\"#{red:02x}{green:02x}{blue:02x}\" d=\"{}\"/></svg>",
         outline(name.into())
     );
-    let mut image = RgbaImage::new(size, size);
+    let image = RgbaImage::new(size, size);
     let Ok(tree) =
         usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
     else {
@@ -117,11 +117,9 @@ pub fn icon(name: impl Into<Icon>, size: u32, color: Brush) -> RgbaImage {
         &mut pixmap.as_mut(),
     );
     // The renderer works in premultiplied alpha, the picture is not.
-    for (pixel, drawn) in image.pixels_mut().zip(pixmap.pixels()) {
-        let colour = drawn.demultiply();
-        pixel.0 = [colour.red(), colour.green(), colour.blue(), colour.alpha()];
-    }
-    image
+    let mut bytes = pixmap.take();
+    kiri_tr_image_utils::demultiply_in_place(&mut bytes);
+    RgbaImage::from_raw(size, size, bytes).expect("as many pixels as the pixmap has")
 }
 
 #[cfg(test)]
@@ -161,6 +159,20 @@ mod tests {
         }
         for (a, b) in [(0, 1), (0, 2), (1, 2), (2, 3), (3, 4)] {
             assert_ne!(icons[a], icons[b], "{a} and {b}");
+        }
+    }
+
+    #[test]
+    fn the_soft_edges_of_an_icon_keep_the_colour_asked_for() {
+        let asked = [200u8, 150, 100];
+        let image = icon(AlertKind::Note, 16, asked);
+        let edges: Vec<[u8; 4]> = (image.pixels().map(|pixel| pixel.0))
+            .filter(|pixel| (64..255).contains(&pixel[3]))
+            .collect();
+        assert!(!edges.is_empty());
+        for pixel in edges {
+            let near = (0..3).all(|at| pixel[at].abs_diff(asked[at]) <= 3);
+            assert!(near, "{pixel:?}");
         }
     }
 

@@ -1,3 +1,5 @@
+use image::imageops;
+
 use super::*;
 use crate::present::kitty::graphics;
 use crate::present::kitty::placed::{Placed, STORES};

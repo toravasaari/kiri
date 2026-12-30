@@ -1,5 +1,7 @@
 use std::rc::Rc;
 
+use resvg::tiny_skia::PremultipliedColorU8;
+
 use super::*;
 use crate::typeset::color::Underline;
 use crate::typeset::reading::Fonts;

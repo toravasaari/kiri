@@ -9,7 +9,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 
-use image::{RgbaImage, imageops};
+use image::RgbaImage;
 
 use super::{Encoder, Scaled, as_sent, fit, inset_at};
 use crate::present::adapter::{Adapter as _, Cells, Inset};
@@ -130,7 +130,7 @@ impl BoxedPage {
             boxes.columns.len() as u32 * across,
             boxes.rows.len() as u32 * down,
         );
-        let mut pixels = imageops::crop_imm(&self.pixels, left, top, width, height).to_image();
+        let mut pixels = kiri_tr_image_utils::crop(&self.pixels, left, top, width, height);
         let mut glyphs = GlyphCache::default();
         let mut canvas = Canvas::new(width, height, &mut glyphs);
         let from = |at: u32, start: u32| at as f32 - start as f32;
@@ -160,7 +160,7 @@ impl BoxedPage {
                 }
             }
         }
-        imageops::overlay(&mut pixels, &canvas.into_image(), 0, 0);
+        kiri_tr_image_utils::overlay(&mut pixels, &canvas.into_image(), 0, 0);
         pixels
     }
 }

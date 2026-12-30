@@ -24,8 +24,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use image::RgbaImage;
-#[cfg(test)]
-use image::imageops;
 
 use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Sending};
 use crate::present::chosen::Chosen;

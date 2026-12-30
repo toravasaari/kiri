@@ -1,3 +1,5 @@
+use image::Rgba;
+
 use super::*;
 
 fn picture(width: u32, height: u32) -> RgbaImage {

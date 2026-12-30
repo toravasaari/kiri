@@ -21,7 +21,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use image::{Rgba, RgbaImage, imageops};
+use image::{Rgba, RgbaImage};
 
 use super::engine::{PART_ROWS, Parts};
 use super::page::{Page, Shape};
@@ -316,7 +316,7 @@ impl Parts {
                 marks::draw(&mut shown, (0, 0, pic.width, pic.height), mark);
             }
             let (x, y) = (pic.x.round() as i64, top.round() as i64);
-            imageops::overlay(&mut image, &shown, x, y);
+            kiri_tr_image_utils::overlay(&mut image, &shown, x, y);
             if let Some((_, rgb, line)) = outline.filter(|(at, _, _)| *at == number) {
                 rectangle(&mut image, (x, y, pic.width, pic.height), rgb, line);
             }

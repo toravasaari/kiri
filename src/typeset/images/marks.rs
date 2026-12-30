@@ -11,7 +11,7 @@
 //! The marks are drawn into the pixels, as a cell shows one image and nothing
 //! can be laid over it.
 
-use image::{Rgba, RgbaImage, imageops};
+use image::RgbaImage;
 use resvg::tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
 };
@@ -98,7 +98,7 @@ pub fn draw(image: &mut RgbaImage, (x, y, width, height): (i64, i64, u32, u32), 
             (replay_icon(size), x + i64::from(dx), y + i64::from(dy))
         }
     };
-    imageops::overlay(image, &icon, left, top);
+    kiri_tr_image_utils::overlay(image, &icon, left, top);
 }
 
 fn paint(red: u8, green: u8, blue: u8, alpha: u8) -> Paint<'static> {
@@ -110,12 +110,10 @@ fn paint(red: u8, green: u8, blue: u8, alpha: u8) -> Paint<'static> {
 
 /// `pixmap` as an image, its colours no longer premultiplied.
 fn image_of(pixmap: &Pixmap) -> RgbaImage {
-    let mut image = RgbaImage::new(pixmap.width(), pixmap.height());
-    for (pixel, drawn) in image.pixels_mut().zip(pixmap.pixels()) {
-        let color = drawn.demultiply();
-        *pixel = Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
-    }
-    image
+    let mut bytes = pixmap.data().to_vec();
+    kiri_tr_image_utils::demultiply_in_place(&mut bytes);
+    RgbaImage::from_raw(pixmap.width(), pixmap.height(), bytes)
+        .expect("as many pixels as the pixmap has")
 }
 
 /// A partly transparent dark circle with a white triangle with rounded
