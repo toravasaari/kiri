@@ -186,6 +186,15 @@ impl Wanted<'_> {
     }
 }
 
+/// The most characters a heading may have and still be drawn as an image. A
+/// longer one is laid out as text, as a picture of it would be too large.
+const MAX_HEADING_CHARS: usize = 1000;
+
+/// The characters of the words of a heading.
+fn chars_of(words: &[HeadingWord]) -> usize {
+    words.iter().map(|word| word.text.chars().count()).sum()
+}
+
 /// The images `blocks` show as image blocks, and the code blocks among
 /// them that `renderer` draws. Other images are only ever shown as alt
 /// text, so they are not loaded at all, unless `inline`, as reading mode
@@ -242,10 +251,11 @@ fn collect_blocks<'a>(
                 line: places.line(path).unwrap_or(0),
             }),
             Block::Heading { level, content, .. } if let Some(look) = headings => {
-                if !has_marks(content, look.marking) {
+                let words = heading_words(content);
+                if !has_marks(content, look.marking) && chars_of(&words) <= MAX_HEADING_CHARS {
                     wanted.push(Wanted::Heading {
                         level: *level,
-                        words: heading_words(content),
+                        words,
                         cell: look.cell,
                     });
                 }

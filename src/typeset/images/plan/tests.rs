@@ -405,6 +405,25 @@ fn a_heading_with_hidden_characters_to_mark_is_not_wanted_as_an_image() {
 }
 
 #[test]
+fn a_heading_of_over_1000_characters_is_not_wanted_as_an_image() {
+    use crate::typeset::inputs::{Bidi::*, HiddenCharacters::*};
+    let of = |source: &str| {
+        let document = crate::typeset::parse::parse(source);
+        let mut wanted = Vec::new();
+        collect_blocks(
+            &document.blocks,
+            (&document.places, &mut Vec::new()),
+            &NoRenderer,
+            (Some(&look(Marking::new(Mark, Off))), false),
+            &mut wanted,
+        );
+        wanted.len()
+    };
+    assert_eq!(of(&format!("# {}\n", "a".repeat(1000))), 1);
+    assert_eq!(of(&format!("# {}\n", "a".repeat(1001))), 0);
+}
+
+#[test]
 fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_level() {
     let image = |url: &str| {
         Block::Paragraph(vec![Inline::Image(crate::typeset::model::Image {
