@@ -1,6 +1,8 @@
-//! The files given, gathered for the pager and for printing: their documents and
-//! what is told of each file. The images that load for them are read here too,
-//! and the pager and printing after all both take what is gathered here.
+//! Gathering the files given into the stream that the pager and printing both
+//! use: each file's documents, its errors and warnings (`Messages`), the
+//! images that load for it (`Pictures`), and the image files read or measured
+//! into `inputs`. `gather` makes `Gathered`; `PagerOnly` holds what only the
+//! pager needs.
 
 use std::cell::Cell;
 use std::path::PathBuf;

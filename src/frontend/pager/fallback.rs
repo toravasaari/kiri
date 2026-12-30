@@ -1,8 +1,9 @@
-//! Printing the files after all, where the pager does not open, as
-//! `print_files` prints them. The PDFs that have not opened yet are waited
-//! for, and the images that printing needs are loaded or decoded. The files
-//! and their messages are the ones `gather` made, and the guard is the one
-//! `page_files` holds.
+//! Printing the files after all, where the pager does not open. `print_after_all`
+//! waits for the PDFs that have not opened yet, loads or decodes the images that
+//! printing needs, and prints each file in turn. It is a second loop beside
+//! `print_files` in `print.rs`, which prints the files as they come; the two
+//! differ in a few places. The files and their messages are the ones `gather`
+//! made, and the guard is the one `page_files` holds.
 
 use crate::images::ImageKey;
 use crate::present::output::Page;

@@ -1,14 +1,12 @@
-//! Showing the files in the pager as one stream. The documents, errors and
-//! warnings of the files given are gathered, the images load first or in the
-//! background, and the pager's loop runs on the terminal's screen. Where the
-//! pager does not open, the files are printed after all.
+//! Showing the files in the pager as one stream: `page_files` runs the stages
+//! in order. It gathers the files (`gather`), loads their images first or in
+//! the background, and opens the pager's loop on the terminal's screen. Where
+//! the pager does not open, the files are printed after all (`fallback`).
 //!
 //! This is the interactive frontend. `Screen` is the trait of the pager's
-//! screen, which the platform opens, and `page_files` gathers the files
-//! into one stream, loads their images first or in the background and runs
-//! the pager's loop on the terminal's screen. The `PlatformFiles` it gives
-//! the loop read again a lone file, and open the file a link names, from any
-//! document.
+//! screen, which the platform opens. The `PlatformFiles` that `open_pager`
+//! gives the loop reads again a lone file, and opens the file a link names,
+//! from any document.
 //!
 //! What does not belong here is the loop itself (`src/pager/`) or what a
 //! key does (`src/session/`).

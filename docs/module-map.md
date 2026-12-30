@@ -467,7 +467,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), the messages after it (`Drawn`), and the loading of the images of the documents among them. |
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input. |
-| [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
+| [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream: `page_files` runs the stages in order. |
 | [`pdf.rs`](../src/frontend/pdf.rs) | A PDF shown in the pager: the open of its worker, the document of its pages and the handle that draws them. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
@@ -477,8 +477,8 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 
 | File | What it does |
 |---|---|
-| [`fallback.rs`](../src/frontend/pager/fallback.rs) | Printing the files after all, where the pager does not open, as `print_files` prints them. |
-| [`gather.rs`](../src/frontend/pager/gather.rs) | The files given, gathered for the pager and for printing: their documents and what is told of each file. |
+| [`fallback.rs`](../src/frontend/pager/fallback.rs) | Printing the files after all, where the pager does not open. |
+| [`gather.rs`](../src/frontend/pager/gather.rs) | Gathering the files given into the stream that the pager and printing both use: each file's documents, its errors and warnings (`Messages`), the images that load for it (`Pictures`), and the image files read or measured into `inputs`. |
 
 ### `src/frontend/pdf/`
 
