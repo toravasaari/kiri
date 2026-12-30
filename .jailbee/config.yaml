@@ -195,6 +195,12 @@ golden:
     - alacritty
     - ghostty
     - mlterm
+    # Video and sound (roadmap 4.4): ffmpeg decodes, and a PulseAudio server
+    # with a null sink stands in for speakers; pulseaudio-utils has pactl and
+    # parec, which look at what it plays.
+    - ffmpeg
+    - pulseaudio
+    - pulseaudio-utils
   ubuntu_version: "26.04"
   java: amazon-corretto-17
   node: 24
