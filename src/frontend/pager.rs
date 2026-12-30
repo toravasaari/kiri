@@ -131,10 +131,142 @@ pub(super) struct Opening<'a> {
     pub(super) resolver: Option<Resolver<'a>>,
 }
 
+/// What is still to load as the pager opens, after `before_pager`.
+pub(super) enum Unloaded {
+    /// Nothing is left to load.
+    Nothing,
+    /// The loads the reader skipped, which the pager takes over.
+    Skipped(Box<Loads>),
+    /// The images of the documents load once the pager has opened, or before
+    /// the files are printed.
+    Later,
+}
+
 /// The editor that `E` starts, from the environment: `VISUAL`, else `EDITOR`,
 /// with blank values left out.
 pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
     editor::command(env.visual.as_deref(), env.editor.as_deref()).map(OsStr::to_os_string)
+}
+
+/// Reads the outline of a lone PDF into its document. It is read only where the
+/// pager surely opens. It runs before the images load: its `surely_paged` may
+/// take out the image placeholders, which must not be the ones the loads set.
+fn read_first_outline(
+    show: &Show,
+    gathered: &mut Gathered,
+    pager_only: &PagerOnly,
+    inputs: &mut Inputs,
+) {
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let one = gathered.one();
+    let Gathered { files, pdfs, .. } = gathered;
+    // Printed pages have no contents bar, so the outline is read only where
+    // the pager surely opens; before the pages, which take the worker longer.
+    if let Some(worker) = pdfs.workers().get(0).filter(|_| one) {
+        let document = &files[0].document;
+        let parts = [part(document, pager_only.origins[0].0.as_deref(), 0)];
+        let content = Content::Document(document);
+        if surely_paged(
+            context,
+            content,
+            (&parts, false),
+            settings,
+            adjusted,
+            inputs,
+        ) {
+            // Nothing else holds the document yet, so nothing is copied.
+            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
+        }
+    }
+}
+
+/// Reads the outline of a lone PDF, then loads the images the pager needs before
+/// it opens: with paging on `auto`, they load first unless the files are longer
+/// than the window without them. Returns what is still to load, which the pager
+/// or the printing after all takes over.
+fn before_pager(
+    show: &Show,
+    gathered: &mut Gathered,
+    pager_only: &PagerOnly,
+    inputs: &mut Inputs,
+    guard: &mut Guard,
+) -> Result<Unloaded, Failure> {
+    read_first_outline(show, gathered, pager_only, inputs);
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let one = gathered.one();
+    let Gathered {
+        files,
+        messages,
+        pictures,
+        pdfs,
+        ..
+    } = gathered;
+    let files = &*files;
+    let content = match one {
+        true => Content::Document(&files[0].document),
+        false => Content::Files(files),
+    };
+    let mut parts = document_parts(&pictures.documents, files);
+    // Waiting, the reader can open the pager before they have all come, and
+    // the rest then load in the background.
+    let load = (!parts.is_empty()).then(|| {
+        plan::load(
+            surely_paged(
+                context,
+                content,
+                (&parts, pdfs.waits()),
+                settings,
+                adjusted,
+                inputs,
+            ),
+            settings.initial_load,
+        )
+    });
+    let waited = match (load == Some(Load::Wait))
+        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, guard))
+    {
+        Some(Some(waited)) => Some(waited?),
+        _ => None,
+    };
+    let mut still = None;
+    if let Some(loads) = waited {
+        let told = told_files(&inputs.images, &parts, files, show);
+        for (message, told) in messages.iter_mut().zip(told) {
+            message.warnings.extend(told);
+        }
+        // The pager decides as it was told: with three rows for each
+        // image that has not come.
+        for key in loads.iter().flat_map(Loads::keys) {
+            inputs
+                .images
+                .wait(key.clone(), Placeholder::Rows(ROWS_UNLOADED));
+        }
+        still = loads;
+        parts.clear();
+    } else if matches!(load, Some(Load::Now | Load::Wait)) {
+        let images = load_parts(context, &parts, settings, adjusted, &inputs.caps, guard)?;
+        let told = told_files(&images, &parts, files, show);
+        for (message, told) in messages.iter_mut().zip(told) {
+            message.warnings.extend(told);
+        }
+        inputs.images.extend(images);
+        parts.clear();
+    }
+    Ok(match (parts.is_empty(), still) {
+        (false, _) => Unloaded::Later,
+        (true, Some(loads)) => Unloaded::Skipped(Box::new(loads)),
+        (true, None) => Unloaded::Nothing,
+    })
 }
 
 /// Shows `given` in the pager as one stream, and prints them as `print_files`
@@ -176,15 +308,18 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
-    let (gathered, pager_only) = gather(show, given, later, inputs);
+    let (mut gathered, pager_only) = gather(show, given, later, inputs);
     let one = gathered.one();
+    // Kept whole, not taken apart, so that `unloaded` below drops before the
+    // PDFs in `gathered` do: the loads go first.
+    let mut unloaded = before_pager(show, &mut gathered, &pager_only, inputs, &mut guard)?;
     let Gathered {
-        mut files,
-        mut messages,
+        files,
+        messages,
         pictures,
         pdfs,
         alone,
-    } = gathered;
+    } = &gathered;
     let PagerOnly { origins, warned_of } = pager_only;
     let Pictures {
         documents,
@@ -193,24 +328,6 @@ pub(super) fn page_files(
     // What a warning about a PDF among several calls it.
     let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
     let name_of = move |number: usize| (!one).then(|| names[number].clone());
-    // Printed pages have no contents bar, so the outline is read only where
-    // the pager surely opens; before the pages, which take the worker longer.
-    if let Some(worker) = pdfs.workers().get(0).filter(|_| one) {
-        let document = &files[0].document;
-        let parts = [part(document, origins[0].0.as_deref(), 0)];
-        let content = Content::Document(document);
-        if surely_paged(
-            context,
-            content,
-            (&parts, false),
-            settings,
-            adjusted,
-            inputs,
-        ) {
-            // Nothing else holds the document yet, so nothing is copied.
-            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
-        }
-    }
     // The pager's status line names a lone file, and each of several, after
     // its source in the session.
     let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
@@ -238,7 +355,7 @@ pub(super) fn page_files(
         settings,
         adjusted,
         stamps,
-        pdfs: &pdfs,
+        pdfs,
         opening: Default::default(),
         opened: Default::default(),
         outline: Default::default(),
@@ -246,63 +363,8 @@ pub(super) fn page_files(
     });
     let content = match one {
         true => Content::Document(&files[0].document),
-        false => Content::Files(&files),
+        false => Content::Files(files),
     };
-    let mut parts = document_parts(&documents, &files);
-    // With paging on auto, the images load first unless the files are
-    // longer than the window without them.
-    // Waiting, the reader can open the pager before they have all come,
-    // and the rest then load in the background.
-    let mut still = None;
-    let load = (!parts.is_empty()).then(|| {
-        plan::load(
-            surely_paged(
-                context,
-                content,
-                (&parts, pdfs.waits()),
-                settings,
-                adjusted,
-                inputs,
-            ),
-            settings.initial_load,
-        )
-    });
-    let waited = match (load == Some(Load::Wait))
-        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, &mut guard))
-    {
-        Some(Some(waited)) => Some(waited?),
-        _ => None,
-    };
-    if let Some(loads) = waited {
-        let told = told_files(&inputs.images, &parts, &files, show);
-        for (message, told) in messages.iter_mut().zip(told) {
-            message.warnings.extend(told);
-        }
-        // The pager decides as it was told: with three rows for each
-        // image that has not come.
-        for key in loads.iter().flat_map(Loads::keys) {
-            inputs
-                .images
-                .wait(key.clone(), Placeholder::Rows(ROWS_UNLOADED));
-        }
-        still = loads;
-        parts.clear();
-    } else if matches!(load, Some(Load::Now | Load::Wait)) {
-        let images = load_parts(
-            context,
-            &parts,
-            settings,
-            adjusted,
-            &inputs.caps,
-            &mut guard,
-        )?;
-        let told = told_files(&images, &parts, &files, show);
-        for (message, told) in messages.iter_mut().zip(told) {
-            message.warnings.extend(told);
-        }
-        inputs.images.extend(images);
-        parts.clear();
-    }
     let told_before = Cell::new(false);
     let opening = || {
         (0..files.len()).for_each(|number| messages[number].tell_before(platform, failed));
@@ -343,7 +405,7 @@ pub(super) fn page_files(
                     .map(|(_, file)| part(document, file.as_deref(), 0))
                     .collect(),
                 Content::Files(files) => {
-                    let mut parts = document_parts(&documents, files);
+                    let mut parts = document_parts(documents, files);
                     let images =
                         (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
                     parts.extend(images);
@@ -375,7 +437,6 @@ pub(super) fn page_files(
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
         missing_fonts: (pdfs.waits() || !pdfs.workers().is_empty()).then(|| {
-            let pdfs = &pdfs;
             Box::new(move || pdf::missing_fonts(&pdfs.workers(), &name_of))
                 as crate::pager::MissingFonts
         }),
@@ -384,12 +445,12 @@ pub(super) fn page_files(
     // The loads the reader skipped carry on in the pager; its loop loads
     // the rest of what the documents want.
     let start = |loads: &mut Loads| {
-        if let Some(still) = still.take() {
-            *loads = still;
+        if let Unloaded::Skipped(still) = std::mem::replace(&mut unloaded, Unloaded::Nothing) {
+            *loads = *still;
         }
     };
     let opening = (opening, start);
-    if let Some(result) = page(show, content, session, inputs, options, (opening, &pdfs)) {
+    if let Some(result) = page(show, content, session, inputs, options, (opening, pdfs)) {
         // What the pager would have hidden.
         (messages.iter().filter_map(|message| message.drawn.as_ref()))
             .for_each(|drawn| tell_drawn(platform, drawn, failed));
@@ -410,8 +471,12 @@ pub(super) fn page_files(
     let workers = pdfs.workers();
     // The images load first, and what they tell is told at each document's
     // place; the guard lives on to the end, as it does when they loaded before.
-    let images_told = match (parts.is_empty(), still.take()) {
-        (false, _) => {
+    let images_told = match unloaded {
+        // The documents as gathered, a late PDF's note among them, as the
+        // loads have always read them; the clone of `files` below holds the
+        // PDF's document once it has come.
+        Unloaded::Later => {
+            let parts = document_parts(documents, &gathered.files);
             let images = load_parts(
                 context,
                 &parts,
@@ -425,22 +490,22 @@ pub(super) fn page_files(
             told
         }
         // What the reader skipped comes first.
-        (true, Some(still)) => {
+        Unloaded::Skipped(still) => {
             let came = finish_loading(
                 &mut *waiting(platform),
-                still,
+                *still,
                 &mut inputs.images,
                 &mut guard,
             )?;
-            told_files(&came, &document_parts(&documents, &files), &files, show)
+            told_files(&came, &document_parts(documents, &files), &files, show)
         }
-        (true, None) => vec![Vec::new(); files.len()],
+        Unloaded::Nothing => vec![Vec::new(); files.len()],
     };
     // After a wait, the pictures that may be let go of came as their sizes,
     // which the pager would have decoded: printed, they are decoded now.
     let mut images_told = images_told;
     if inputs.images.has_evicted() {
-        let parts = document_parts(&documents, &files);
+        let parts = document_parts(documents, &files);
         let choices = (settings, adjusted, &inputs.caps);
         let noted = decode_noted(context, &parts, choices, &mut guard, &inputs.images)?;
         let told = told_files(&noted, &parts, &files, show);
