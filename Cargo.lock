@@ -1356,7 +1356,7 @@ dependencies = [
 
 [[package]]
 name = "kiri-the-reader"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anstream",
  "base64 0.23.1",

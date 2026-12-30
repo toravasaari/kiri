@@ -7,6 +7,8 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
 In this release, we focus on smaller &mdash; but rather usefull &mdash;
 improvements and security. Notable ones are: search in a PDF, copying code
 blocks, changing the code block default theme to _One Half Light/Dark_ for a
@@ -405,7 +407,8 @@ The first public release.
   fish, elvish, PowerShell and nushell.
 - Plain text instead of escape sequences when the output is a pipe.
 
-[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/toravasaari/kiri/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/toravasaari/kiri/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/toravasaari/kiri/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/toravasaari/kiri/compare/v0.3.3...v0.4.0
