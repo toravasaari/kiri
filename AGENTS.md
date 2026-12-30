@@ -140,8 +140,7 @@ Run everything through `make` so local runs match CI:
 - `make props` runs only the property tests, with `PROPTEST_CASES` cases
   each (10000 by default); `make check` runs them with a few cases. A
   property that fails gets its smallest case as an ordinary test first. It
-  also runs the slow tests and the `__monthly` tests, which `make check`
-  leaves out.
+  also runs the `__monthly` tests, which `make check` leaves out.
 - `make fmt` formats the code.
 - Run `make check` and the other checks in the foreground. A job started
   in the background of a non-interactive shell, as `( make check & )` or
@@ -226,17 +225,16 @@ work.
   `check-fast` and the targets of one part leave out every ignored test, so
   run one that your change adds or touches by its name at the end of the step.
 - Some tests have a suffix set apart by two underscores, such as
-  `my_foo_test__manual`. The full runs (`make check`, `make test-slow`,
-  `make props`) leave the suffixed tests out, as follows:
+  `my_foo_test__manual`. `make check` and `make test-slow` leave these out,
+  and so does `make props`, except for `__monthly`:
   - `__child`: a test that another test runs in a process of its own; only
     that test runs it.
   - `__manual`: a measurement or a generator that a person runs by hand.
   - `__known_bug`: a pin of an open fault.
   - `__monthly`: a random test that only `make props` runs, which CI runs
     monthly.
-  A new test that is ignored and not slow takes one of these four suffixes;
-  otherwise the full runs run it. Without a suffix, an ignored test is one of
-  the slow tests, which the full runs run.
+  A new test that is ignored for another reason than being slow takes one of
+  these four suffixes; without one, the full runs run it as a slow test.
 - `__sampled` marks a test that goes through every document. It is not
   ignored: `check-fast` runs it on a sample, and `make check` and
   `make test-slow` on every document. It takes its documents from
