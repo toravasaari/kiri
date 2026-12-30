@@ -3,7 +3,7 @@
 # `check-it` and `check-<area>` run the tests of the kiri-the-reader
 # package only.
 .PHONY: check
-check: fmt-check module-map-check example-pdfs-check clippy test licences
+check: need-nextest fmt-check module-map-check example-pdfs-check clippy test licences
 	@$(MAKE) --no-print-directory sweep
 
 # Deletes build entries in target/ that nothing has used for 7 days, then the
@@ -89,8 +89,9 @@ clippy:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
-# Checks that cargo-nextest is installed. Every target that runs tests has it
-# as a prerequisite, so a missing runner stops the target before anything runs.
+# Checks that cargo-nextest is installed. It is the first prerequisite of every
+# target that runs Rust tests, so a missing runner stops the target before
+# anything runs.
 .PHONY: need-nextest
 need-nextest:
 	@command -v cargo-nextest >/dev/null || { echo "cargo-nextest is not installed: cargo install --locked cargo-nextest" >&2; exit 1; }
@@ -112,7 +113,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # process of its own, `__manual` is a measurement, `__known_bug` pins an open
 # fault, and `__monthly` only `make props` runs. A slow test has
 # `#[ignore = "slow"]` in its code and no suffix, so the full targets run it
-# with `--run-ignored`. The filter is nextest's.
+# with `--run-ignored`.
 LEFT_OUT_FILTER = not test(/__(child|manual|known_bug|monthly)$$/)
 
 # The tests that go through every document (the `__sampled` ones) run on a
@@ -196,22 +197,22 @@ CHECK_AREAS = check-config check-diagrams check-doctor check-frontend check-heap
 	check-list check-load check-pager check-panics check-present \
 	check-session check-term check-testing check-typeset
 .PHONY: $(CHECK_AREAS)
-$(CHECK_AREAS): need-nextest
-check-config: fmt-check ; $(call check_area,config)
-check-diagrams: fmt-check ; $(call check_area,diagrams)
-check-doctor: fmt-check ; $(call check_area,doctor)
-check-frontend: fmt-check ; $(call check_area,frontend)
-check-heap: fmt-check ; $(call check_area,heap)
-check-images: fmt-check ; $(call check_area,images)
-check-list: fmt-check ; $(call check_area,list)
-check-load: fmt-check ; $(call check_area,load)
-check-pager: fmt-check ; $(call check_area,pager)
-check-panics: fmt-check ; $(call check_area,panics)
-check-present: fmt-check ; $(call check_area,present)
-check-session: fmt-check ; $(call check_area,session)
-check-term: fmt-check ; $(call check_area,term)
-check-testing: fmt-check ; $(call check_area,testing)
-check-typeset: fmt-check ; $(call check_area,typeset)
+$(CHECK_AREAS): need-nextest fmt-check
+check-config: ; $(call check_area,config)
+check-diagrams: ; $(call check_area,diagrams)
+check-doctor: ; $(call check_area,doctor)
+check-frontend: ; $(call check_area,frontend)
+check-heap: ; $(call check_area,heap)
+check-images: ; $(call check_area,images)
+check-list: ; $(call check_area,list)
+check-load: ; $(call check_area,load)
+check-pager: ; $(call check_area,pager)
+check-panics: ; $(call check_area,panics)
+check-present: ; $(call check_area,present)
+check-session: ; $(call check_area,session)
+check-term: ; $(call check_area,term)
+check-testing: ; $(call check_area,testing)
+check-typeset: ; $(call check_area,typeset)
 
 # The slow tests, and then the `__sampled` tests (those that go through every
 # document), in both builds, on every document. The slow tests are the
