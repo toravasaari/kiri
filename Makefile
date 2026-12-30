@@ -415,31 +415,31 @@ SLOW_TESTS = \
 # a sample run prints one that is over the limit, and a person decides what
 # to do.
 SAMPLED_TESTS = \
-	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
-	session::links::tests::the_stops_tab_visits_in_every_fixture_and_example_are_pinned \
-	session::search::tests::both_engines_find_the_same_number_of_matches_in_every_fixture \
-	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines \
-	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \
-	typeset::layout::inlines::tests::every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out \
-	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says \
-	typeset::layout::marking::tests::a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept \
-	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
-	typeset::locate::tests::a_piece_starts_at_its_first_line \
-	typeset::locate::tests::line_of_is_the_smallest_line_of_the_stretches_after_the_place \
-	typeset::locate::tests::the_first_place_on_a_line_and_the_first_line_of_a_place_agree \
-	typeset::locate::tests::the_map_is_the_same_after_every_band_is_scrolled_and_selected \
-	typeset::locate::tests::the_same_range_is_in_the_same_pieces_in_both_engines \
-	typeset::locate::tests::what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row \
-	typeset::locate::tests::what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line \
-	typeset::parity::tests::the_layouts_differ_only_where_the_list_says \
-	typeset::reading::engine::tests::a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole \
-	typeset::reading::places::tests::every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out \
-	typeset::reading::places::tests::the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds \
-	typeset::reading::places::tests::the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds \
-	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
-	typeset::reading::places::tests::what_a_text_on_a_page_shows_is_what_the_text_it_names_says \
-	typeset::reading::places::tests::what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows \
-	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document
+	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block__sampled \
+	session::links::tests::the_stops_tab_visits_in_every_fixture_and_example_are_pinned__sampled \
+	session::search::tests::both_engines_find_the_same_number_of_matches_in_every_fixture__sampled \
+	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines__sampled \
+	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out__sampled \
+	typeset::layout::inlines::tests::every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out__sampled \
+	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says__sampled \
+	typeset::layout::marking::tests::a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept__sampled \
+	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages__sampled \
+	typeset::locate::tests::a_piece_starts_at_its_first_line__sampled \
+	typeset::locate::tests::line_of_is_the_smallest_line_of_the_stretches_after_the_place__sampled \
+	typeset::locate::tests::the_first_place_on_a_line_and_the_first_line_of_a_place_agree__sampled \
+	typeset::locate::tests::the_map_is_the_same_after_every_band_is_scrolled_and_selected__sampled \
+	typeset::locate::tests::the_same_range_is_in_the_same_pieces_in_both_engines__sampled \
+	typeset::locate::tests::what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row__sampled \
+	typeset::locate::tests::what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line__sampled \
+	typeset::parity::tests::the_layouts_differ_only_where_the_list_says__sampled \
+	typeset::reading::engine::tests::a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole__sampled \
+	typeset::reading::places::tests::every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out__sampled \
+	typeset::reading::places::tests::the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds__sampled \
+	typeset::reading::places::tests::the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds__sampled \
+	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block__sampled \
+	typeset::reading::places::tests::what_a_text_on_a_page_shows_is_what_the_text_it_names_says__sampled \
+	typeset::reading::places::tests::what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows__sampled \
+	typeset::text::tests::every_word_a_layout_shows_is_in_the_text_of_the_document__sampled
 
 # The tests that only `make props` runs, as they are too slow for `check` or
 # find a fault too rarely there. Each also has `#[ignore]` in the code.

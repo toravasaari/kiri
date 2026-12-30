@@ -191,7 +191,7 @@ fn kept(inputs: Inputs) -> Inputs {
 }
 
 #[test]
-fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept() {
+fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept__sampled() {
     use crate::typeset::hidden::{Marks, Place, marks};
     use crate::typeset::reading::testing::{inputs as reading, kitty};
     let mut compared = 0;

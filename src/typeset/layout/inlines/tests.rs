@@ -63,7 +63,7 @@ fn each_layout(
 }
 
 #[test]
-fn what_a_span_shows_of_the_document_is_what_the_text_it_names_says() {
+fn what_a_span_shows_of_the_document_is_what_the_text_it_names_says__sampled() {
     let mut exact = 0;
     let mut others = 0;
     let (documents, complete) = crate::testing::sampled_documents();
@@ -184,7 +184,7 @@ const LEFT_OUT: &[&str] = &[
 ];
 
 #[test]
-fn every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out() {
+fn every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out__sampled() {
     let mut left_out = [0usize; 5];
     let mut shown = 0;
     let (documents, complete) = crate::testing::sampled_documents();

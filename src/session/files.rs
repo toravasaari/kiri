@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block() {
+    fn the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block__sampled() {
         // How the files were found before the map: from the blocks of the
         // lines. A row of a page may show a place and have no block, or
         // the other way round, but the nearest above gives the same file.

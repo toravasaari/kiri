@@ -455,7 +455,7 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
 /// The table is the header, if there is one, and then every block of
 /// the document in its order, whichever engine lays it out.
 #[test]
-fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
+fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines__sampled() {
     let mut seen = 0;
     let (documents, complete) = crate::testing::sampled_documents();
     for entry in documents {
@@ -1058,7 +1058,7 @@ fn content_from_0_is_content() {
 /// the layout makes, whichever engine lays it out and however front
 /// matter shows.
 #[test]
-fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
+fn the_table_of_blocks_is_known_before_anything_is_laid_out__sampled() {
     use crate::typeset::inputs::FrontMatterStyle;
     let mut seen = 0;
     let mut sources = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];

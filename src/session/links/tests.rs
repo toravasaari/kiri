@@ -269,7 +269,7 @@ fn a_selected_stop_is_found_again_in_another_layout_of_the_same_document() {
 /// terminal without hyperlinks. What `identify` found before the stops
 /// came from the model.
 #[test]
-fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
+fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned__sampled() {
     let mut out = String::new();
     let (paths, complete) = crate::testing::sampled_documents();
     let mut documents: Vec<(String, String)> = Vec::new();
@@ -311,7 +311,7 @@ fn the_stops_tab_visits_in_every_fixture_and_example_are_pinned() {
         // On a sample, the committed lines of the sampled documents and of
         // the block, in their order. The snapshot's header is not one.
         let committed = include_str!(
-            "snapshots/kiri__session__links__tests__the_stops_tab_visits_in_every_fixture_and_example_are_pinned.snap"
+            "snapshots/kiri__session__links__tests__the_stops_tab_visits_in_every_fixture_and_example_are_pinned__sampled.snap"
         );
         let body = committed.splitn(3, "---\n").nth(2).unwrap();
         let mut expected = String::new();

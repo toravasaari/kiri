@@ -218,7 +218,7 @@ fn the_index_gives_what_the_scan_gives(parts: &Parts, name: &str, limit: u32) ->
 }
 
 #[test]
-fn the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds() {
+fn the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds__sampled() {
     let mut with_links = 0;
     let (documents, complete) = crate::testing::sampled_documents();
     each_page(&documents, |name, _, stream, _| {
@@ -297,7 +297,7 @@ fn a_row_has_few_candidate_pieces_however_many_links_the_page_has() {
 }
 
 #[test]
-fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds() {
+fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds__sampled() {
     let (mut rows_seen, mut between, mut small) = (0, 0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     each_page(&documents, |name, _, stream, _| {
@@ -329,7 +329,7 @@ fn the_block_of_every_row_of_a_page_is_the_one_a_scan_of_all_blocks_finds() {
 }
 
 #[test]
-fn what_a_text_on_a_page_shows_is_what_the_text_it_names_says() {
+fn what_a_text_on_a_page_shows_is_what_the_text_it_names_says__sampled() {
     let (mut exact, mut others, mut paragraphs) = (0, 0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     each_page(&documents, |name, document, stream, _| {
@@ -373,7 +373,7 @@ const LEFT_OUT: &[&str] = &[
 ];
 
 #[test]
-fn every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out() {
+fn every_byte_of_a_text_on_a_page_is_shown_but_what_the_layout_names_it_leaves_out__sampled() {
     let mut left_out = [0usize; 2];
     let mut shown = 0;
     let (documents, complete) = crate::testing::sampled_documents();
@@ -497,7 +497,8 @@ fn a_row_knows_the_innermost_block_it_is_in() {
 }
 
 #[test]
-fn the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block() {
+fn the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block__sampled()
+{
     let documents = crate::testing::sampled_documents().0;
     each_page(&documents, |name, document, stream, _| {
         let known: Vec<Vec<usize>> = (document.blocks().into_iter())
@@ -762,7 +763,7 @@ fn a_formula_drawn_in_a_line_stands_in_the_place_of_its_source() {
 }
 
 #[test]
-fn what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows() {
+fn what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows__sampled() {
     let (mut glyphs, mut wholes) = (0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     each_page(&documents, |name, _, stream, _| {

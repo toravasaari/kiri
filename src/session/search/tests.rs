@@ -334,7 +334,7 @@ fn the_text_behind_a_picture_is_found_when_the_picture_is_not_drawn() {
 const TERMS: [&str; 8] = ["the", "e", "a b", "text", "code", "table", "|", "kiri"];
 
 #[test]
-fn both_engines_find_the_same_number_of_matches_in_every_fixture() {
+fn both_engines_find_the_same_number_of_matches_in_every_fixture__sampled() {
     let mut total = 0;
     let (documents, complete) = crate::testing::sampled_documents();
     for path in documents {

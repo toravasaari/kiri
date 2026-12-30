@@ -63,7 +63,7 @@ fn shown(lines: &[Line]) -> Vec<String> {
 /// widths. Each layout has inputs of its own: reading mode keeps the
 /// pictures it drew in them.
 #[test]
-fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
+fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole__sampled() {
     use crate::steps::{Inputses, assert_in_steps};
     use crate::typeset::driver::Content;
     let mut documents: Vec<(usize, String, crate::typeset::model::Document)> = Vec::new();
