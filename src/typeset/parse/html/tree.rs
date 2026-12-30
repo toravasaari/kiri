@@ -77,6 +77,13 @@ pub struct Opened {
     pub closing: Closing,
 }
 
+impl Opened {
+    /// Whether it never ended: its start tag is an unpaired tag.
+    pub fn is_unpaired(&self) -> bool {
+        self.closing == Closing::Unpaired
+    }
+}
+
 #[derive(Debug)]
 pub enum NodeKind {
     /// A block element, and the nodes after it that have it as their parent.

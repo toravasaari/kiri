@@ -178,7 +178,7 @@ pub(in crate::typeset::parse) fn read(
 /// Whether a node is an element whose start tag nothing ends, so that what it
 /// holds belongs to the element round it.
 fn is_unpaired(kind: &NodeKind) -> bool {
-    matches!(kind, NodeKind::Element(open) if open.closing == Closing::Unpaired)
+    matches!(kind, NodeKind::Element(open) if open.is_unpaired())
 }
 
 /// The element read round a block, when it is in one HTML block: blocks of
@@ -329,7 +329,7 @@ impl<'t> Reader<'t> {
                         continue;
                     }
                     self.flush(run, round, out);
-                    if open.closing == Closing::Unpaired {
+                    if open.is_unpaired() {
                         // Its tag does nothing, and what it holds is what the
                         // element round it holds.
                         self.dim(&node.at, round, out);
@@ -650,7 +650,7 @@ impl<'t> Reader<'t> {
         self.children[node].iter().copied().find(|&child| {
             matches!(&self.tree.nodes[child].kind,
                 NodeKind::Element(open) if open.row.treatment == Treatment::Summary
-                    && open.closing != Closing::Unpaired
+                    && !open.is_unpaired()
                     && self.holds_allowed(child, open))
         })
     }
@@ -781,7 +781,7 @@ impl<'t> Reader<'t> {
             && let NodeKind::Element(open) = &self.tree.nodes[element].kind
             && matches!(open.row.treatment, Treatment::Wrapper(_))
             && !open.row.centres_with(&open.tag)
-            && open.closing != Closing::Unpaired
+            && !open.is_unpaired()
             && solid(element, &inner)
         {
             let ((first, start), (last, end)) = self.ends(element, open);
