@@ -421,6 +421,8 @@ fn a_heading_of_over_1000_characters_is_not_wanted_as_an_image() {
     };
     assert_eq!(of(&format!("# {}\n", "a".repeat(1000))), 1);
     assert_eq!(of(&format!("# {}\n", "a".repeat(1001))), 0);
+    // The limit is on the whole text, not on its longest word.
+    assert_eq!(of(&format!("# {}\n", "abcd ".repeat(251))), 0);
 }
 
 #[test]
