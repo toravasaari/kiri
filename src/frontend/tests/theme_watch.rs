@@ -3,7 +3,7 @@
 //! the key `theme` is told, though the configuration file does not change.
 //! The theme's path comes from the latest resolving; `theme.toml` of the
 //! configuration directory is watched too. A path that is not a regular
-//! file, such as a pipe, is refused before it is opened.
+//! file, such as a pipe, is never read again.
 
 use std::path::PathBuf;
 
@@ -266,6 +266,16 @@ fn a_theme_by_name_made_later_is_not_watched() {
 }
 
 #[test]
+fn standard_input_and_a_pipe_are_never_read_again_as_a_theme() {
+    let sim =
+        paged()
+            .device("/t.toml", "max_width = 60\n")
+            .write(500, "/t.toml", "max_width = 70\n");
+    let (warnings, opened) = ran(sim, "/t.toml");
+    assert_eq!((warnings, opened), (Vec::new(), 1));
+}
+
+#[test]
 fn a_directory_named_theme_toml_is_never_watched() {
     // `--theme` wins over `theme.toml` of the configuration directory,
     // which here is a directory. Were it watched, the look that finds it
@@ -280,6 +290,41 @@ fn a_directory_named_theme_toml_is_never_watched() {
 }
 
 #[test]
+fn a_configuration_file_that_is_a_pipe_is_not_read_again_for_a_theme_file() {
+    // The configuration file is not watched, so nothing resolves the settings
+    // again, whatever the theme's file does.
+    let theme = "/h/.config/kiri/theme.toml";
+    let sim = Sim::new(220, 5)
+        .file("long.md", &long())
+        .device("/dev/stdin", "toc = \"off\"\n")
+        .resolves(
+            Options::default(),
+            Environment {
+                kiri_config: Some("/dev/stdin".into()),
+                ..user()
+            },
+        )
+        .keys(8000, "q")
+        .write(500, theme, "max_width = 70\n");
+    let (warnings, opened) = ran(sim, "/dev/stdin");
+    assert_eq!((warnings, opened), (Vec::new(), 1));
+}
+
+#[test]
+fn a_theme_that_is_a_pipe_is_not_read_again_when_the_configuration_file_changes() {
+    let options = themed("/dev/stdin");
+    let sim = Sim::new(220, 5)
+        .file("long.md", &long())
+        .file("/c.toml", "toc = \"off\"\n")
+        .device("/dev/stdin", "max_width = 60\n")
+        .resolves(options, user())
+        .keys(8000, "q")
+        .write(500, "/c.toml", "toc = \"on\"\n");
+    let (warnings, opened) = ran(sim, "/dev/stdin");
+    assert_eq!((warnings, opened), (Vec::new(), 1));
+}
+
+#[test]
 fn pressing_f_does_not_resolve_the_theme_again() {
     let sim = paged()
         .file("/t.toml", "max_width = 60\n")
@@ -287,26 +332,4 @@ fn pressing_f_does_not_resolve_the_theme_again() {
         .keys(3000, "F");
     let (_, opened) = ran(sim, "/t.toml");
     assert_eq!(opened, 2);
-}
-
-#[test]
-fn a_theme_that_is_a_pipe_is_refused_and_not_opened() {
-    let sim = Sim::new(220, 5)
-        .file("long.md", &long())
-        .device("/t.toml", "max_width = 60\n")
-        .resolves(
-            themed("/t.toml"),
-            Environment {
-                home: Some("/h".into()),
-                ..Environment::default()
-            },
-        )
-        .keys(8000, "q");
-    let ran = sim.kiri(&["long.md"]);
-    assert!(
-        ran.err.contains("/t.toml: not a regular file"),
-        "{:?} {:?}",
-        ran.result,
-        ran.err
-    );
 }
