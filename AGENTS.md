@@ -219,9 +219,10 @@ work.
   `scripts/slow-tests.py`, which `make check`, `check-fast` and the targets of
   one part run through nextest; a person or an agent then adds the mark, in a
   commit of its own. The script prints only a test that has become slow; it
-  does not change any file. A plain `cargo test` or `cargo nextest run` now
-  leaves the slow tests out, as it leaves out every ignored test; before, it
-  ran them. To run one slow test: `cargo nextest run <name> --run-ignored all`.
+  does not change any file. A plain `cargo test` or `cargo nextest run`
+  leaves the slow tests out, as it does every ignored test.
+  `tests/it/guard_test_names.rs` fails when a test's suffix and `#[ignore]`
+  disagree. To run one slow test: `cargo nextest run <name> --run-ignored all`.
   `check-fast` and the targets of one part leave out every ignored test, so
   run one that your change adds or touches by its name at the end of the step.
 - Some tests have a suffix set apart by two underscores, such as
