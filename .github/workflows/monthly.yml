@@ -29,8 +29,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          # With nextest, `make props` fails when no test has the suffix
-          # __monthly; `cargo test` would run nothing and pass.
+          # `make props` needs cargo-nextest, and it fails when no test has
+          # the suffix __monthly.
           tool: cargo-deny,cargo-about,cargo-nextest
 
       # Each check goes on when another has failed, so that one run reports
