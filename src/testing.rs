@@ -3,6 +3,7 @@
 //! test run again in a process of its own.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// A directory of its own for one test, removed when the test ends.
 pub(crate) struct Scratch(PathBuf);
@@ -278,25 +279,57 @@ pub(crate) fn timing_off() -> bool {
     std::env::var_os("KIRI_NO_TIMING").is_some()
 }
 
-/// How the time of `run(&make(n))` grows from `n` to eight times `n`: the
-/// least of five runs at each size, the larger over the smaller. Linear
-/// growth is about eight; the square of `n` would be about sixty-four. With
-/// [`timing_off`] it is 0, which passes every limit.
+/// The processor time of this thread that `run` takes. Unlike the wall clock,
+/// it does not count the time a call waits, for a sleep or for a core that
+/// another thread holds, so a limit on it holds under load. Work that `run`
+/// hands to another thread does not count either: see [`growth`].
+pub(crate) fn cpu_of(run: impl FnOnce()) -> Duration {
+    let before = thread_cpu();
+    run();
+    thread_cpu().saturating_sub(before)
+}
+
+/// The processor time that this thread has used so far.
+fn thread_cpu() -> Duration {
+    duration_of(rustix::time::clock_gettime(
+        rustix::time::ClockId::ThreadCPUTime,
+    ))
+}
+
+/// The time that a clock reading `time` shows, as a `Duration`. The thread
+/// and process clocks of the tests both read through it.
+pub(crate) fn duration_of(time: rustix::time::Timespec) -> Duration {
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+/// The least processor time that the large size of [`growth`] may take. Work
+/// that moves to another thread leaves this thread's time near zero, which
+/// would pass every limit; the work of the smallest test takes 20 ms.
+const GROWTH_FLOOR: Duration = Duration::from_millis(2);
+
+/// How the processor time of `run(&make(n))` grows from `n` to eight times
+/// `n`: the least of five runs at each size, the larger over the smaller.
+/// Linear growth is about eight; the square of `n` would be about
+/// sixty-four. The large size must take at least [`GROWTH_FLOOR`], so that
+/// work moved to another thread fails here. With [`timing_off`] it is 0,
+/// which passes every limit.
 pub(crate) fn growth(run: impl Fn(&str), make: impl Fn(usize) -> String, n: usize) -> f64 {
     if timing_off() {
         return 0.0;
     }
     let least = |source: &str| {
         (0..5)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                run(std::hint::black_box(source));
-                start.elapsed().as_secs_f64()
-            })
-            .fold(f64::INFINITY, f64::min)
+            .map(|_| cpu_of(|| run(std::hint::black_box(source))))
+            .fold(Duration::MAX, Duration::min)
     };
     let (small, large) = (make(n), make(8 * n));
-    least(&large) / least(&small).max(1e-3)
+    let large = least(&large);
+    assert!(
+        large >= GROWTH_FLOOR,
+        "the large size took {large:?} of processor time, under {GROWTH_FLOOR:?}: \
+         the work may have moved to another thread"
+    );
+    large.as_secs_f64() / least(&small).as_secs_f64().max(1e-3)
 }
 
 /// A PNG whose header gives `width` × `height` pixels, with none in it.
@@ -387,8 +420,29 @@ pub(crate) fn ended_process() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scratch, documents, next_in_documents, place_in_documents, select};
+    use super::{Scratch, cpu_of, documents, next_in_documents, place_in_documents, select};
     use std::path::PathBuf;
+
+    #[test]
+    fn a_call_that_sleeps_takes_no_processor_time() {
+        let took = cpu_of(|| std::thread::sleep(std::time::Duration::from_millis(50)));
+        assert!(took < std::time::Duration::from_millis(5), "{took:?}");
+    }
+
+    #[test]
+    fn growth_refuses_work_that_runs_on_another_thread() {
+        if super::timing_off() {
+            return;
+        }
+        let moved = |source: &str| {
+            let owned = source.to_owned();
+            std::thread::spawn(move || std::hint::black_box(owned.len()))
+                .join()
+                .unwrap();
+        };
+        let result = std::panic::catch_unwind(|| super::growth(moved, |n| "a ".repeat(n), 1000));
+        assert!(result.is_err());
+    }
 
     #[test]
     fn a_document_place_is_its_index_and_the_next_of_the_last_is_the_first() {

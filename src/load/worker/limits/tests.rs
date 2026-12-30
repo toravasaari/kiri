@@ -23,8 +23,9 @@ fn the_cpu_limit_stays_within_the_hard_limit() {
 fn arming_the_cpu_limit_sets_only_the_soft_limit() {
     let before = getrlimit(Resource::Cpu);
     let used = || {
-        let used = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
-        Duration::new(used.tv_sec as u64, used.tv_nsec as u32)
+        crate::testing::duration_of(rustix::time::clock_gettime(
+            rustix::time::ClockId::ProcessCPUTime,
+        ))
     };
     let budget = 1_000_000;
     let start = used();
