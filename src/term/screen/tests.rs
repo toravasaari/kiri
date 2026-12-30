@@ -132,13 +132,20 @@ fn the_screen_is_entered_again_with_the_modes_of_the_start() {
     }
 }
 
+/// Makes every later try to make the terminal of `screen` raw fail: its
+/// modes are set on `/dev/null`, which is no terminal. Closing the other side
+/// of the pseudo-terminal would not do, as macOS still sets the modes then.
+fn refuse_raw_mode(screen: &mut Screen<Vec<u8>>) {
+    let leave = Arc::get_mut(&mut screen.leave).expect("no panic hook shares it");
+    leave.raw.tty = File::open("/dev/null").unwrap();
+}
+
 #[test]
 fn a_screen_that_cannot_be_raw_again_writes_nothing() {
-    let (mut screen, terminal, _tty) = screen();
+    let (mut screen, _terminal, _tty) = screen();
     screen.leave.run(&mut screen.out);
     screen.out.clear();
-    // The terminal goes away, so its modes cannot be set.
-    drop(terminal);
+    refuse_raw_mode(&mut screen);
     assert!(screen.leave.enter(&mut screen.out).is_err());
     // The main screen was never left: leaving bytes would change it.
     assert_eq!(String::from_utf8_lossy(&screen.out), "");
@@ -351,10 +358,11 @@ fn nothing_is_flushed_while_the_screen_is_away() {
 
 #[test]
 fn a_lend_that_cannot_take_the_terminal_back_leaves_the_screen_away() {
-    let (mut screen, terminal, _tty) = screen();
+    let (mut screen, _terminal, _tty) = screen();
     screen.out.clear();
-    let lent = screen.lend(|| drop(terminal));
-    assert!(lent.is_err(), "the terminal has gone away");
+    refuse_raw_mode(&mut screen);
+    let lent = screen.lend(|| {});
+    assert!(lent.is_err(), "the terminal cannot be raw again");
     assert!(screen.leave.is_away());
     assert_eq!(screen.out, LEAVE_SCREEN);
 }
