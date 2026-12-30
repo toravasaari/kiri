@@ -4,7 +4,7 @@
 //! keys come at their times on the virtual clock.
 
 use super::pdf_late::{DIAGRAM, diagram};
-use super::{ended_showing, long, on_kitty, paragraphs, red};
+use super::{ended_showing, long, mermaid_draws, on_kitty, paragraphs, red};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Sim, plain};
 use crate::images::{ImageError, Source};
@@ -651,8 +651,7 @@ fn a_drawn_diagram_alone_printed_with_paging_auto_is_snapshotted() {
     let ran = on_kitty(40)
         .file("doc.md", &format!("```mermaid\n{DIAGRAM}```\n"))
         .settings(|settings| {
-            let command = ["draw", "{input}", "{output}"].map(str::to_owned);
-            (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
+            mermaid_draws(settings);
             settings.paging = Paging::Auto;
         })
         .loads_key(

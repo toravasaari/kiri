@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use super::pdf_late::{DIAGRAM, diagram, gone};
-use super::{long, paragraphs};
+use super::{long, mermaid_draws, paragraphs};
 use crate::config::{Environment, ImageMemory, Options, Origin, Setting};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Ran, Sim, plain};
@@ -37,10 +37,7 @@ fn failing_diagram(sim: Sim) -> Sim {
     let sim = sim.caps(Capabilities::kitty(40));
     let sim = sim.file("a.mmd", DIAGRAM);
     let sim = sim.loads_key(diagram(), Duration::from_millis(100), Err(gone()));
-    sim.settings(|settings| {
-        let command = ["draw", "{input}", "{output}"].map(str::to_owned);
-        (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
-    })
+    sim.settings(mermaid_draws)
 }
 
 #[test]
