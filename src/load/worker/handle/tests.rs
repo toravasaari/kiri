@@ -313,13 +313,13 @@ fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
     // its own.
     crate::testing::passes_alone(
         &std::env::current_exe().unwrap(),
-        "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late",
+        "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late__child",
     );
 }
 
 #[test]
 #[ignore = "run by a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late"]
-fn the_page_that_comes_while_kiri_is_stopped_is_not_late() {
+fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
     if timing_off() {
         return;
     }

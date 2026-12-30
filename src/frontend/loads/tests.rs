@@ -156,7 +156,7 @@ fn a_guard_that_catches_nothing_has_no_signal_to_give_and_nothing_to_release() {
 /// that finished releases the guard, so a later SIGHUP ends the process.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_after_finish_loading() {
+fn sighup_after_finish_loading__child() {
     let (loads, arrivals) = expecting(&["a.png"]);
     let mut guard = Guard::default();
     guard.catch(crate::term::Interrupt::catch());
@@ -175,7 +175,7 @@ fn a_signal_after_a_finished_wait_ends_kiri() {
     // A process of its own, as the signals reach the whole test binary.
     let output = crate::testing::run_alone(
         &std::env::current_exe().unwrap(),
-        "frontend::loads::tests::sighup_after_finish_loading",
+        "frontend::loads::tests::sighup_after_finish_loading__child",
     );
     // A name that finds no test runs nothing, and is not killed by anything.
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -188,7 +188,7 @@ fn a_signal_after_a_finished_wait_ends_kiri() {
 /// signal is caught before the wait, and its first look finds it.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_before_finish_loading() {
+fn sighup_before_finish_loading__child() {
     let (loads, _arrivals) = expecting(&["a.png"]);
     let mut guard = Guard::default();
     guard.catch(crate::term::Interrupt::catch());
@@ -206,7 +206,7 @@ fn a_signal_before_the_wait_is_the_failure_and_the_next_ends_kiri() {
 
     let output = crate::testing::run_alone(
         &std::env::current_exe().unwrap(),
-        "frontend::loads::tests::sighup_before_finish_loading",
+        "frontend::loads::tests::sighup_before_finish_loading__child",
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("running 1 test"), "{stdout}");
@@ -523,7 +523,7 @@ fn the_reason_of_a_reread_whose_open_crashed_is_one_printable_line() {
 /// Run on its own by [`a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released`].
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_between_two_catches() {
+fn sighup_between_two_catches__child() {
     let mut guard = Guard::default();
     guard.catch(crate::term::Interrupt::catch());
     guard.hold(true);
@@ -540,6 +540,6 @@ fn sighup_between_two_catches() {
 fn a_guard_that_catches_anew_keeps_a_signal_and_a_held_one_is_not_released() {
     crate::testing::passes_alone(
         &std::env::current_exe().unwrap(),
-        "frontend::loads::tests::sighup_between_two_catches",
+        "frontend::loads::tests::sighup_between_two_catches__child",
     );
 }

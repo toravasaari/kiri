@@ -146,7 +146,7 @@ mod tests {
         // `module_path!()` starts with the crate's name, which libtest's
         // names do not have.
         let module = module_path!().split_once("::").unwrap().1;
-        let inner = "a_worker_starts_after_its_program_is_replaced_alone";
+        let inner = "a_worker_starts_after_its_program_is_replaced_alone__child";
         crate::testing::passes_alone(&linked, &format!("{module}::{inner}"));
     }
 
@@ -156,7 +156,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "run in a process of its own"]
-    fn a_worker_starts_after_its_program_is_replaced_alone() {
+    fn a_worker_starts_after_its_program_is_replaced_alone__child() {
         let own = std::env::current_exe().unwrap();
         std::fs::remove_file(&own).unwrap();
         let worker = kiri(Limits { cpu: 1, heap: 1 })().unwrap();

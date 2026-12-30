@@ -258,7 +258,7 @@ fn the_screen_fails_when_the_terminal_goes_away() {
 /// panics.
 #[test]
 #[ignore = "run by a_panic_message_comes_after_the_screen"]
-fn panic_on_a_screen() {
+fn panic_on_a_screen__child() {
     use std::io::Write;
 
     let (_terminal, tty) = pty();
@@ -363,7 +363,7 @@ fn a_lend_that_cannot_take_the_terminal_back_leaves_the_screen_away() {
 /// is lent, as Ctrl+C and Ctrl+\ in an editor send them, and closes it.
 #[test]
 #[ignore = "run by in_child"]
-fn ctrl_c_while_the_screen_is_lent() {
+fn ctrl_c_while_the_screen_is_lent__child() {
     let tty = tty_given();
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     screen
@@ -380,7 +380,7 @@ fn ctrl_c_while_the_screen_is_lent() {
 /// then lends the screen.
 #[test]
 #[ignore = "run by in_child"]
-fn sigint_before_the_screen_is_lent() {
+fn sigint_before_the_screen_is_lent__child() {
     let tty = tty_given();
     let mut screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGINT).unwrap();
@@ -392,14 +392,14 @@ fn sigint_before_the_screen_is_lent() {
 /// Run on its own by [`in_child`]: gets SIGTERM while the screen is lent.
 #[test]
 #[ignore = "run by in_child"]
-fn sigterm_while_the_screen_is_lent() {
+fn sigterm_while_the_screen_is_lent__child() {
     end_while_lent(SIGTERM);
 }
 
-/// As [`sigterm_while_the_screen_is_lent`], with SIGHUP.
+/// As [`sigterm_while_the_screen_is_lent__child`], with SIGHUP.
 #[test]
 #[ignore = "run by in_child"]
-fn sighup_while_the_screen_is_lent() {
+fn sighup_while_the_screen_is_lent__child() {
     end_while_lent(SIGHUP);
 }
 
@@ -415,7 +415,7 @@ fn end_while_lent(signal: i32) {
 
 #[test]
 fn ctrl_c_while_the_screen_is_lent_does_not_end_kiri() {
-    let (status, _) = in_child("ctrl_c_while_the_screen_is_lent");
+    let (status, _) = in_child("ctrl_c_while_the_screen_is_lent__child");
     assert!(status.success(), "{status}");
 }
 
@@ -424,14 +424,18 @@ fn a_signal_that_ends_kiri_is_not_dropped_by_a_lend() {
     let scratch = crate::testing::Scratch::new("screen-lend-signal");
     for (name, ends, seen) in [
         // Nothing is started for a kiri that is to end.
-        ("sigint_before_the_screen_is_lent", SIGINT, "lent false\n"),
         (
-            "sigterm_while_the_screen_is_lent",
+            "sigint_before_the_screen_is_lent__child",
+            SIGINT,
+            "lent false\n",
+        ),
+        (
+            "sigterm_while_the_screen_is_lent__child",
             SIGTERM,
             "lent false, left true\n",
         ),
         (
-            "sighup_while_the_screen_is_lent",
+            "sighup_while_the_screen_is_lent__child",
             SIGHUP,
             "lent false, left true\n",
         ),
@@ -451,15 +455,15 @@ fn a_signal_that_ends_kiri_is_not_dropped_by_a_lend() {
 /// whose process group is then an orphaned one: no shell can continue it.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_lend_that_ends_in_an_orphaned_background() {
+fn a_lend_that_ends_in_an_orphaned_background__child() {
     lend_into_the_background();
 }
 
-/// As [`a_lend_that_ends_in_an_orphaned_background`], with SIGTTOU ignored,
+/// As [`a_lend_that_ends_in_an_orphaned_background__child`], with SIGTTOU ignored,
 /// which lets a program in the background set the terminal's modes.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_lend_that_ends_in_the_background_with_sigttou_ignored() {
+fn a_lend_that_ends_in_the_background_with_sigttou_ignored__child() {
     // SAFETY: setting a signal to be ignored needs no handler.
     unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
     lend_into_the_background();
@@ -488,8 +492,8 @@ fn lend_into_the_background() {
 fn a_lend_that_ends_in_the_background_fails_and_drops_a_ctrl_c() {
     let scratch = crate::testing::Scratch::new("screen-lend-background");
     for name in [
-        "a_lend_that_ends_in_an_orphaned_background",
-        "a_lend_that_ends_in_the_background_with_sigttou_ignored",
+        "a_lend_that_ends_in_an_orphaned_background__child",
+        "a_lend_that_ends_in_the_background_with_sigttou_ignored__child",
     ] {
         let mark = scratch.join(name);
         let status = in_session_marking(name, &mark);
@@ -503,7 +507,7 @@ fn a_lend_that_ends_in_the_background_fails_and_drops_a_ctrl_c() {
 /// `KIRI_TEST_PTY` names, gets SIGTERM while it opens, and closes it.
 #[test]
 #[ignore = "run by in_child"]
-fn sigterm_while_the_screen_opens() {
+fn sigterm_while_the_screen_opens__child() {
     let tty = tty_given();
     let screen =
         Screen::catching_on(tty, RaiseOnEnter(SIGTERM), false, || {}).expect("the screen opens");
@@ -515,7 +519,7 @@ fn sigterm_while_the_screen_opens() {
 /// gets SIGTERM while it is open, and closes it.
 #[test]
 #[ignore = "run by in_child"]
-fn ignored_sigterm_on_the_screen() {
+fn ignored_sigterm_on_the_screen__child() {
     // SAFETY: setting a signal to be ignored needs no handler.
     unsafe { libc::signal(SIGTERM, libc::SIG_IGN) };
     let tty = tty_given();
@@ -530,7 +534,7 @@ fn ignored_sigterm_on_the_screen() {
 /// released, gets SIGTERM while it opens, and closes it.
 #[test]
 #[ignore = "run by in_child"]
-fn sigterm_after_drawing_while_the_screen_opens() {
+fn sigterm_after_drawing_while_the_screen_opens__child() {
     let tty = tty_given();
     let interrupt = super::super::Interrupt::catch().unwrap();
     assert_eq!(interrupt.release(), None);
@@ -545,7 +549,7 @@ fn sigterm_after_drawing_while_the_screen_opens() {
 /// the document is printed instead.
 #[test]
 #[ignore = "run by in_child"]
-fn sigint_after_the_screen_fails_to_open() {
+fn sigint_after_the_screen_fails_to_open__child() {
     let tty = tty_given();
     let interrupt = super::super::Interrupt::catch().unwrap();
     assert_eq!(interrupt.release(), None);
@@ -558,7 +562,7 @@ fn sigint_after_the_screen_fails_to_open() {
 /// terminal `KIRI_TEST_PTY` names fails to open.
 #[test]
 #[ignore = "run by in_child"]
-fn sigint_while_the_screen_fails_to_open() {
+fn sigint_while_the_screen_fails_to_open__child() {
     let tty = tty_given();
     let screen = Screen::catching_on(tty, FailOnEnter(Some(SIGINT)), false, || {});
     assert!(screen.is_none());
@@ -688,7 +692,7 @@ fn next_change(child: &mut Child) -> ExitStatus {
 /// it with work after, which leaves a mark in `KIRI_TEST_MARK`.
 #[test]
 #[ignore = "run by in_child"]
-fn sigterm_on_a_screen_closed_with_work_after() {
+fn sigterm_on_a_screen_closed_with_work_after__child() {
     let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGTERM).unwrap();
@@ -699,7 +703,7 @@ fn sigterm_on_a_screen_closed_with_work_after() {
 fn work_after_closing_runs_before_a_signal_ends_kiri() {
     let scratch = crate::testing::Scratch::new("screen-close-then");
     let mark = scratch.join("mark");
-    let (status, _) = in_child_marking("sigterm_on_a_screen_closed_with_work_after", &mark);
+    let (status, _) = in_child_marking("sigterm_on_a_screen_closed_with_work_after__child", &mark);
     assert_eq!(status.signal(), Some(SIGTERM), "{status}");
     assert_eq!(
         std::fs::read_to_string(&mark).ok().as_deref(),
@@ -712,7 +716,7 @@ fn work_after_closing_runs_before_a_signal_ends_kiri() {
 /// runs, which leaves a mark in `KIRI_TEST_MARK`.
 #[test]
 #[ignore = "run by in_child"]
-fn sigint_during_the_work_after_the_screen_closes() {
+fn sigint_during_the_work_after_the_screen_closes__child() {
     let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     screen.close_then(|| {
@@ -726,7 +730,7 @@ fn sigint_during_the_work_after_the_screen_closes() {
 /// the work after closing runs, which leaves a mark in `KIRI_TEST_MARK`.
 #[test]
 #[ignore = "run by in_child"]
-fn sigterm_and_then_sigint_during_the_work_after_the_screen_closes() {
+fn sigterm_and_then_sigint_during_the_work_after_the_screen_closes__child() {
     let tty = tty_given();
     let screen = Screen::catching_on(tty, Vec::new(), false, || {}).expect("the screen opens");
     signal_hook::low_level::raise(SIGTERM).unwrap();
@@ -741,9 +745,12 @@ fn a_signal_during_the_work_after_closing_ends_kiri() {
     let scratch = crate::testing::Scratch::new("screen-close-then-during");
     // A Ctrl+C does not hide the SIGTERM that came before it.
     for (name, ends) in [
-        ("sigint_during_the_work_after_the_screen_closes", SIGINT),
         (
-            "sigterm_and_then_sigint_during_the_work_after_the_screen_closes",
+            "sigint_during_the_work_after_the_screen_closes__child",
+            SIGINT,
+        ),
+        (
+            "sigterm_and_then_sigint_during_the_work_after_the_screen_closes__child",
             SIGTERM,
         ),
     ] {
@@ -760,7 +767,7 @@ fn a_signal_during_the_work_after_closing_ends_kiri() {
 
 #[test]
 fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
-    let (status, terminal) = in_child("sigterm_while_the_screen_opens");
+    let (status, terminal) = in_child("sigterm_while_the_screen_opens__child");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
         "the terminal is left raw"
@@ -770,7 +777,7 @@ fn a_signal_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
 
 #[test]
 fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is_restored() {
-    let (status, terminal) = in_child("sigterm_after_drawing_while_the_screen_opens");
+    let (status, terminal) = in_child("sigterm_after_drawing_while_the_screen_opens__child");
     assert!(
         terminal.local_modes.contains(LocalModes::ICANON),
         "the terminal is left raw"
@@ -781,8 +788,8 @@ fn a_signal_after_drawing_while_the_screen_opens_ends_kiri_after_the_terminal_is
 #[test]
 fn ctrl_c_ends_kiri_when_the_screen_fails_to_open() {
     for name in [
-        "sigint_after_the_screen_fails_to_open",
-        "sigint_while_the_screen_fails_to_open",
+        "sigint_after_the_screen_fails_to_open__child",
+        "sigint_while_the_screen_fails_to_open__child",
     ] {
         let (status, terminal) = in_child(name);
         assert!(
@@ -795,7 +802,7 @@ fn ctrl_c_ends_kiri_when_the_screen_fails_to_open() {
 
 #[test]
 fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
-    let (status, terminal) = in_child("ignored_sigterm_on_the_screen");
+    let (status, terminal) = in_child("ignored_sigterm_on_the_screen__child");
     assert!(status.success(), "{status}");
     assert!(terminal.local_modes.contains(LocalModes::ICANON));
 }
@@ -805,7 +812,7 @@ fn a_signal_ignored_at_start_stays_ignored_on_the_screen() {
 /// names for a stop, and closes it.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_stop_between_two_screens() {
+fn a_stop_between_two_screens__child() {
     let tty = tty_given();
     let probe = tty.try_clone().unwrap();
     let original = all_modes(&tcgetattr(&probe).unwrap());
@@ -837,7 +844,7 @@ enum Then {
     Kill,
 }
 
-/// Runs [`a_stop_between_two_screens`] as an interactive shell runs
+/// Runs [`a_stop_between_two_screens__child`] as an interactive shell runs
 /// `cat | kiri`: in a process group of its own in the foreground of the
 /// terminal `KIRI_TEST_PTY` names. Each time both have stopped, it takes the
 /// terminal, changes its modes as a shell's line editor does, and goes on as
@@ -864,7 +871,7 @@ fn act_as_shell(mut then: Then) {
     let job = Pid::from_child(&cat);
     tcsetpgrp(&tty, job).unwrap();
     let mut kiri = start(
-        &mut child_test("a_stop_between_two_screens"),
+        &mut child_test("a_stop_between_two_screens__child"),
         job.as_raw_nonzero().get(),
     );
     let mut killed = None;
@@ -924,7 +931,7 @@ fn act_as_shell(mut then: Then) {
 /// stop.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_shell_that_continues_kiri() {
+fn a_shell_that_continues_kiri__child() {
     act_as_shell(Then::Fg);
 }
 
@@ -932,7 +939,7 @@ fn a_shell_that_continues_kiri() {
 /// follow the stop.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_shell_that_continues_kiri_in_the_background_first() {
+fn a_shell_that_continues_kiri_in_the_background_first__child() {
     act_as_shell(Then::BgThenFg);
 }
 
@@ -940,7 +947,7 @@ fn a_shell_that_continues_kiri_in_the_background_first() {
 /// the stop.
 #[test]
 #[ignore = "run by in_session_marking"]
-fn a_shell_that_kills_the_stopped_kiri() {
+fn a_shell_that_kills_the_stopped_kiri__child() {
     act_as_shell(Then::Kill);
 }
 
@@ -949,26 +956,26 @@ fn kiri_stops_only_when_a_shell_can_continue_it() {
     let scratch = crate::testing::Scratch::new("screen-stop");
     for (name, seen) in [
         (
-            "a_shell_that_continues_kiri",
+            "a_shell_that_continues_kiri__child",
             "shell: SIGTSTP, modes restored true\n\
              kiri: stopped true, raw again true\n",
         ),
         (
             // Raw mode stops kiri again until it is in the foreground.
-            "a_shell_that_continues_kiri_in_the_background_first",
+            "a_shell_that_continues_kiri_in_the_background_first__child",
             "shell: SIGTSTP, modes restored true\n\
              shell: SIGTTOU\n\
              kiri: stopped true, raw again true\n",
         ),
         (
             // Nothing is written to a terminal that is the shell's.
-            "a_shell_that_kills_the_stopped_kiri",
+            "a_shell_that_kills_the_stopped_kiri__child",
             "shell: SIGTSTP, modes restored true\n\
              kiri: ends, wrote nothing more true\n\
              shell: kiri ended by SIGTERM true, modes kept true\n",
         ),
         (
-            "a_stop_between_two_screens",
+            "a_stop_between_two_screens__child",
             "kiri: stopped false, raw again true\n",
         ),
     ] {
@@ -986,7 +993,7 @@ fn kiri_stops_only_when_a_shell_can_continue_it() {
 /// it, as a load in the background does; then the screen writes on.
 #[test]
 #[ignore = "run by a_panic_caught_on_another_thread_leaves_the_screen_open"]
-fn caught_panic_beside_a_screen() {
+fn caught_panic_beside_a_screen__child() {
     use std::io::Write;
 
     let (_terminal, tty) = pty();
@@ -1004,7 +1011,7 @@ fn caught_panic_beside_a_screen() {
 /// opens a screen on standard output, and another thread panics.
 #[test]
 #[ignore = "run by a_panic_nobody_catches_on_another_thread_leaves_the_screen"]
-fn uncaught_panic_beside_a_screen() {
+fn uncaught_panic_beside_a_screen__child() {
     use std::io::Write;
 
     let (_terminal, tty) = pty();
@@ -1019,7 +1026,7 @@ fn uncaught_panic_beside_a_screen() {
 
 #[test]
 fn a_panic_nobody_catches_on_another_thread_leaves_the_screen() {
-    let output = child_output("term::screen::tests::uncaught_panic_beside_a_screen");
+    let output = child_output("term::screen::tests::uncaught_panic_beside_a_screen__child");
     let leave = output.find("\x1b[?1049l").expect("the screen is left");
     let message = output
         .find("[a thread fails]")
@@ -1029,7 +1036,7 @@ fn a_panic_nobody_catches_on_another_thread_leaves_the_screen() {
 
 #[test]
 fn a_panic_caught_on_another_thread_leaves_the_screen_open() {
-    let output = child_output("term::screen::tests::caught_panic_beside_a_screen");
+    let output = child_output("term::screen::tests::caught_panic_beside_a_screen__child");
     let written = output
         .find("[still on the screen]")
         .expect("the screen writes on");
@@ -1040,7 +1047,7 @@ fn a_panic_caught_on_another_thread_leaves_the_screen_open() {
 
 #[test]
 fn a_panic_message_comes_after_the_screen() {
-    let output = child_output("term::screen::tests::panic_on_a_screen");
+    let output = child_output("term::screen::tests::panic_on_a_screen__child");
     let leave = output.find("\x1b[?1049l").expect("the screen is left");
     let message = output
         .find("[the pager fails]")

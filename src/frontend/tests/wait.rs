@@ -212,7 +212,7 @@ pub(super) fn passes_alone_in(module: &str, name: &str) {
 /// Space.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_as_the_wait_is_skipped() {
+fn sighup_as_the_wait_is_skipped__child() {
     let ran = sighup(Raise::Skip);
     assert!(
         matches!(ran.result, Some(Err(Failure::Signal(1)))),
@@ -223,7 +223,7 @@ fn sighup_as_the_wait_is_skipped() {
 
 #[test]
 fn a_signal_in_the_read_that_skips_the_wait_is_the_failure() {
-    passes_alone("sighup_as_the_wait_is_skipped");
+    passes_alone("sighup_as_the_wait_is_skipped__child");
 }
 
 /// Run on its own by [`a_signal_as_the_wait_opens_its_reader_is_the_failure`]:
@@ -231,7 +231,7 @@ fn a_signal_in_the_read_that_skips_the_wait_is_the_failure() {
 /// terminal sets to read keys without echo.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_as_the_wait_opens_its_reader() {
+fn sighup_as_the_wait_opens_its_reader__child() {
     let ran = sighup(Raise::Open);
     assert!(
         matches!(ran.result, Some(Err(Failure::Signal(1)))),
@@ -245,7 +245,7 @@ fn sighup_as_the_wait_opens_its_reader() {
 /// wait opens its reader, while the picture's measure runs.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_wait_measures() {
+fn sigint_while_the_wait_measures__child() {
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
     let sim = slow(sim.file("doc.md", &pictured("a.png")));
     let ran = (sim.raising(signal_hook::consts::SIGINT, Raise::Open))
@@ -263,14 +263,14 @@ fn sigint_while_the_wait_measures() {
 
 #[test]
 fn ctrl_c_while_the_wait_measures_a_picture_ends_kiri() {
-    passes_alone("sigint_while_the_wait_measures");
+    passes_alone("sigint_while_the_wait_measures__child");
 }
 
 // B19: the signals were caught only after the reader opened, so a signal
 // in between ended kiri with the terminal left without echo.
 #[test]
 fn a_signal_as_the_wait_opens_its_reader_is_the_failure() {
-    passes_alone("sighup_as_the_wait_opens_its_reader");
+    passes_alone("sighup_as_the_wait_opens_its_reader__child");
 }
 
 /// Run on its own by [`a_signal_before_the_screen_catches_ends_the_pager`]:
@@ -278,7 +278,7 @@ fn a_signal_as_the_wait_opens_its_reader_is_the_failure() {
 /// screen catches the signals.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sighup_before_the_screen_catches() {
+fn sighup_before_the_screen_catches__child() {
     let ran = sighup(Raise::Screen);
     let Some(Err(Failure::Error(error))) = &ran.result else {
         panic!("{:?}", ran.result);
@@ -290,5 +290,5 @@ fn sighup_before_the_screen_catches() {
 // opened and kiri ended with status 0 after `q`.
 #[test]
 fn a_signal_before_the_screen_catches_ends_the_pager() {
-    passes_alone("sighup_before_the_screen_catches");
+    passes_alone("sighup_before_the_screen_catches__child");
 }

@@ -179,7 +179,7 @@ fn the_pages_are_those_the_worker_opened_and_not_a_fixed_three() {
 /// worker has not answered.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_open_waits() {
+fn sigint_while_the_open_waits__child() {
     use crate::frontend::sim::Raise;
     let started = std::time::Instant::now();
     let ran = (opened_by("sleep 20").raising(signal_hook::consts::SIGINT, Raise::Caught))
@@ -196,7 +196,7 @@ fn sigint_while_the_open_waits() {
 
 #[test]
 fn ctrl_c_while_the_open_waits_ends_kiri() {
-    super::wait::passes_alone_in("pdf_open", "sigint_while_the_open_waits");
+    super::wait::passes_alone_in("pdf_open", "sigint_while_the_open_waits__child");
 }
 
 #[test]
