@@ -163,6 +163,20 @@ mod tests {
     }
 
     #[test]
+    fn the_soft_edges_of_an_icon_keep_the_colour_asked_for() {
+        let asked = [200u8, 150, 100];
+        let image = icon(AlertKind::Note, 16, asked);
+        let edges: Vec<[u8; 4]> = (image.pixels().map(|pixel| pixel.0))
+            .filter(|pixel| (64..255).contains(&pixel[3]))
+            .collect();
+        assert!(!edges.is_empty());
+        for pixel in edges {
+            let near = (0..3).all(|at| pixel[at].abs_diff(asked[at]) <= 3);
+            assert!(near, "{pixel:?}");
+        }
+    }
+
+    #[test]
     fn an_icon_is_drawn_at_the_size_asked_for() {
         let large = icon(AlertKind::Note, 32, [255; 3]);
         assert_eq!(large.dimensions(), (32, 32));
