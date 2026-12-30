@@ -146,7 +146,7 @@ def full_run(environ):
 
 
 def flagging(environ):
-    """Whether a slow test may be put on the list: not when KIRI_NO_TIMING is
+    """Whether a slow test is printed for a mark: not when KIRI_NO_TIMING is
     set, as it is in the containers of agents, where many builds share the
     machine and a test is slow for that reason."""
     return "KIRI_NO_TIMING" not in environ

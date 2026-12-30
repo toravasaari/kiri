@@ -118,8 +118,9 @@ LEFT_OUT_FILTER = not test(/__(child|manual|known_bug|monthly)$$/)
 LEFT_OUT_SKIPS = --skip __child --skip __manual --skip __known_bug --skip __monthly
 
 # The tests that go through every document (the `__sampled` ones) run on a
-# sample in the targets that leave out the slow tests: SAMPLE_SIZE documents, chosen by the short id of the last commit
-# (`--short=8`, so a host and a container pick the same ones), or by `none`
+# sample in the targets that leave out the slow tests: SAMPLE_SIZE documents,
+# chosen by the short id of the last commit (`--short=8`, so a host and a
+# container pick the same ones), or by `none`
 # without git, so that the documents change with the commits. A non-empty
 # KIRI_DOCS, from the shell or the make command line, takes the place of that
 # sample, to run a failure again:
@@ -250,8 +251,8 @@ test-slow:
 # The property tests alone (the tests of the `props` modules and of
 # tests/it/props_layout.rs, the slow ones too, and the `__monthly` tests), each
 # with PROPTEST_CASES cases instead of the few `check` runs. The known bugs
-# of props_layout.rs stay out. A failing property prints the seed and the smallest case
-# it found; the case is saved under proptest-regressions/ (or
+# of props_layout.rs stay out. A failing property prints the seed and the
+# smallest case it found; the case is saved under proptest-regressions/ (or
 # tests/proptest-regressions/) to be committed with its fix. Takes about an
 # hour on 16 cores; CI runs it monthly.
 PROPTEST_CASES ?= 10000

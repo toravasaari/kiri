@@ -92,9 +92,9 @@ Run everything through `make` so local runs match CI:
   licence check of `make licences` when `cargo-deny` is installed. This is
   the definition of done.
 - `make check-fast` runs the formatting check, the module map check, and clippy
-  and the tests of the default build, without the slow tests that the Makefile
-  lists in `SLOW_TESTS`. `make clippy` also lints the build without the default
-  features. The tests on `SAMPLED_TESTS`, which go through every example and
+  and the tests of the default build, without the ignored tests (the slow ones,
+  see Testing). `make clippy` also lints the build without the default
+  features. The tests named `__sampled`, which go through every example and
   fixture document, run on a sample of four documents: the ones
   `KIRI_DOCS=4:<id>` picks, with `<id>` the short id of the last commit, so the
   sample changes with each commit. `test-<area>` and `check-<area>` use the
@@ -123,8 +123,8 @@ Run everything through `make` so local runs match CI:
   formatting check and clippy: `make test-typeset` runs the tests of
   `src/typeset`. Type `make test-` or `make check-` and press Tab twice to
   list the parts.
-- `make test-slow` runs only the slow tests and the tests on `SAMPLED_TESTS`,
-  on every document, with and without the default features.
+- `make test-slow` runs only the slow tests and the `__sampled` tests, on
+  every document, with and without the default features.
 - `make test-scripts` runs the tests of `scripts/` (every `scripts/test_*.py`);
   run it after a change to `scripts/`. It is not part of `make check`.
 - `make test` runs the suite with cargo-nextest when it is installed, and
@@ -140,8 +140,8 @@ Run everything through `make` so local runs match CI:
 - `make props` runs only the property tests, with `PROPTEST_CASES` cases
   each (10000 by default); `make check` runs them with a few cases. A
   property that fails gets its smallest case as an ordinary test first. It
-  also runs the tests that `make check` leaves out, those on
-  `PROPS_ONLY_TESTS` in the Makefile.
+  also runs the slow tests and the `__monthly` tests, which `make check`
+  leaves out.
 - `make fmt` formats the code.
 - Run `make check` and the other checks in the foreground. A job started
   in the background of a non-interactive shell, as `( make check & )` or
@@ -215,20 +215,35 @@ work.
   part of kiri. A commit in the middle of a step may therefore fail a test.
   When one does, write a ledger entry (above) and fix it in a later commit; the
   history is not rewritten.
-- A test that takes more than 5 s (10 s in a container) in two runs in a
-  row goes on the `SLOW_TESTS` list in the Makefile by itself: `make
-  check`, `check-fast` and the targets of one part run nextest through
-  `scripts/slow-tests.py`, which says when it changed the Makefile. Commit
-  that change on its own. The list also has tests of 1 to 5 s, which were put
-  there once by hand. `check-fast` and the targets of one part leave out
-  every test on the list, so run one that your change adds or touches by its
-  name at the end of the step: `cargo nextest run <name>`.
-- A new test that goes through every document and is slow goes on
-  `SAMPLED_TESTS` in the Makefile by hand. It takes its documents from
+- A slow test carries `#[ignore = "slow"]` above its `fn`. A test that takes
+  more than 5 s (10 s in a container) in two runs in a row is printed by
+  `scripts/slow-tests.py`, which `make check`, `check-fast` and the targets of
+  one part run through nextest; a person or an agent then adds the mark, in a
+  commit of its own. The script prints only a test that has become slow; it
+  does not change any file. A plain `cargo test` or `cargo nextest run` now
+  leaves the slow tests out, as it leaves out every ignored test; before, it
+  ran them. To run one slow test: `cargo nextest run <name> --run-ignored all`.
+  `check-fast` and the targets of one part leave out every ignored test, so
+  run one that your change adds or touches by its name at the end of the step.
+- Some tests have a suffix set apart by two underscores, such as
+  `my_foo_test__manual`. The full runs (`make check`, `make test-slow`,
+  `make props`) leave the suffixed tests out, as follows:
+  - `__child`: a test that another test runs in a process of its own; only
+    that test runs it.
+  - `__manual`: a measurement or a generator that a person runs by hand.
+  - `__known_bug`: a pin of an open fault.
+  - `__monthly`: a random test that only `make props` runs, which CI runs
+    monthly.
+  A new test that is ignored and not slow takes one of these four suffixes;
+  otherwise the full runs run it. Without a suffix, an ignored test is one of
+  the slow tests, which the full runs run.
+- `__sampled` marks a test that goes through every document. It is not
+  ignored: `check-fast` runs it on a sample, and `make check` and
+  `make test-slow` on every document. It takes its documents from
   `testing::sampled_documents()`, which returns them and whether they are all
-  of them. A sampled test is never moved to `SLOW_TESTS` by the script: a
-  sample run prints it when it is over the limit, with its name and the
-  sample, and a person decides what to do. A full run prints nothing about it.
+  of them. The script never prints a sampled test for a mark: a sample run
+  prints it when it is over the limit, with its name and the sample, and a
+  person decides what to do. A full run prints nothing about it.
 - Tests that compare times (the growth of a parser's time, a Ctrl-C that must
   end a read early) are left out when `KIRI_NO_TIMING` is set, as it is in
   the containers, where many builds share the machine; `scripts/slow-tests.py`
