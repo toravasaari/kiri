@@ -43,7 +43,7 @@ impl Gathered {
     }
 }
 
-/// What the pager and printing lay out: the document of a lone file, else
+/// What the pager lays out: the document of a lone file, else
 /// the files one after another.
 pub(super) fn content_of(files: &[File]) -> Content<'_> {
     match files {
