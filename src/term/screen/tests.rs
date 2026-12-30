@@ -635,11 +635,28 @@ fn add_to_mark(line: &str) {
     writeln!(mark.unwrap(), "{line}").unwrap();
 }
 
+/// Panics unless the test binary lists `test`, the full path of an
+/// ignored test. A child that names no test runs none and exits with
+/// success, so the check comes before a child starts.
+fn assert_test_listed(test: &str) {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--list", "--exact", test, "--ignored"])
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        listed.lines().any(|line| line == format!("{test}: test")),
+        "no test is named {test}: {listed:?}"
+    );
+}
+
 /// The command that runs the ignored test `name` of this file alone.
 fn child_test(name: &str) -> Command {
+    let test = format!("term::screen::tests::{name}");
+    assert_test_listed(&test);
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", &format!("term::screen::tests::{name}")])
+        .args(["--exact", &test])
         .args(["--ignored", "--test-threads", "1"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1036,6 +1053,7 @@ fn a_panic_message_comes_after_the_screen() {
 /// All that the ignored test `test`, run on its own in a child, writes
 /// on standard output and standard error.
 fn child_output(test: &str) -> String {
+    assert_test_listed(test);
     let (mut reader, writer) = std::io::pipe().unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test])
@@ -1152,4 +1170,16 @@ fn a_sigusr1_while_the_screen_watches_moves_is_told_once() {
     signal_hook::low_level::raise(signal_hook::consts::SIGUSR1).unwrap();
     assert!(screen.moved());
     assert!(!screen.moved());
+}
+
+#[test]
+#[should_panic(expected = "no test is named")]
+fn child_test_fails_on_a_name_no_test_has() {
+    child_test("no_such_test_in_this_file");
+}
+
+#[test]
+#[should_panic(expected = "no test is named")]
+fn child_output_fails_on_a_name_no_test_has() {
+    child_output("term::screen::tests::no_such_test_in_this_file");
 }
