@@ -28,6 +28,11 @@ use super::{Asked, Failure, Platform};
 pub fn reader(platform: &dyn Platform) -> crate::config::Reader<'_> {
     crate::config::Reader {
         read: Box::new(|path| {
+            // A pipe or a device is refused before it is opened: to open a
+            // pipe waits for a writer, as for followed files (`loads.rs`).
+            if platform.look(path).is_ok() && !platform.is_file(path) {
+                return Err(std::io::Error::other("not a regular file"));
+            }
             let mut text = String::new();
             platform.open(path)?.read_to_string(&mut text)?;
             Ok(text)

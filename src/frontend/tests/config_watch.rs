@@ -1,7 +1,7 @@
 //! The configuration file is watched while the pager is open: when it
 //! changes on the simulated disk, the settings are resolved again through
 //! the platform, as the run resolved them at its start. A path that is not a
-//! regular file, such as standard input, is never read again.
+//! regular file, such as standard input, is refused before it is opened.
 
 use super::{last_frame, long};
 use crate::config::{Environment, Options};
@@ -81,17 +81,6 @@ fn a_file_that_is_not_there_at_the_start_is_resolved_again_when_it_appears() {
     assert_eq!(opened(sim, path), 1);
     let sim = paged(unnamed()).write(500, path, "toc = \"on\"\n");
     assert_eq!(opened(sim, path), 2);
-}
-
-#[test]
-fn standard_input_and_a_pipe_are_never_read_again() {
-    let sim = paged(Environment {
-        kiri_config: Some("/dev/stdin".into()),
-        ..named()
-    })
-    .device("/dev/stdin", "toc = \"off\"\n")
-    .write(500, "/dev/stdin", "toc = \"on\"\n");
-    assert_eq!(opened(sim, "/dev/stdin"), 1);
 }
 
 /// What the warning line of the pager says once the file changed: the text
@@ -301,4 +290,21 @@ fn pressing_f_does_not_resolve_the_settings_again() {
     assert_eq!(opened(sim.keys(3000, "F"), "/c.toml"), 2);
     let sim = write(paged(named())).write(500, "/c.toml", "toc = \"on\"\n");
     assert_eq!(opened(sim.keys(3000, "F").keys(4000, "F"), "/c.toml"), 2);
+}
+
+#[test]
+fn a_configuration_file_that_is_a_pipe_is_refused_and_not_opened() {
+    // To open a pipe that nobody writes to would wait for ever.
+    let ran = Sim::new(220, 5)
+        .file("long.md", &long())
+        .device("/c.toml", "toc = \"off\"\n")
+        .resolves(Options::default(), named())
+        .keys(8000, "q")
+        .kiri(&["long.md"]);
+    assert!(
+        ran.err.contains("/c.toml: not a regular file"),
+        "{:?} {:?}",
+        ran.result,
+        ran.err
+    );
 }
