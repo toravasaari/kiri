@@ -19,6 +19,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod fallback;
 mod gather;
 
 use crate::config::Environment;
@@ -26,7 +27,6 @@ use crate::images::{ImageKey, Loads, Placeholder, Stamps};
 use crate::load::editor;
 use crate::load::watch::SourceFiles;
 use crate::pager::{SettingsCheck, Terminal};
-use crate::present::output::Page;
 use crate::present::scene::Scene;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
@@ -41,15 +41,15 @@ use crate::typeset::style::Line;
 
 use super::given::Given;
 use super::loads::{
-    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
-    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, file_error, load_parts, loading, part,
+    planned_parts, surely_paged, wait_or_skip,
 };
 use super::pdf;
 use super::pdf::late::Pdfs;
-use super::print::{Held, print_alone, print_pdf};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told};
 use super::{Failure, Platform, shown, tell};
+use fallback::print_after_all;
 use gather::{Gathered, PagerOnly, Pictures, document_parts, gather, image_part, told_files};
 
 /// What the platform runs once as its screen opens.
@@ -318,7 +318,7 @@ pub(super) fn page_files(
         messages,
         pictures,
         pdfs,
-        alone,
+        ..
     } = &gathered;
     let PagerOnly { origins, warned_of } = pager_only;
     let Pictures {
@@ -456,145 +456,14 @@ pub(super) fn page_files(
             .for_each(|drawn| tell_drawn(platform, drawn, failed));
         return shown(result);
     }
-    // Printed after all, so the PDFs that have not opened yet are waited for:
-    // their notes are never printed.
-    let mut files = files.clone();
-    // Why those that came to nothing did, which is told in any case: the
-    // screen may have told the errors of the other files and then not opened.
-    let mut late_errors = vec![None; files.len()];
-    for (number, opened) in pdfs.wait(platform, &mut guard)? {
-        match opened {
-            Ok(document) => files[number].document = document.into(),
-            Err(why) => late_errors[number] = Some(why),
-        }
-    }
-    let workers = pdfs.workers();
-    // The images load first, and what they tell is told at each document's
-    // place; the guard lives on to the end, as it does when they loaded before.
-    let images_told = match unloaded {
-        // The documents as gathered, a late PDF's note among them, as the
-        // loads have always read them; the clone of `files` below holds the
-        // PDF's document once it has come.
-        Unloaded::Later => {
-            let parts = document_parts(documents, &gathered.files);
-            let images = load_parts(
-                context,
-                &parts,
-                settings,
-                adjusted,
-                &inputs.caps,
-                &mut guard,
-            )?;
-            let told = told_files(&images, &parts, &files, show);
-            inputs.images.extend(images);
-            told
-        }
-        // What the reader skipped comes first.
-        Unloaded::Skipped(still) => {
-            let came = finish_loading(
-                &mut *waiting(platform),
-                *still,
-                &mut inputs.images,
-                &mut guard,
-            )?;
-            told_files(&came, &document_parts(documents, &files), &files, show)
-        }
-        Unloaded::Nothing => vec![Vec::new(); files.len()],
-    };
-    // After a wait, the pictures that may be let go of came as their sizes,
-    // which the pager would have decoded: printed, they are decoded now.
-    let mut images_told = images_told;
-    if inputs.images.has_evicted() {
-        let parts = document_parts(documents, &files);
-        let choices = (settings, adjusted, &inputs.caps);
-        let noted = decode_noted(context, &parts, choices, &mut guard, &inputs.images)?;
-        let told = told_files(&noted, &parts, &files, show);
-        for (all, more) in images_told.iter_mut().zip(told) {
-            all.extend(more);
-        }
-        inputs.images.extend(noted);
-    }
-    plan::printing(inputs.reading.as_mut());
-    // Printed, an animation shows its first frame, so the image files read
-    // as they are printed are decoded as that alone; the output is the same
-    // either way, it is the memory of the other frames that is saved.
-    inputs.caps = plan::printing_still(inputs.caps.clone());
-    let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
-    let mut apart = false;
-    let held = Held::new(platform, *show.sending);
-    // The number last used for a placed piece, one for all the files.
-    let mut next = show.sending.print_start;
-    for (number, file) in files.iter().enumerate() {
-        if !told_before.get() {
-            messages[number].tell_before(platform, failed);
-        }
-        if let Some(error) = &late_errors[number] {
-            told(platform, failed, error.clone());
-        }
-        for warning in &images_told[number] {
-            tell(platform, warning);
-        }
-        if messages[number].error.is_some() || late_errors[number].is_some() {
-            continue;
-        }
-        // An image file is read as it is printed, and let go after, so that
-        // no more than one is held: the pager did not open, so the files
-        // were only measured.
-        let key = ImageKey::from(file.name.as_str()).in_document(number);
-        let image_file = image_files.iter().find(|(at, _)| *at == number);
-        if let Some((_, path)) = image_file {
-            let part = image_part(&files, number, path);
-            let choices = (settings, adjusted, &inputs.caps);
-            let read = decode_noted(context, &[part], choices, &mut guard, &inputs.images)?;
-            inputs.images.extend(read);
-            if let Some(Err(error)) = inputs.images.get(&key) {
-                told(
-                    platform,
-                    failed,
-                    file_error(std::path::Path::new(&file.name), error),
-                );
-                inputs.images.remove(&key);
-                continue;
-            }
-        }
-        // An image alone is printed as it is without paging, not on the
-        // page of the theme.
-        let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
-        let printed = match (one, image) {
-            // A PDF, its pages drawn by its worker.
-            _ if workers.get(number).is_some() => {
-                let pages = (&*file.document, number, file.name.as_str(), &workers);
-                let counter = (&held, &mut next);
-                print_pdf(show, pages, apart, inputs, counter, &mut guard, &mut out)?
-            }
-            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
-            (true, _) => crate::present::render::render(
-                &file.document,
-                inputs,
-                (held.sending(), &mut next),
-                &mut out,
-            )
-            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
-            (false, _) => crate::present::render::render_file(
-                file,
-                number,
-                apart,
-                inputs,
-                (held.sending(), &mut next),
-                &mut out,
-            )
-            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
-        };
-        if image_file.is_some() {
-            inputs.images.remove(&key);
-        }
-        shown(printed)?;
-        apart = true;
-        if let Some(drawn) = &messages[number].drawn {
-            tell_drawn(platform, drawn, failed);
-        }
-    }
-    Ok(())
+    print_after_all(
+        show,
+        &gathered,
+        &mut unloaded,
+        told_before.get(),
+        inputs,
+        &mut guard,
+    )
 }
 
 /// The layout of `content` that decides the paging. Both engines lay out only

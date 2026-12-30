@@ -33,6 +33,15 @@ use super::pdf;
 use super::route::{self, Context, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, tell};
 
+/// Sets `inputs` up for printing, and returns the output that the files are
+/// printed to: their animations show their first frame, and the output
+/// wraps kitty's graphics for tmux when the capabilities say so.
+pub(super) fn begin<'a>(platform: &'a dyn Platform, inputs: &mut Inputs) -> impl Write + use<'a> {
+    plan::printing(inputs.reading.as_mut());
+    inputs.caps = plan::printing_still(inputs.caps.clone());
+    crate::term::wrapped(platform.stdout(), &inputs.caps)
+}
+
 /// Prints `given`, each file under its header, as it comes: an image file
 /// is read only then, so that no more than one is held at once. A file
 /// alone has no header. A warning about a file is told before it, and why
@@ -57,9 +66,7 @@ pub(super) fn print_files(
         ..
     } = *show;
     let platform = context.platform;
-    plan::printing(inputs.reading.as_mut());
-    inputs.caps = plan::printing_still(inputs.caps.clone());
-    let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
+    let mut out = begin(platform, inputs);
     let mut apart = false;
     let held = Held::new(platform, *sending);
     // The number last used for a piece that print mode places: one for
@@ -347,7 +354,7 @@ fn print_as_is(
 /// comes between two files when `apart`, and checks its images as
 /// [`Held::check`] does. `next` numbers the pieces it places, for all the
 /// files of the run, `lone` or not.
-fn print_file(
+pub(super) fn print_file(
     file: &crate::typeset::model::File,
     (number, apart, lone): (usize, bool, bool),
     inputs: &Inputs,
