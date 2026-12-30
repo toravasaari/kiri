@@ -58,12 +58,12 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::{finish_text, parse_options};
+use super::open::{finish_text, parse_options, refuse_special};
 use super::pdf::late::Pdfs;
 use super::pdf::slices::{self, UnderWay};
 use super::pdf::{self, Reopened};
 use super::route::Context;
-use super::{Failure, Platform, refuse_special};
+use super::{Failure, Platform};
 
 /// The rows an image or diagram that has not loaded yet counts as, to
 /// tell whether a document is longer than the window before it loads.

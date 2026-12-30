@@ -19,8 +19,9 @@ use crate::session::plan::Route;
 use crate::session::settings::Checked;
 use crate::session::sources::SettingsFile;
 
+use super::open::refuse_special;
 use super::route::{Resolver, show_resolved};
-use super::{Asked, Failure, Platform, refuse_special};
+use super::{Asked, Failure, Platform};
 
 /// What resolving the settings reads from the disk, through `platform`: the
 /// text of a file, whether a path is a file or is there at all (`look`), and
