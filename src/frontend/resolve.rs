@@ -38,6 +38,22 @@ pub fn reader(platform: &dyn Platform) -> crate::config::Reader<'_> {
     }
 }
 
+/// [`reader`] for resolving again while the pager runs: a pipe or a device
+/// that has taken a file's place is refused before it is opened, as to open a
+/// pipe waits for a writer. What the run was given at its start is read as it
+/// is, a pipe included.
+fn reader_again(platform: &dyn Platform) -> crate::config::Reader<'_> {
+    let mut first = reader(platform);
+    let read = first.read;
+    first.read = Box::new(move |path| {
+        if platform.look(path).is_ok() && !platform.is_file(path) {
+            return Err(std::io::Error::other("not a regular file"));
+        }
+        read(path)
+    });
+    first
+}
+
 /// Shows the files that `route` names, with the settings that `options` and
 /// the platform's environment and files resolve to, as `show_resolved`
 /// shows them.
@@ -64,8 +80,9 @@ pub fn show_files(
         true => (file, themes),
         false => (None, Vec::new()),
     };
+    let again = || resolve_for_run(options, platform.environment(), &reader_again(platform));
     let resolver = Resolver {
-        resolve: &resolve,
+        resolve: &again,
         file,
         themes,
     };
