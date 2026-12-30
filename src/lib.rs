@@ -5,6 +5,9 @@
 //! (`present`) and the state engine (`session`), and the platform's modules
 //! around them. Each part's root exports its public surface.
 
+// Test names carry two underscores before a suffix such as `__child`.
+#![cfg_attr(test, allow(non_snake_case))]
+
 pub mod base;
 pub mod child;
 pub mod config;
