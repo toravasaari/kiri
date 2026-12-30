@@ -473,6 +473,12 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
+### `src/frontend/pager/`
+
+| File | What it does |
+|---|---|
+| [`gather.rs`](../src/frontend/pager/gather.rs) | The files given, gathered for the pager and for printing: their documents and what is told of each file. |
+
 ### `src/frontend/pdf/`
 
 | File | What it does |
