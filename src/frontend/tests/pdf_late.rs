@@ -43,14 +43,14 @@ fn ends_its_worker(sim: Sim, dir: &Scratch) -> Sim {
 }
 
 /// Why an image does not come.
-fn gone() -> ImageError {
+pub(super) fn gone() -> ImageError {
     ImageError::Missing("gone".into())
 }
 
-const DIAGRAM: &str = "flowchart TD\n  A --> B\n";
+pub(super) const DIAGRAM: &str = "flowchart TD\n  A --> B\n";
 
 /// The key of [`DIAGRAM`], as the settings of the script have it drawn.
-fn diagram() -> ImageKey {
+pub(super) fn diagram() -> ImageKey {
     use crate::typeset::caps::Capabilities;
     use crate::typeset::fonts::Fonts;
     use crate::typeset::images::{Looks, diagram_look_for};

@@ -5,8 +5,10 @@
 
 use std::time::Duration;
 
+use super::pdf_late::{DIAGRAM, diagram, gone};
 use super::{long, paragraphs};
 use crate::config::{Environment, ImageMemory, Options, Origin, Setting};
+use crate::frontend::Failure;
 use crate::frontend::sim::{Ran, Sim, plain};
 use crate::images::{ImageError, Source};
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, Toc};
@@ -27,6 +29,57 @@ fn capital_p_prints_a_long_document() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "not paged: {:?}", ran.out);
     assert!(plain(&ran.out).contains("Line 10"), "{:?}", ran.out);
+}
+
+/// A diagram file of `pdf_late`, whose drawing fails as the sim script gives
+/// it, with a draw command set for mermaid.
+fn failing_diagram(sim: Sim) -> Sim {
+    let sim = sim.caps(Capabilities::kitty(40));
+    let sim = sim.file("a.mmd", DIAGRAM);
+    let sim = sim.loads_key(diagram(), Duration::from_millis(100), Err(gone()));
+    sim.settings(|settings| {
+        let command = ["draw", "{input}", "{output}"].map(str::to_owned);
+        (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
+    })
+}
+
+#[test]
+fn a_diagram_that_fails_to_draw_is_told_after_the_pager_leaves_and_after_its_file_when_printed() {
+    // Paged, with the diagram loaded in the pager: the pager shows its
+    // place, and what fails is told once the pager has left its screen.
+    let paged = super::paged(failing_diagram(Sim::new(40, 12)), InitialLoad::Background);
+    let paged = paged.stderr_terminal();
+    let paged = paged.keys(500, "q").kiri(&["a.mmd"]);
+    assert!(
+        matches!(paged.result, Some(Err(Failure::Told))),
+        "{:?}",
+        paged.result
+    );
+    assert!(!paged.frames().is_empty(), "not paged: {:?}", paged.out);
+    assert!(
+        !paged.told_before_the_pager_left().contains("gone"),
+        "{:?}",
+        paged.err
+    );
+    let told = paged.told_after_the_pager_left();
+    // The progress line is wiped by the message, which ends the told part.
+    assert!(
+        told.ends_with("kiri: a.mmd: gone: file not found\n"),
+        "{told:?}"
+    );
+    assert_eq!(told.matches("gone").count(), 1, "{told:?}");
+
+    // Printed: there is no terminal to read keys from, so the diagram is
+    // told after its own file, where its place is in the output.
+    let printed = failing_diagram(Sim::new(40, 12)).no_keys();
+    let printed = printed.kiri(&["a.mmd"]);
+    assert!(
+        matches!(printed.result, Some(Err(Failure::Told))),
+        "{:?}",
+        printed.result
+    );
+    assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
+    assert_eq!(printed.err.matches("gone").count(), 1, "{:?}", printed.err);
 }
 
 #[test]

@@ -124,6 +124,30 @@ fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
 }
 
 #[test]
+fn a_skipped_wait_then_a_screen_that_fails_prints_the_picture_after_all() {
+    let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &pictured("a.png")));
+    let ran = sim.keys(200, " ").screen_fails().kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "no pager: {:?}", ran.out);
+    // Printed after all, the picture the skipped wait still held is sent
+    // once, between the two lines around it.
+    let sent: Vec<usize> = (ran.out.match_indices("\x1b_Ga=T,"))
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(sent.len(), 1, "{:?}", ran.out);
+    let above = ran.out.find("Above").expect("the line above");
+    let below = ran.out.find("Below").expect("the line below");
+    assert!(above < sent[0] && sent[0] < below, "{:?}", ran.out);
+    // The picture came after its second, so the skip did not load it early.
+    assert!(
+        ran.elapsed >= Duration::from_millis(AFTER),
+        "{:?}",
+        ran.elapsed
+    );
+}
+
+#[test]
 fn without_standard_error_on_a_terminal_space_does_not_skip_the_wait() {
     // Space while the picture loads, which nothing then shows.
     let sim = paged(on_kitty(12), InitialLoad::Wait).keys(200, " ");

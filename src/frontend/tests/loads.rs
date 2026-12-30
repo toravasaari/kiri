@@ -243,6 +243,25 @@ fn a_document_waited_for_and_then_printed_has_its_pictures_decoded() {
 }
 
 #[test]
+fn a_picture_that_measures_well_and_fails_to_decode_is_told_once_when_printed_after_a_wait() {
+    // As above, but the body is broken: the wait measures the picture, and
+    // printing decodes it for its place, where the failure is told once.
+    let sim = on_kitty(12).file("counted.md", &counted(3, "bad.png"));
+    let error = ImageError::Corrupt("the body is broken".to_owned());
+    let sim = red(sim.stderr_terminal(), "bad.png", 300).fails_to_decode("bad.png", error);
+    let ran = sim.kiri(&["counted.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 0, "{:?}", ran.out);
+    assert_eq!(
+        ran.err.matches("the body is broken").count(),
+        1,
+        "{:?}",
+        ran.err
+    );
+}
+
+#[test]
 fn a_document_printed_after_a_wait_loads_a_picture_in_its_text_only_once() {
     // As above, with a picture inside a line of text too: it may not go, so
     // the wait decodes it, and printing afterwards must not load it again.
