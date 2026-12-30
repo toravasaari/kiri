@@ -20,7 +20,7 @@ use crate::session::settings::Checked;
 use crate::session::sources::SettingsFile;
 
 use super::route::{Resolver, show_resolved};
-use super::{Asked, Failure, Platform};
+use super::{Asked, Failure, Platform, refuse_special};
 
 /// What resolving the settings reads from the disk, through `platform`: the
 /// text of a file, whether a path is a file or is there at all (`look`), and
@@ -46,9 +46,7 @@ fn reader_again(platform: &dyn Platform) -> crate::config::Reader<'_> {
     let mut first = reader(platform);
     let read = first.read;
     first.read = Box::new(move |path| {
-        if platform.look(path).is_ok() && !platform.is_file(path) {
-            return Err(std::io::Error::other("not a regular file"));
-        }
+        refuse_special(platform, path).map_err(std::io::Error::other)?;
         read(path)
     });
     first
@@ -122,7 +120,8 @@ pub(super) fn theme_files(
 /// a pipe, a device or a directory is not read twice.
 fn watched(platform: &dyn Platform, path: PathBuf) -> Option<SettingsFile> {
     let look = platform.look(&path).ok();
-    (platform.is_file(&path) || look.is_none()).then_some(SettingsFile { path, look })
+    let readable = refuse_special(platform, &path).is_ok();
+    readable.then_some(SettingsFile { path, look })
 }
 
 /// Resolves the settings again with `resolve`, and compares them with

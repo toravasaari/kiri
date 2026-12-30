@@ -54,6 +54,16 @@ pub use pager::{Callback, Screen};
 pub use resolve::{reader, show_files};
 pub use route::{Asked, show_document, shown};
 
+/// Why `path` is not to be read: it is there and is not a regular file. A
+/// pipe or a device is seen so before it is opened, as to open a pipe waits
+/// for a writer.
+fn refuse_special(platform: &dyn Platform, path: &Path) -> Result<(), &'static str> {
+    if platform.look(path).is_ok() && !platform.is_file(path) {
+        return Err("not a regular file");
+    }
+    Ok(())
+}
+
 /// What the frontends reach of the world outside kiri: files, standard
 /// input and output, the environment and the terminal. The binary
 /// implements it for the process; `sim/` in memory, for the tests.

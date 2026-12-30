@@ -63,7 +63,7 @@ use super::pdf::late::Pdfs;
 use super::pdf::slices::{self, UnderWay};
 use super::pdf::{self, Reopened};
 use super::route::Context;
-use super::{Failure, Platform};
+use super::{Failure, Platform, refuse_special};
 
 /// The rows an image or diagram that has not loaded yet counts as, to
 /// tell whether a document is longer than the window before it loads.
@@ -901,9 +901,7 @@ impl PlatformFiles<'_> {
 /// images (`src/load/url.rs`): to open a pipe waits for a writer, and a device
 /// may never end.
 fn read_text(platform: &dyn Platform, path: &Path) -> Result<String, String> {
-    if platform.look(path).is_ok() && !platform.is_file(path) {
-        return Err("not a regular file".to_owned());
-    }
+    refuse_special(platform, path).map_err(str::to_owned)?;
     let mut file = platform.open(path).map_err(|error| error.to_string())?;
     finish_text(Vec::new(), &mut file)
         .map_err(|error| error.to_string())?
