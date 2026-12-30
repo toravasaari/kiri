@@ -70,13 +70,14 @@ def load_module_map():
 
 def lib_items(lib: str):
     """The lines of lib.rs that are items, with their attributes: the doc
-    comments, blank lines, and the `extern crate self` that main.rs gets
+    comments, blank lines, inner attributes (`#![...]`, which main.rs cannot
+    take after its own items), and the `extern crate self` that main.rs gets
     unconditionally are left out, with the `#[cfg(test)]` above it.
     `pub mod x;` becomes `mod x;`."""
     items = []
     for line in lib.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("//"):
+        if not stripped or stripped.startswith("//") or stripped.startswith("#!["):
             continue
         if stripped.startswith("extern crate self"):
             if items and items[-1].strip() == "#[cfg(test)]":

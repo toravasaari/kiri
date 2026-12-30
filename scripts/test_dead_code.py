@@ -101,6 +101,10 @@ class Orphan(unittest.TestCase):
         lib = "pub mod a;\n#[cfg(test)]\nextern crate self as kiri;\npub mod b;\n"
         self.assertEqual(dc.lib_items(lib), ["mod a;", "mod b;"])
 
+    def test_inner_attribute_is_left_out(self):
+        lib = '#![cfg_attr(test, allow(non_snake_case))]\npub mod a;\n'
+        self.assertEqual(dc.lib_items(lib), ["mod a;"])
+
 
 class StripAllow(unittest.TestCase):
     def test_attributes_with_only_dead_code_go(self):
