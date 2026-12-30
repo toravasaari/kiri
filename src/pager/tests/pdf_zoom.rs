@@ -197,6 +197,7 @@ fn v_takes_a_whole_page_over_a_larger_one_partly_in_view() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn between_pages_of_one_height_v_takes_the_one_with_more_rows_in_view() {
     // From row 40 of the first page 17 of its 57 rows are in view and 6 of
     // the next, of a window of 23; from row 45 there are 12 and 11, and from

@@ -507,6 +507,7 @@ fn opening_the_prompt_rewrites_the_status_line_alone() {
 /// rule: a match is counted in the bytes that are drawn, whatever draws them,
 /// in text and reading mode, with colours and without.
 #[test]
+#[ignore = "slow"]
 fn a_match_on_a_line_with_a_control_character_is_marked() {
     for control in ['\u{c}', '\u{1b}', '\u{1}', '\u{7f}', '\u{85}'] {
         for line in [

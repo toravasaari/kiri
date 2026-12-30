@@ -383,6 +383,7 @@ fn stepping(step: &[u8], steps: usize) -> Vec<&[u8]> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn scrolling_through_24_large_photos_holds_no_more_than_the_budget() {
     let run = Photos::new(photos(24, None), PHOTO, stepping(b" ", 30)).run(always);
     within(&run, BUDGET, bytes_of(PHOTO));
@@ -392,6 +393,7 @@ fn scrolling_through_24_large_photos_holds_no_more_than_the_budget() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget() {
     let mut keys: Vec<&[u8]> = vec![b"", b""];
     for _ in 0..3 {
@@ -410,6 +412,7 @@ fn jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget() {
     let mut keys: Vec<&[u8]> = vec![b"", b"", b" ", b"", b"", b"g", b"\t", b"\r", b"", b""];
     keys.extend([b" ".as_slice(), b"", b"", b" ", b"", b""]);
@@ -421,6 +424,7 @@ fn a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_view_that_closes_has_its_copies_forgotten() {
     // The second document's photos are scaled while it is on top; going back
     // closes it, and its copies go with it, though the budget has room.
@@ -439,6 +443,7 @@ fn a_view_that_closes_has_its_copies_forgotten() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
     let keys = stepping(b"d", 60);
     let mut photos = Photos::new(photos(24, None), SMALL, keys.clone());
@@ -469,6 +474,7 @@ fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
     // Nothing arrives to end the first round: the reader only looks, and
     // then scrolls.
@@ -498,6 +504,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted() {
     // A budget of 16 MB holds two photos: those at the end, let go of when
     // the document opened, load again when the view jumps there.
@@ -562,6 +569,7 @@ fn covered(sixel: bool, resize: bool) -> (Run, (usize, usize)) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn going_back_draws_the_return_screen_without_a_load() {
     for (sixel, resize) in [(true, false), (false, true)] {
         let case = format!("sixel {sixel}, resize {resize}");
@@ -616,6 +624,7 @@ fn going_back_draws_the_return_screen_without_a_load() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_laid_out_again_in_the_round_loads_the_pictures_no_copy_holds() {
     // Reading mode lays out only the pages near the view: at the end, those
     // at the top are let go of, and laid out again in the same round when
@@ -670,6 +679,7 @@ fn a_picture_that_comes_far_below_does_not_send_the_parts_in_view_again() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget() {
     // A part of a page is 30 rows, and every picture on a part in view is
     // protected (the ledger `protected-set-coarse`). With these photos four
@@ -727,6 +737,7 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
 }
 
 #[test]
+#[ignore = "slow"]
 fn reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept() {
     // Turned off, no layout holds a copy, so all are spare; the budget has
     // room for them, and turned on again the layouts find them.
@@ -763,6 +774,7 @@ fn reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept(
 }
 
 #[test]
+#[ignore = "slow"]
 fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_budget() {
     // In cells mode nothing draws a copy: over the budget they go first, and
     // the pictures decoded stay.
@@ -781,6 +793,7 @@ fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_photo_let_go_of_and_back_in_view_shows_from_its_scaled_copy_without_a_read() {
     // A budget that holds one photo: at the end the first photos are let go
     // of. Their scaled copies stay in reading mode's cache, so the view that
@@ -856,6 +869,7 @@ fn first_ones_let_go_of(run: &Run, reads: Range<usize>) -> bool {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_photo() {
     let run = resized_run();
     let read_again = |reads| run.started_in(reads).contains(&(0, "p01.png".to_owned()));
@@ -882,6 +896,7 @@ fn a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_p
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy() {
     // The photo the resize read again is scaled at the new size; let go of
     // again, it is shown from that copy, and not read a third time.
@@ -902,6 +917,7 @@ fn a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn with_reading_mode_off_a_photo_let_go_of_with_a_spare_copy_is_read_again() {
     // Cells mode draws no copy: the first photo, let go of at the end and
     // shown from its copy on the way back, is read again once `M` turns
@@ -923,6 +939,7 @@ fn with_reading_mode_off_a_photo_let_go_of_with_a_spare_copy_is_read_again() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout() {
     // The base's photos are let go of while the second document covers it,
     // but its kept layout holds their copies: going back lays nothing out,
@@ -976,6 +993,7 @@ fn clip_run(again: bool) -> Run {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
     // The encoder's `Frames` may hold the `Arc` of an animation that plays,
     // so the bytes of one let go of are not freed until it stops; the store
@@ -999,6 +1017,7 @@ fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_status_line_counts_the_photos_rendering_and_not_the_measures() {
     // The measures come at the second read; the decodes after them never.
     let keys: Vec<&[u8]> = vec![b"", b"", b"", b"q"];
@@ -1025,6 +1044,7 @@ fn decoded(run: &Run) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn opening_24_large_photos_decodes_only_the_protected_ones() {
     for reading in [false, true] {
         let mut photos = Photos::new(photos(24, None), PHOTO, vec![b"", b"", b"", b"", b"q"]);
@@ -1051,6 +1071,7 @@ fn opening_24_large_photos_decodes_only_the_protected_ones() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_between() {
     for reading in [false, true] {
         let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"", b"q"];
@@ -1078,6 +1099,7 @@ fn a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_betwee
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_picture_with_more_in_its_frames_than_the_budget_is_decoded_once_and_stays_let_go_of() {
     // The measure counts the animation at one frame, 6.4 MB, which fits a
     // budget of 16 MB; its three frames take 19.2 MB, which do not. The view
@@ -1112,6 +1134,7 @@ fn a_picture_with_more_in_its_frames_than_the_budget_is_decoded_once_and_stays_l
 }
 
 #[test]
+#[ignore = "slow"]
 fn with_the_sizes_not_yet_measured_the_boxes_have_three_rows_and_then_the_right_ones() {
     // As `initial_load = background` has it: the document opens before any
     // measure has come, each photo a box of the three rows it is counted at.

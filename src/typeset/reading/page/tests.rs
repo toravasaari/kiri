@@ -1318,6 +1318,7 @@ impl Highlight for EveryWord {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_code_block_of_over_65535_style_runs_is_laid_out() {
     // 40 000 lines of two coloured words: 80 000 runs in the one block.
     let source = format!("```rust\n{}```\n", "let x\n".repeat(40_000));
@@ -1452,6 +1453,7 @@ fn scrolling_in_with(fonts: &Fonts, markdown: &str, area: f32) -> Page {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_table_that_shares_the_room_exactly_is_no_band() {
     // Tables whose cells wrap to fill the room: the widths share the
     // room out, and their sum may come out a hair over it.
@@ -1495,6 +1497,7 @@ fn a_code_line_that_reaches_the_edge_to_within_rounding_is_no_band() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_table_of_single_words_over_the_room_by_a_hair_is_no_band() {
     // Every cell is one word, so a column cannot be narrower than its
     // word, and the words may add up to a hair over the area.
@@ -1536,6 +1539,7 @@ fn a_table_of_single_words_over_the_room_by_a_hair_is_no_band() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_table_of_single_words_over_the_room_by_a_hair_keeps_its_words_whole() {
     // The same tables: when they are no band, wrapping or scrolling,
     // no word is broken in the middle, so no cell has a second line.

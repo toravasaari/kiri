@@ -214,6 +214,7 @@ fn within(value: u32, want: u32, by: u32) -> bool {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_code_block_has_the_colours_of_one_highlighter_fed_all_of_its_lines() {
     let source = rust(20_000);
     let want = oracle(&source, Some("rust"));
@@ -224,6 +225,7 @@ fn a_long_code_block_has_the_colours_of_one_highlighter_fed_all_of_its_lines() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_text_has_the_colours_of_its_highlighting_too() {
     let source = text(20_000);
     let want = oracle(&source, None);
@@ -234,6 +236,7 @@ fn a_long_text_has_the_colours_of_its_highlighting_too() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_code_block_has_its_rows_its_band_and_the_places_of_its_lines() {
     let source = rust(20_000);
     let document = parse::code(&source, Some("rust"));
@@ -262,6 +265,7 @@ fn a_long_code_block_has_its_rows_its_band_and_the_places_of_its_lines() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_text_has_its_rows_its_band_and_the_places_of_its_lines() {
     let source = text(20_000);
     let document = parse::file(&source, None);
@@ -308,6 +312,7 @@ fn the_first_frame_of_a_long_code_block_lays_out_a_window_of_stretches_and_no_mo
 /// (see `text`), and a Markdown paragraph of thousands of lines without a
 /// blank one is rare.
 #[test]
+#[ignore = "slow"]
 fn a_paragraph_of_twenty_thousand_lines_is_still_laid_out_whole() {
     let source: String = (0..20_000)
         .map(|n| format!("line {n} of one paragraph, with some words in it to wrap around\n"))
@@ -328,6 +333,7 @@ fn a_paragraph_of_twenty_thousand_lines_is_still_laid_out_whole() {
 /// lines show: a line is a row or the same row from the one above, and across
 /// a seam two rows from it.
 #[test]
+#[ignore = "slow"]
 fn the_gap_where_two_stretches_of_code_meet_is_less_than_a_row() {
     let source: String = (0..8_000).map(|n| format!("let v{n} = {n};\n")).collect();
     let document = parse::code(&source, None);

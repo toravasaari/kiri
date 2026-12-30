@@ -118,6 +118,7 @@ fn first_page(laid: &mut Laid) -> (std::ops::Range<usize>, Vec<Line>) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_part_that_cut_laid_is_laid_again_from_its_saved_to_the_same_lines() {
     let document = long();
     let inputs = inputs(true);
@@ -143,6 +144,7 @@ fn a_part_that_cut_laid_is_laid_again_from_its_saved_to_the_same_lines() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_part_that_cut_laid_is_let_go_far_from_the_view_and_laid_again_near_it() {
     let document = long();
     let inputs = inputs(true);
@@ -201,6 +203,7 @@ fn longer() -> crate::typeset::model::Document {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_layout_that_lets_pages_go_keeps_the_newest_and_the_others_stand_in_as_many() {
     let document = longer();
     let inputs = inputs(true);
@@ -241,6 +244,7 @@ fn a_layout_that_lets_pages_go_keeps_the_newest_and_the_others_stand_in_as_many(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_that_is_let_go_has_its_rows_found_once_for_the_map_and_its_record() {
     let document = longer();
     let inputs = inputs(true);
@@ -263,6 +267,7 @@ fn a_page_that_is_let_go_has_its_rows_found_once_for_the_map_and_its_record() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it() {
     let document = longer();
     let inputs = inputs(true);
@@ -303,6 +308,7 @@ fn a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest() {
     let document = longer();
     let inputs = inputs(true);
@@ -320,6 +326,7 @@ fn a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid() {
     let document = longer();
     let inputs = inputs(true);
@@ -361,6 +368,7 @@ fn a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_laid_again_is_one_call_to_the_layout_of_pages() {
     use crate::typeset::reading::pen::calls;
     let document = longer();
@@ -387,6 +395,7 @@ fn a_page_laid_again_is_one_call_to_the_layout_of_pages() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_that_measures_is_as_tall_as_the_whole_one() {
     // What the paging decision and the pager's first layout read of it.
     let document = longer();
@@ -485,6 +494,7 @@ fn marked(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks() {
     let (document, inputs) = sections();
     let content = Content::Document(&document);
@@ -574,6 +584,7 @@ fn a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_mark
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_let_go_leaves_its_pictures_in_the_cache_as_spares_and_laid_again_finds_them() {
     let text: String = (0..6000)
         .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
@@ -631,6 +642,7 @@ fn block_of_stretches() -> (crate::typeset::model::Document, Inputs) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stretch_of_a_long_block_laid_let_go_and_laid_again_is_the_same_page() {
     let (document, inputs) = block_of_stretches();
     let content = Content::Document(&document);
@@ -708,6 +720,7 @@ fn a_stretch_of_a_long_block_laid_let_go_and_laid_again_is_the_same_page() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_width_a_long_block_is_given_is_the_width_of_the_same_lines_laid_out_whole() {
     // The width is counted, not shaped. It is the shaped one for what the
     // monospace font sets with its own advance: letters, tabs and accents.

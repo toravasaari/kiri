@@ -455,7 +455,7 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
 /// The table is the header, if there is one, and then every block of
 /// the document in its order, whichever engine lays it out.
 #[test]
-fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines() {
+fn the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines__sampled() {
     let mut seen = 0;
     let (documents, complete) = crate::testing::sampled_documents();
     for entry in documents {
@@ -855,6 +855,7 @@ fn no_colours(width: u16) -> Inputs {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_highlighted_block_in_stretches_is_the_block_whole() {
     let code = rust(2000);
     for size in [512, 100, 7] {
@@ -884,6 +885,7 @@ fn a_whole_file_and_an_uncoloured_block_in_stretches_are_the_block_whole() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_failing_line_leaves_the_block_in_its_geometry_and_stretches_equal_whole() {
     let mut lines: Vec<String> = rust(1500).lines().map(str::to_owned).collect();
     // A NUL makes the highlighter fail in a test build.
@@ -1058,7 +1060,7 @@ fn content_from_0_is_content() {
 /// the layout makes, whichever engine lays it out and however front
 /// matter shows.
 #[test]
-fn the_table_of_blocks_is_known_before_anything_is_laid_out() {
+fn the_table_of_blocks_is_known_before_anything_is_laid_out__sampled() {
     use crate::typeset::inputs::FrontMatterStyle;
     let mut seen = 0;
     let mut sources = vec!["---\ntitle: A\nlist: [1, 2]\n---\n\nText.\n".to_owned()];
@@ -1119,6 +1121,7 @@ fn assert_same(a: &Laid, b: &Laid, what: &str) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stretch_laid_out_again_from_its_checkpoint_equals_itself() {
     let code = rust(520);
     for size in [200, 64] {
@@ -1219,6 +1222,7 @@ fn an_image_that_arrives_after_a_stretch_does_not_lay_the_stretches_out_again() 
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_band_waiting_for_the_line_below_it_is_kept_by_a_checkpoint() {
     // The image's last row has a band that settles on the blank row
     // that the next piece brings; a checkpoint between them keeps it.
@@ -1247,6 +1251,7 @@ fn a_band_waiting_for_the_line_below_it_is_kept_by_a_checkpoint() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages() {
     let long: String = (0..4000)
         .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
@@ -1292,6 +1297,7 @@ fn a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages() {
 /// between them: the bands settle on the lines they settle on, wherever
 /// the steps stop.
 #[test]
+#[ignore = "slow"]
 fn bands_settle_as_they_do_whole_wherever_the_steps_stop() {
     use crate::steps::{alike, assert_in_steps};
     let code = rust(700);
@@ -1457,6 +1463,7 @@ fn the_rows_of_the_stretches_before_a_loading_band_are_kept_between_the_steps() 
 /// that is held: a layout of many pages hands the layout of pages a few
 /// times as many blocks as there are, not as many as pages times blocks.
 #[test]
+#[ignore = "slow"]
 fn a_run_of_many_pages_is_handed_to_the_layout_a_few_times_over() {
     use crate::typeset::reading::pen::handed;
     let long: String = (0..20_000)
@@ -1478,6 +1485,7 @@ fn a_run_of_many_pages_is_handed_to_the_layout_a_few_times_over() {
 /// and a layout in steps and a restart go on from there as the whole
 /// layout does. The top paragraphs shift where the pages start.
 #[test]
+#[ignore = "slow"]
 fn a_page_that_starts_inside_a_details_is_restarted_as_it_is_laid_out_whole() {
     let mut nested_starts = 0;
     for shift in 0..5 {

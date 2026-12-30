@@ -137,6 +137,7 @@ fn growth(make: impl Fn(usize) -> String, n: usize) -> f64 {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_block_of_many_stray_end_tags_is_read_in_linear_time() {
     let alone = growth(|n| "</div>\n".repeat(n), 2_000);
     assert!(alone < 24.0, "{alone}");
@@ -146,6 +147,7 @@ fn a_block_of_many_stray_end_tags_is_read_in_linear_time() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_block_of_many_summary_tags_is_read_in_linear_time() {
     let open = growth(|n| "<summary>x\n".repeat(n), 1_000);
     assert!(open < 24.0, "without an end tag: {open}");
@@ -157,12 +159,14 @@ fn a_block_of_many_summary_tags_is_read_in_linear_time() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_block_of_many_centred_elements_is_read_in_linear_time() {
     let growth = growth(|n| "<p align=\"center\">x</p>\n".repeat(n), 1_000);
     assert!(growth < 24.0, "{growth}");
 }
 
 #[test]
+#[ignore = "slow"]
 fn many_wrappers_that_never_end_are_read_in_linear_time() {
     let unclosed = |n| "<div align=\"center\">\n\nA\n\n".repeat(n);
     let growth_at_end = growth(unclosed, 1_000);
@@ -369,6 +373,7 @@ fn plain_divs_one_in_another_cut_by_blank_lines_are_read_in_linear_time() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn centring_divs_one_in_another_cut_by_blank_lines_are_read_in_linear_time() {
     let centring = |n| {
         let open = "<div align=\"center\">\n\n";
@@ -397,6 +402,7 @@ fn elements_never_ended_then_stray_end_tags_are_read_in_linear_time() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn many_items_and_many_lists_are_read_in_linear_time() {
     let items = growth(|n| format!("<ul>\n{}</ul>\n", "<li>a\n".repeat(n)), 1_000);
     assert!(items < 24.0, "items without an end tag: {items}");
@@ -413,6 +419,7 @@ fn many_details_in_one_html_block_are_read_in_linear_time() {
 /// A document whose elements nest as deep as the tree lets them, 256, lays
 /// out in both layouts: the walks of the layouts are bounded by the cap.
 #[test]
+#[ignore = "slow"]
 fn a_document_nested_to_the_cap_lays_out_in_both_layouts() {
     use std::rc::Rc;
 

@@ -482,7 +482,7 @@ proptest! {
 
     #[test]
     #[ignore = "make props runs it, which CI does once a month"]
-    fn paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back(case in case(false)) {
+    fn paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back__monthly(case in case(false)) {
         let seen = frames(&case);
         prop_assert_eq!(missed(&seen, &case.failed), Vec::<(usize, usize)>::new());
         let back = backward(&seen.after, &case.failed, false);
@@ -491,7 +491,7 @@ proptest! {
 
     #[test]
     #[ignore = "make props runs it, which CI does once a month"]
-    fn paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back(case in case(true)) {
+    fn paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back__monthly(case in case(true)) {
         let mut seen = frames(&case);
         // From the end on: the way there is no page up.
         seen.after.remove(0);

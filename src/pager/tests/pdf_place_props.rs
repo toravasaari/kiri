@@ -542,6 +542,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn the_readers_place_or_the_end_stays_until_the_reader_moves(
         pages in pages(),
         events in prop::collection::vec(event(), 1..=14),

@@ -306,6 +306,7 @@ fn check_search(what: &str, engine: Engine, source: &str) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_search_over_a_layout_with_a_part_not_laid_out_is_the_whole_layouts() {
     for (what, engine, source) in documents() {
         check_search(what, engine, &source);
@@ -448,6 +449,7 @@ fn urls(all: &[Placed]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_stops_of_tab_over_a_layout_with_a_part_not_laid_out_are_the_whole_layouts() {
     for (what, engine, source) in documents() {
         let document = parse(&source);
@@ -526,6 +528,7 @@ fn followed((old, new): (&Document, &Document), laid: &Laid, jump: FollowJump) -
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_change_in_a_part_not_laid_out_is_kept_where_the_whole_layout_has_it() {
     // Two paragraphs change, one near the top and one far below, in the cell
     // layout and in reading mode, where the far one is on the second page.
@@ -583,6 +586,7 @@ fn a_change_in_a_part_not_laid_out_is_kept_where_the_whole_layout_has_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_removal_in_a_part_not_laid_out_leaves_the_view_where_it_is_and_tints_nothing() {
     // A removal is an empty range at the place of the next block, so it has
     // no lines to be laid out or not: the layout must still say it does not
@@ -713,6 +717,7 @@ fn a_change_that_turns_out_not_to_be_shown_is_gone_when_the_layout_reaches_it() 
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_matches_of_a_band_laid_out_are_in_the_order_of_its_lines_not_of_its_places() {
     let source = format!("{}{}", wrapping_table(true), paragraphs(1600));
     let document = parse(&source);

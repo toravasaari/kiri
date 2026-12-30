@@ -280,6 +280,7 @@ proptest! {
     })]
 
     #[test]
+    #[ignore = "slow"]
     fn a_click_s_selection_lasts_as_long_as_its_message(
         events in prop::collection::vec(event(), 1..12),
         in_pages in any::<bool>(),

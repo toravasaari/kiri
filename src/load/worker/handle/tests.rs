@@ -307,19 +307,20 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late() {
     // The stop is a SIGSTOP of the whole process, which would freeze the
     // other tests of a `cargo test` run, so the test runs in a process of
     // its own.
     crate::testing::passes_alone(
         &std::env::current_exe().unwrap(),
-        "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late",
+        "load::worker::handle::tests::the_page_that_comes_while_kiri_is_stopped_is_not_late__child",
     );
 }
 
 #[test]
 #[ignore = "run by a_page_larger_than_a_pipe_that_comes_while_kiri_is_stopped_is_not_late"]
-fn the_page_that_comes_while_kiri_is_stopped_is_not_late() {
+fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
     if timing_off() {
         return;
     }
@@ -507,6 +508,7 @@ fn a_page_that_crashes_its_worker_after_others_is_told_at_once() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_worker_that_closed_its_output_and_stayed_is_killed_and_its_page_asked_again() {
     // Takes about a second: `Living::end` gives the worker `GRACE` to end by
     // itself before it kills it.
@@ -938,6 +940,7 @@ fn a_document_that_alternates_drawn_pages_and_ended_workers_is_stopped() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_document_mostly_drawn_is_drawn_to_the_end() {
     // A crash after every nine pages drawn, one more than the limit alone
     // would allow: the page after each needs a new worker.
@@ -1024,6 +1027,7 @@ fn pages_in_answer_to_a_page_count_to_the_limit() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reload_after_the_limit_starts_workers_again_from_none_ended() {
     let fake = Fake::new(CRASH);
     for number in 1..=MOST_ENDED {
@@ -1057,6 +1061,7 @@ fn an_error_answer_of_a_worker_that_lives_does_not_count() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_request_stopped_at_work_does_not_count() {
     // Each page but 2 takes long; each is stopped while at work, with the
     // next one waiting, and its worker killed.
@@ -1106,6 +1111,7 @@ fn a_page_asked_once_more_of_a_new_worker_counts_once() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worker() {
     // Four ends, then a new worker that finds the file changed.
     let fake = Fake::new(&format!("if [ $a = 1 ]; then {DRAW}; else {CRASH}; fi"));

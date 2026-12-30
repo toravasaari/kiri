@@ -68,6 +68,7 @@ fn grown_and_fresh(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
     // No budget is set: the fake clock stands still while a layout works,
     // so the pager's 5 s is never spent, which equals an unlimited budget.
@@ -101,6 +102,7 @@ fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_followed_file_that_changed_before_its_end_is_laid_out_afresh() {
     // No budget is set: the fake clock stands still while a layout works,
     // so the pager's 5 s is never spent, which equals an unlimited budget.
@@ -154,6 +156,7 @@ fn stretches_of(name: &str, before: &str, after: Option<&str>, keys: &str) -> us
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reload_of_a_log_or_csv_grown_by_a_line_lays_out_its_last_stretch_alone() {
     // The same run without a change, with the file grown by a line or a
     // row, and with it written again changed before its end. 600 lines or

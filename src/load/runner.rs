@@ -598,6 +598,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn a_slow_page_holds_up_neither_the_threads_of_the_loads_nor_a_place_of_a_program() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();
@@ -621,6 +622,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn a_page_that_was_stopped_is_not_told() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();

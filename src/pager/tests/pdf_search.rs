@@ -386,6 +386,7 @@ fn a_match_is_shown_below_the_sticky_row_and_the_move_back_goes_past_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row() {
     let tops: Vec<Tops> = vec![vec![30], vec![], vec![150], vec![]];
     let at_line = |line: usize, kept: bool| {
@@ -412,6 +413,7 @@ fn a_first_jump_that_waits_goes_where_one_at_once_does_under_a_sticky_row() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_jump_past_the_laid_lines_is_made_also_when_the_outline_grows_in_the_same_poll() {
     let slice = || Bookmarks {
         entries: vec![Given {
@@ -1075,6 +1077,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn the_view_moves_only_for_a_key_and_the_matches_end_as_with_all_read(
         (pages, other) in (tops(), prop::option::of(tops())),
         slice in slice(),

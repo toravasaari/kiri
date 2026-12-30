@@ -792,6 +792,7 @@ fn gone_within_five_seconds(pid: rustix::process::Pid) -> bool {
 /// drawn before it, and `q` in the pager while the document's diagram is
 /// still drawn. In each, kiri ends and the program's process goes with it.
 #[test]
+#[ignore = "slow"]
 fn the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit() {
     use std::os::unix::process::ExitStatusExt;
 
@@ -1514,6 +1515,7 @@ fn a_failed_diagram_is_told_with_its_name_after_a_skipped_wait() {
 /// The diagram program wired in for real: what a failing one tells, how a
 /// diagram file waits for it, and when it is called at all.
 #[test]
+#[ignore = "slow"]
 fn the_diagram_program_is_wired_in_for_real() {
     a_failed_diagram_is_explained_at_the_end_and_not_searched();
     a_diagram_file_waits_for_its_drawing_also_among_several_files();
@@ -1664,6 +1666,7 @@ fn a_printed_pdf_whose_pages_end_their_workers_is_given_up_after_five() {
 /// three of the fixture are drawn.
 #[cfg(feature = "pdf")]
 #[test]
+#[ignore = "slow"]
 fn a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all() {
     let (status, seen, stderr) = pdf_in_terminal(
         "pager-pdf-three",
@@ -1703,6 +1706,7 @@ fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
 /// every page again, and the first page is drawn at the new width.
 #[cfg(feature = "pdf")]
 #[test]
+#[ignore = "slow"]
 fn a_killed_worker_is_replaced_for_the_next_page() {
     let killed_at = std::cell::Cell::new(None);
     let kill = |kiri: &std::process::Child, terminal: &mut std::fs::File, seen: usize| {

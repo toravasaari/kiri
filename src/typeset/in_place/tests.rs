@@ -130,6 +130,7 @@ fn laid_pages(laid: &mut Laid) -> Vec<Range<usize>> {
 /// those near the view stay, wherever the view is in the lines as they are
 /// after it.
 #[test]
+#[ignore = "slow"]
 fn the_far_pages_of_the_files_are_let_go_and_the_near_ones_stay() {
     let reading = Inputs {
         reading: Some(Reading::fixture()),

@@ -85,6 +85,7 @@ fn the_pages_asked_for_are_a_run_from_the_first_wanted() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_term_goes_over_the_kept_texts_a_slice_at_a_time_and_keys_come_between() {
     // Each page is a quarter of a slice.
     const PAGES: usize = 20;

@@ -37,6 +37,7 @@ fn a_picture_is_scaled_once_for_layouts_that_show_it_alike() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_picture_on_an_early_page_stays_in_the_cache_as_a_spare_when_the_page_is_let_go() {
     let mut inputs = inputs(kitty(80));
     inputs

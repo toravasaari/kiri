@@ -186,7 +186,7 @@ fn a_page_the_worker_fails_is_told_on_stderr_once() {
 /// arrives as the wait for the second page begins.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_second_page_waits() {
+fn sigint_while_the_second_page_waits__child() {
     use crate::frontend::sim::Raise;
     let ran = printed(10, Paging::Never, &SIZES)
         .raising(signal_hook::consts::SIGINT, Raise::Wait(2))
@@ -203,7 +203,7 @@ fn sigint_while_the_second_page_waits() {
 /// SIGINT arrives as the second page's picture is written.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_second_page_is_written() {
+fn sigint_while_the_second_page_is_written__child() {
     use crate::frontend::sim::Raise;
     let ran = printed(10, Paging::Never, &SIZES)
         .raising(signal_hook::consts::SIGINT, Raise::Picture(2))
@@ -220,7 +220,7 @@ fn sigint_while_the_second_page_is_written() {
 /// As above, as the last page is written: the signal is not lost.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_last_page_is_written() {
+fn sigint_while_the_last_page_is_written__child() {
     use crate::frontend::sim::Raise;
     let ran = printed(10, Paging::Never, &SIZES)
         .raising(signal_hook::consts::SIGINT, Raise::Picture(3))
@@ -235,17 +235,20 @@ fn sigint_while_the_last_page_is_written() {
 
 #[test]
 fn ctrl_c_while_a_page_is_written_stops_after_it() {
-    super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_is_written");
+    super::wait::passes_alone_in(
+        "pdf_print",
+        "sigint_while_the_second_page_is_written__child",
+    );
 }
 
 #[test]
 fn ctrl_c_while_the_last_page_is_written_is_not_lost() {
-    super::wait::passes_alone_in("pdf_print", "sigint_while_the_last_page_is_written");
+    super::wait::passes_alone_in("pdf_print", "sigint_while_the_last_page_is_written__child");
 }
 
 #[test]
 fn ctrl_c_while_a_page_waits_ends_the_print() {
-    super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_waits");
+    super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_waits__child");
 }
 
 #[test]

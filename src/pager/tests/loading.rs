@@ -732,6 +732,7 @@ fn a_band_scrolled_out_of_view_does_not_move_on() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn quitting_leaves_the_programs_ending_to_the_caller() {
     let mut loads = Loads::new();
     loads.program(

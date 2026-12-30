@@ -154,6 +154,7 @@ fn ran_within(events: &[Event], budget: u64) -> (u64, usize, String) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_layout_dropped_for_its_copies_keeps_the_row_and_the_place() {
     // The reader is inside a file when the pictures of others come and the
     // layout is dropped for its copies: the new one has the same rows, also
@@ -202,6 +203,7 @@ fn assert_bounded_by(pictures: u64, events: &[Event]) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn going_through_many_files_holds_few_copies_and_lays_out_few_times() {
     assert_bounded(&[Event::Keys(b":n"); FILES - 1]);
 }
@@ -214,17 +216,20 @@ fn zoomed(zoom: &'static [u8]) -> Vec<Event> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn at_the_largest_zoom_few_copies_are_held() {
     assert_bounded(&zoomed(b"z"));
 }
 
 #[test]
+#[ignore = "slow"]
 fn at_the_smallest_zoom_few_copies_are_held() {
     // The copies of all the files are ten pictures there, half of `HELD`.
     assert_bounded_by(8, &zoomed(b"Z"));
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_view_opened_on_the_way_holds_few_copies_and_lays_out_few_times() {
     let mut events = vec![Event::Keys(b":n"); FILES - 1];
     for at in [30, 20, 10] {
@@ -260,6 +265,7 @@ proptest! {
     /// The rule: whatever the reader does, the copies held do not grow with
     /// the files gone to, and the files are not laid out anew at each move.
     #[test]
+    #[ignore = "slow"]
     fn whatever_is_done_the_copies_stay_few_and_the_layouts_too(
         events in prop::collection::vec(event(), 40..70),
     ) {

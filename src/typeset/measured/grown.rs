@@ -135,6 +135,7 @@ fn worked_with(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_line_appended_to_a_log_of_100_000_lines_lays_out_its_last_stretch_alone() {
     let inputs = inputs();
     let before = log(0, 100_000);
@@ -163,6 +164,7 @@ fn a_line_appended_to_a_log_of_100_000_lines_lays_out_its_last_stretch_alone() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn ten_thousand_lines_appended_lay_out_the_stretches_from_the_old_last_on() {
     let inputs = inputs();
     let before = log(0, 100_000);
@@ -220,6 +222,7 @@ fn line_start(text: &str, line: usize) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh() {
     let mut whole = rust(1800);
     // A string of several lines, cut inside below.
@@ -301,6 +304,7 @@ fn a_csv_grown_across_a_quote_and_by_wider_rows_is_laid_out_as_afresh() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn rows_appended_to_a_csv_make_cells_of_the_rows_near_the_view_only() {
     use crate::typeset::source_rows::cells_made;
     let before = csv_rows(100_000, usize::MAX);
@@ -412,6 +416,7 @@ fn random_lines(dice: &mut Dice, count: usize, end: &str) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_file_grown_at_random_places_is_laid_out_as_afresh() {
     let inputs = inputs();
     let mut dice = Dice(1234);

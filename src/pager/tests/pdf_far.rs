@@ -80,6 +80,7 @@ pub(super) fn no_stand_in(seen: &Seen, frame: usize) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_notch() {
     let wheel = wheel_up(5, 3);
     let mut keys: Vec<&[u8]> = vec![b"\x1b[F"];
@@ -166,6 +167,7 @@ fn a_large_pdf_has_far_fewer_lines_than_it_has_rows() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_each_move() {
     use crate::typeset::model::{Block, PdfPage};
     // Pages of 57 rows among pages of 100 rows (a short one of 10, a tall
@@ -356,6 +358,7 @@ fn the_pages_after_a_run_of_failed_ones_at_the_start_are_drawn() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_pages_after_a_run_of_failed_ones_in_the_middle_are_drawn() {
     // 27 page downs are some ten pages of 57 rows, into the failed ones, and
     // each of the 21 may take one more, as the view stays on the reason of a

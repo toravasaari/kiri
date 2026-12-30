@@ -185,6 +185,7 @@ proptest! {
     /// Text of any size, or of a size in quarters of a pixel, which puts
     /// edges on exact halves, on an area as wide as the text or wider.
     #[test]
+    #[ignore = "slow"]
     fn a_code_box_has_the_same_whole_pixels_wherever_it_is_used(
         size in prop_oneof![8.0f32..24.0, (32u16..96).prop_map(|at| f32::from(at) / 4.0)],
         (columns, cell_width, cell_height) in (40u16..=120, 7u16..=20, 10u16..=40),
@@ -201,6 +202,7 @@ proptest! {
     /// The same in the windows and cells of a terminal without colours, where
     /// the rows of the page that a box touches are those of its outline too.
     #[test]
+    #[ignore = "slow"]
     fn a_code_box_has_the_same_whole_pixels_in_any_window(
         (columns, cell_width, cell_height) in (40u16..=120, 7u16..=20, 10u16..=40),
         zoom in 60u16..=150,

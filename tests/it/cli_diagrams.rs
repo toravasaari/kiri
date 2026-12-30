@@ -103,6 +103,7 @@ fn with_settings(
 }
 
 #[test]
+#[ignore = "slow"]
 fn diagrams_off_shows_them_as_code_without_rendering_them() {
     let dir = Scratch::new("mermaid-off");
     for (args, variable, config) in [
@@ -554,6 +555,7 @@ fn ctrl_backslash_stops_the_programs_removes_their_files_and_ends_kiri() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_signal_ignored_when_kiri_starts_stays_ignored() {
     use std::time::Duration;
 
@@ -1187,6 +1189,7 @@ fn help_explains_render_errors() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_mermaid_file_that_fails_tells_why_below_its_source_as_the_setting_says() {
     let dir = Scratch::new("mermaid-file-render-errors");
     let config = external(&dir, FAILS);

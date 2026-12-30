@@ -140,7 +140,7 @@ mod tests {
     /// caught too instead of ending the process.
     #[test]
     #[ignore = "run in a process of its own"]
-    fn sighup_looked_at_with_signal() {
+    fn sighup_looked_at_with_signal__child() {
         let interrupt = Interrupt::catch().unwrap();
         signal_hook::low_level::raise(SIGHUP).unwrap();
         assert_eq!(interrupt.signal(), Some(SIGHUP));
@@ -154,7 +154,7 @@ mod tests {
         // A process of its own, as the signals reach the whole test binary.
         let output = crate::testing::run_alone(
             &std::env::current_exe().unwrap(),
-            "term::interrupt::tests::sighup_looked_at_with_signal",
+            "term::interrupt::tests::sighup_looked_at_with_signal__child",
         );
         assert!(output.status.success(), "{:?}", output.status);
         // A name that finds no test passes too, with none run.

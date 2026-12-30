@@ -97,6 +97,7 @@ fn only_measured(lines: &[Line]) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_measured_layout_has_as_many_lines_as_the_whole_one_and_most_hold_nothing() {
     for (what, document) in documents() {
         let (part, all) = (measured(&document), whole(&document));
@@ -168,6 +169,7 @@ fn coloured(lines: &[Line]) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves() {
     // No time to take the highlighting on from the top: it comes with the
     // stretches that are laid out, each from the one before it.
@@ -263,6 +265,7 @@ fn show_and_work_say_the_lines_they_changed_and_no_others_change() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work() {
     let document = code_block(Some("rust"), &rust(2700), true);
     let content = Content::Document(&document);
@@ -288,6 +291,7 @@ fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work
 }
 
 #[test]
+#[ignore = "slow"]
 fn without_time_for_the_highlighting_a_stretch_jumped_to_stays_without_colours() {
     let document = code_block(Some("rust"), &rust(6000), true);
     let content = Content::Document(&document);
@@ -324,6 +328,7 @@ fn sampled(document: &Document) -> Laid {
 }
 
 #[test]
+#[ignore = "slow"]
 fn past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file() {
     let document = code_block(Some("rust"), &rust(6000), true);
     let content = Content::Document(&document);
@@ -343,6 +348,7 @@ fn past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file
 }
 
 #[test]
+#[ignore = "slow"]
 fn past_the_time_a_stretch_stays_without_colours_when_guesses_do_badly_in_the_file() {
     // A comment over the whole file: a fresh start takes its lines for code.
     let code = format!("/*\n{}*/\n", rust(6000).replace("/*", "").replace("*/", ""));
@@ -385,6 +391,7 @@ fn the_stretches_far_from_what_is_asked_for_are_only_measured_again() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout() {
     for (what, document) in documents() {
         let content = Content::Document(&document);
@@ -407,6 +414,7 @@ fn a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_map_finds_the_line_of_a_place_in_a_stretch_that_is_only_measured() {
     for (what, document) in documents() {
         let (part, all) = (measured(&document), whole(&document));
@@ -453,6 +461,7 @@ fn an_empty_line_in_a_measured_stretch_is_on_the_line_the_whole_layout_has_it_on
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_map_goes_on_with_the_lines_laid_out_in_the_place_of_measured_ones() {
     for (what, document) in documents() {
         let content = Content::Document(&document);
@@ -517,6 +526,7 @@ fn the_starts_of_wrapped_lines_are_where_split_cuts_the_text() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_line_that_ends_in_two_carriage_returns_is_measured_as_it_is_laid_out() {
     // One return is the line ending's; the other is part of the line,
     // highlighted or not.
@@ -541,6 +551,7 @@ fn a_line_that_ends_in_two_carriage_returns_is_measured_as_it_is_laid_out() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jumps() {
     use crate::typeset::model::File;
     let code = rust(1500);
@@ -578,6 +589,7 @@ fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jum
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_layout_taken_back_into_a_measured_block_keeps_the_colours_of_the_whole_one() {
     let document = code_block(Some("rust"), &rust(2700), true);
     let content = Content::Document(&document);
@@ -645,6 +657,7 @@ mod grown;
 mod tables;
 
 #[test]
+#[ignore = "slow"]
 fn a_measured_layout_of_plain_and_unpadded_code_has_as_many_lines_as_the_whole_one() {
     let plain = Inputs::new(Capabilities::plain(60));
     let mut unpadded = inputs();

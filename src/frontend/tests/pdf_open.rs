@@ -69,6 +69,7 @@ fn a_pdf_with_no_pages_is_told() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing() {
     let pages = 20_000;
     let worker = format!(
@@ -123,6 +124,7 @@ fn an_open_that_passes_its_time_is_told_as_too_slow() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
     let pictured = |worker: String| {
         let sim = opened_by(&worker).stderr_terminal();
@@ -179,7 +181,7 @@ fn the_pages_are_those_the_worker_opened_and_not_a_fixed_three() {
 /// worker has not answered.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_open_waits() {
+fn sigint_while_the_open_waits__child() {
     use crate::frontend::sim::Raise;
     let started = std::time::Instant::now();
     let ran = (opened_by("sleep 20").raising(signal_hook::consts::SIGINT, Raise::Caught))
@@ -196,7 +198,7 @@ fn sigint_while_the_open_waits() {
 
 #[test]
 fn ctrl_c_while_the_open_waits_ends_kiri() {
-    super::wait::passes_alone_in("pdf_open", "sigint_while_the_open_waits");
+    super::wait::passes_alone_in("pdf_open", "sigint_while_the_open_waits__child");
 }
 
 #[test]

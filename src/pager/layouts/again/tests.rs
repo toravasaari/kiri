@@ -178,6 +178,7 @@ fn other_caps_lay_everything_out() {
 /// Reading mode lays out no more at once of a long file whose image came than
 /// the first frame needs, unless the view is past the file.
 #[test]
+#[ignore = "slow"]
 fn a_long_file_of_reading_mode_goes_on_in_pieces() {
     let long = format!("![a](a.png)\n\n{}", "A paragraph.\n\n".repeat(3000));
     let files = [file("a.md", parse(&long)), file("b.md", parse("Two\n"))];

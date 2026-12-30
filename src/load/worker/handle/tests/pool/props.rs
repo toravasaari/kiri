@@ -87,6 +87,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn every_request_of_ten_documents_is_told_with_four_workers_alive_at_most(
         events in prop::collection::vec(event(), 1..=20),
     ) {

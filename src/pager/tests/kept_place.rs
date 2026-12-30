@@ -178,6 +178,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn the_kept_place_follows_the_rule_in_any_order_of_events(
         view in prop_oneof![Just(View::Pdf), Just(View::Stream)],
         events in prop::collection::vec(prop::sample::select(EVENTS.to_vec()), 0..=3),

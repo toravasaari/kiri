@@ -4,6 +4,9 @@
 //! run in one pool. Each module is one file of this directory: its tests,
 //! and the snapshots in `snapshots/`. `common` holds the helpers they share.
 
+// Test names carry two underscores before a suffix such as `__child`.
+#![allow(non_snake_case)]
+
 mod cli_completions;
 mod cli_config;
 mod cli_csv;
@@ -35,6 +38,7 @@ mod guard_line_caps;
 mod guard_lines;
 mod guard_plans;
 mod guard_sequences;
+mod guard_test_names;
 mod props_layout;
 mod render_alerts;
 mod render_blocks;

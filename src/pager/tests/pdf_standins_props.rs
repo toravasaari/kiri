@@ -187,6 +187,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn every_page_picture_a_stand_in_holds_is_one_the_store_holds(
         budget in 2_000_000usize..=14_000_000,
         events in prop::collection::vec((event(), 1..=READS), 1..=30),

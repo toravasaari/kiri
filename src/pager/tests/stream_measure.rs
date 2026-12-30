@@ -229,7 +229,7 @@ fn measure_pages(count: usize, reading: bool, jumps: bool) {
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn stream_measure_of_a_new_page_of_a_pdf_after_a_long_file() {
+fn stream_measure_of_a_new_page_of_a_pdf_after_a_long_file__manual() {
     for count in [10_000, 100_000] {
         for reading in [false, true] {
             for jumps in [false, true] {
@@ -241,7 +241,7 @@ fn stream_measure_of_a_new_page_of_a_pdf_after_a_long_file() {
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn stream_measure_of_an_image_that_comes_after_a_long_file() {
+fn stream_measure_of_an_image_that_comes_after_a_long_file__manual() {
     for count in [10_000, 100_000] {
         for (reading, there) in [(false, false), (false, true), (true, false), (true, true)] {
             measure(count, reading, there);
@@ -320,7 +320,7 @@ fn measure_pdf(count: usize, reading: bool, (after, end): (bool, bool)) {
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn stream_measure_of_a_pdf_that_opens_before_and_after_a_long_file() {
+fn stream_measure_of_a_pdf_that_opens_before_and_after_a_long_file__manual() {
     for count in [10_000, 100_000] {
         for reading in [false, true] {
             for place in [(true, false), (true, true), (false, false), (false, true)] {

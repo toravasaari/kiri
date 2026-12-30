@@ -535,6 +535,7 @@ fn growth(make: impl Fn(usize) -> String, n: usize) -> f64 {
 }
 
 #[test]
+#[ignore = "slow"]
 fn many_stray_end_tags_in_a_paragraph_are_joined_in_linear_time() {
     let alone = growth(|n| format!("text {}\n", "</b>".repeat(n)), 2_000);
     assert!(alone < 24.0, "only end tags: {alone}");

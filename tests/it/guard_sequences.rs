@@ -65,6 +65,7 @@ fn tmux(line: &str) -> bool {
 }
 
 #[test]
+#[ignore = "slow"]
 fn each_protocols_sequences_are_only_in_its_own_place() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();

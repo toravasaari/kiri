@@ -411,6 +411,7 @@ fn growth(make: impl Fn(usize) -> String, n: usize) -> f64 {
 // tokens again.
 
 #[test]
+#[ignore = "slow"]
 fn elements_one_in_another_cut_by_blank_lines_are_read_in_linear_time() {
     // Plain `<div>`, each start tag and end tag its own HTML block, with a
     // block of Markdown between.

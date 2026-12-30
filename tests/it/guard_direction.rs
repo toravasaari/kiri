@@ -33,6 +33,7 @@ use crate::rust_source::{
 const PARTS: [&str; 5] = ["base", "typeset", "present", "session", "platform"];
 
 #[test]
+#[ignore = "slow"]
 fn non_test_code_uses_only_the_parts_above_it() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let found = crossings(&src);

@@ -68,6 +68,7 @@ const INNER_MUTABILITY: &[&str] = &[
 ];
 
 #[test]
+#[ignore = "slow"]
 fn no_code_keeps_global_mutable_state() {
     let mut found = BTreeSet::new();
     for src in source_roots() {

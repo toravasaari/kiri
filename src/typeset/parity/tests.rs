@@ -271,7 +271,7 @@ fn judge_refs(found: &[Found], list: &[&Difference], whole: bool) -> Option<Stri
 }
 
 #[test]
-fn the_layouts_differ_only_where_the_list_says() {
+fn the_layouts_differ_only_where_the_list_says__sampled() {
     let (documents, complete) = crate::testing::sampled_documents();
     let found = compare(&documents);
     if let Some(report) = judge(&found, DIFFERENCES, complete) {

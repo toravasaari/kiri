@@ -229,7 +229,7 @@ pub(super) fn none_lives(dir: &Path) {
 /// Run on its own by [`ctrl_c_during_the_opens_ends_kiri`].
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_while_the_opens_wait() {
+fn sigint_while_the_opens_wait__child() {
     use crate::frontend::sim::Raise;
     let dir = Scratch::new("pdf-files");
     let started = std::time::Instant::now();
@@ -253,14 +253,14 @@ fn sigint_while_the_opens_wait() {
 
 #[test]
 fn ctrl_c_during_the_opens_ends_kiri() {
-    super::wait::passes_alone_in("pdf_files", "sigint_while_the_opens_wait");
+    super::wait::passes_alone_in("pdf_files", "sigint_while_the_opens_wait__child");
 }
 
 /// Run on its own by [`ctrl_c_between_printed_pages_opens_no_more_pdfs`]:
 /// SIGINT arrives as the last page of the first PDF is written.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigint_between_the_printed_pdfs() {
+fn sigint_between_the_printed_pdfs__child() {
     use crate::frontend::sim::Raise;
     let dir = Scratch::new("pdf-files");
     let ran = two_printed(&dir)
@@ -278,7 +278,7 @@ fn sigint_between_the_printed_pdfs() {
 
 #[test]
 fn ctrl_c_between_printed_pages_opens_no_more_pdfs() {
-    super::wait::passes_alone_in("pdf_files", "sigint_between_the_printed_pdfs");
+    super::wait::passes_alone_in("pdf_files", "sigint_between_the_printed_pdfs__child");
 }
 
 #[test]

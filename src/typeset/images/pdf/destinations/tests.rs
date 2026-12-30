@@ -150,6 +150,7 @@ fn names_past_the_limit_are_not_looked_at() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_bytes_of_the_names_have_a_limit() {
     // Names of a megabyte each, told apart by their last byte.
     let long = "n".repeat(1_000_000);

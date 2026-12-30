@@ -85,6 +85,7 @@ fn each_layout(
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_map_of_a_code_block_of_20000_lines_is_made_in_time() {
     // A code block shows a stretch of text for each of its lines, and
     // the map asks the rows of every one: it must not walk the lines of
@@ -142,7 +143,7 @@ fn line_of_by_scan(map: &Map, pos: &Pos) -> Option<usize> {
 /// the midpoint of each stretch inside one text (every fourth), in each
 /// layout of each fixture; a stretch from one text to another has none. The scan is slow, so all of them would take over a minute.
 #[test]
-fn line_of_is_the_smallest_line_of_the_stretches_after_the_place() {
+fn line_of_is_the_smallest_line_of_the_stretches_after_the_place__sampled() {
     let (documents, complete) = crate::testing::sampled_documents();
     let mut asked = 0;
     each_layout(&documents, |name, _, _, map, _| {
@@ -185,7 +186,7 @@ fn line_of_is_the_smallest_line_of_the_stretches_after_the_place() {
 
 /// The first line of each piece is where [`Map::start`] says.
 #[test]
-fn a_piece_starts_at_its_first_line() {
+fn a_piece_starts_at_its_first_line__sampled() {
     let documents = crate::testing::sampled_documents().0;
     each_layout(&documents, |name, _, stream, map, _| {
         let places = stream.blocks.places(&stream.lines);
@@ -296,7 +297,8 @@ fn has(map: &Map, lines: &[Line], parts: &[Part], line: usize) -> bool {
 }
 
 #[test]
-fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line() {
+fn what_is_at_the_start_of_each_grapheme_of_a_line_is_its_place_and_locate_finds_the_line__sampled()
+{
     let (mut exact, mut whole) = (0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     for path in documents {
@@ -596,7 +598,7 @@ const PIECES_DIFFER: &[(&str, &[usize], &str)] = &[(
 )];
 
 #[test]
-fn the_same_range_is_in_the_same_pieces_in_both_engines() {
+fn the_same_range_is_in_the_same_pieces_in_both_engines__sampled() {
     let (mut compared, mut breaks, mut differing): (usize, usize, Vec<String>) = (0, 0, Vec::new());
     let mut known_pieces = vec![false; PIECES_DIFFER.len()];
     let (documents, complete) = crate::testing::sampled_documents();
@@ -652,7 +654,7 @@ fn the_same_range_is_in_the_same_pieces_in_both_engines() {
 }
 
 #[test]
-fn what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row() {
+fn what_is_at_a_cell_of_a_page_is_a_place_that_is_shown_on_that_row__sampled() {
     let (mut cells, mut files) = (0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     for path in documents {
@@ -1100,7 +1102,7 @@ fn a_picture_of_a_page_is_told_among_the_candidates_by_its_pixels() {
 }
 
 #[test]
-fn the_map_is_the_same_after_every_band_is_scrolled_and_selected() {
+fn the_map_is_the_same_after_every_band_is_scrolled_and_selected__sampled() {
     // The pager makes the map before it shows the bands as scrolled, and
     // keeps it while the lines stay the same.
     let mut scrolled = 0;
@@ -1135,7 +1137,7 @@ fn the_map_is_the_same_after_every_band_is_scrolled_and_selected() {
 }
 
 #[test]
-fn the_first_place_on_a_line_and_the_first_line_of_a_place_agree() {
+fn the_first_place_on_a_line_and_the_first_line_of_a_place_agree__sampled() {
     let (mut checked, mut empty) = (0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     each_layout(&documents, |name, document, stream, map, _| {
@@ -1283,7 +1285,7 @@ fn band_of(
 }
 
 #[test]
-fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages() {
+fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages__sampled() {
     let (mut pages, mut ranges, mut headings) = (0, 0, 0);
     let (documents, complete) = crate::testing::sampled_documents();
     for path in documents {
@@ -1419,6 +1421,7 @@ fn band_ids(map: &Map) -> (Vec<usize>, Vec<(usize, Vec<usize>)>) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back() {
     let (document, stream) = sections();
     let texts = DocumentText::new([&document]);
@@ -2160,6 +2163,7 @@ fn the_box_of_a_code_block_in_a_band_is_as_wide_as_the_band_shows() {
 /// A block cut in stretches over pages has one box; where its page is let go
 /// the rows are those of its text.
 #[test]
+#[ignore = "slow"]
 fn the_box_of_a_code_block_over_pages_is_one_and_let_go_is_its_text() {
     let code: String = (0..9_000).map(|n| format!("line {n}\n")).collect();
     let document = parse(&format!("Before.\n\n```\n{code}```\n\nAfter.\n"));

@@ -305,6 +305,7 @@ proptest! {
 }
 
 #[test]
+#[ignore = "slow"]
 fn fill_appends_the_spaces_the_reference_does_at_a_small_fraction() {
     use crate::typeset::size::{Fraction, TextSize, VerticalAlign};
     let size = TextSize::new(1)

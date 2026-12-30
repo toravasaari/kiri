@@ -256,6 +256,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn the_first_word_of_every_line_is_in_the_block_that_the_line_is_in() {
         for path in crate::testing::documents() {
             let source = std::fs::read_to_string(&path).unwrap();

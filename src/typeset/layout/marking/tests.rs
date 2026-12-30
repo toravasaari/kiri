@@ -191,7 +191,7 @@ fn kept(inputs: Inputs) -> Inputs {
 }
 
 #[test]
-fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept() {
+fn a_document_without_such_characters_is_written_in_the_same_bytes_as_with_them_kept__sampled() {
     use crate::typeset::hidden::{Marks, Place, marks};
     use crate::typeset::reading::testing::{inputs as reading, kitty};
     let mut compared = 0;
@@ -609,6 +609,7 @@ fn long() -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_document_with_marks_has_the_rows_it_was_counted_to_have() {
     use crate::typeset::driver::{Content, laid, laid_measured};
     use crate::typeset::reading::testing::{inputs as reading, kitty};

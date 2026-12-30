@@ -135,6 +135,7 @@ fn two_groups_meet_inside_a_word_without_a_gap() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn no_gap_shows_inside_a_word_that_two_groups_hold() {
     use HorizontalAlign::{Left, Right};
     for (numerator, denominator) in [(1, 2), (2, 3), (3, 4), (5, 6), (5, 8), (7, 8)] {
@@ -203,6 +204,7 @@ fn texts(alphabet: &[&str], length: usize) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn groups_hold_the_text_in_order_in_at_most_seven_cells() {
     let fractions = [(1, 2), (2, 3), (3, 4), (5, 6), (5, 8), (7, 8), (7, 12)];
     let texts = [
@@ -420,6 +422,7 @@ fn groups_of_chosen_texts_are_pinned() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn groups_of_every_short_text_are_pinned() {
     // A checksum over the groups of many texts, so that no packing changes
     // by accident. It changed once, when the first letter became free to
@@ -464,6 +467,7 @@ fn the_first_letter_may_flex_for_even_gaps() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_width_of_every_short_text_is_pinned() {
     // The cells of many texts, as the wrapper measures them. Once the first
     // letter could flex, 84 of 16 716 of them took a cell less, and none
@@ -500,6 +504,7 @@ fn scattered(alphabet: &[&str], length: std::ops::Range<usize>, count: usize) ->
 }
 
 #[test]
+#[ignore = "slow"]
 fn groups_of_long_and_joined_texts_are_pinned() {
     // Flags, joined emoji, combining marks, wide and zero-width graphemes in
     // texts of up to 120 graphemes, and every short one of a smaller set.

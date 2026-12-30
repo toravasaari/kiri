@@ -347,6 +347,7 @@ fn scales_transparency_without_a_halo() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn scales_raster_images_like_the_image_crate() {
     let cases = [
         ("pattern.png", 32, 24),

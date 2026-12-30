@@ -54,6 +54,7 @@ fn renders(name: &str, document: &kiri::typeset::model::Document, inputs: &Input
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_visual_check_documents_fit_every_mode() {
     use kiri::typeset::wrap::width;
     let examples = examples();
@@ -269,6 +270,7 @@ fn rust(count: usize) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_code_block_longer_than_a_stretch_is_laid_out_in_steps_as_it_is_whole() {
     use kiri::typeset::driver::Content;
     let code = rust(1100);

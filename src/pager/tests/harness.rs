@@ -208,6 +208,7 @@ fn m_turns_reading_mode_on_and_off_alike() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike() {
     // Pages: the first frame lays only the first, and `G`, a page down at
     // the frontier and `M` each go past what is laid out.
@@ -239,6 +240,7 @@ fn a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike() {
     let paragraphs = |first: &str| -> String {
         (1..=2500)

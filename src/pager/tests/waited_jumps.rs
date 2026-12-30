@@ -548,6 +548,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn a_jump_that_waits_ends_where_it_would_on_a_whole_layout(case in case()) {
         let found = differs(&case);
         prop_assert!(found.is_none(), "(screen, rule, status): {:?}", found);
@@ -555,6 +556,7 @@ proptest! {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_entry_jumped_to_from_the_bar_stays_after_a_resize_and_a_key_that_does_nothing() {
     let source: String = (0..400)
         .map(|n| format!("## Section {n}\n\nParagraph {n}.\n\n"))
@@ -612,6 +614,7 @@ fn assert_scrolled_to(harness: &mut Harness, n: usize) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_match_in_a_band_is_scrolled_to_when_the_next_layout_is_whole() {
     let mut harness = searching_the_last_section();
     harness.keys(b"Z");
@@ -620,6 +623,7 @@ fn a_match_in_a_band_is_scrolled_to_when_the_next_layout_is_whole() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_match_in_a_band_is_scrolled_to_after_a_reload_that_moves_its_block() {
     let mut harness = searching_the_last_section();
     harness.edit(&wide_sections(40..315));

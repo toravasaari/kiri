@@ -57,5 +57,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # All the tests, so that one run shows every failure.
-      - run: cargo nextest run --workspace --no-fail-fast
+      # All the tests, so that one run shows every failure. The slow tests are
+      # ignored in the code; the filter leaves out the suffixed tests (see
+      # LEFT_OUT_FILTER in the Makefile).
+      - run: cargo nextest run --workspace --no-fail-fast --run-ignored all -E 'not test(/__(child|manual|known_bug|monthly)$/)'

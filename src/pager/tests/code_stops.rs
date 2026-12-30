@@ -499,6 +499,7 @@ fn copies_after(blocks: &[(String, bool)], keys: &[&[u8]], in_pages: bool) -> Ve
 }
 
 #[test]
+#[ignore = "slow"]
 fn c_copies_a_large_whole_file_seen_at_its_top_middle_and_end() {
     let file = [(named("a", 6000), true)];
     for in_pages in [false, true] {
@@ -538,6 +539,7 @@ fn c_at_the_end_copies_the_whole_file_on_the_screen_among_several() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn tab_shows_a_far_block_taller_than_the_window_from_its_top_row() {
     // The page of the block is let go: its rows stand in for it.
     for before in [300, 1500, 3000] {
@@ -557,6 +559,7 @@ fn tab_shows_a_far_block_taller_than_the_window_from_its_top_row() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn tab_to_a_far_block_shows_it_from_the_top_of_its_frame() {
     // In reading mode a long document is not laid out whole at once, so the
     // view waits for the layout and goes to the box when it has it.

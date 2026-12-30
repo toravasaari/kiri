@@ -272,6 +272,7 @@ proptest! {
 
 /// A term may be long, as a pasted one, and the file chooses the text.
 #[test]
+#[ignore = "slow"]
 fn a_long_term_on_a_repetitive_page_is_searched_for_in_time() {
     let folded = page(&[&"a".repeat(100_000)]).folded();
     let started = std::time::Instant::now();

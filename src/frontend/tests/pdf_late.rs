@@ -335,7 +335,7 @@ fn sigterm(when: Raise) {
 /// arrives after the first wait, before the pager's screen catches the signals.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigterm_before_the_screen() {
+fn sigterm_before_the_screen__child() {
     sigterm(Raise::Screen);
 }
 
@@ -343,13 +343,16 @@ fn sigterm_before_the_screen() {
 /// arrives as the diagram has been drawn, which alone would let it end kiri.
 #[test]
 #[ignore = "run in a process of its own"]
-fn sigterm_after_the_diagram() {
+fn sigterm_after_the_diagram__child() {
     sigterm(Raise::Waited);
 }
 
 #[test]
 fn a_signal_while_a_pdf_opens_ends_its_worker() {
-    for test in ["sigterm_before_the_screen", "sigterm_after_the_diagram"] {
+    for test in [
+        "sigterm_before_the_screen__child",
+        "sigterm_after_the_diagram__child",
+    ] {
         super::wait::passes_alone_in("pdf_late", test);
     }
 }
