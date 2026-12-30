@@ -198,18 +198,24 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
             // either. The limit on the pixels of an image is that of one on
-            // its own. A picture that cannot be measured goes to the default
+            // its own. What is no raster format at all goes to the default
             // resolver too: it may be an SVG with no `<svg` in it, under a
-            // namespace prefix.
+            // namespace prefix. A raster picture that cannot be measured is
+            // not drawn.
             resolve_data: Box::new(|mime, data, options, resolvers| {
                 if data.starts_with(GZIP) {
                     return None;
                 }
-                if !looks_like_svg(&data)
-                    && let Err(error @ ImageError::TooLarge { .. }) = measure_raster(&data, None)
-                {
-                    too_large.get_or_init(|| error);
-                    return None;
+                if !looks_like_svg(&data) {
+                    match measure_raster(&data, None) {
+                        Ok(_) | Err(ImageError::UnknownFormat) => {}
+                        Err(error) => {
+                            if matches!(error, ImageError::TooLarge { .. }) {
+                                too_large.get_or_init(|| error);
+                            }
+                            return None;
+                        }
+                    }
                 }
                 embedded(mime, data, options, resolvers)
             }),
