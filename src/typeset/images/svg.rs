@@ -251,6 +251,7 @@ mod tests {
     use crate::load::load_with;
     use crate::load::tests::{fixture, fixtures, open, rgba};
     use crate::load::url::load_url;
+    use crate::testing::png_header;
 
     /// `bytes` decoded, which must give an SVG.
     fn svg(bytes: &[u8], fonts: &Fonts) -> Source {
@@ -404,32 +405,6 @@ mod tests {
         };
         assert_eq!(rgba(&nested(red), 2, 2), [255, 0, 0, 255]);
         assert_eq!(rgba(&nested(&gzip(red)), 2, 2)[3], 0);
-    }
-
-    /// A PNG whose header gives `width` × `height` pixels, with none in it.
-    fn png_header(width: u32, height: u32) -> Vec<u8> {
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        for (kind, data) in [
-            (
-                b"IHDR",
-                [
-                    &width.to_be_bytes()[..],
-                    &height.to_be_bytes(),
-                    &[1, 0, 0, 0, 0],
-                ]
-                .concat(),
-            ),
-            (b"IDAT", Vec::new()),
-            (b"IEND", Vec::new()),
-        ] {
-            let body = [&kind[..], &data].concat();
-            png.extend((data.len() as u32).to_be_bytes());
-            png.extend(&body);
-            let mut crc = flate2::Crc::new();
-            crc.update(&body);
-            png.extend(crc.sum().to_be_bytes());
-        }
-        png
     }
 
     #[test]
