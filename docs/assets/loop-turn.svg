@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="462" viewBox="0 0 680 462" font-family="sans-serif">
+<rect width="680" height="462" rx="12" fill="#ffffff"/>
+<text x="20" y="34" font-size="16" fill="#1f2328" text-anchor="start" font-weight="bold">With a key</text>
+<text x="20" y="79" font-size="13" fill="#57606a" text-anchor="start">you</text>
+<line x1="116" y1="74" x2="640" y2="74" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="20" y="119" font-size="13" fill="#57606a" text-anchor="start">the loop</text>
+<line x1="116" y1="114" x2="640" y2="114" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="20" y="159" font-size="13" fill="#57606a" text-anchor="start">background</text>
+<line x1="116" y1="154" x2="640" y2="154" stroke="#d0d7de" stroke-width="1.5"/>
+<rect x="116.0" y="103" width="333.45454545454544" height="22" rx="4" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="282.72727272727275" y="119" font-size="13" fill="#57606a" text-anchor="middle">listens for a key</text>
+<rect x="116.0" y="143" width="142.90909090909088" height="22" rx="4" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="187.45454545454544" y="159" font-size="13" fill="#1f2328" text-anchor="middle">reads the picture</text>
+<rect x="258.9090909090909" y="143" width="190.54545454545456" height="22" rx="4" fill="#ffffff" stroke="#1a7f37" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="354.1818181818182" y="159" font-size="13" fill="#57606a" text-anchor="middle">it lies ready</text>
+<line x1="449.45454545454544" y1="74" x2="449.45454545454544" y2="154" stroke="#cf222e" stroke-width="3"/>
+<text x="456.45454545454544" y="67" font-size="13" fill="#cf222e" text-anchor="start" font-weight="bold">you press the down arrow</text>
+<text x="456.45454545454544" y="98" font-size="13" fill="#cf222e" text-anchor="start" font-weight="bold">one turn: both on the screen</text>
+<text x="20" y="226" font-size="16" fill="#1f2328" text-anchor="start" font-weight="bold">Without a key</text>
+<text x="20" y="271" font-size="13" fill="#57606a" text-anchor="start">you</text>
+<line x1="116" y1="266" x2="640" y2="266" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="20" y="311" font-size="13" fill="#57606a" text-anchor="start">the loop</text>
+<line x1="116" y1="306" x2="640" y2="306" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="20" y="351" font-size="13" fill="#57606a" text-anchor="start">background</text>
+<line x1="116" y1="346" x2="640" y2="346" stroke="#d0d7de" stroke-width="1.5"/>
+<rect x="116.0" y="295" width="476.3636363636364" height="22" rx="4" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="354.1818181818182" y="311" font-size="13" fill="#57606a" text-anchor="middle">listens for a key</text>
+<rect x="116.0" y="335" width="142.90909090909088" height="22" rx="4" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="187.45454545454544" y="351" font-size="13" fill="#1f2328" text-anchor="middle">reads the picture</text>
+<rect x="258.9090909090909" y="335" width="333.4545454545455" height="22" rx="4" fill="#ffffff" stroke="#1a7f37" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="425.6363636363636" y="351" font-size="13" fill="#57606a" text-anchor="middle">it lies ready</text>
+<line x1="592.3636363636364" y1="306" x2="592.3636363636364" y2="346" stroke="#cf222e" stroke-width="3"/>
+<text x="585.3636363636364" y="290" font-size="13" fill="#cf222e" text-anchor="end" font-weight="bold">one turn: the picture on the screen</text>
+<line x1="116" y1="410" x2="640" y2="410" stroke="#57606a" stroke-width="1"/>
+<line x1="116.0" y1="410" x2="116.0" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="116.0" y="432" font-size="12" fill="#57606a" text-anchor="middle">0 ms</text>
+<line x1="211.27272727272725" y1="410" x2="211.27272727272725" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="211.27272727272725" y="432" font-size="12" fill="#57606a" text-anchor="middle">20 ms</text>
+<line x1="306.5454545454545" y1="410" x2="306.5454545454545" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="306.5454545454545" y="432" font-size="12" fill="#57606a" text-anchor="middle">40 ms</text>
+<line x1="401.8181818181818" y1="410" x2="401.8181818181818" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="401.8181818181818" y="432" font-size="12" fill="#57606a" text-anchor="middle">60 ms</text>
+<line x1="497.09090909090907" y1="410" x2="497.09090909090907" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="497.09090909090907" y="432" font-size="12" fill="#57606a" text-anchor="middle">80 ms</text>
+<line x1="592.3636363636364" y1="410" x2="592.3636363636364" y2="416" stroke="#57606a" stroke-width="1"/>
+<text x="592.3636363636364" y="432" font-size="12" fill="#57606a" text-anchor="middle">100 ms</text>
+<text x="340" y="452" font-size="13" fill="#57606a" text-anchor="middle">Time since the turn before.</text>
+</svg>

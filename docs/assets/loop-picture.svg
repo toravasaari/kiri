@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="394" viewBox="0 0 680 394" font-family="sans-serif">
+<rect width="680" height="394" rx="12" fill="#ffffff"/>
+<line x1="150" y1="40" x2="150" y2="346" stroke="#d0d7de" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="150" y="28" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">opened</text>
+<line x1="286" y1="40" x2="286" y2="346" stroke="#d0d7de" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="286" y="28" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">nearly in view</text>
+<line x1="386" y1="40" x2="386" y2="346" stroke="#d0d7de" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="386" y="28" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">in view</text>
+<line x1="500" y1="40" x2="500" y2="346" stroke="#d0d7de" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="500" y="28" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">far away</text>
+<line x1="640" y1="40" x2="640" y2="346" stroke="#d0d7de" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="640" y="28" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">you quit</text>
+<text x="20" y="79" font-size="14" fill="#1a7f37" text-anchor="start" font-weight="bold">the loads</text>
+<rect x="150" y="58" width="64" height="34" rx="5" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="182.0" y="80" font-size="13" fill="#1f2328" text-anchor="middle">reads it</text>
+<text x="20" y="137" font-size="14" fill="#0969da" text-anchor="start" font-weight="bold">the store</text>
+<rect x="214" y="116" width="286" height="34" rx="5" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/>
+<text x="357.0" y="138" font-size="13" fill="#1f2328" text-anchor="middle">pixels</text>
+<rect x="500" y="116" width="140" height="34" rx="5" fill="#ffffff" stroke="#0969da" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="570.0" y="138" font-size="13" fill="#1f2328" text-anchor="middle">until 256 MB is full</text>
+<text x="20" y="195" font-size="14" fill="#1a7f37" text-anchor="start" font-weight="bold">the loads</text>
+<rect x="286" y="174" width="70" height="34" rx="5" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="321.0" y="196" font-size="13" fill="#1f2328" text-anchor="middle">prepares</text>
+<text x="20" y="253" font-size="14" fill="#9a6700" text-anchor="start" font-weight="bold">the encoder</text>
+<rect x="356" y="232" width="30" height="34" rx="5" fill="#fff8c5" stroke="#9a6700" stroke-width="1.5"/>
+<text x="394" y="254" font-size="13" fill="#57606a" text-anchor="start">ready to send</text>
+<text x="20" y="311" font-size="14" fill="#8250df" text-anchor="start" font-weight="bold">the terminal</text>
+<rect x="386" y="290" width="114" height="34" rx="5" fill="#fbefff" stroke="#8250df" stroke-width="1.5"/>
+<text x="443.0" y="312" font-size="13" fill="#1f2328" text-anchor="middle">shows it</text>
+<rect x="500" y="290" width="140" height="34" rx="5" fill="#ffffff" stroke="#8250df" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="570.0" y="312" font-size="13" fill="#1f2328" text-anchor="middle">until 128 MB is full</text>
+<text x="340" y="376" font-size="13" fill="#57606a" text-anchor="middle">Dashed: kept as long as there is room.</text>
+</svg>

@@ -1345,7 +1345,8 @@ outside those four directories.
   and the settings files, the frontends (interactive and print), the work
   runner (threads, programs, watchers) and `term/`, where kiri talks to the
   terminal. `main.rs` reads the command line and starts the frontends,
-  which wire the parts together.
+  which wire the parts together. [The pager's loop](pager-loop.md) shows how
+  the keys, the background work and the drawing meet.
 
 Each part uses only the parts above it in this list: the base uses none,
 the typesetting engine uses only the base, the terminal layer uses the base and
@@ -1422,6 +1423,7 @@ the same holds.
 | thing a layout shows only where the pager turns it on | a field of `Inputs` in `src/typeset/inputs.rs`, set in `src/frontend/pager.rs` |
 | highlight, or anything else that changes from frame to frame | a `Highlight` (`src/typeset/layers.rs`): a range of the document, what it means and a `z`, which the state engine puts in the list that `stack` makes in `src/session/layers.rs` and the engines paint (`src/typeset/layout/layers.rs`, `src/typeset/reading/layers.rs`); nothing new in `marked` |
 | bringing something into view | `reveal` in `src/session/reveal.rs`, with a `Show` for how it is to be shown |
+| work that goes on in the background while the pager is open, or draws all the time, such as video | first its answers to the questions in [Adding a video](pager-loop.md#adding-a-video); the work itself goes where the row on files, the network and programs says |
 | state that each view has of its own, such as its search, selected link, edition or the contents bar's place | a field of `DocumentState` in `src/session/document.rs` (`BarPlace` for the bar's); what the views share stays in `State` |
 | state that has to survive a reload | a place that `Align` (`src/typeset/align.rs`) aligns, kept with its version in a `Held` (`src/session/edition.rs`), and moved in `State::realign` |
 | panel, such as help or a file list | a `PanelKind` variant in `src/session/panels/mod.rs`, with its title, its width and its text in `panels::lines` (the help's is `panels/help.rs`), and its key answer in `src/session/deck.rs`; the loop lays it out through `panels::lines` in `src/pager/layouts.rs` |
