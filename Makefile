@@ -444,8 +444,8 @@ SAMPLED_TESTS = \
 # The tests that only `make props` runs, as they are too slow for `check` or
 # find a fault too rarely there. Each also has `#[ignore]` in the code.
 PROPS_ONLY_TESTS = \
-	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back \
-	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back
+	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back__monthly \
+	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back__monthly
 
 # A list of tests as a cargo-nextest filter; the name of the list is the
 # argument.
