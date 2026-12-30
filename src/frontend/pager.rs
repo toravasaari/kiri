@@ -19,7 +19,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub(super) mod gather;
+mod gather;
 
 use crate::config::Environment;
 use crate::images::{ImageKey, Loads, Placeholder, Stamps};
