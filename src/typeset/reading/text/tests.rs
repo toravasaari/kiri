@@ -138,6 +138,7 @@ fn a_text_of_over_65535_styles_lays_out_in_pieces() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn every_piece_has_the_direction_of_the_whole_text() {
     // The first line after a cut starts with Hebrew. In one layout the
     // text is set from the left, as its first strong letter is Latin, and

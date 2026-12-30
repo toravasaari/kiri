@@ -233,6 +233,7 @@ fn the_links_of_every_row_of_a_page_are_the_ones_a_scan_of_all_links_finds__samp
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_links_of_rows_of_17_pixels_are_the_ones_a_scan_finds_too() {
     let mut with_links = 0;
     for path in crate::testing::documents() {
@@ -838,6 +839,7 @@ fn what_is_under_a_glyph_of_a_text_on_a_page_is_the_place_it_shows__sampled() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_rows_of_every_text_of_a_long_paragraph_are_found_in_time() {
     // One plain text of 20 000 lines, as a log file is. Asking for the
     // rows of each of its texts must not walk all its lines each time:

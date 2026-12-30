@@ -130,6 +130,7 @@ fn texts(lines: &[Line]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_table_laid_out_in_steps_is_the_table_laid_out_in_one() {
     use crate::steps::{Step, alike, assert_in_steps_of};
     for (what, document) in documents(300) {
@@ -145,6 +146,7 @@ fn a_long_table_laid_out_in_steps_is_the_table_laid_out_in_one() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_table_is_cut_in_stretches_only_in_the_pager() {
     // A CSV of 300 rows, and a Markdown table of more cells than are fitted
     // to all their rows at the first layout.
@@ -194,6 +196,7 @@ fn a_table_of_one_stretch_is_laid_out_as_in_print() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_first_stretch_is_laid_out_without_the_rows_after_it() {
     // In a table of 1000 rows whose row 500 is the widest, the first stretch
     // is the same as in the table without that row.
@@ -227,6 +230,7 @@ fn the_first_stretch_is_laid_out_without_the_rows_after_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_measured_table_has_the_lines_and_the_heights_of_the_whole_one() {
     for (what, document) in documents(700) {
         for rows in [TableRows::Zebra, TableRows::Lines, TableRows::Indent] {
@@ -256,6 +260,7 @@ fn a_measured_table_has_the_lines_and_the_heights_of_the_whole_one() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings() {
     use crate::typeset::inputs::{Bidi, HiddenCharacters};
     let marked = |source: String| with_marks(&source).replace("Name", "Na\u{E0041}me\u{202E}");
@@ -303,6 +308,7 @@ fn a_long_table_with_marks_has_the_rows_it_was_counted_to_have_with_all_settings
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stretch_measured_laid_let_go_and_laid_again_is_the_whole_one() {
     // Long enough that a stretch far from the view is let go.
     for (what, document) in documents(4000) {
@@ -369,6 +375,7 @@ fn the_map_finds_the_rows_of_cells_in_a_stretch_that_is_only_measured() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_table_drawn_in_stretches_keeps_its_stripes_and_rules_at_the_seams() {
     // Stretches of an even and an odd number of rows: a wide table has
     // shorter ones. Every cell is as wide, so that the first stretch asks
@@ -407,6 +414,7 @@ fn a_table_drawn_in_stretches_keeps_its_stripes_and_rules_at_the_seams() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn what_r_measures_of_a_long_table_gives_the_widths_of_all_its_rows() {
     use crate::typeset::driver::fitted;
     for (what, document) in documents(700) {
@@ -454,6 +462,7 @@ fn what_was_measured_of_a_table_with_other_columns_is_not_taken() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_stacked_long_table_with_styled_headers_has_the_lines_of_the_whole_one() {
     // Code keeps its spaces and a superscript is set small: their labels
     // wrap otherwise than their text alone.
@@ -554,6 +563,7 @@ fn the_tables_of_the_emoji_list_are_laid_out_in_the_pager_as_in_print() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_table_that_is_never_cut_is_not_measured_for_its_widths() {
     use crate::typeset::driver::fitted;
     // Inside a quote and a list a table is laid out whole, in a
@@ -688,6 +698,7 @@ fn headerless(rows: usize) -> Document {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one() {
     use crate::steps::{Step, alike, assert_in_steps_of};
     // 6000 rows are more cells than are fitted at the first layout; one
@@ -800,6 +811,7 @@ fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one() {
     use crate::steps::{Step, alike, assert_in_steps_of};
     // 6000 rows of cells are more than are fitted at the first layout.

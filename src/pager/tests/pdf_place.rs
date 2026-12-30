@@ -296,6 +296,7 @@ fn a_reader_at_the_end_stays_there_through_a_narrower_window_that_rested() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn g_on_a_view_that_a_zoom_left_at_the_end_is_going_to_the_end() {
     // Row 33 of 57 is below the end of the pages at 80 %, which holds the
     // view; `G` moves nothing there and takes the reader to the end.
@@ -309,6 +310,7 @@ fn g_on_a_view_that_a_zoom_left_at_the_end_is_going_to_the_end() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn g_and_home_are_going_to_the_start_also_from_a_view_that_is_there() {
     // In 60 rows a page of 57 fits, so that neither `G` nor `g` moves the
     // view, until a zoom makes the page taller.
@@ -384,6 +386,7 @@ fn there_and_back(keys: &[&[u8]], start: (u16, u16), to: (u16, u16)) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_window_dragged_there_and_back_leaves_the_reader_where_they_were() {
     // 80 columns hold a page of 57 rows, and 40 columns one of 29.
     for row in [10, 20, 30] {

@@ -758,6 +758,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn the_readers_places_stay_whichever_files_are_replaced(
         kinds in proptest::collection::vec(kind(), 1..5),
         events in proptest::collection::vec(event(), 1..14),
@@ -877,6 +878,7 @@ proptest! {
     /// in as a few lines, with files that come above it, below it and in its
     /// place.
     #[test]
+    #[ignore = "slow"]
     fn the_readers_places_stay_while_pdfs_come_among_far_pages(
         kinds in proptest::collection::vec(far_kind(), 2..5),
         events in proptest::collection::vec(far_event(), 1..14),

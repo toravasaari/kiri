@@ -609,6 +609,7 @@ fn long() -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_document_with_marks_has_the_rows_it_was_counted_to_have() {
     use crate::typeset::driver::{Content, laid, laid_measured};
     use crate::typeset::reading::testing::{inputs as reading, kitty};

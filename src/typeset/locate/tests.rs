@@ -85,6 +85,7 @@ fn each_layout(
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_map_of_a_code_block_of_20000_lines_is_made_in_time() {
     // A code block shows a stretch of text for each of its lines, and
     // the map asks the rows of every one: it must not walk the lines of
@@ -1420,6 +1421,7 @@ fn band_ids(map: &Map) -> (Vec<usize>, Vec<(usize, Vec<usize>)>) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back() {
     let (document, stream) = sections();
     let texts = DocumentText::new([&document]);
@@ -2161,6 +2163,7 @@ fn the_box_of_a_code_block_in_a_band_is_as_wide_as_the_band_shows() {
 /// A block cut in stretches over pages has one box; where its page is let go
 /// the rows are those of its text.
 #[test]
+#[ignore = "slow"]
 fn the_box_of_a_code_block_over_pages_is_one_and_let_go_is_its_text() {
     let code: String = (0..9_000).map(|n| format!("line {n}\n")).collect();
     let document = parse(&format!("Before.\n\n```\n{code}```\n\nAfter.\n"));

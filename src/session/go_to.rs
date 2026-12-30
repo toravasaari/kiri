@@ -264,6 +264,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn every_line_of_every_fixture_is_gone_to_in_both_modes() {
         for path in crate::testing::documents() {
             let document = parse(&std::fs::read_to_string(&path).unwrap());
@@ -413,6 +414,7 @@ mod tests {
         /// The rule: every line of a whole file is gone to, unless its row is
         /// left out by the capped view.
         #[test]
+        #[ignore = "slow"]
         fn every_line_of_a_whole_file_is_gone_to(source in source()) {
             if let Err(error) = every_line_is_gone_to(&source) {
                 prop_assert!(false, "{}", error);

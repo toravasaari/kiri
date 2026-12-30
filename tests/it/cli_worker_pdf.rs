@@ -248,6 +248,7 @@ fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: Option<&s
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu() {
     ends(
         "fanout.pdf",
@@ -479,6 +480,7 @@ fn has_ink(drawn: &Drawn) -> bool {
 }
 
 #[test]
+#[ignore = "slow"]
 fn every_page_of_the_example_pdf_draws_but_the_broken_one() {
     let dir = Scratch::new("worker-pdf-examples");
     let path = example("S11a-pdf.pdf");

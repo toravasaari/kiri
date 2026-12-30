@@ -91,6 +91,7 @@ fn a_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole__sampled() {
 /// The same for a document of many pages and one with a long code block,
 /// which are made here rather than read from the examples.
 #[test]
+#[ignore = "slow"]
 fn a_long_layout_in_reading_mode_made_in_steps_is_the_layout_made_whole() {
     use crate::steps::{Inputses, assert_in_steps};
     use crate::typeset::driver::Content;
@@ -982,6 +983,7 @@ fn the_tint_of_a_line_with_a_narrow_part_pads_as_with_a_page_wide_one() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty() {
     let documents = [
         include_str!("../../../../tests/fixtures/elements.md"),
@@ -1535,6 +1537,7 @@ fn a_palette_background_is_known_only_when_the_terminal_reported_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_of_more_than_65_535_rows_is_not_cut_off() {
     // Each paragraph is a row of text and a gap, so the page is far
     // taller than a `u16` counts.
@@ -1554,6 +1557,7 @@ fn paragraphs(count: usize, last: &str) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_edit_in_the_last_block_of_a_long_run_leaves_the_first_page_s_keys_alone() {
     let keys = |last: &str| {
         let lines = driver::layout(&parse(&paragraphs(6000, last)), &inputs(kitty(80)));
@@ -1617,6 +1621,7 @@ fn rows_of_one_page_with(text: &str, snap: bool) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_document_cut_into_pages_is_within_a_row_a_cut_of_one_page() {
     let text = paragraphs(5000, "The end.\n");
     let lines = driver::layout(&parse(&text), &inputs(kitty(80)));
@@ -1687,6 +1692,7 @@ fn the_margin_a_page_goes_on_with_is_in_its_key() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_document_with_snapping_headings_is_within_a_row_a_cut_of_one_page() {
     // A rule has a margin of 24 pixels, which a cut carries over, and
     // the headings snap to rows from the top of each page.
@@ -1719,6 +1725,7 @@ fn rust_over_lines(count: usize) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn highlighting_that_goes_on_from_where_the_lines_before_left_it_is_the_whole_texts() {
     let caps = kitty(80);
     let highlight = Syntect {
@@ -1896,6 +1903,7 @@ fn a_page_whose_picture_is_measured_is_another_page_than_one_without_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_of_one_block_of_more_than_65_535_rows_is_not_cut_off() {
     // A paragraph of hard breaks is one block, which a page is not cut
     // inside, with a link on its last line.

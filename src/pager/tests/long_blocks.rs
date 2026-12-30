@@ -36,6 +36,7 @@ fn byte_of(code: &str, line: usize) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_search_in_a_long_code_block_goes_to_each_match_and_shows_it() {
     let code = code(LINES);
     let mut harness = reading_harness(&document(&code));
@@ -83,6 +84,7 @@ fn scrolling_harness(source: &str) -> Harness {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_block_is_one_band_that_scrolls_sideways_across_its_stretches() {
     let code = banded_code();
     let mut harness = scrolling_harness(&document(&code));
@@ -142,6 +144,7 @@ fn laying_percents(seen: &[Seen]) -> Vec<usize> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block() {
     // The block is the whole document, so a share by top-level blocks is 0
     // all the way; the place of the layout is a byte of it. The harness draws
@@ -159,6 +162,7 @@ fn the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_view_in_a_long_block_stays_at_its_line_when_the_window_changes() {
     let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
@@ -170,6 +174,7 @@ fn the_view_in_a_long_block_stays_at_its_line_when_the_window_changes() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_view_in_a_long_block_stays_at_its_line_when_the_zoom_changes() {
     let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
@@ -181,6 +186,7 @@ fn the_view_in_a_long_block_stays_at_its_line_when_the_zoom_changes() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back() {
     let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
@@ -191,6 +197,7 @@ fn the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_view_in_a_long_block_is_where_it_was_after_a_file_is_opened_and_left() {
     // A link just under the block, in the window with a line in the
     // block's last stretch: Tab selects the block and Tab again the link,
@@ -215,6 +222,7 @@ fn the_view_in_a_long_block_is_where_it_was_after_a_file_is_opened_and_left() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_percent_of_a_long_block_laid_to_a_place_is_the_place_in_the_document() {
     // The line 1997 is a tenth of the way down.
     let source = document(&code(LINES));

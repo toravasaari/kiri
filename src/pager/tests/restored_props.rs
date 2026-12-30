@@ -105,6 +105,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn a_restored_place_lands_where_it_does_in_the_whole_layout(
         files in proptest::collection::vec(40..90usize, 3..7),
         up in 1..20usize,

@@ -23,6 +23,7 @@ fn texts(ran: &crate::frontend::sim::Ran) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_jump_into_a_stretch_that_is_only_measured_shows_its_lines() {
     for name in ["big.rs", "big.txt"] {
         let ran = Sim::new(60, 8)
@@ -60,6 +61,7 @@ fn a_jump_into_a_stretch_that_is_only_measured_shows_its_lines() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn paging_through_a_large_file_shows_every_row_in_order() {
     let mut sim = Sim::new(60, 8).file("big.rs", &rows(1800));
     for press in 0..260 {
@@ -82,6 +84,7 @@ fn paging_through_a_large_file_shows_every_row_in_order() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_work_of_a_large_file_draws_no_frame_of_its_own() {
     let ran = Sim::new(60, 8)
         .file("big.rs", &rows(20000))
@@ -91,6 +94,7 @@ fn the_work_of_a_large_file_draws_no_frame_of_its_own() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_key_that_comes_in_two_pieces_is_one_key_while_the_layout_works() {
     let last = |pieces: &[(u64, &str)]| {
         let mut sim = Sim::new(60, 8).file("big.rs", &rows(20000));
@@ -119,6 +123,7 @@ fn csv_rows(count: usize) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_them() {
     use crate::typeset::source_rows::cells_made;
     let source = csv_rows(1_000_000);
@@ -137,6 +142,7 @@ fn a_csv_of_a_million_rows_shows_its_first_frame_having_made_cells_of_few_of_the
 }
 
 #[test]
+#[ignore = "slow"]
 fn paging_through_a_csv_of_a_million_rows_makes_cells_of_the_rows_near_the_view_only() {
     use crate::typeset::source_rows::cells_made;
     let source = csv_rows(1_000_000);

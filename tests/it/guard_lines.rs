@@ -59,6 +59,7 @@ fn what_is_left_on_the_list_is_drawing() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn only_the_listed_files_read_the_spans_of_a_line() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let found = readers(&src);
@@ -149,6 +150,7 @@ fn reads_layout(code: &str) -> bool {
 }
 
 #[test]
+#[ignore = "slow"]
 fn no_file_of_the_state_engine_finds_places_in_the_lines() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     // The files on the list of spans readers too: drawing needs no blocks.

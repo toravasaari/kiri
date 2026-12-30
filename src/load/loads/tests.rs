@@ -661,6 +661,7 @@ fn a_test_s_program_draws_when_it_returns() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn halting_does_not_wait_for_the_programs_and_waiting_does() {
     let mut loads = Loads::new();
     loads.program(

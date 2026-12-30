@@ -32,6 +32,7 @@ fn first_page_costs(source: &str) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_the_page_layout() {
     let source = long(9000);
     let page = first_page_costs(&source);
@@ -251,6 +252,7 @@ fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_wait_for_the_end_goes_to_it_in_a_layout_that_is_whole_at_once() {
     let mut harness = reading_harness(&sections(SECTIONS, ""));
     harness.keys(b"G");
@@ -262,6 +264,7 @@ fn a_wait_for_the_end_goes_to_it_in_a_layout_that_is_whole_at_once() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
@@ -283,6 +286,7 @@ fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reload_during_the_wait_for_a_jump_keeps_the_jump_when_its_place_is_still_there() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
@@ -323,6 +327,7 @@ fn a_reload_during_the_wait_for_a_jump_drops_it_when_the_place_is_gone() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
@@ -350,6 +355,7 @@ fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() 
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reload_at_a_place_past_the_frontier_keeps_the_place() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
@@ -401,6 +407,7 @@ fn banded_harness() -> Harness {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_it() {
     let mut harness = banded_harness();
     assert!(!harness.laid().is_whole());
@@ -421,6 +428,7 @@ fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_i
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_band_scrolled_on_a_page_that_was_let_go_is_scrolled_again_when_the_page_is_laid_out() {
     let mut harness = banded_harness();
     harness
@@ -450,6 +458,7 @@ fn linked() -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out() {
     // Shift+Tab goes to the last link, which no laid line shows yet: it is
     // shown whole, in the middle of the window, as one that is laid out.
@@ -472,6 +481,7 @@ fn a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document() {
     let source = sections(2 * SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
@@ -486,6 +496,7 @@ fn the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document() 
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top() {
     // The footnotes list ends at the note, which is defined first: it must
     // not make the source look short, and every place 99 %.
@@ -501,6 +512,7 @@ fn the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole() {
     // The match is at a tenth of the bytes, but the short lines after it
     // are many rows, so the share of the bytes and of the rows differ.

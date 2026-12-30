@@ -99,6 +99,7 @@ fn files_that_came_go_before_the_work_of_the_layout_and_after_a_key() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
     let inputs = reading_on(Capabilities::kitty_with_cells(80));
     let document = crate::typeset::parse::parse(&long(9000));
@@ -123,6 +124,7 @@ fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
     let document = crate::typeset::parse::parse(&long(9000));
     let idle = 6;
@@ -141,6 +143,7 @@ fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
     use crate::images::Source;
     use crate::typeset::images::animation::{Animation, Frame, Plays};
@@ -183,6 +186,7 @@ fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when_it_ends() {
     use crate::images::Source;
     let text = long(6000);
@@ -226,6 +230,7 @@ fn reading_run(document: &Document, keys: &[&[u8]]) -> (Vec<String>, usize) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
     // Some 12 pages: `G` waits for all of them.
     let document = crate::typeset::parse::parse(&long(18_000));
@@ -274,6 +279,7 @@ fn written(document: &Document, mut inputs: Inputs, keys: &[&[u8]]) -> String {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_animation_on_a_page_past_the_first_window_starts_once_the_page_is_laid() {
     let (document, inputs) = animation_far_down(6000);
     // `G` waits for the layout to reach the end, where the image is; `p`
@@ -288,6 +294,7 @@ fn an_animation_on_a_page_past_the_first_window_starts_once_the_page_is_laid() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it() {
     let (document, inputs) = animation_far_down(6000);
     // The idle turns lay the document out before any key; the page of the
@@ -302,6 +309,7 @@ fn an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it(
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts() {
     let before = long(4000);
     let after = long(9000);

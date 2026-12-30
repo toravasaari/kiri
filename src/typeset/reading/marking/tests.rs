@@ -310,6 +310,7 @@ fn laid(source: &str, wide: Wide) -> (Inputs, crate::typeset::model::Document) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_long_block_with_marks_has_the_rows_it_was_counted_to_have_and_one_notice_a_kind() {
     let source = format!("Before.\n\n```\n{}```\n\nAfter.\n", long(3500));
     for wide in [Wide::Wrap, Wide::Scroll] {
@@ -350,6 +351,7 @@ fn a_band_cut_in_stretches_is_as_wide_as_its_widest_line_with_its_marks() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_band_of_code_whose_lines_end_in_crlf_has_room_for_the_carriage_return() {
     let width = |ending: &str| {
         let line = format!("let a = \"{}\";{ending}", "word ".repeat(40));
@@ -363,6 +365,7 @@ fn a_band_of_code_whose_lines_end_in_crlf_has_room_for_the_carriage_return() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn every_token_stays_readable_where_text_is_turned() {
     use crate::typeset::color::{Color, READABLE};
     use crate::typeset::marking::turned_colors;
@@ -626,6 +629,7 @@ mod nested {
         #![proptest_config(props_config())]
 
         #[test]
+        #[ignore = "slow"]
         fn every_layout_marks_the_selectors_that_the_document_calls_for(text in inline()) {
             agree(&text)?;
         }

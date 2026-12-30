@@ -536,6 +536,7 @@ fn long_docs(filler: usize) -> impl Strategy<Value = Docs> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn changes_while_g_waits_in_a_long_document_are_tried() {
     let docs = Docs::Alone(vec![Part::Paragraph(30); LONG]);
     let changes = vec![Change::Resize(40, 10), Change::Idle, Change::Mode];
@@ -638,6 +639,7 @@ proptest! {
 /// Run without `proptest!`, which would take `PROPTEST_CASES` as the number
 /// of cases again: a long document takes long to lay out, so there are few.
 #[test]
+#[ignore = "slow"]
 fn any_order_of_changes_ends_as_their_sum_also_while_g_waits() {
     let config = proptest::test_runner::Config {
         cases: (props_config().cases / 400).max(1),

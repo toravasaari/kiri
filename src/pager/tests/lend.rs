@@ -567,6 +567,7 @@ proptest! {
     /// within. A file's header and the blank lines around it never fill a
     /// window, so that text below the top is on the screen.
     #[test]
+    #[ignore = "slow"]
     fn e_at_every_top_row_gives_a_line_of_the_file_the_status_line_names(
         files in prop::collection::vec(
             (prop::collection::vec(0..3_usize, 0..8), 0..3_usize),

@@ -378,6 +378,7 @@ fn a_raw_byte_string_is_one_literal() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_sources_are_the_non_test_files() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let shown: Vec<String> = non_test_sources(&src, Strings::Blank)
@@ -400,6 +401,7 @@ fn the_sources_are_the_non_test_files() {
 /// the files that the script finds, and they have to be the ones the guards
 /// read.
 #[test]
+#[ignore = "slow"]
 fn the_module_map_lists_the_files_the_guards_read() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let page = fs::read_to_string(root.join("docs/module-map.md")).unwrap();

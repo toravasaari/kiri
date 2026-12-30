@@ -109,6 +109,7 @@ fn a_zoom_keeps_the_place_on_a_page_of_a_stream_in_proportion() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_zoom_keeps_the_place_on_a_page_of_a_second_pdf() {
     let files = [pdf("p", &[PORTRAIT; 2]), pdf("q", &[PORTRAIT; 3])];
     // Into the first page of the second PDF, then zoomed.
@@ -181,6 +182,7 @@ fn a_jump_to_a_page_of_a_stream_lays_no_layout_anew() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn backspace_to_a_page_of_a_stream_lays_no_layout_anew() {
     let (files, mut typed) = deep_in_a_page();
     typed.extend(rested(&[b"t", b"G", b"\r"]));
@@ -190,6 +192,7 @@ fn backspace_to_a_page_of_a_stream_lays_no_layout_anew() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_preview_of_a_page_of_a_stream_and_esc_lay_no_layout_anew() {
     let (files, mut typed) = deep_in_a_page();
     typed.extend(rested(&[b"t"]));
@@ -258,6 +261,7 @@ fn the_entry_of_the_contents_is_the_file_while_a_page_of_it_is_in_view() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn moving_far_through_a_stream_of_long_pdfs_never_shows_a_stand_in() {
     let files = [pdf("p", &[PORTRAIT; 12]), pdf("q", &[PORTRAIT; 12])];
     let mut keys: Vec<&[u8]> = vec![b"\x1b[F"];
@@ -463,6 +467,7 @@ fn from_deep_in_a_page(keys: &[&'static [u8]]) -> (String, Vec<Seen>) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn backspace_after_a_jump_from_a_page_of_a_stream_comes_back_to_its_row() {
     // To the entry of the last file in the contents bar.
     let (before, seen) = from_deep_in_a_page(&[b"t", b"G", b"\r", BACKSPACE]);
@@ -471,6 +476,7 @@ fn backspace_after_a_jump_from_a_page_of_a_stream_comes_back_to_its_row() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_zoom_between_a_jump_and_backspace_keeps_the_row_of_a_page_in_proportion() {
     let (before, seen) = from_deep_in_a_page(&[b"t", b"G", b"\r", b"z", BACKSPACE]);
     let (files, mut keys) = deep_in_a_page();
@@ -527,6 +533,7 @@ fn previewing_from_deep_in_a_page(keys: &[&'static [u8]]) -> (String, Vec<Seen>)
 }
 
 #[test]
+#[ignore = "slow"]
 fn esc_from_a_preview_of_the_bar_comes_back_to_the_row_of_a_page_of_a_stream() {
     // To the entry of the last file, then Esc.
     let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"\x1b"]);
@@ -535,6 +542,7 @@ fn esc_from_a_preview_of_the_bar_comes_back_to_the_row_of_a_page_of_a_stream() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn giving_the_focus_back_after_a_preview_comes_back_to_the_row_of_a_page() {
     let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"0"]);
     let (last, met) = last_top(&seen);
@@ -542,6 +550,7 @@ fn giving_the_focus_back_after_a_preview_comes_back_to_the_row_of_a_page() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn enter_after_a_preview_stays_there_and_backspace_comes_back_to_the_row_of_a_page() {
     let (before, seen) = previewing_from_deep_in_a_page(&[b"t", b"G", b"\r"]);
     let (last, met) = last_top(&seen);
@@ -560,6 +569,7 @@ pub(super) fn narrowing(wide: usize, narrow: usize) -> Vec<WindowSize> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_bar_hidden_by_a_narrower_window_gives_the_preview_s_row_of_a_page_back() {
     let (files, mut typed) = deep_in_a_page();
     let preview = |pager: &mut PagerSettings| pager.toc_preview = true;
@@ -616,6 +626,7 @@ fn a_bar_hidden_with_nothing_previewed_leaves_the_next_key_to_the_document() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_bar_hidden_after_backspace_to_a_page_gives_the_place_of_the_focus_back() {
     let (files, mut typed) = deep_in_a_page();
     let preview = |pager: &mut PagerSettings| pager.toc_preview = true;

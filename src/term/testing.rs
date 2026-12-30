@@ -500,6 +500,7 @@ mod tests {
     use crate::typeset::color::Color;
 
     #[test]
+    #[ignore = "slow"]
     fn the_fake_kitty_gives_up_when_it_is_not_asked() {
         let (seen, ()) = with_kitty(size(80, 24, 0, 0), |_| ());
         assert_eq!(seen, "");

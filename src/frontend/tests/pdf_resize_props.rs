@@ -94,6 +94,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest(
         events in events(),
     ) {

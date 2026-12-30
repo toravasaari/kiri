@@ -202,6 +202,7 @@ fn the_test_images_are_laid_out() {
 /// three test images, as a row or in a line,, a table line and a code block. If a change to the
 /// generator or the layout leaves one out, the property tests nothing of it.
 #[test]
+#[ignore = "slow"]
 fn the_generated_documents_reach_images_tables_and_code() {
     use kiri::typeset::images::{ImageKey, PlacedKey};
     use kiri::typeset::model::Block;

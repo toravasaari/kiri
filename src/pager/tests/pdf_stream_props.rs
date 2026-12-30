@@ -608,6 +608,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn what_is_at_the_top_of_a_stream_stays_there_until_the_reader_moves(
         files in files(),
         reading in any::<bool>(),

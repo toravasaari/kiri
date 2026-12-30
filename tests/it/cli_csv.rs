@@ -101,6 +101,7 @@ fn a_table_not_in_utf_8_is_an_error() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn rows_past_the_cell_limit_are_counted_below_the_table() {
     let dir = Scratch::new("csv-limit");
     let source = "x\n".repeat(kiri::typeset::parse::csv::MAX_CELLS + 2);

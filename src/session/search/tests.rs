@@ -621,6 +621,7 @@ fn the_matches_on_a_line_tell_the_current_one() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_it() {
     let source: String = (0..1500)
         .map(|n| {

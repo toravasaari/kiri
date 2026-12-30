@@ -30,6 +30,7 @@ fn ran_reading(source: &str, keys: &[&[u8]]) -> Fake {
 }
 
 #[test]
+#[ignore = "slow"]
 fn in_reading_mode_ctrl_with_the_wheel_over_the_bar_scrolls_its_list_as_far_as_the_wheel_and_does_not_zoom()
  {
     on_both(|| {

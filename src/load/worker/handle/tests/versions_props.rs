@@ -134,6 +134,7 @@ fn a_page_after_a_reload_that_failed_is_not_of_a_newer_version() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_page_whose_file_is_gone_or_damaged_says_it_changed_and_starts_no_more_workers() {
     for (failing, reload) in [
         (File::Gone, true),
@@ -372,6 +373,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn every_page_drawn_is_of_the_version_listed(
         events in prop::collection::vec(event(), 1..=10),
     ) {

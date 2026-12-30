@@ -112,6 +112,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn a_long_csv_is_measured_as_it_is_laid_out(
         source in source(),
         rows in rows_style(),

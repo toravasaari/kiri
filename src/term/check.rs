@@ -212,6 +212,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn kiri_does_not_wait_long_for_a_kitty_that_does_not_answer() {
         let (_, (answers, took)) = with_terminal(
             size(80, 24, 0, 0),

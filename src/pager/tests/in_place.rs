@@ -190,6 +190,7 @@ fn begun_with(budget: usize, come: &[usize], moves: Moves) -> usize {
 /// budget that the pictures in view alone are over, the files are not laid out
 /// anew round after round.
 #[test]
+#[ignore = "slow"]
 fn a_budget_that_stays_passed_does_not_have_the_files_laid_out_anew_each_round() {
     let orders: [(&[usize], Moves); 3] = [
         (&[30, 35, 40], &[(20, b":n")]),

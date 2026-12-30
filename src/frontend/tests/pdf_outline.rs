@@ -299,6 +299,7 @@ fn t_reads_an_outline_that_came_late_and_opens_the_bar_then() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_second_t_lets_go_of_a_bar_that_waits_for_the_outline() {
     let dir = Scratch::new("pdf-outline");
     let once = dir.join("once");

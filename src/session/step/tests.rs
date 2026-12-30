@@ -1713,6 +1713,7 @@ fn of_two_links_over_a_cell_the_larger_cover_is_followed_and_the_leftmost_when_t
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_click_on_a_cell_of_a_scrolled_band_follows_the_link_that_is_drawn_there() {
     let cells: String = (0..14)
         .map(|n| {

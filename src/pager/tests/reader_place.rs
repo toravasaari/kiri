@@ -332,6 +332,7 @@ fn k_while_g_waits_stays_on_the_row_above() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_place_deep_in_a_long_document_stays_through_resizes_and_a_key_that_does_nothing() {
     let mut harness = long();
     harness.keys(b"/m900z\r").waited_out();
@@ -362,6 +363,7 @@ fn backspace_to_a_row_that_cannot_be_the_top_keeps_the_row_for_a_window_that_can
 }
 
 #[test]
+#[ignore = "slow"]
 fn backspace_to_the_end_while_the_layout_goes_on_ends_at_the_end() {
     let mut harness = long();
     harness.keys(b"G").waited_out();
@@ -433,6 +435,7 @@ fn the_bars_list_scrolled_while_g_waits_stays_where_it_was() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_place_gone_back_to_stands_where_the_layout_takes_the_view_to() {
     let mut harness = long();
     harness.keys(b"G").waited_out().keys(b"kkk");

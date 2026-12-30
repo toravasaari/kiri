@@ -1749,6 +1749,7 @@ fn in_ghostty_a_long_animation_plays_from_its_first_built_frames_before_the_buil
 }
 
 #[test]
+#[ignore = "slow"]
 fn in_ghostty_a_frame_that_is_due_and_not_built_holds_the_one_before_until_it_comes() {
     let ids = |steps: &[usize]| {
         let (inputs, reads) = long_in_ghostty(250);

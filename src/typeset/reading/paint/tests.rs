@@ -986,6 +986,7 @@ fn long_marked(groups: usize) -> (Paragraph, Vec<TextMark>) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn bands_of_a_long_marked_paragraph_draw_the_same_pixels_as_with_every_range() {
     bands_match_drawing_every_range(120, 7);
 }

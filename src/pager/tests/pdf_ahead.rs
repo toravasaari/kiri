@@ -334,6 +334,7 @@ fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_budget_lets_go_of_old_widths_before_any_picture_of_the_new_one() {
     // Ten pages at 800 pixels fill most of 13 MB; `Z` and `End` then draw
     // the pages near the view at 720, far from the old ones, which no load

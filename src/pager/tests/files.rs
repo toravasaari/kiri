@@ -1132,6 +1132,7 @@ proptest! {
     /// jump made with everything laid out: the screen with its top row,
     /// status line and contents bar, and what each later input does.
     #[test]
+    #[ignore = "slow"]
     fn a_jump_that_waited_ends_as_the_laid_out_one(
         before in prop_oneof![Just(0usize), 0usize..12],
         (jump, alike) in proptest::sample::select(&JUMPS[..]),

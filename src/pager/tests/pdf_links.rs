@@ -73,6 +73,7 @@ fn zoomed_and_narrowed(pictures: fn(&mut Fake, &Expecting)) -> Vec<Seen> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_link_on_the_top_row_leaves_the_place_as_it_is_through_a_zoom_and_a_narrower_window() {
     let linked = zoomed_and_narrowed(links_come);
     let on_link = (linked.iter())

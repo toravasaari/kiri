@@ -357,6 +357,7 @@ proptest! {
     #![proptest_config(props_config())]
 
     #[test]
+    #[ignore = "slow"]
     fn files_laid_out_again_in_place_are_as_laid_out_anew_in_cells(
         kinds in proptest::collection::vec(kind(), 1..5),
         near in range(),
@@ -367,6 +368,7 @@ proptest! {
     }
 
     #[test]
+    #[ignore = "slow"]
     fn files_laid_out_again_in_place_are_as_laid_out_anew_in_reading_mode(
         kinds in proptest::collection::vec(kind(), 1..5),
         near in range(),

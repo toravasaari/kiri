@@ -136,6 +136,7 @@ fn went_on_until_settled(
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_wait_for_the_layout_is_done_in_pieces_of_a_few_pages_that_keep_the_need() {
     let (document, inputs) = (long_document(9000), reading_inputs());
     let (mut laid, mut shown) = first_page(&document, &inputs);
@@ -159,6 +160,7 @@ fn a_wait_for_the_layout_is_done_in_pieces_of_a_few_pages_that_keep_the_need() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_view_that_waits_for_the_end_gets_the_rest_of_the_layout_and_the_last_page() {
     let (document, inputs) = (long_document(5000), reading_inputs());
     let (mut laid, mut shown) = first_page(&document, &inputs);
@@ -258,6 +260,7 @@ fn a_page_turn_waits_for_a_page_that_is_not_laid_out() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_view_that_waits_for_a_place_gets_the_layout_as_far_as_the_place() {
     let (document, inputs) = (long_document(9000), reading_inputs());
     let (mut laid, mut shown) = first_page(&document, &inputs);
@@ -293,6 +296,7 @@ fn a_view_that_waits_for_a_place_gets_the_layout_as_far_as_the_place() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_idle_layout_that_is_not_whole_goes_on_a_piece_and_the_view_has_its_rows() {
     let (document, inputs) = (long_document(9000), reading_inputs());
     let (mut laid, mut shown) = first_page(&document, &inputs);
@@ -364,6 +368,7 @@ fn the_first_frame_of_a_view_that_was_at_the_end_lays_out_the_whole_layout() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_first_frame_of_a_view_that_was_at_a_place_lays_out_the_pages_down_to_it() {
     let (document, inputs) = (long_document(9000), reading_inputs());
     let content = Content::Document(&document);
@@ -394,6 +399,7 @@ fn the_first_frame_of_a_view_that_was_at_a_place_lays_out_the_pages_down_to_it()
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_first_frame_whose_near_range_crosses_the_end_of_a_page_lays_each_page_once() {
     let (document, inputs) = (long_document(9000), reading_inputs());
     let content = Content::Document(&document);

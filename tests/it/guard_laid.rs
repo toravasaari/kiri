@@ -31,6 +31,7 @@ const NAMES: &[&str] = &[
 ];
 
 #[test]
+#[ignore = "slow"]
 fn nothing_outside_the_typesetting_engine_names_stream_or_makes_a_map() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();

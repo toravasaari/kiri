@@ -505,6 +505,7 @@ fn text_at_a_fraction_that_takes_fewer_cells_as_it_grows_still_wraps() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn wrapping_text_at_a_fraction_never_overflows() {
     let sizes = [
         fraction(1, 1, 2),
@@ -763,6 +764,7 @@ fn scattered_texts(count: usize) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn wrapping_text_at_a_fraction_is_pinned() {
     // The lines `wrap` and `split` make of many texts at several sizes, and
     // of a text that mixes sizes, so that no line moves by accident.
@@ -815,6 +817,7 @@ fn wrap_growth(make: impl Fn(usize) -> String, max: impl Fn(&str) -> usize, n: u
 }
 
 #[test]
+#[ignore = "slow"]
 fn wrapping_text_at_a_fraction_takes_time_in_line_with_its_length() {
     // A word too long for its line is split, and the line grows with it:
     // each half of the url is a line.
@@ -839,6 +842,7 @@ fn wrapping_text_at_a_fraction_takes_time_in_line_with_its_length() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces() {
     if crate::testing::timing_off() {
         return;

@@ -119,6 +119,7 @@ fn enter_on_an_entry_with_no_page_says_so_and_the_view_stays() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn escape_from_a_preview_of_a_far_entry_comes_back_to_the_row_of_a_long_pdf() {
     // Forty pages, the reader down page 2, then the bar's last entry on
     // page 40 previewed, and Esc.

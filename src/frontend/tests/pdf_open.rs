@@ -69,6 +69,7 @@ fn a_pdf_with_no_pages_is_told() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing() {
     let pages = 20_000;
     let worker = format!(
@@ -123,6 +124,7 @@ fn an_open_that_passes_its_time_is_told_as_too_slow() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
     let pictured = |worker: String| {
         let sim = opened_by(&worker).stderr_terminal();

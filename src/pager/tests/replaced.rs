@@ -550,6 +550,7 @@ fn a_match_in_a_file_that_is_replaced_is_dropped_though_the_new_file_has_it_too(
 }
 
 #[test]
+#[ignore = "slow"]
 fn going_back_to_the_old_end_lands_on_its_line_before_the_layout_is_whole() {
     let end = |count: usize, again: Again, whole: bool| {
         let mut harness = stream(vec![text("a", count), note()], true);

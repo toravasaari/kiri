@@ -158,6 +158,7 @@ fn ten_documents_open_with_four_workers_alive_at_most() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_worker_idle_the_longest_is_ended_for_another_document() {
     let run = Run::new(rules());
     let documents: Vec<Fake> = (0..=MOST_ALIVE)

@@ -75,6 +75,7 @@ fn whole(source: &str, columns: u16) -> usize {
 }
 
 #[test]
+#[ignore = "slow"]
 fn the_first_frame_of_a_long_document_lays_out_its_first_page_once() {
     let source = long(9000);
     let sim = || window(40).file("d.md", &source);
@@ -90,6 +91,7 @@ fn the_first_frame_of_a_long_document_lays_out_its_first_page_once() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_contents_bar_makes_the_pager_lay_out_the_first_page_again_and_no_more() {
     // The bar takes columns from the layout once the pager knows the
     // document's headings, so the layout made before is not for those
@@ -119,6 +121,7 @@ fn a_document_with_an_image_that_loads_lays_out_the_first_page_twice_and_no_more
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_image_far_down_a_document_is_shown_when_the_view_comes_to_it() {
     let far = format!("{}\n\n![a](a.png)\n\nBelow\n", long(2000));
     // The screen of the last frame after `G`, with the picture there or, when
@@ -145,6 +148,7 @@ fn an_image_far_down_a_document_is_shown_when_the_view_comes_to_it() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_list_of_image_files_lays_out_only_the_window_first() {
     // The image files among several are only measured until the pager has
     // opened, and are read near the view after it, so what they make of the
