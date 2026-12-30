@@ -198,17 +198,20 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
             // either. The limit on the pixels of an image is that of one on
-            // its own. What is no raster format at all goes to the default
-            // resolver too: it may be an SVG with no `<svg` in it, under a
-            // namespace prefix. A raster picture that cannot be measured is
-            // not drawn.
+            // its own. The rule: a raster picture is drawn only when kiri
+            // has measured it within that limit. What kiri takes for no
+            // raster format goes to the default resolver only under the types
+            // it may read as SVG, as it may be an SVG with no `<svg` in it,
+            // under a namespace prefix.
             resolve_data: Box::new(|mime, data, options, resolvers| {
                 if data.starts_with(GZIP) {
                     return None;
                 }
                 if !looks_like_svg(&data) {
                     match measure_raster(&data, None) {
-                        Ok(_) | Err(ImageError::UnknownFormat) => {}
+                        Ok(_) => {}
+                        Err(ImageError::UnknownFormat)
+                            if matches!(mime, "image/svg+xml" | "text/plain") => {}
                         Err(error) => {
                             if matches!(error, ImageError::TooLarge { .. }) {
                                 too_large.get_or_init(|| error);
@@ -531,6 +534,41 @@ mod tests {
         );
         let image = svg(linked.as_bytes(), &Fonts::none()).render(32, 24);
         assert!(image.pixels().all(|pixel| pixel.0[3] == 0));
+    }
+
+    #[test]
+    fn draws_no_raster_picture_that_it_could_not_measure() {
+        // A JPEG whose first bytes name another format to what reads its size
+        // and no format to kiri's own measuring, though the JPEG decoder
+        // skips them: under no type may it be drawn.
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([255, 0, 0]))
+            .write_to(&mut io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let start = [0xff, 0xd8, 0, 0, 0xe0, 0xa5, 0, 0, 0x10, 0, 0x10, 0];
+        let disguised = [&start[..], &jpeg[2..]].concat();
+        let drawn = |mime: &str, bytes: &[u8]| {
+            let outer = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
+                <image width="8" height="8" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(bytes)
+            );
+            let image = svg(outer.as_bytes(), &Fonts::none()).render(8, 8);
+            image.pixels().filter(|pixel| pixel.0[3] > 0).count()
+        };
+        assert_eq!(drawn("image/jpeg", &jpeg), 64);
+        for mime in [
+            "image/jpeg",
+            "image/jpg",
+            "image/png",
+            "image/gif",
+            "image/webp",
+            "image/svg+xml",
+            "text/plain",
+            "application/octet-stream",
+        ] {
+            assert_eq!(drawn(mime, &disguised), 0, "{mime}");
+        }
     }
 
     #[test]
