@@ -264,7 +264,7 @@ fn header(linguist_ref: &str) -> String {
          //!\n\
          //! This file is generated. Do not edit it by hand. It comes from GitHub\n\
          //! Linguist's `languages.yml` (MIT licence, fetched on {linguist_ref}), by\n\
-         //! the ignored test `generate_the_language_table` in\n\
+         //! the ignored test `generate_the_language_table__manual` in\n\
          //! `languages/tests.rs`, which also holds kiri's own additions: run it\n\
          //! again to change the table.\n\
          //!\n\
@@ -385,11 +385,11 @@ fn choose_extensions(
 /// fetched at, which goes into the file's header, in `KIRI_LINGUIST_REF`:
 ///
 /// ```sh
-/// KIRI_LINGUIST_REF=2026-11-02 KIRI_LINGUIST_YML=languages.yml cargo test --lib generate_the_language_table -- --ignored
+/// KIRI_LINGUIST_REF=2026-11-02 KIRI_LINGUIST_YML=languages.yml cargo test --lib generate_the_language_table__manual -- --ignored
 /// ```
 #[test]
 #[ignore = "writes src/typeset/layout/highlight/languages.rs from KIRI_LINGUIST_YML"]
-fn generate_the_language_table() {
+fn generate_the_language_table__manual() {
     let path = std::env::var("KIRI_LINGUIST_YML").expect("set KIRI_LINGUIST_YML");
     let linguist_ref = std::env::var("KIRI_LINGUIST_REF").expect("set KIRI_LINGUIST_REF");
     let yaml = std::fs::read_to_string(path).unwrap();

@@ -98,7 +98,7 @@ fn kib(bytes: usize) -> String {
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn the_bytes_the_beach_ball_sends_when_it_starts() {
+fn the_bytes_the_beach_ball_sends_when_it_starts__manual() {
     let Ok(Decoded::Animated(ball)) = decode_animation(BALL, FRAME_BUDGET) else {
         panic!("the beach ball is an animation");
     };

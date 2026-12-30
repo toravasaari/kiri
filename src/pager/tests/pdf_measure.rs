@@ -232,24 +232,24 @@ fn measure(count: usize) {
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn pdf_measure_43_pages() {
+fn pdf_measure_43_pages__manual() {
     measure(43);
 }
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn pdf_measure_1_000_pages() {
+fn pdf_measure_1_000_pages__manual() {
     measure(1000);
 }
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn pdf_measure_10_000_pages() {
+fn pdf_measure_10_000_pages__manual() {
     measure(10_000);
 }
 
 #[test]
 #[ignore = "a measurement to run by hand, see the module's comment"]
-fn pdf_measure_100_000_pages() {
+fn pdf_measure_100_000_pages__manual() {
     measure(100_000);
 }

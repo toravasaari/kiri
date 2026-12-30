@@ -2,7 +2,7 @@
 //!
 //! This file is generated. Do not edit it by hand. It comes from GitHub
 //! Linguist's `languages.yml` (MIT licence, fetched on 2026-11-02), by
-//! the ignored test `generate_the_language_table` in
+//! the ignored test `generate_the_language_table__manual` in
 //! `languages/tests.rs`, which also holds kiri's own additions: run it
 //! again to change the table.
 //!
