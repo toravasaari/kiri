@@ -1,8 +1,10 @@
-//! Gathering the files given into the stream of the pager and of printing:
-//! their documents, messages and pictures. Each file's documents, its errors
-//! and warnings (`Messages`) and the images that load for it (`Pictures`) are
-//! kept here, and the image files are read or measured into `inputs`. `gather`
-//! makes `Gathered`; `PagerOnly` holds what only the pager needs.
+//! Gathering the files given into the stream of the pager and of printing
+//! after all (`print_files` does not use it): their documents, messages and
+//! pictures. Each file's documents, its errors and warnings (`Messages`) and
+//! the images that load for it (`Pictures`) are kept here. The route has read
+//! or measured the image files already; `gather` puts those results into
+//! `inputs`. `gather` makes `Gathered`; `PagerOnly` holds what only the pager
+//! needs.
 
 use std::cell::Cell;
 use std::path::PathBuf;

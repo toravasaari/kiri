@@ -478,7 +478,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | File | What it does |
 |---|---|
 | [`fallback.rs`](../src/frontend/pager/fallback.rs) | Printing the files after all, where the pager does not open. |
-| [`gather.rs`](../src/frontend/pager/gather.rs) | Gathering the files given into the stream of the pager and of printing: their documents, messages and pictures. |
+| [`gather.rs`](../src/frontend/pager/gather.rs) | Gathering the files given into the stream of the pager and of printing after all (`print_files` does not use it): their documents, messages and pictures. |
 
 ### `src/frontend/pdf/`
 
