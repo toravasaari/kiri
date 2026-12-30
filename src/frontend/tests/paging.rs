@@ -620,6 +620,11 @@ fn printed_after_all_the_stream_of_warnings_missing_files_and_images_with_no_key
         .file_of("good.png", &png(16, 16))
         .file_of("broken.png", &broken(640, 640));
     let ran = sim.kiri(&["front.md", "missing.md", "good.png", "broken.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
     insta::assert_snapshot!(ran.stream());
 }
 
@@ -632,6 +637,11 @@ fn printed_after_all_the_stream_when_the_pager_screen_fails() {
         .file_of("good.png", &png(16, 16))
         .file_of("broken.png", &broken(640, 640));
     let ran = sim.kiri(&["front.md", "missing.md", "good.png", "broken.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
     insta::assert_snapshot!(ran.stream());
 }
 
@@ -651,6 +661,7 @@ fn a_drawn_diagram_alone_printed_with_paging_auto_is_snapshotted() {
             Ok(Source::Raster(picture.into())),
         )
         .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     insta::assert_snapshot!(ran.stream());
 }
 

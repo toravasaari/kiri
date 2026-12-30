@@ -80,6 +80,12 @@ fn a_diagram_that_fails_to_draw_is_told_after_the_pager_leaves_and_after_its_fil
     );
     assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
     assert_eq!(printed.err.matches("gone").count(), 1, "{:?}", printed.err);
+    // The message comes after the file's own output, not before it.
+    let stream = printed.stream();
+    assert!(
+        stream.ends_with("kiri: a.mmd: gone: file not found\n"),
+        "{stream:?}"
+    );
 }
 
 #[test]

@@ -246,10 +246,15 @@ fn a_document_waited_for_and_then_printed_has_its_pictures_decoded() {
 fn a_picture_that_measures_well_and_fails_to_decode_is_told_once_when_printed_after_a_wait() {
     // As above, but the body is broken: the wait measures the picture, and
     // printing decodes it for its place, where the failure is told once.
-    let sim = on_kitty(12).file("counted.md", &counted(3, "bad.png"));
+    // Front matter that does not parse, so the document has a warning of its
+    // own before the picture's failure.
+    let text = format!("---\ntags: [x\n---\n{}", counted(3, "bad.png"));
+    let sim = on_kitty(26)
+        .file("counted.md", &text)
+        .file("o.md", "Other\n");
     let error = ImageError::Corrupt("the body is broken".to_owned());
     let sim = red(sim.stderr_terminal(), "bad.png", 300).fails_to_decode("bad.png", error);
-    let ran = sim.kiri(&["counted.md"]);
+    let ran = sim.kiri(&["counted.md", "o.md"]);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 0, "{:?}", ran.out);
@@ -259,6 +264,10 @@ fn a_picture_that_measures_well_and_fails_to_decode_is_told_once_when_printed_af
         "{:?}",
         ran.err
     );
+    // The file's own warning comes before the picture's failure.
+    let warning = ran.err.find("front matter");
+    let broken = ran.err.find("the body is broken");
+    assert!(warning.is_some() && warning < broken, "{:?}", ran.err);
 }
 
 #[test]
