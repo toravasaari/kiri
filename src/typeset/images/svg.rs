@@ -198,17 +198,17 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
             // either. The limit on the pixels of an image is that of one on
-            // its own; what cannot be measured cannot be drawn.
+            // its own. A picture that cannot be measured goes to the default
+            // resolver too: it may be an SVG with no `<svg` in it, under a
+            // namespace prefix.
             resolve_data: Box::new(|mime, data, options, resolvers| {
                 if data.starts_with(GZIP) {
                     return None;
                 }
                 if !looks_like_svg(&data)
-                    && let Err(error) = measure_raster(&data, None)
+                    && let Err(error @ ImageError::TooLarge { .. }) = measure_raster(&data, None)
                 {
-                    if let ImageError::TooLarge { .. } = error {
-                        too_large.get_or_init(|| error);
-                    }
+                    too_large.get_or_init(|| error);
                     return None;
                 }
                 embedded(mime, data, options, resolvers)
@@ -454,6 +454,16 @@ mod tests {
         assert_eq!(read(&outer), refused);
         assert_eq!(read(&holding("text/plain", &large)), refused);
         assert_eq!(read(&holding("image/svg+xml", &outer)), refused);
+        // Also inside an SVG that has no `<svg` in it.
+        let prefixed = format!(
+            r#"<s:svg xmlns:s="http://www.w3.org/2000/svg" width="4" height="4">
+            <s:image width="4" height="4" href="data:image/png;base64,{}"/></s:svg>"#,
+            STANDARD.encode(&large)
+        );
+        assert_eq!(
+            read(&holding("image/svg+xml", prefixed.as_bytes())),
+            refused
+        );
         // As an image of its own is.
         assert_eq!(read(&large), refused);
         assert_eq!(read(&holding("image/png", &png_header(30, 20))), Ok((4, 4)));
@@ -552,5 +562,18 @@ mod tests {
         );
         let image = svg(embedded.as_bytes(), &Fonts::none()).render(32, 24);
         assert_eq!(rgba(&image, 8, 6), [255, 0, 0, 255]);
+        // An SVG under a namespace prefix, as Python's ElementTree writes
+        // it, has no `<svg` in it.
+        let prefixed = br##"<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="4" height="4">
+            <ns0:rect width="4" height="4" fill="#ff0000"/></ns0:svg>"##;
+        for mime in ["image/svg+xml", "text/plain"] {
+            let outer = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+                <image width="4" height="4" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(prefixed)
+            );
+            let image = svg(outer.as_bytes(), &Fonts::none()).render(4, 4);
+            assert_eq!(rgba(&image, 2, 2), [255, 0, 0, 255], "{mime}");
+        }
     }
 }
