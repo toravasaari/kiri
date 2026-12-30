@@ -6,11 +6,7 @@
 use image::{RgbaImage, imageops};
 
 /// The part of `image` at `x`, `y` of `width` × `height` pixels, as a
-/// picture of its own.
-///
-/// # Panics
-///
-/// If the part is not inside `image`.
+/// picture of its own. What of the part lies outside `image` is left out.
 pub fn crop(image: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
     imageops::crop_imm(image, x, y, width, height).to_image()
 }
@@ -42,6 +38,8 @@ mod tests {
         assert_eq!((part.width(), part.height()), (2, 2));
         assert_eq!(part.get_pixel(0, 1), &Rgba([9, 8, 7, 6]));
         assert_eq!(part.get_pixel(1, 1), &Rgba([0, 0, 0, 0]));
+        let part = crop(&image, 3, 0, 5, 5);
+        assert_eq!((part.width(), part.height()), (1, 3));
     }
 
     #[test]

@@ -58,7 +58,7 @@ mod tests {
         demultiply_in_place(&mut bytes);
         assert_eq!(bytes[..4], [0, 0, 0, 0]);
         assert_eq!(bytes[8..], [10, 20, 30, 255]);
-        assert_eq!(bytes[7], 128);
+        assert_eq!(bytes[4..8], [80, 120, 199, 128]);
     }
 
     #[test]

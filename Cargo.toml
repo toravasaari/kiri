@@ -135,16 +135,18 @@ scraper = { version = "0.29.0", default-features = false }
 # Decoding images without optimisation is slow: a 4845 × 2980 JPEG takes
 # about 3 s instead of 0.07 s. Debug builds optimise the image decoders, the
 # SVG parser and renderer, the fonts and text shaping for SVG text, and
-# syntax highlighting, and keep kiri's own code easy to debug. An SVG with 400 lines of text takes 0.7 s instead of
-# 1.2 s. The fern as an LZW TIFF takes 0.36 s instead of 0.64 s. flate2,
-# moxcms and the TIFF decoder's fax and half made no measurable difference.
+# syntax highlighting with the loading of its tables (two-face, bincode), and
+# keep kiri's own code easy to debug. An SVG with 400 lines of text takes
+# 0.7 s instead of 1.2 s. The fern as an LZW TIFF takes 0.36 s instead of
+# 0.64 s. flate2, moxcms and the TIFF decoder's fax and half made no
+# measurable difference.
 # Generic code is compiled in the crate that uses it, so the generic code of
 # parley, which lays out reading mode's text, is compiled in kiri and runs
 # unoptimised; parley's own non-generic code is optimised below.
-# kiri-tr-image-utils is
-# optimised for that reason: it decodes raster images, whose BMP, TGA and
-# QOI decoders are generic, scales them with fast_image_resize, most of
-# which is generic, and places and crops pictures with image's imageops.
+# kiri-tr-image-utils is optimised for that reason: it decodes raster images,
+# whose BMP, TGA and QOI decoders are generic, scales them with
+# fast_image_resize, most of which is generic, and places and crops pictures
+# with image's imageops.
 # The fern as a BMP takes 0.23 s instead of 1.8 s.
 # Syntax highlighting is syntect with fancy-regex, which runs on
 # regex-automata and regex-syntax. A test that highlights the same 2700
