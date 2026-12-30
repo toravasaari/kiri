@@ -248,7 +248,10 @@ work.
   the containers, where many builds share the machine; `scripts/slow-tests.py`
   then flags no slow test either. `make check` on the host runs them: a
   timing test is checked there, with the machine quiet. Such a test calls
-  `testing::timing_off()` (`common::timing_off()` in `tests/it`).
+  `testing::timing_off()` (`common::timing_off()` in `tests/it`). A test that
+  times a call takes `testing::cpu_of(run)` for the time, which is the
+  processor time of its own thread, so a wait for a core does not count; work
+  that the call hands to another thread does not count either.
 - Before rewriting code, pin its current behaviour with tests that pass on
   the old code, then keep them passing.
 - Fixture documents live in `tests/fixtures/`. Add one when you add support

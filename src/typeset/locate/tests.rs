@@ -98,12 +98,15 @@ fn the_map_of_a_code_block_of_20000_lines_is_made_in_time() {
         Content::Document(&document),
         &inputs(engine, FrontMatterStyle::Hide),
     );
-    let started = std::time::Instant::now();
-    let map = Map::new(&stream.lines, &stream.blocks);
-    let took = started.elapsed();
+    let mut map = None;
+    let took = crate::testing::cpu_of(|| map = Some(Map::new(&stream.lines, &stream.blocks)));
     assert!(stream.lines.len() > 10_000, "{} lines", stream.lines.len());
     drop(map);
     assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    assert!(
+        crate::testing::timing_off() || took >= std::time::Duration::from_millis(1),
+        "{took:?}"
+    );
 }
 
 /// `Map::line_of` as it was before it stopped at the first candidate:

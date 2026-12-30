@@ -857,12 +857,9 @@ fn filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces() {
     };
     let least = |run: &dyn Fn()| {
         (0..3)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                run();
-                start.elapsed().as_secs_f64()
-            })
-            .fold(f64::INFINITY, f64::min)
+            .map(|_| crate::testing::cpu_of(run))
+            .fold(std::time::Duration::MAX, std::time::Duration::min)
+            .as_secs_f64()
     };
     // The packing of the line with the most spaces fill tries.
     let used = size.width("abcde");
@@ -881,6 +878,7 @@ fn filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces() {
         ratio < 4.0,
         "fill takes {ratio} packings of the line with most spaces"
     );
+    assert!(fill_time >= 0.001, "{fill_time} s: too quick to compare");
 }
 
 #[test]
