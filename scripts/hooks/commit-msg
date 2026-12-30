@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuses a commit message whose Assisted-by trailers are split by a blank
+# line; they must follow each other in one block (AGENTS.md, "Commits").
+# Install in a clone with: git config core.hooksPath scripts/hooks
+if grep -Pzq '(?m)^Assisted-by: [^\n]*\n\n+Assisted-by: ' "$1"; then
+	echo "commit-msg: Assisted-by trailers are split by a blank line; put them in one block" >&2
+	exit 1
+fi
