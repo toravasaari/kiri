@@ -302,3 +302,21 @@ fn pressing_f_does_not_resolve_the_settings_again() {
     let sim = write(paged(named())).write(500, "/c.toml", "toc = \"on\"\n");
     assert_eq!(opened(sim.keys(3000, "F").keys(4000, "F"), "/c.toml"), 2);
 }
+
+#[test]
+fn a_pipe_that_takes_the_place_of_the_configuration_file_is_not_read() {
+    // To open a pipe that nobody writes to would wait for ever.
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .device("/pipe", "toc = \"on\"\n")
+        .rename(500, "/pipe", "/c.toml");
+    let ran = sim.kiri(&["long.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let opened = ran.opened.iter().filter(|(path, _)| path == "/c.toml");
+    assert_eq!(opened.count(), 1);
+    let texts = ran.texts();
+    assert!(
+        texts.iter().any(|text| text.contains("not a regular file")),
+        "{texts:?}"
+    );
+}

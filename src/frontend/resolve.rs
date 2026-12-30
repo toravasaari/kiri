@@ -19,6 +19,7 @@ use crate::session::plan::Route;
 use crate::session::settings::Checked;
 use crate::session::sources::SettingsFile;
 
+use super::open::refuse_special;
 use super::route::{Resolver, show_resolved};
 use super::{Asked, Failure, Platform};
 
@@ -36,6 +37,20 @@ pub fn reader(platform: &dyn Platform) -> crate::config::Reader<'_> {
         exists: Box::new(|path| platform.look(path).is_ok()),
         list: Box::new(|path| platform.list_dir(path)),
     }
+}
+
+/// [`reader`] for resolving again while the pager runs: a pipe or a device
+/// that has taken a file's place is refused before it is opened, as to open a
+/// pipe waits for a writer. What the run was given at its start is read as it
+/// is, a pipe included.
+fn reader_again(platform: &dyn Platform) -> crate::config::Reader<'_> {
+    let mut first = reader(platform);
+    let read = first.read;
+    first.read = Box::new(move |path| {
+        refuse_special(platform, path).map_err(std::io::Error::other)?;
+        read(path)
+    });
+    first
 }
 
 /// Shows the files that `route` names, with the settings that `options` and
@@ -64,8 +79,9 @@ pub fn show_files(
         true => (file, themes),
         false => (None, Vec::new()),
     };
+    let again = || resolve_for_run(options, platform.environment(), &reader_again(platform));
     let resolver = Resolver {
-        resolve: &resolve,
+        resolve: &again,
         file,
         themes,
     };
@@ -105,7 +121,8 @@ pub(super) fn theme_files(
 /// a pipe, a device or a directory is not read twice.
 fn watched(platform: &dyn Platform, path: PathBuf) -> Option<SettingsFile> {
     let look = platform.look(&path).ok();
-    (platform.is_file(&path) || look.is_none()).then_some(SettingsFile { path, look })
+    let readable = refuse_special(platform, &path).is_ok();
+    readable.then_some(SettingsFile { path, look })
 }
 
 /// Resolves the settings again with `resolve`, and compares them with

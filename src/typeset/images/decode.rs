@@ -316,14 +316,23 @@ pub(crate) fn measure_named(
     if looks_like_svg(bytes) {
         return measured_svg(bytes, max_size, fonts);
     }
-    let fallback = named.filter(|&format| format == ImageFormat::Tga);
-    let size = converted(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
+    let size = measure_raster(bytes, named)?;
     Ok(Measured {
         size,
         unit: Unit::Pixel,
         bytes: pixel_bytes(size),
         print: None,
     })
+}
+
+/// The size of the raster image in `bytes` from its header, within the limit
+/// of [`MAX_PIXELS`], its format found as [`measure_named`] says.
+pub(super) fn measure_raster(
+    bytes: &[u8],
+    named: Option<ImageFormat>,
+) -> Result<(u32, u32), ImageError> {
+    let fallback = named.filter(|&format| format == ImageFormat::Tga);
+    converted(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))
 }
 
 /// The [`Measured`] of the SVG in `bytes`, which is parsed for it.

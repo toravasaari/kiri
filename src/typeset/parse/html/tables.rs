@@ -31,7 +31,7 @@
 //!   blocks inside it for a place to name.
 
 use super::blocks::{Reader, Round};
-use super::tree::{Closing, NodeKind, Opened};
+use super::tree::{NodeKind, Opened};
 use crate::typeset::model::{Alignment, Block, Inline, Table, TableCell};
 use crate::typeset::parse::Position;
 
@@ -278,7 +278,7 @@ impl Reader<'_> {
     /// The element `node` is, when it is one that ended as its row allows.
     fn element_of(&self, node: usize) -> Option<&Opened> {
         match &self.tree.nodes[node].kind {
-            NodeKind::Element(open) if open.closing != Closing::Unpaired => Some(open),
+            NodeKind::Element(open) if !open.is_unpaired() => Some(open),
             _ => None,
         }
     }

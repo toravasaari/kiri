@@ -351,3 +351,51 @@ fn aliases_within_the_limit_take_their_anchors_value() {
         ])))
     );
 }
+
+/// The error of YAML front matter that is not read.
+fn yaml_error(source: &str) -> FrontMatterError {
+    match value("yaml", source) {
+        Some(Err(error)) => error,
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+#[test]
+fn yaml_nested_past_the_cap_is_refused_whatever_nests_it() {
+    // So deep that the parser, or the drop of its value, would not fit the
+    // stack of a test's thread.
+    const DEEP: usize = 10_000;
+    let lines = (0..DEEP / 10).map(|level| format!("{}a:\n", " ".repeat(level)));
+    let nested = [
+        ("lists in a line", "- ".repeat(DEEP) + "a\n"),
+        ("keys in a line", "? ".repeat(DEEP) + "a\n"),
+        ("lists and keys", "- ? ".repeat(DEEP / 2) + "a\n"),
+        ("maps in lines", lines.collect()),
+        (
+            "in a second document",
+            format!("a: 1\n---\n{}a\n", "- ".repeat(DEEP)),
+        ),
+    ];
+    for (name, source) in nested {
+        let error = yaml_error(&source);
+        assert_eq!(error.message, "nested more than 256 deep", "{name}");
+        assert!(error.line.is_some(), "{name}");
+    }
+    // The parser has a limit of its own for these.
+    for brackets in ["[", "{a: "] {
+        yaml_error(&brackets.repeat(DEEP));
+    }
+}
+
+#[test]
+fn yaml_nested_up_to_the_cap_is_read() {
+    let Some(Ok(mut value)) = value("yaml", &("- ".repeat(256) + "a\n")) else {
+        panic!("expected a value");
+    };
+    let mut depth = 0;
+    while let Value::List(mut items) = value {
+        depth += 1;
+        value = items.pop().expect("one item");
+    }
+    assert_eq!((depth, value), (256, Value::String("a".into())));
+}

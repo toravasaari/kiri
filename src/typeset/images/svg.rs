@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use image::RgbaImage;
 use resvg::tiny_skia;
@@ -15,6 +15,7 @@ use resvg::usvg;
 
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::ImageError;
+use crate::typeset::images::decode::measure_raster;
 use crate::typeset::images::url::read_at_most;
 
 /// A parsed SVG document.
@@ -190,15 +191,36 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
     let text = std::str::from_utf8(text)
         .map_err(|_| ImageError::Corrupt(usvg::Error::NotAnUtf8Str.to_string()))?;
     let embedded = usvg::ImageHrefResolver::default_data_resolver();
+    // The first embedded image that is too large.
+    let too_large = OnceLock::new();
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
-            // either.
-            resolve_data: Box::new(move |mime, data, options, resolvers| {
-                (!data.starts_with(GZIP))
-                    .then(|| embedded(mime, data, options, resolvers))
-                    .flatten()
+            // either. The limit on the pixels of an image is that of one on
+            // its own. The rule: a raster picture is drawn only when kiri
+            // has measured it within that limit. What kiri takes for no
+            // raster format goes to the default resolver only under the types
+            // it may read as SVG, as it may be an SVG with no `<svg` in it,
+            // under a namespace prefix.
+            resolve_data: Box::new(|mime, data, options, resolvers| {
+                if data.starts_with(GZIP) {
+                    return None;
+                }
+                if !looks_like_svg(&data) {
+                    match measure_raster(&data, None) {
+                        Ok(_) => {}
+                        Err(ImageError::UnknownFormat)
+                            if matches!(mime, "image/svg+xml" | "text/plain") => {}
+                        Err(error) => {
+                            if matches!(error, ImageError::TooLarge { .. }) {
+                                too_large.get_or_init(|| error);
+                            }
+                            return None;
+                        }
+                    }
+                }
+                embedded(mime, data, options, resolvers)
             }),
             // Like an image in a browser, an SVG loads no files of its own.
             resolve_string: Box::new(|_, _, _| None),
@@ -208,7 +230,11 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
     // From text, so usvg never decompresses anything itself.
     let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers)
         .map_err(|error| ImageError::Corrupt(error.to_string()))?;
-    Ok(Svg::new(tree, bytes))
+    drop(resolvers);
+    match too_large.into_inner() {
+        Some(error) => Err(error),
+        None => Ok(Svg::new(tree, bytes)),
+    }
 }
 
 /// `bytes` decompressed with gzip, if that gives at most `limit` bytes.
@@ -234,6 +260,7 @@ mod tests {
     use crate::load::load_with;
     use crate::load::tests::{fixture, fixtures, open, rgba};
     use crate::load::url::load_url;
+    use crate::testing::png_header;
 
     /// `bytes` decoded, which must give an SVG.
     fn svg(bytes: &[u8], fonts: &Fonts) -> Source {
@@ -390,6 +417,43 @@ mod tests {
     }
 
     #[test]
+    fn refuses_an_svg_with_an_image_in_it_that_is_too_large() {
+        let holding = |mime: &str, bytes: &[u8]| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+                <image width="4" height="4" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(bytes)
+            )
+            .into_bytes()
+        };
+        let read = |bytes: &[u8]| {
+            decode(bytes, DEFAULT_MAX_FILE_SIZE, &Fonts::none()).map(|source| source.size())
+        };
+        let refused = Err(ImageError::TooLarge {
+            width: 30_000,
+            height: 20_000,
+        });
+        let large = png_header(30_000, 20_000);
+        let outer = holding("image/png", &large);
+        assert_eq!(read(&outer), refused);
+        assert_eq!(read(&holding("text/plain", &large)), refused);
+        assert_eq!(read(&holding("image/svg+xml", &outer)), refused);
+        // Also inside an SVG that has no `<svg` in it.
+        let prefixed = format!(
+            r#"<s:svg xmlns:s="http://www.w3.org/2000/svg" width="4" height="4">
+            <s:image width="4" height="4" href="data:image/png;base64,{}"/></s:svg>"#,
+            STANDARD.encode(&large)
+        );
+        assert_eq!(
+            read(&holding("image/svg+xml", prefixed.as_bytes())),
+            refused
+        );
+        // As an image of its own is.
+        assert_eq!(read(&large), refused);
+        assert_eq!(read(&holding("image/png", &png_header(30, 20))), Ok((4, 4)));
+    }
+
+    #[test]
     fn reports_a_broken_svg() {
         assert!(
             matches!(fixture("truncated.svg"), Err(ImageError::Corrupt(_))),
@@ -473,6 +537,41 @@ mod tests {
     }
 
     #[test]
+    fn draws_no_raster_picture_that_it_could_not_measure() {
+        // A JPEG whose first bytes name another format to what reads its size
+        // and no format to kiri's own measuring, though the JPEG decoder
+        // skips them: under no type may it be drawn.
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([255, 0, 0]))
+            .write_to(&mut io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let start = [0xff, 0xd8, 0, 0, 0xe0, 0xa5, 0, 0, 0x10, 0, 0x10, 0];
+        let disguised = [&start[..], &jpeg[2..]].concat();
+        let drawn = |mime: &str, bytes: &[u8]| {
+            let outer = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
+                <image width="8" height="8" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(bytes)
+            );
+            let image = svg(outer.as_bytes(), &Fonts::none()).render(8, 8);
+            image.pixels().filter(|pixel| pixel.0[3] > 0).count()
+        };
+        assert_eq!(drawn("image/jpeg", &jpeg), 64);
+        for mime in [
+            "image/jpeg",
+            "image/jpg",
+            "image/png",
+            "image/gif",
+            "image/webp",
+            "image/svg+xml",
+            "text/plain",
+            "application/octet-stream",
+        ] {
+            assert_eq!(drawn(mime, &disguised), 0, "{mime}");
+        }
+    }
+
+    #[test]
     fn draws_images_embedded_in_an_svg() {
         let png = std::fs::read(fixtures().join("images/pattern.png")).unwrap();
         let embedded = format!(
@@ -482,5 +581,18 @@ mod tests {
         );
         let image = svg(embedded.as_bytes(), &Fonts::none()).render(32, 24);
         assert_eq!(rgba(&image, 8, 6), [255, 0, 0, 255]);
+        // An SVG under a namespace prefix, as Python's ElementTree writes
+        // it, has no `<svg` in it.
+        let prefixed = br##"<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="4" height="4">
+            <ns0:rect width="4" height="4" fill="#ff0000"/></ns0:svg>"##;
+        for mime in ["image/svg+xml", "text/plain"] {
+            let outer = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+                <image width="4" height="4" href="data:{mime};base64,{}"/></svg>"#,
+                STANDARD.encode(prefixed)
+            );
+            let image = svg(outer.as_bytes(), &Fonts::none()).render(4, 4);
+            assert_eq!(rgba(&image, 2, 2), [255, 0, 0, 255], "{mime}");
+        }
     }
 }

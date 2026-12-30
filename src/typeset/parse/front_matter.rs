@@ -1,6 +1,7 @@
 //! Front matter: a block of metadata at the very start of a file, between
 //! two delimiter lines, as Jekyll, Hugo and GitLab read it.
 
+use super::depth::MAX_DEPTH;
 use crate::typeset::model::{FrontMatter, FrontMatterError, Value};
 
 /// The delimiters and the language each one stands for.
@@ -70,14 +71,21 @@ fn value(language: &str, source: &str) -> Option<Result<Value, FrontMatterError>
 /// The first YAML document in `source`, with aliases taking the value of
 /// their anchors.
 fn yaml(source: &str) -> Result<Value, FrontMatterError> {
-    // A parse error here is left to the loader, which reports it.
-    let mut counter = AliasCounter::default();
-    let _ = yaml_rust2::parser::Parser::new(source.chars()).load(&mut counter, true);
-    if let Some(line) = counter.passed_at {
-        return Err(FrontMatterError {
-            line: Some(line),
-            message: format!("aliases repeat more than {ALIAS_LIMIT} values"),
-        });
+    // An event at a time: the loader, and the drop of what it loads, go into
+    // what is nested on the stack. A parse error here is left to the loader,
+    // which reports it.
+    let mut parser = yaml_rust2::parser::Parser::new(source.chars());
+    let mut limits = Limits::default();
+    while let Ok((event, marker)) = parser.next_token() {
+        if event == yaml_rust2::Event::StreamEnd {
+            break;
+        }
+        if let Err(message) = limits.on_event(&event) {
+            return Err(FrontMatterError {
+                line: Some(marker.line()),
+                message,
+            });
+        }
     }
     let documents =
         yaml_rust2::YamlLoader::load_from_str(source).map_err(|error| FrontMatterError {
@@ -95,39 +103,42 @@ fn yaml(source: &str) -> Result<Value, FrontMatterError> {
 /// grow without bound in a few lines.
 const ALIAS_LIMIT: u64 = 10_000;
 
-/// Counts the values the loader would copy for aliases, without building
-/// anything.
+/// Counts how deep the values of a YAML document nest and the values the
+/// loader would copy for aliases, without building anything.
 #[derive(Default)]
-struct AliasCounter {
+struct Limits {
     /// The open collections: anchor id (0 for none) and the values so far.
     open: Vec<(usize, u64)>,
     /// The values each anchor holds.
     sizes: std::collections::HashMap<usize, u64>,
     copied: u64,
-    /// The line of the alias at which `copied` first passed `ALIAS_LIMIT`.
-    passed_at: Option<usize>,
 }
 
-impl AliasCounter {
+impl Limits {
     /// Adds `n` values to the collection that is open.
     fn add(&mut self, n: u64) {
         if let Some((_, values)) = self.open.last_mut() {
             *values = values.saturating_add(n);
         }
     }
-}
 
-impl yaml_rust2::parser::MarkedEventReceiver for AliasCounter {
-    fn on_event(&mut self, event: yaml_rust2::Event, marker: yaml_rust2::scanner::Marker) {
+    /// Counts `event`, the next of the document; why the document is refused
+    /// when it passes a limit there.
+    fn on_event(&mut self, event: &yaml_rust2::Event) -> Result<(), String> {
         use yaml_rust2::Event;
-        match event {
+        match *event {
             Event::Scalar(_, _, id, _) => {
                 self.add(1);
                 if id > 0 {
                     self.sizes.insert(id, 1);
                 }
             }
-            Event::SequenceStart(id, _) | Event::MappingStart(id, _) => self.open.push((id, 1)),
+            Event::SequenceStart(id, _) | Event::MappingStart(id, _) => {
+                if self.open.len() == MAX_DEPTH {
+                    return Err(format!("nested more than {MAX_DEPTH} deep"));
+                }
+                self.open.push((id, 1));
+            }
             Event::SequenceEnd | Event::MappingEnd => {
                 if let Some((id, values)) = self.open.pop() {
                     if id > 0 {
@@ -140,12 +151,13 @@ impl yaml_rust2::parser::MarkedEventReceiver for AliasCounter {
                 let values = self.sizes.get(&id).copied().unwrap_or(1);
                 self.add(values);
                 self.copied = self.copied.saturating_add(values);
-                if self.copied > ALIAS_LIMIT && self.passed_at.is_none() {
-                    self.passed_at = Some(marker.line());
+                if self.copied > ALIAS_LIMIT {
+                    return Err(format!("aliases repeat more than {ALIAS_LIMIT} values"));
                 }
             }
             _ => {}
         }
+        Ok(())
     }
 }
 

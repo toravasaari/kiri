@@ -58,7 +58,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::{finish_text, parse_options};
+use super::open::{finish_text, parse_options, refuse_special};
 use super::pdf::late::Pdfs;
 use super::pdf::slices::{self, UnderWay};
 use super::pdf::{self, Reopened};
@@ -896,9 +896,12 @@ impl PlatformFiles<'_> {
     }
 }
 
-/// The text of the file at `path`, read whole; why it cannot be read
-/// otherwise.
+/// The text of the regular file at `path`, read whole; why it cannot be read
+/// otherwise. Pipes and devices are refused before they are opened, as for
+/// images (`src/load/url.rs`): to open a pipe waits for a writer, and a device
+/// may never end.
 fn read_text(platform: &dyn Platform, path: &Path) -> Result<String, String> {
+    refuse_special(platform, path).map_err(str::to_owned)?;
     let mut file = platform.open(path).map_err(|error| error.to_string())?;
     finish_text(Vec::new(), &mut file)
         .map_err(|error| error.to_string())?

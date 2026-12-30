@@ -1,7 +1,7 @@
 use super::*;
 use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
-use crate::testing::Scratch;
+use crate::testing::{Scratch, png_header};
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
 use std::time::Instant;
@@ -697,16 +697,6 @@ fn the_command_runs_with_its_own_path() {
         .unwrap()
         .text();
     assert_eq!(svg, "/opt/node/bin:/usr/bin");
-}
-
-/// The start of a PNG file of `width` × `height` pixels, as far as its
-/// header, which is all that tells its size.
-fn png_header(width: u32, height: u32) -> Vec<u8> {
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-    png.extend(width.to_be_bytes());
-    png.extend(height.to_be_bytes());
-    png.extend([8, 6, 0, 0, 0]);
-    png
 }
 
 /// What a command that takes `{scale}` draws of a diagram as large as

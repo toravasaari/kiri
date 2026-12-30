@@ -84,6 +84,11 @@ impl SimTerminal {
                 let mut file = (disk.files.remove(&from))
                     .unwrap_or_else(|| panic!("the script moves {from}, which is not there"));
                 file.written = elapsed;
+                // What is moved stays what it is: a file, or a pipe.
+                match disk.devices.remove(&from) {
+                    true => disk.devices.insert(to.clone()),
+                    false => disk.devices.remove(&to),
+                };
                 disk.files.insert(to, file);
             }
             Act::Resize(columns, rows) => {

@@ -299,6 +299,32 @@ pub(crate) fn growth(run: impl Fn(&str), make: impl Fn(usize) -> String, n: usiz
     least(&large) / least(&small).max(1e-3)
 }
 
+/// A PNG whose header gives `width` × `height` pixels, with none in it.
+pub(crate) fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [
+        (
+            b"IHDR",
+            [
+                &width.to_be_bytes()[..],
+                &height.to_be_bytes(),
+                &[1, 0, 0, 0, 0],
+            ]
+            .concat(),
+        ),
+        (b"IDAT", Vec::new()),
+        (b"IEND", Vec::new()),
+    ] {
+        let body = [&kind[..], &data].concat();
+        png.extend((data.len() as u32).to_be_bytes());
+        png.extend(&body);
+        let mut crc = flate2::Crc::new();
+        crc.update(&body);
+        png.extend(crc.sum().to_be_bytes());
+    }
+    png
+}
+
 /// `count` lines of Rust, long enough for a large code block.
 pub(crate) fn rust(count: usize) -> String {
     (0..count)

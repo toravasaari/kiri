@@ -2,6 +2,7 @@
 
 pub mod csv;
 mod definitions;
+mod depth;
 mod footnotes;
 mod front_matter;
 mod html;
@@ -15,8 +16,9 @@ use comrak::nodes::{
 };
 use comrak::{Arena, Node, Options, parse_document};
 
+use self::depth::{MAX_DEPTH, NESTING, holds_blocks, holds_inlines, leaves};
 use self::html::{Joined, Part, html_inlines};
-use self::unknown::Unknown;
+use self::unknown::{Nesting, Unknown};
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::model::{
     AlertKind, Alignment, Block, Document, Extent, Image, Inline, List, ListItem, Place, SourceMap,
@@ -99,7 +101,8 @@ fn parse_with_options(
     let arena = Arena::new();
     let root = parse_document(&arena, markdown, options);
     let mut unknown = Unknown::new(parse_options.html, parse_options.html_tags);
-    let (blocks, positions): (Vec<_>, Vec<_>) = blocks(root, &mut unknown).into_iter().unzip();
+    let (blocks, positions): (Vec<_>, Vec<_>) =
+        blocks(root.children(), &mut unknown).into_iter().unzip();
     // comrak counts lines from the end of the front matter.
     let front_matter_bytes = source.len() - markdown.len();
     let front_matter_lines = line_ends(&source[..front_matter_bytes]).count();
@@ -304,28 +307,48 @@ fn options_without_math() -> Options<'static> {
     options
 }
 
-fn blocks(parent: Node<'_>, unknown: &mut Unknown) -> Vec<(Block, Position)> {
+/// The blocks in `parent`, which is a block itself, one level deeper than
+/// what it is in, and their places.
+fn blocks_in(parent: Node<'_>, unknown: &mut Unknown) -> (Vec<Block>, Vec<Position>) {
+    let inside = unknown.inside(1, |unknown| blocks(parent.children(), unknown));
+    inside.into_iter().unzip()
+}
+
+/// The blocks that `nodes` are, which are in one container.
+fn blocks<'a>(
+    nodes: impl Iterator<Item = Node<'a>>,
+    unknown: &mut Unknown,
+) -> Vec<(Block, Position)> {
     // comrak puts the footnotes last; they are made into one list.
-    let (notes, rest): (Vec<_>, Vec<_>) = parent
-        .children()
-        .partition(|node| matches!(node.data().value, NodeValue::FootnoteDefinition(_)));
+    let (notes, rest): (Vec<_>, Vec<_>) =
+        nodes.partition(|node| matches!(node.data().value, NodeValue::FootnoteDefinition(_)));
     // The HTML blocks and the Markdown blocks between them are read as one
     // tree of HTML.
-    let parts = (rest.into_iter())
+    let parts = (rest.iter())
         .map(|node| match &node.data().value {
             NodeValue::HtmlBlock(block) => Part::Html {
                 literal: block.literal.clone(),
                 at: node.data().sourcepos,
             },
-            _ => Part::Markdown(
-                (split_at_formulas(node, unknown))
-                    .unwrap_or_else(|| block(node, unknown).into_iter().collect()),
-            ),
+            _ => Part::Markdown,
         })
         .collect();
-    let mut blocks = html::read(parts, unknown.html, unknown.html_tags);
+    let (level, tags, depth) = (unknown.html, unknown.html_tags, unknown.depth);
+    let mut blocks = html::read(parts, level, tags, depth, |part, elements| {
+        unknown.inside(elements, |unknown| markdown(rest[part], unknown))
+    });
     blocks.extend(footnotes::notes(&notes, unknown));
     blocks
+}
+
+/// The blocks that `node`, a block of Markdown, is read as. A container past
+/// the cap on the depth is the blocks in it.
+fn markdown(node: Node<'_>, unknown: &mut Unknown) -> Vec<(Block, Position)> {
+    if unknown.depth >= MAX_DEPTH && holds_blocks(node) {
+        unknown.too_deep(Nesting::Blocks, node);
+        return blocks(leaves(node).into_iter(), unknown);
+    }
+    split_at_formulas(node, unknown).unwrap_or_else(|| block(node, unknown).into_iter().collect())
 }
 
 /// The language of a code block that holds a formula, as ` ```math `
@@ -429,7 +452,7 @@ fn block(node: Node<'_>, unknown: &mut Unknown) -> Option<(Block, Position)> {
             whole_file: false,
         },
         NodeValue::BlockQuote => {
-            let (blocks, positions): (Vec<_>, Vec<_>) = blocks(node, unknown).into_iter().unzip();
+            let (blocks, positions) = blocks_in(node, unknown);
             if emptied(
                 node.first_child().is_some(),
                 blocks.is_empty(),
@@ -441,7 +464,7 @@ fn block(node: Node<'_>, unknown: &mut Unknown) -> Option<(Block, Position)> {
             Block::BlockQuote(blocks)
         }
         NodeValue::Alert(alert) => {
-            let (blocks, positions): (Vec<_>, Vec<_>) = blocks(node, unknown).into_iter().unzip();
+            let (blocks, positions) = blocks_in(node, unknown);
             if emptied(
                 node.first_child().is_some(),
                 blocks.is_empty(),
@@ -535,7 +558,7 @@ fn list_item(node: Node<'_>, unknown: &mut Unknown) -> Option<(ListItem, Positio
         NodeValue::TaskItem(task) => Some(task.symbol.is_some()),
         _ => None,
     };
-    let (blocks, children): (Vec<_>, Vec<_>) = blocks(node, unknown).into_iter().unzip();
+    let (blocks, children) = blocks_in(node, unknown);
     if emptied(
         node.first_child().is_some(),
         blocks.is_empty(),
@@ -578,21 +601,34 @@ fn inlines(parent: Node<'_>, unknown: &mut Unknown) -> Vec<Inline> {
 }
 
 fn inlines_of<'a>(nodes: impl Iterator<Item = Node<'a>>, unknown: &mut Unknown) -> Vec<Inline> {
-    let mut joined = Joined::new(unknown.html, unknown.html_tags);
+    let around = unknown.nesting;
+    let mut joined = Joined::inside(around, unknown.html, unknown.html_tags);
     // Whether the last node was math read as text, which the text around
     // it joins.
     let mut after_math = false;
-    for node in nodes {
+    // The nodes still to come, the next one last.
+    let mut next: Vec<Node<'a>> = nodes.collect();
+    next.reverse();
+    while let Some(node) = next.pop() {
+        // The start tags open here may be ended round it.
+        let nesting = around + joined.open();
+        if holds_inlines(node) && nesting >= NESTING {
+            // Past the cap, it is what it holds.
+            unknown.too_deep(Nesting::Inlines, node);
+            next.extend(node.reverse_children());
+            continue;
+        }
+        unknown.nesting = nesting + 1;
         if let NodeValue::Math(math) = &node.data().value {
             if math.display_math {
-                for inline in math_as_written(math) {
+                for inline in math_as_written(math, nesting) {
                     joined.push_joined(inline);
                 }
                 after_math = true;
             } else {
                 joined.push(Inline::Formula {
                     source: formula_source(&math.literal),
-                    written: math_as_written(math),
+                    written: math_as_written(math, nesting),
                 });
                 after_math = false;
             }
@@ -607,6 +643,7 @@ fn inlines_of<'a>(nodes: impl Iterator<Item = Node<'a>>, unknown: &mut Unknown) 
             after_math = false;
         }
     }
+    unknown.nesting = around;
     let (inlines, hid) = joined.into_inlines_and_hid();
     unknown.hid |= hid;
     inlines
@@ -625,14 +662,15 @@ fn formula_source(literal: &str) -> String {
 }
 
 /// Math that kiri does not draw, such as `$x$`, read as it was before
-/// kiri read math: as the Markdown it was written in.
-fn math_as_written(math: &NodeMath) -> Vec<Inline> {
+/// kiri read math: as the Markdown it was written in, in `nesting` inlines.
+fn math_as_written(math: &NodeMath, nesting: usize) -> Vec<Inline> {
     let dollars = if math.display_math { "$$" } else { "$" };
     let source = format!("{dollars}{}{dollars}", math.literal);
     let arena = Arena::new();
     let root = parse_document(&arena, &source, &options_without_math());
     // Nothing here is Markdown that the parser reads, so nothing is left out.
     let mut unknown = Unknown::new(HtmlLevel::default(), HtmlTags::default());
+    unknown.nesting = nesting;
     (root.first_child())
         .map(|paragraph| inlines(paragraph, &mut unknown))
         .unwrap_or_default()

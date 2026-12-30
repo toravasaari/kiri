@@ -2,7 +2,8 @@
 //! What is opened is read far enough to tell what it is.
 //!
 //! `Opened` is what an open gives: the file read far enough to tell what it
-//! is. `parse_options` gives the options Markdown is read with.
+//! is. `parse_options` gives the options Markdown is read with, and
+//! `refuse_special` refuses a pipe or a device before it is opened.
 //!
 //! What does not belong here is what the file is shown as, which `given.rs`
 //! decides, nor the guess of its format from its bytes
@@ -20,6 +21,16 @@ use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::parse::ParseOptions;
 
 use super::Platform;
+
+/// Why `path` is not to be read: it is there and is not a regular file. A
+/// pipe or a device is seen so before it is opened, as to open a pipe waits
+/// for a writer.
+pub(super) fn refuse_special(platform: &dyn Platform, path: &Path) -> Result<(), &'static str> {
+    if platform.look(path).is_ok() && !platform.is_file(path) {
+        return Err("not a regular file");
+    }
+    Ok(())
+}
 
 /// What errors and warnings call standard input. Without an extension, so
 /// that the content tells what standard input is, as for such a file.

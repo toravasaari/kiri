@@ -228,7 +228,7 @@ fn the_hard_cases_find_their_bytes() {
 /// `math_as_written` reads, as plain text. The `Math` node gives the text
 /// either way, so this does not weaken the proof.
 fn written_math(math: &comrak::nodes::NodeMath) -> String {
-    plain(&math_as_written(math))
+    plain(&math_as_written(math, 0))
 }
 
 /// What one tag of inline HTML is in the text, when kiri reads it as it
@@ -441,6 +441,6 @@ fn display_math_is_read_as_the_markdown_it_was_written_in() {
         let math = math_in(&format!("$${literal}$$\n"));
         assert_eq!(written_math(&math), written, "{literal:?}");
         // And it is what the model has for it.
-        assert_eq!(written_math(&math), plain(&math_as_written(&math)));
+        assert_eq!(written_math(&math), plain(&math_as_written(&math, 0)));
     }
 }

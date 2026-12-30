@@ -333,3 +333,14 @@ fn pressing_f_does_not_resolve_the_theme_again() {
     let (_, opened) = ran(sim, "/t.toml");
     assert_eq!(opened, 2);
 }
+
+#[test]
+fn a_pipe_that_takes_the_place_of_the_theme_file_is_not_read() {
+    let sim = paged()
+        .file("/t.toml", "max_width = 60\n")
+        .device("/pipe", "max_width = 70\n")
+        .rename(500, "/pipe", "/t.toml");
+    let (warnings, opened) = ran(sim, "/t.toml");
+    assert_eq!(opened, 1);
+    assert!(has(&warnings, "not a regular file"), "{warnings:?}");
+}
