@@ -16,6 +16,7 @@
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -26,17 +27,18 @@ use crate::config::Environment;
 use crate::images::{ImageKey, Loads, Placeholder, Stamps};
 use crate::load::editor;
 use crate::load::watch::SourceFiles;
-use crate::pager::{SettingsCheck, Terminal};
+use crate::pager::{Planner, SettingsCheck, Terminal};
 use crate::present::scene::Scene;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
-use crate::session::sources::{Session, SettingsFile, SourceFile};
+use crate::session::sources::{FileKind, Session, SettingsFile, SourceFile};
 use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
+use crate::typeset::model::File;
 use crate::typeset::style::Line;
 
 use super::given::Given;
@@ -285,13 +287,76 @@ fn before_pager(
 /// opened; should it not open, they load before the files are printed.
 /// A PDF that has not opened yet is a note until it does, in the pager; the
 /// files are printed only once it has.
-#[expect(clippy::too_many_lines)]
 pub(super) fn page_files(
     show: &Show,
     given: Vec<Given>,
     inputs: &mut Inputs,
     opening: Opening,
 ) -> Result<(), Failure> {
+    let Show {
+        context, failed, ..
+    } = *show;
+    let Opening {
+        later,
+        reading_warning,
+        file,
+        mut guard,
+        resolver,
+    } = opening;
+    let (mut gathered, pager_only) = gather(show, given, later, inputs);
+    // Kept whole, not taken apart, so that `unloaded` below drops before the
+    // PDFs in `gathered` do: the loads go first.
+    let mut unloaded = before_pager(show, &mut gathered, &pager_only, inputs, &mut guard)?;
+    let paged = open_pager(
+        show,
+        &gathered,
+        pager_only,
+        (reading_warning, file, resolver),
+        (&mut unloaded, &mut guard),
+        inputs,
+    );
+    match paged {
+        Paged::Shown(result) => {
+            // What the pager would have hidden.
+            (gathered
+                .messages
+                .iter()
+                .filter_map(|message| message.drawn.as_ref()))
+            .for_each(|drawn| tell_drawn(context.platform, drawn, failed));
+            shown(result)
+        }
+        Paged::NotOpened { told } => {
+            print_after_all(show, &gathered, &mut unloaded, told, inputs, &mut guard)
+        }
+    }
+}
+
+/// What the pager did when `open_pager` asked it to open the files.
+enum Paged {
+    /// The pager ran, and this is how it ended.
+    Shown(io::Result<()>),
+    /// The pager did not open, so the files are printed after all; `told` says
+    /// whether their messages were told before the pager was asked.
+    NotOpened { told: bool },
+}
+
+/// Asks the pager to show `gathered`, with the session of its sources, the
+/// options it takes and the loads `unloaded` holds. `reading_warning` is the
+/// warning of the document as first read, `file` the file it is read from and
+/// `resolver` what resolves the settings again, when the pager has them.
+/// `guard` goes once the pager's screen catches the signals.
+fn open_pager(
+    show: &Show,
+    gathered: &Gathered,
+    pager_only: PagerOnly,
+    (reading_warning, file, resolver): (
+        Option<Diagnostic>,
+        Option<(SourceFile, Stamps)>,
+        Option<Resolver<'_>>,
+    ),
+    (unloaded, guard): (&mut Unloaded, &mut Guard),
+    inputs: &mut Inputs,
+) -> Paged {
     let Show {
         context,
         sending,
@@ -301,55 +366,30 @@ pub(super) fn page_files(
         ..
     } = *show;
     let platform = context.platform;
-    let Opening {
-        later,
-        reading_warning,
-        file,
-        mut guard,
-        resolver,
-    } = opening;
-    let (mut gathered, pager_only) = gather(show, given, later, inputs);
     let one = gathered.one();
-    // Kept whole, not taken apart, so that `unloaded` below drops before the
-    // PDFs in `gathered` do: the loads go first.
-    let mut unloaded = before_pager(show, &mut gathered, &pager_only, inputs, &mut guard)?;
     let Gathered {
         files,
         messages,
-        pictures,
         pdfs,
         ..
-    } = &gathered;
+    } = gathered;
     let PagerOnly { origins, warned_of } = pager_only;
-    let Pictures {
-        documents,
-        image_files,
-    } = pictures;
     // What a warning about a PDF among several calls it.
     let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
     let name_of = move |number: usize| (!one).then(|| names[number].clone());
-    // The pager's status line names a lone file, and each of several, after
-    // its source in the session.
-    let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
-    for (number, (path, kind)) in origins.into_iter().enumerate() {
-        session.came_from(session.sources()[number].id(), path, kind);
-    }
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.
     let reread = file.is_some();
     // The settings are watched whatever the pager shows, and not followed.
-    let resolve = resolver.as_ref().map(|resolver| resolver.resolve);
-    let themes = (resolver.as_ref()).map_or_else(Vec::new, |resolver| resolver.themes.clone());
-    if let Some(file) = resolver.and_then(|resolver| resolver.file) {
-        session.watch_settings(file);
-    }
-    let stamps = match file {
-        Some((file, stamps)) => {
-            session.read_from(session.sources()[0].id(), file);
-            stamps
-        }
-        None => Stamps::default(),
+    let (resolve, themes, settings_file) = match resolver {
+        Some(Resolver {
+            resolve,
+            file,
+            themes,
+        }) => (Some(resolve), themes, file),
+        None => (None, Vec::new(), None),
     };
+    let (session, stamps) = session_of(files, origins, file, settings_file);
     let mut source_files = Some(PlatformFiles {
         context,
         settings,
@@ -393,40 +433,7 @@ pub(super) fn page_files(
             .as_mut()
             .map(|files| files as &mut dyn SourceFiles),
         reading: Some(context.reading_mode()),
-        // The images the documents want: those that load when the pager
-        // opens, when `M` turns reading mode on, and for the document as
-        // the last reload read it.
-        planner: Some(Box::new(|planned, caps, _reading, room| {
-            // The base view's files are known better here than to the
-            // session: an image file or standard input has no source file.
-            // Their documents are those shown now, as a PDF may have come.
-            let mut parts = planned_parts(planned, |content| match content {
-                Content::Document(document) => (documents.first().iter())
-                    .map(|(_, file)| part(document, file.as_deref(), 0))
-                    .collect(),
-                Content::Files(files) => {
-                    let mut parts = document_parts(documents, files);
-                    let images =
-                        (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
-                    parts.extend(images);
-                    parts
-                }
-            });
-            // `images = off` and a terminal that draws no pictures are about
-            // the pictures of documents: an image file named on the command
-            // line is still read, as it is when it is printed. A PDF is not
-            // shown then, so it has no pages.
-            if !images_wanted(settings.images, caps) {
-                parts.retain(|part| part.document.is_image_file());
-            }
-            let loading = loading(context, settings, adjusted, caps);
-            let workers = pdfs.workers().among_files(!one);
-            let loading = match workers.is_empty() {
-                true => loading,
-                false => loading.with_pdf(room, workers),
-            };
-            crate::images::jobs(&parts, &loading)
-        })),
+        planner: Some(planner(show, gathered)),
         settings: resolve.map(|resolve| {
             let platform = context.platform;
             let check = Box::new(move |kept: &[SettingsFile]| {
@@ -445,25 +452,95 @@ pub(super) fn page_files(
     // The loads the reader skipped carry on in the pager; its loop loads
     // the rest of what the documents want.
     let start = |loads: &mut Loads| {
-        if let Unloaded::Skipped(still) = std::mem::replace(&mut unloaded, Unloaded::Nothing) {
+        if let Unloaded::Skipped(still) = std::mem::replace(unloaded, Unloaded::Nothing) {
             *loads = *still;
         }
     };
     let opening = (opening, start);
-    if let Some(result) = page(show, content, session, inputs, options, (opening, pdfs)) {
-        // What the pager would have hidden.
-        (messages.iter().filter_map(|message| message.drawn.as_ref()))
-            .for_each(|drawn| tell_drawn(platform, drawn, failed));
-        return shown(result);
+    match page(show, content, session, inputs, options, (opening, pdfs)) {
+        Some(result) => Paged::Shown(result),
+        None => Paged::NotOpened {
+            told: told_before.get(),
+        },
     }
-    print_after_all(
-        show,
-        &gathered,
-        &mut unloaded,
-        told_before.get(),
-        inputs,
-        &mut guard,
-    )
+}
+
+/// The session of the pager's sources, one for each file, named as the status
+/// line names it and with the path each was read from and what it is for `E`.
+/// The file the settings were read from is watched, and the file the document
+/// is read from, if the pager can read it again, is read from with its stamps.
+fn session_of(
+    files: &[File],
+    origins: Vec<(Option<PathBuf>, FileKind)>,
+    file: Option<(SourceFile, Stamps)>,
+    settings_file: Option<SettingsFile>,
+) -> (Session, Stamps) {
+    // The pager's status line names a lone file, and each of several, after
+    // its source in the session.
+    let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
+    for (number, (path, kind)) in origins.into_iter().enumerate() {
+        session.came_from(session.sources()[number].id(), path, kind);
+    }
+    if let Some(file) = settings_file {
+        session.watch_settings(file);
+    }
+    let stamps = match file {
+        Some((file, stamps)) => {
+            session.read_from(session.sources()[0].id(), file);
+            stamps
+        }
+        None => Stamps::default(),
+    };
+    (session, stamps)
+}
+
+/// The images the documents of `gathered` want: those that load when the pager
+/// opens, when `M` turns reading mode on, and for the document as the last
+/// reload read it.
+fn planner<'a>(show: &Show<'a>, gathered: &'a Gathered) -> Planner<'a> {
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let one = gathered.one();
+    let Pictures {
+        documents,
+        image_files,
+    } = &gathered.pictures;
+    let pdfs = &gathered.pdfs;
+    Box::new(move |planned, caps, _reading, room| {
+        // The base view's files are known better here than to the
+        // session: an image file or standard input has no source file.
+        // Their documents are those shown now, as a PDF may have come.
+        let mut parts = planned_parts(planned, |content| match content {
+            Content::Document(document) => (documents.first().iter())
+                .map(|(_, file)| part(document, file.as_deref(), 0))
+                .collect(),
+            Content::Files(files) => {
+                let mut parts = document_parts(documents, files);
+                let images =
+                    (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
+                parts.extend(images);
+                parts
+            }
+        });
+        // `images = off` and a terminal that draws no pictures are about
+        // the pictures of documents: an image file named on the command
+        // line is still read, as it is when it is printed. A PDF is not
+        // shown then, so it has no pages.
+        if !images_wanted(settings.images, caps) {
+            parts.retain(|part| part.document.is_image_file());
+        }
+        let loading = loading(context, settings, adjusted, caps);
+        let workers = pdfs.workers().among_files(!one);
+        let loading = match workers.is_empty() {
+            true => loading,
+            false => loading.with_pdf(room, workers),
+        };
+        crate::images::jobs(&parts, &loading)
+    })
 }
 
 /// The layout of `content` that decides the paging. Both engines lay out only
