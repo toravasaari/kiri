@@ -260,7 +260,7 @@ Needs G5.3 and G6.12.2.
 - Animated GIF, WebP and APNG (done): started by hand, one plays at a
   time, with a play button, a replay icon and a pill on the status line.
 - Video (WebM, MP4, AVI and others) through ffmpeg when it is installed.
-  Needs G2.11 and G7.10.
+  Needs G2.11.
 - asciinema recordings (`.cast`).
 
 #### 4.4.1 Animations inside a line of text
@@ -2022,7 +2022,7 @@ that needs it, not on its own.
 Text keeps the place the reader came to through each new layout, as PDF
 pages do.
 
-#### G7.10 Contracts of the loop and of prepared pictures
+#### G7.10 Contracts of the loop and of prepared pictures (done)
 
 - Written down before video (4.4): what the pager's loop takes in and in what
   order, and who holds a prepared picture or work in the background, and
