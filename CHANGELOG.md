@@ -58,6 +58,8 @@ kiri stays at 0.x until its command line settles.
   change.
 - The percent no longer drops to 0 at the footnotes while a long document is
   still being laid out.
+- Deeply nested text, a pipe given in place of a file and very large pictures
+  no longer crash or freeze kiri.
 - Jumping around many files with large pictures is faster in reading mode.
 - The text you are reading stays in place when you resize the window, zoom or
   change the mode.
