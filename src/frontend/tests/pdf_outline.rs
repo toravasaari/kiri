@@ -1,8 +1,9 @@
 //! The outline of a PDF in the contents bar: the first slice of it is read
 //! before the first view, and with the pages when the PDF is read again. The
-//! fake worker answers as its script says. Whether the first slice comes in time
-//! is not left to the clock of the machine ([`Sim::first_slice_late`]), but in
-//! the test of the wait itself, whose slice never comes. A later slice comes as late on the virtual clock as [`Sim::slices_take`] says.
+//! fake worker answers as its script says. Whether the first slice comes in
+//! time is not left to the clock of the machine ([`Sim::first_slice_late`]),
+//! but in the test of the wait itself, whose slice never comes. A later slice
+//! comes as late on the virtual clock as [`Sim::slices_take`] says.
 
 use std::time::Duration;
 
