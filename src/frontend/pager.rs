@@ -134,7 +134,7 @@ pub(super) struct Opening<'a> {
 }
 
 /// What is still to load as the pager opens, after `before_pager`.
-pub(super) enum Unloaded {
+enum Unloaded {
     /// Nothing is left to load.
     Nothing,
     /// The loads the reader skipped, which the pager takes over.
@@ -146,7 +146,7 @@ pub(super) enum Unloaded {
 
 impl Unloaded {
     /// Takes what is left to load, and leaves `Nothing` in its place.
-    pub(super) fn take(&mut self) -> Self {
+    fn take(&mut self) -> Self {
         std::mem::replace(self, Unloaded::Nothing)
     }
 }
