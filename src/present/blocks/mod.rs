@@ -19,6 +19,7 @@ mod tests;
 #[cfg(test)]
 mod tests_tables;
 
+#[cfg(test)]
 pub use crate::present::cells::Ink;
 use crate::present::cells::Rgb;
 pub use colour::Palette16;

@@ -180,11 +180,6 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         self.pinned
     }
 
-    /// The keys of the values held, in no order.
-    pub fn keys(&self) -> impl Iterator<Item = &K> {
-        self.entries.keys()
-    }
-
     /// How many values are held.
     #[cfg(test)]
     #[allow(clippy::len_without_is_empty, reason = "only tests ask for the count")]
