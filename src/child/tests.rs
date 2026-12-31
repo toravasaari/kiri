@@ -259,16 +259,10 @@ fn a_program_without_a_pipe_is_not_left_running() {
     );
 }
 
-/// Whether the process `pid` ends within two seconds: init reaps one whose
+/// Whether the process `pid` ends within ten seconds: init reaps one whose
 /// parent has ended.
 fn gone(pid: &str) -> bool {
-    (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    })
+    crate::testing::comes_true(|| !crate::testing::runs(pid.trim()))
 }
 
 #[test]

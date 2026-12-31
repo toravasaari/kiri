@@ -6,7 +6,7 @@ use image::RgbaImage;
 
 use super::super::pool::WorkerPool;
 use super::*;
-use crate::testing::{Scratch, group_runs, timing_off};
+use crate::testing::{Scratch, comes_true, group_runs, timing_off};
 
 /// The longest a test waits for anything.
 const WAIT: Duration = Duration::from_secs(10);
@@ -203,11 +203,7 @@ impl Fake {
 /// those killed to end: one that is not the group's leader is reaped by
 /// init.
 fn gone(group: &str) -> bool {
-    let start = Instant::now();
-    while group_runs(group) && start.elapsed() < Duration::from_secs(2) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    !group_runs(group)
+    comes_true(|| !group_runs(group))
 }
 
 /// How tall a page that came is, which the fake makes its number.

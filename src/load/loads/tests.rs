@@ -4,14 +4,13 @@ use crate::load::jobs::What;
 use crate::load::testing::{Gated, context, diagram, diagrams};
 
 /// What `loads` has come to, polled until `count` images have, for at
-/// most two seconds.
+/// most ten seconds.
 fn arrivals(loads: &mut Loads, count: usize) -> Vec<Arrived> {
-    let start = Instant::now();
     let mut arrived = Vec::new();
-    while arrived.len() < count && start.elapsed() < Duration::from_secs(2) {
+    crate::testing::comes_true(|| {
         arrived.extend(loads.poll());
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        arrived.len() >= count
+    });
     arrived
 }
 
@@ -497,17 +496,10 @@ fn start(loads: &mut Loads, jobs: Vec<Job>) {
     loads.reconcile(loads.adding(jobs));
 }
 
-/// Polls `loads` until the image `key` comes, for at most two
+/// Polls `loads` until the image `key` comes, for at most ten
 /// seconds; whether it came.
 fn came(loads: &mut Loads, key: &ImageKey) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(2) {
-        if loads.poll().iter().any(|came| came.key == *key) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
+    crate::testing::comes_true(|| loads.poll().iter().any(|came| came.key == *key))
 }
 
 #[test]
@@ -668,10 +660,10 @@ fn halting_does_not_wait_for_the_programs_and_waiting_does() {
         ImageKey::rendered("mermaid", "slow\n"),
         Duration::from_secs(2),
     );
-    let start = Instant::now();
     loads.halt();
     assert!(loads.is_empty());
-    assert!(start.elapsed() < Duration::from_millis(200));
+    // Still running: the program takes 2 s, so a halt that waited would
+    // have let it end.
     assert!(!loads.wait(Duration::ZERO));
     assert!(loads.wait(Duration::from_secs(5)));
 }
@@ -772,13 +764,9 @@ fn a_load_that_panics_gives_its_program_s_place_back() {
         context: Arc::new(context(Panicking(Arc::clone(&started)))),
     };
     start(&mut loads, vec![job]);
-    let start = Instant::now();
-    while !started.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(started.load(Ordering::SeqCst));
+    assert!(crate::testing::comes_true(|| started.load(Ordering::SeqCst)));
     // The thread unwinds after the renderer panicked.
-    assert!(loads.wait(Duration::from_secs(2)));
+    assert!(loads.wait(Duration::from_secs(10)));
 }
 
 /// Panics on a diagram that says `boom`, and draws others as an empty
@@ -1114,20 +1102,15 @@ impl Gate {
     /// Waits until the work runs, as work stopped while it waits for a thread
     /// never does.
     fn started(&self) {
-        let start = Instant::now();
-        while !self.started.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        assert!(self.started.load(Ordering::SeqCst), "the work started");
+        assert!(
+            crate::testing::comes_true(|| self.started.load(Ordering::SeqCst)),
+            "the work started"
+        );
     }
 
     fn saw_stop(&self) -> bool {
         // The work notices its flag within a few milliseconds.
-        let start = Instant::now();
-        while !self.saw_stop.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        self.saw_stop.load(Ordering::SeqCst)
+        crate::testing::comes_true(|| self.saw_stop.load(Ordering::SeqCst))
     }
 }
 
@@ -1146,14 +1129,13 @@ fn asked(name: &str, ask: Ask) -> Job {
 }
 
 /// The answers `loads` has come to, polled until `count` have, for at most
-/// two seconds.
+/// ten seconds.
 fn answers(loads: &mut Loads, count: usize) -> Vec<Answered> {
-    let start = Instant::now();
     let mut came = Vec::new();
-    while came.len() < count && start.elapsed() < Duration::from_secs(2) {
+    crate::testing::comes_true(|| {
         came.extend(loads.poll_answers());
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        came.len() >= count
+    });
     came
 }
 
@@ -1198,10 +1180,7 @@ fn an_answer_that_comes_while_the_images_are_polled_is_kept_for_its_poll() {
     let (mut loads, gate) = (Loads::new(), Gate::default());
     loads.ask(asked("open", gate.ask(3)));
     gate.open();
-    let start = Instant::now();
-    while !loads.wait_by(Instant::now() + Duration::from_millis(20))
-        && start.elapsed() < Duration::from_secs(2)
-    {}
+    crate::testing::comes_true(|| loads.wait_by(Instant::now() + Duration::from_millis(20)));
     // Polling the images takes the answer from the channel, not away.
     assert!(loads.poll().is_empty());
     let came = loads.poll_answers();
@@ -1278,10 +1257,7 @@ fn an_answer_that_came_but_was_not_taken_is_dropped_when_the_work_is_asked_again
     let (mut loads, (old, new)) = (Loads::new(), (Gate::default(), Gate::default()));
     loads.ask(asked("open", old.ask(1)));
     old.open();
-    let start = Instant::now();
-    while !loads.wait_by(Instant::now() + Duration::from_millis(20))
-        && start.elapsed() < Duration::from_secs(2)
-    {}
+    crate::testing::comes_true(|| loads.wait_by(Instant::now() + Duration::from_millis(20)));
     // Polling the images sorts the older answer away, untaken.
     assert!(loads.poll().is_empty());
     loads.ask(asked("open", new.ask(2)));

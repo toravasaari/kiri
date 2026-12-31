@@ -227,6 +227,27 @@ pub(crate) fn runs(pid: &str) -> bool {
     }
 }
 
+/// The longest [`comes_true`] waits: a passing test does not wait it out,
+/// and it is below the 10 s that a test waits for a reply.
+const COMES_TRUE: Duration = Duration::from_secs(10);
+
+/// Whether `what` comes true within ten seconds, asked again every 5 ms.
+/// A test that waits for something kiri does uses it, so that a busy
+/// machine that is slow does not fail it. A check that something does not
+/// happen waits a short time of its own instead.
+pub(crate) fn comes_true(mut what: impl FnMut() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        if what() {
+            return true;
+        }
+        if start.elapsed() >= COMES_TRUE {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Whether a process of the process group `group` runs, zombies left out,
 /// as [`runs`] tells.
 pub(crate) fn group_runs(group: &str) -> bool {

@@ -54,15 +54,9 @@ fn script_renderer_with(dir: &Path, script: &str, settings: ExternalSettings) ->
 }
 
 /// Whether the process `pid` (as text, from a file the script wrote) has
-/// ended, or is a zombie being reaped, within 2 s.
+/// ended, or is a zombie being reaped, within ten seconds.
 fn ended(pid: &str) -> bool {
-    (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    })
+    crate::testing::comes_true(|| !crate::testing::runs(pid.trim()))
 }
 
 /// Renders with `renderer` and, once the script has made the file

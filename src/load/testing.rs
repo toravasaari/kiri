@@ -142,13 +142,10 @@ impl Gated {
         self.started.lock().unwrap().clone()
     }
 
-    /// Waits until `count` diagrams have started, for at most two
+    /// Waits until `count` diagrams have started, for at most ten
     /// seconds; the sources of those that have.
     pub(crate) fn until(&self, count: usize) -> Vec<String> {
-        let start = Instant::now();
-        while self.started().len() < count && start.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        crate::testing::comes_true(|| self.started().len() >= count);
         self.started()
     }
 }
