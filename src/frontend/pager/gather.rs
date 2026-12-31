@@ -90,9 +90,10 @@ pub(super) struct Pictures {
 }
 
 /// Gathers `given` into the files of one stream: the documents, errors and
-/// warnings of each, and the image files, which are read or measured into
-/// `inputs`. The documents whose images load later are those of the PDFs and
-/// the documents when `later` is set and the images are shown.
+/// warnings of each, and the image files, whose pictures or sizes, as the
+/// route read or measured them, are put into `inputs`. The documents whose
+/// images load later are those of the PDFs and the documents when `later` is
+/// set and the images are shown.
 pub(super) fn gather(
     show: &Show,
     given: Vec<Given>,

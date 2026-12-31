@@ -339,7 +339,8 @@ enum Paged {
     /// The pager ran, and this is how it ended.
     Shown(io::Result<()>),
     /// The pager did not open, so the files are printed after all; `told` says
-    /// whether their messages were told before the pager was asked.
+    /// whether their messages were told already, as the screen caught the
+    /// signals.
     NotOpened { told: bool },
 }
 
