@@ -141,6 +141,13 @@ pub trait Platform {
         let _ = file;
         Some(most)
     }
+    /// How long the first view may wait for the first slice of a PDF's
+    /// outline, which has been asked for, of the time `most` that kiri gives
+    /// it; `None` when it does not come in time. The simulated frontend says
+    /// which, as in [`Platform::open_wait`].
+    fn outline_wait(&self, most: std::time::Duration) -> Option<std::time::Duration> {
+        Some(most)
+    }
     /// What a wait for loads waits with: with `keys`, for Space and Enter
     /// too, `None` without a terminal to read them from.
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {

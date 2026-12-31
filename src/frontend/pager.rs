@@ -189,7 +189,8 @@ fn read_first_outline(
             inputs,
         ) {
             // Nothing else holds the document yet, so nothing is copied.
-            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
+            let outline = pdf::first_outline(context.platform, worker, 0);
+            Arc::make_mut(&mut files[0].document).outline = Some(outline);
         }
     }
 }

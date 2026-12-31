@@ -89,14 +89,19 @@ pub(super) struct SimPlatform {
     /// When the opens of these files come on the virtual clock, by the files'
     /// numbers, or never; see [`Sim::opens_at`](super::Sim::opens_at).
     pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
-    /// Whether the waits for the opens are as long as the process's.
-    pub(super) opens_on_the_clock: bool,
+    /// Whether the waits for the opens and for the first slice of the outline
+    /// are as long as the process's.
+    pub(super) waits_on_the_clock: bool,
+    /// Whether the first slice of the outline comes too late for the first
+    /// view; see [`Sim::first_slice_late`](super::Sim::first_slice_late).
+    pub(super) first_slice_late: bool,
     /// Whether the screen catches the signals and then does not open.
     pub(super) screen_fails: bool,
 }
 
-/// How long a look at the open of a PDF waits for its fake worker, which runs
-/// on the real clock: until the handle's own time is up.
+/// How long a look at the open of a PDF, or the first view for the outline,
+/// waits for the fake worker, which runs on the real clock: until the handle's
+/// own time is up.
 const UNTIL_ANSWERED: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl SimPlatform {
@@ -130,7 +135,8 @@ impl SimPlatform {
             workers_of: Vec::new(),
             open_within: None,
             opens_at: Vec::new(),
-            opens_on_the_clock: false,
+            waits_on_the_clock: false,
+            first_slice_late: false,
             screen_fails: false,
         }
     }
@@ -303,8 +309,19 @@ impl Platform for SimPlatform {
         let at = self.opens_at.iter().find(|(of, _)| *of == file);
         match at {
             Some((_, at)) if at.is_none_or(|at| self.world.elapsed.get() < at) => None,
-            _ if self.opens_on_the_clock => Some(most),
+            _ if self.waits_on_the_clock => Some(most),
             _ => Some(UNTIL_ANSWERED),
+        }
+    }
+
+    /// A first slice that the script calls late has not come, however soon
+    /// the worker answers, and any other has: the real clock of its worker is
+    /// waited for.
+    fn outline_wait(&self, most: std::time::Duration) -> Option<std::time::Duration> {
+        match (self.first_slice_late, self.waits_on_the_clock) {
+            (true, _) => None,
+            (false, true) => Some(most),
+            (false, false) => Some(UNTIL_ANSWERED),
         }
     }
 

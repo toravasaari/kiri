@@ -1,6 +1,7 @@
 //! The outline of a PDF in the contents bar: the first slice of it is read
 //! before the first view, and with the pages when the PDF is read again. The
-//! fake worker answers as its script says, on the clock of the machine, and a
+//! fake worker answers as its script says. Whether the first slice comes in time
+//! is not left to the clock of the machine ([`Sim::first_slice_late`]), and a
 //! later slice comes as late on the virtual clock as [`Sim::slices_take`] says.
 
 use std::time::Duration;
@@ -106,8 +107,9 @@ fn a_pdf_without_an_outline_has_no_bar_and_t_says_so() {
 #[test]
 fn an_outline_that_comes_late_does_not_open_the_bar() {
     let dir = Scratch::new("pdf-outline");
-    let late = format!("sleep 0.6; {}", outline_answer(&ENTRIES, "whole"));
-    let ran = run(shown(120, &worker(&dir, &late)).keys(1500, "q"));
+    // It never comes, so the real wait for it runs out on any machine.
+    let sim = shown(120, &worker(&dir, "sleep 100")).waits_on_the_clock();
+    let ran = run(sim.keys(1500, "q"));
     for seen in ran.shown() {
         assert!(!seen.text().contains("Alpha"), "{}", seen.text());
     }
@@ -284,13 +286,8 @@ fn a_pdf_read_again_while_a_slice_is_under_way_has_its_outline_read_from_the_sta
 #[test]
 fn t_reads_an_outline_that_came_late_and_opens_the_bar_then() {
     let dir = Scratch::new("pdf-outline");
-    let once = dir.join("once");
-    let late = format!(
-        "if [ ! -e {once} ]; then touch {once}; sleep 0.6; fi; {}",
-        by_twos(),
-        once = once.display()
-    );
-    let ran = run(shown(120, &worker(&dir, &late))
+    let ran = run(shown(120, &worker(&dir, &by_twos()))
+        .first_slice_late()
         .keys(2000, "t")
         .keys(6000, "q"));
     let said = |seen: &Seen| seen.text().contains("reading the contents");
@@ -299,19 +296,13 @@ fn t_reads_an_outline_that_came_late_and_opens_the_bar_then() {
 }
 
 #[test]
-#[ignore = "slow"]
 fn a_second_t_lets_go_of_a_bar_that_waits_for_the_outline() {
     let dir = Scratch::new("pdf-outline");
-    let once = dir.join("once");
-    let late = format!(
-        "if [ ! -e {once} ]; then touch {once}; sleep 0.6; fi; {}",
-        by_twos(),
-        once = once.display()
-    );
     let waiting = |keys: &[(u64, &str)]| {
-        let sim = shown(120, &worker(&dir, &late)).slices_take(UNDER_WAY);
+        let sim = shown(120, &worker(&dir, &by_twos()))
+            .first_slice_late()
+            .slices_take(UNDER_WAY);
         let sim = keys.iter().fold(sim, |sim, (at, key)| sim.keys(*at, key));
-        let _ = std::fs::remove_file(&once);
         run(sim.keys(9000, "q"))
     };
     let ran = waiting(&[(2000, "T"), (2300, "T")]);
@@ -326,8 +317,9 @@ fn a_second_t_lets_go_of_a_bar_that_waits_for_the_outline() {
 #[test]
 fn a_late_outline_opens_a_bar_that_is_set_to_show() {
     let dir = Scratch::new("pdf-outline");
-    let late = format!("if [ $number = 0 ]; then sleep 0.4; fi; {}", by_twos());
-    let sim = shown(120, &worker(&dir, &late)).settings(|settings| settings.toc = Toc::On);
+    let sim = shown(120, &worker(&dir, &by_twos()))
+        .first_slice_late()
+        .settings(|settings| settings.toc = Toc::On);
     let ran = run(sim.keys(9000, "q"));
     assert!(!ran.shown()[0].text().contains("Alpha"));
     assert_eq!(bars(&ran).last().unwrap(), &FOLDED);
@@ -336,8 +328,8 @@ fn a_late_outline_opens_a_bar_that_is_set_to_show() {
 #[test]
 fn an_outline_that_is_none_after_all_is_told_when_it_is_read() {
     let dir = Scratch::new("pdf-outline");
-    let late = format!("sleep 0.4; {NO_OUTLINE}");
-    let ran = run(shown(120, &worker(&dir, &late))
+    let ran = run(shown(120, &worker(&dir, NO_OUTLINE))
+        .first_slice_late()
         .keys(2000, "t")
         .keys(6000, "q"));
     let last = ran.shown().last().unwrap().text();
