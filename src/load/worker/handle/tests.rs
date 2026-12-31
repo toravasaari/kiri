@@ -205,8 +205,9 @@ impl Fake {
     /// the marks of the workers and one made now: half of the limit passed
     /// between no two that follow each other, but after a worker that marked
     /// that it hangs on purpose. A request that the machine was too slow to
-    /// answer under the limit leaves such a gap, whatever kiri then did.
-    fn in_time(&self, limit: Duration) -> Result<(), String> {
+    /// answer under the limit leaves such a gap. So does a kiri that is itself
+    /// slow between two marks, so the error carries what the run `returned`.
+    fn in_time(&self, limit: Duration, returned: impl std::fmt::Debug) -> Result<(), String> {
         std::fs::write(self.dir.join("mark-end"), "").unwrap();
         let mut marks: Vec<_> = std::fs::read_dir(&*self.dir)
             .unwrap()
@@ -228,7 +229,8 @@ impl Fake {
             let gap = after.duration_since(*before).unwrap_or_default();
             if !from.starts_with("mark-hung-") && gap >= limit / 2 {
                 return Err(format!(
-                    "{gap:?} from {from} to {to}, under a limit of {limit:?}"
+                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
+                     the run returned {returned:?}"
                 ));
             }
         }
@@ -355,7 +357,8 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
         let first = fake.pids()[0].clone();
         assert!(gone(&first), "the hung worker {first} runs");
         let next = fake.page(2);
-        fake.in_time(limit)?;
+        let height = next.as_ref().map(RgbaImage::height);
+        fake.in_time(limit, (&hung, took, height))?;
         Ok((fake, hung, took, next))
     });
     assert_eq!(hung, Err(Failure::Slow));

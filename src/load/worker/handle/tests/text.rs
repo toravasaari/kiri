@@ -338,7 +338,7 @@ fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
         let asked = Instant::now();
         let unread = unread(&fake, 1, 20);
         let took = asked.elapsed();
-        fake.in_time(limit)?;
+        fake.in_time(limit, (&unread, took))?;
         Ok((fake, unread, took))
     });
     assert_eq!(unread, Ok(vec![3]));

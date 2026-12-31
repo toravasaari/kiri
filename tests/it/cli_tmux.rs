@@ -132,7 +132,10 @@ fn answered(name: &str, documents: usize, answer: impl Fn(usize, &[String]) -> S
         });
         match run.slowest < PATIENCE / 2 {
             true => Ok(run.seen),
-            false => Err(format!("the terminal took {:?} to answer", run.slowest)),
+            false => Err(format!(
+                "an answer came {:?} after what was before it, and kiri wrote {:?}",
+                run.slowest, run.seen
+            )),
         }
     })
 }
