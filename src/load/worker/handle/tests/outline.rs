@@ -127,20 +127,18 @@ fn a_slice_goes_on_from_its_entry_also_in_a_new_worker() {
 #[test]
 fn a_slice_asked_for_while_a_stopped_one_is_at_work_comes_from_the_same_worker() {
     let gate = Scratch::new("worker-outline");
-    let go = gate.join("go");
-    let held = format!("while [ ! -e '{}' ]; do sleep 0.01; done", go.display());
     let rules = Rules {
         outline: WAIT,
         unwanted: WAIT,
         ..rules()
     };
-    let fake = reading_by(&format!("{held}; {NAMED}"), rules);
+    let fake = reading_by(&until_released(&gate, NAMED), rules);
     let stop = Arc::new(AtomicBool::new(false));
     let _stopped = slice_until(&fake, 0, &stop);
     fake.until_sent(2);
     stop.store(true, Ordering::SeqCst);
     let next = slice(&fake, 2);
-    std::fs::write(&go, "").unwrap();
+    release(&gate);
     assert_eq!(came(&next).unwrap().entries, [entry("2", Some(0))]);
     assert_eq!(fake.log(), ["open path", "outline 0", "outline 2"]);
     assert_eq!(fake.pids().len(), 1);

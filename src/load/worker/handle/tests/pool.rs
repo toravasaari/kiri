@@ -69,7 +69,7 @@ impl Run {
         let busy: Vec<Fake> = (100..100 + MOST_ALIVE)
             .map(|file| {
                 let dir = Scratch::new("worker-pool-busy");
-                let script = script(&dir, &until_released(&dir));
+                let script = script(&dir, &until_released(&dir, DRAW));
                 self.document_of(dir, file, &script)
             })
             .collect();
@@ -99,20 +99,6 @@ impl Run {
     fn most(&self) -> usize {
         lock(&self.started).most
     }
-}
-
-/// A page that is drawn once the file `go` is in `dir`.
-fn until_released(dir: &Path) -> String {
-    let go = dir.join("go");
-    format!(
-        "while [ ! -e '{}' ]; do sleep 0.01; done; {DRAW}",
-        go.display()
-    )
-}
-
-/// Has the page at work of `fake` drawn, by [`until_released`].
-fn release(fake: &Fake) {
-    std::fs::write(fake.dir.join("go"), "").unwrap();
 }
 
 fn opening(fake: &Fake) -> Receiver<Result<Pages, Failure>> {
@@ -202,7 +188,7 @@ fn a_freed_place_goes_to_the_page_wanted_first_then_to_opens_by_file_then_to_an_
         fake.ask(page, &Arc::default())
     });
     run.until_waiting(5);
-    release(&busy[0]);
+    release(&busy[0].dir);
     let _ = came(&read);
     assert!(opened.iter().all(|opened| came(opened).is_ok()));
     assert!(drawn.iter().all(|drawn| came(drawn).is_ok()));
@@ -227,7 +213,7 @@ fn a_request_that_holds_up_a_wanted_page_of_its_document_waits_by_that_page() {
     run.until_waiting(2);
     // The slice waits by its page from its next look on.
     assert!(comes_true(|| run.pool.ranks().contains(&Rank::Page(0))));
-    release(&busy[0]);
+    release(&busy[0].dir);
     let _ = came(&read);
     assert!(came(&first).is_ok() && came(&second).is_ok());
     assert_eq!(run.started()[0], 1);
@@ -265,7 +251,7 @@ fn a_page_queued_behind_one_that(stops: bool) {
     let before = first.ask(7, &Arc::default());
     match stops {
         true => stop.store(true, Ordering::SeqCst),
-        false => release(&first),
+        false => release(&first.dir),
     }
     came(&replied);
     // Nothing is to happen: the other has a few looks to take the place.
@@ -305,7 +291,7 @@ fn a_page_queued_behind_one_that_gives_up_waiting_has_the_place_before_a_page_wa
     run.until_waiting(2);
     stop.store(true, Ordering::SeqCst);
     came(&stopped);
-    release(&busy[0]);
+    release(&busy[0].dir);
     // The place that is freed is for page 7, whose handle is held up. Nothing
     // is to happen: the other has a few looks to take it.
     assert!(comes_true(|| run.pool.any() || !run.started().is_empty()));
@@ -333,7 +319,7 @@ fn held_reply(fake: &Fake, page: Page, stop: &Arc<AtomicBool>) -> (mpsc::Sender<
 fn until_page_1_released(dir: &Path) -> String {
     format!(
         "if [ $a = 1 ]; then {}; else {DRAW}; fi",
-        until_released(dir)
+        until_released(dir, DRAW)
     )
 }
 

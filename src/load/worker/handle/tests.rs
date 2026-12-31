@@ -269,6 +269,20 @@ fn two_requests_are_answered_in_order_by_one_worker() {
     fake.end();
 }
 
+/// What a fake worker does for `then`, once the file `go` is in `dir`.
+fn until_released(dir: &Path, then: &str) -> String {
+    let go = dir.join("go");
+    format!(
+        "while [ ! -e '{}' ]; do sleep 0.01; done; {then}",
+        go.display()
+    )
+}
+
+/// Makes the file that [`until_released`] waits for in `dir`.
+fn release(dir: &Path) {
+    std::fs::write(dir.join("go"), "").unwrap();
+}
+
 /// Asks for page 1 of `fake` with a reply that holds the handle's thread
 /// until the sender given back is dropped or sent to, once the page is
 /// drawn.
