@@ -212,7 +212,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "slow"]
     fn kiri_does_not_wait_long_for_a_kitty_that_does_not_answer() {
         let (_, (answers, took)) = with_terminal(
             size(80, 24, 0, 0),
@@ -225,6 +224,13 @@ mod tests {
             |_| Vec::new(),
         );
         assert!(answers.is_empty());
-        assert!(took < Duration::from_secs(1), "{took:?}");
+        // It waits the time it is given, and a wait cannot run short on a
+        // busy machine.
+        assert!(took >= Duration::from_millis(100), "{took:?}");
+        // Room for a busy machine: a doubled wait is not told apart, one of
+        // many seconds is.
+        if !crate::testing::timing_off() {
+            assert!(took < Duration::from_secs(5), "{took:?}");
+        }
     }
 }

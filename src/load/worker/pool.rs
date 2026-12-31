@@ -86,6 +86,18 @@ impl WorkerPool {
     pub(super) fn waiting(&self) -> usize {
         lock(&self.0).waiting.len()
     }
+
+    /// The ranks of the requests that wait, as each was at its last look.
+    pub(super) fn ranks(&self) -> Vec<Rank> {
+        (lock(&self.0).waiting.iter())
+            .map(|waiter| waiter.rank)
+            .collect()
+    }
+
+    /// Whether there is a worker or a place to take.
+    pub(super) fn any(&self) -> bool {
+        lock(&self.0).any()
+    }
 }
 
 /// The places and who waits for one.

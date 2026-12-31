@@ -17,7 +17,7 @@ use crate::load::worker::handle::Pages;
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
-use crate::term::progress::{DELAY, while_waiting};
+use crate::term::progress::while_waiting;
 
 use super::{Pdf, STEP, STOPPED, open_failure, pages_document};
 use crate::frontend::loads::Guard;
@@ -243,7 +243,7 @@ fn wait(
         false => Box::new(std::io::sink()),
     };
     let text = "kiri: opening the PDF…";
-    while_waiting(out, DELAY, FOREVER, text, wait);
+    while_waiting(out, platform.open_delay(), FOREVER, text, wait);
     if let Some(signal) = signal {
         return Err(guard.stopped(signal));
     }

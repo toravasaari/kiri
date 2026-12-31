@@ -6,7 +6,7 @@ use image::RgbaImage;
 
 use super::super::pool::WorkerPool;
 use super::*;
-use crate::testing::{Scratch, group_runs, timing_off};
+use crate::testing::{Scratch, arranged, comes_true, group_runs, timing_off};
 
 /// The longest a test waits for anything.
 const WAIT: Duration = Duration::from_secs(10);
@@ -14,17 +14,54 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Draws page `$a`, `$b` pixels wide and `$a` tall.
 const DRAW: &str = r#"n=$((4*a*b)); printf 'RGBA %d %d %d\n' $n $b $a; head -c $n /dev/zero"#;
 
-/// The rules of a fake worker: short times, and no mark.
+/// The limit of a request that a fake worker answers, and so does not run
+/// out in a passing test. It is below [`WAIT`], so that the owner hears
+/// `Slow` before the test's own wait ends.
+const LIMIT: Duration = Duration::from_secs(8);
+
+/// The limit of a request that a test leaves hanging on purpose, as the
+/// 2 s that [`LIMIT`] replaced: the test takes as long as it did, and a
+/// request that is not answered in time still reads as `Slow`.
+const HUNG: Duration = Duration::from_secs(2);
+
+/// The rules of a fake worker: long limits, so that a slow machine does not
+/// fail a request that kiri handles right, and no mark.
 fn rules() -> Rules {
     Rules {
-        open: Duration::from_secs(2),
-        page: Duration::from_secs(2),
-        outline: Duration::from_secs(2),
-        text: Duration::from_secs(2),
+        open: LIMIT,
+        page: LIMIT,
+        outline: LIMIT,
+        text: LIMIT,
         slow_text: Duration::from_millis(100),
         unwanted: Duration::from_millis(200),
         mark: usize::MAX,
     }
+}
+
+/// A limit past [`WAIT`]: a request kept to it is not heard of while the test
+/// waits for it, and no test that passes waits it out.
+const UNHEARD: Duration = Duration::from_secs(20);
+
+/// The rules of a test of one short limit, which it sets: every other limit is
+/// [`UNHEARD`], so that a request kept to another one fails the test. A bound
+/// on the time `Slow` takes would not tell as much: a limit counts the time
+/// kiri ran, which a stalled machine stretches.
+fn unheard() -> Rules {
+    Rules {
+        open: UNHEARD,
+        page: UNHEARD,
+        outline: UNHEARD,
+        text: UNHEARD,
+        ..rules()
+    }
+}
+
+/// Fails when a request asked at `start` was given up before its `limit`. A
+/// limit counts no more than the time that passed, so no machine is too slow
+/// for this.
+fn not_before(start: Instant, limit: Duration) {
+    let took = start.elapsed();
+    assert!(took >= limit, "given up {took:?} into a limit of {limit:?}");
 }
 
 /// A seat in a pool of its own, as the handle of a lone document has.
@@ -32,15 +69,23 @@ fn alone() -> Seat {
     WorkerPool::default().seat(0)
 }
 
+/// Defines the shell function `mark`, which makes a file in the directory
+/// `$dir`, with its argument in the name and no process started: the time the
+/// file changed is the time of the mark.
+const MARK: &str = r#"marked=0
+        mark() { marked=$((marked + 1)); : > "$dir/mark-$1-$$-$marked"; }"#;
+
 /// The script of a fake worker in `dir`: it notes its process id in `pids`
 /// and the words of each request in `log`, opens any document as two pages
 /// (as many as the file `pages` says, when there is one, or claims 10^9 of
 /// them when it says `huge`), and does `page`
-/// for a page, with the page's number in `$a` and its width in `$b`.
+/// for a page, with the page's number in `$a` and its width in `$b`. It makes a
+/// mark ([`MARK`]) once it has answered an open.
 fn script(dir: &Path, page: &str) -> String {
     let dir = dir.display();
     format!(
-        r#"echo $$ >> '{dir}/pids'
+        r#"dir='{dir}'; {MARK}
+        echo $$ >> '{dir}/pids'
         while read -r w a b; do
           echo "$w $a" >> '{dir}/log'
           case $w in
@@ -54,7 +99,8 @@ fn script(dir: &Path, page: &str) -> String {
                 printf 'PAGES 0 1000000000\n'
               else
                 printf 'PAGES 8 2\n1 1\n1 1\n'
-              fi ;;
+              fi
+              mark opened ;;
             page) {page} ;;
           esac
         done"#
@@ -171,11 +217,44 @@ impl Fake {
 
     /// Waits until the workers have been sent `count` requests.
     fn until_sent(&self, count: usize) {
-        let start = Instant::now();
-        while self.log().len() < count && start.elapsed() < WAIT {
-            std::thread::sleep(Duration::from_millis(5));
+        let sent = comes_true(|| self.log().len() >= count);
+        assert!(sent, "{:?}", self.log());
+    }
+
+    /// Whether the machine was quick enough for a test of a short `limit`, by
+    /// the marks of the workers and one made now: half of the limit passed
+    /// between no two that follow each other, but after a worker that marked
+    /// that it hangs on purpose. A request that the machine was too slow to
+    /// answer under the limit leaves such a gap. So does a kiri that is itself
+    /// slow between two marks, so the error carries what the run `returned`.
+    fn in_time(&self, limit: Duration, returned: impl std::fmt::Debug) -> Result<(), String> {
+        std::fs::write(self.dir.join("mark-end"), "").unwrap();
+        let mut marks: Vec<_> = std::fs::read_dir(&*self.dir)
+            .unwrap()
+            .map(Result::unwrap)
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().unwrap();
+                let at = entry.metadata().unwrap().modified().unwrap();
+                // The count of the worker's marks orders two of the same time.
+                let count = name.rsplit('-').next().and_then(|count| count.parse().ok());
+                name.starts_with("mark-")
+                    .then_some((at, count.unwrap_or(usize::MAX), name))
+            })
+            .collect();
+        marks.sort();
+        for pair in marks.windows(2) {
+            let [(before, _, from), (after, _, to)] = pair else {
+                unreachable!("a window of two")
+            };
+            let gap = after.duration_since(*before).unwrap_or_default();
+            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
+                return Err(format!(
+                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
+                     the run returned {returned:?}"
+                ));
+            }
         }
-        assert!(self.log().len() >= count, "{:?}", self.log());
+        Ok(())
     }
 
     /// Ends the handle, and checks that no process of any of its workers is
@@ -192,11 +271,7 @@ impl Fake {
 /// those killed to end: one that is not the group's leader is reaped by
 /// init.
 fn gone(group: &str) -> bool {
-    let start = Instant::now();
-    while group_runs(group) && start.elapsed() < Duration::from_secs(2) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    !group_runs(group)
+    comes_true(|| !group_runs(group))
 }
 
 /// How tall a page that came is, which the fake makes its number.
@@ -212,6 +287,20 @@ fn two_requests_are_answered_in_order_by_one_worker() {
     assert_eq!(fake.log(), ["open path", "page 1", "page 2"]);
     assert_eq!(fake.pids().len(), 1);
     fake.end();
+}
+
+/// What a fake worker does for `then`, once the file `go` is in `dir`.
+fn until_released(dir: &Path, then: &str) -> String {
+    let go = dir.join("go");
+    format!(
+        "while [ ! -e '{}' ]; do sleep 0.01; done; {then}",
+        go.display()
+    )
+}
+
+/// Makes the file that [`until_released`] waits for in `dir`.
+fn release(dir: &Path) {
+    std::fs::write(dir.join("go"), "").unwrap();
 }
 
 /// Asks for page 1 of `fake` with a reply that holds the handle's thread
@@ -284,24 +373,30 @@ fn a_stopped_request_is_not_sent_and_its_owner_is_told() {
 
 #[test]
 fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a_new_one() {
-    let page = format!("if [ $a = 1 ]; then sleep 30; else {DRAW}; fi");
+    // Page 2 as `DRAW` draws it, but with no process to start: the new
+    // worker has the same short limit for it.
+    let drawn = r"printf 'RGBA 8 1 2\n\000\000\000\000\000\000\000\000'";
+    let page = format!("if [ $a = 1 ]; then mark hung; sleep 30; else {drawn}; mark done; fi");
+    let limit = Duration::from_millis(500);
     let rules = Rules {
-        page: Duration::from_millis(500),
-        ..rules()
+        page: limit,
+        ..unheard()
     };
-    let fake = Fake::with(&page, rules, Order::default());
-    let start = Instant::now();
-    assert_eq!(fake.page(1), Err(Failure::Slow));
-    if !timing_off() {
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
-        );
-    }
-    let first = fake.pids()[0].clone();
-    assert!(gone(&first), "the hung worker {first} runs");
-    assert_eq!(height(fake.page(2)), 2);
+    // The situation: page 2 was answered well within the limit.
+    let (fake, hung, next) = arranged(|_| {
+        let fake = Fake::with(&page, rules, Order::default());
+        let start = Instant::now();
+        let hung = fake.page(1);
+        not_before(start, limit);
+        let first = fake.pids()[0].clone();
+        assert!(gone(&first), "the hung worker {first} runs");
+        let next = fake.page(2);
+        let height = next.as_ref().map(RgbaImage::height);
+        fake.in_time(limit, (&hung, height))?;
+        Ok((fake, hung, next))
+    });
+    assert_eq!(hung, Err(Failure::Slow));
+    assert_eq!(height(next), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();
 }
@@ -324,28 +419,32 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
     if timing_off() {
         return;
     }
-    // The worker sleeps, then writes 400,000 bytes into a pipe of 64 KiB, so
-    // it waits for kiri to read. kiri is stopped from 0.2 s after the worker
-    // has the page's request, to 1.7 s: longer than the page's limit of one
-    // second. The time it was stopped is not the time the page took, so the
-    // page still comes.
-    let page = "sleep 0.5; n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero";
+    // The worker stops kiri, then writes 400,000 bytes into a pipe of 64 KiB,
+    // so it waits for kiri to read. kiri is continued 1.5 s after the stop:
+    // longer than the page's limit of one second. The time it was stopped is
+    // not the time the page took, so the page still comes.
+    let dir = Scratch::new("worker-stopped");
+    let pid = std::process::id();
+    let stopped = dir.join("stopped");
+    let page = format!(
+        "kill -STOP {pid} && : > '{}'; \
+         n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero",
+        stopped.display()
+    );
     let rules = Rules {
         page: Duration::from_secs(1),
         ..rules()
     };
-    let fake = Fake::with(page, rules, Order::default());
+    let spawn = spawn::script(&script(&dir, &page));
+    let fake = Fake::of(dir, spawn, rules, Order::default());
     assert!(fake.open().is_ok());
-    // The stop waits for the worker to log the request of page 1, so that a
-    // slow start of `sh` cannot move it before the page.
-    let pid = std::process::id();
-    let log = fake.dir.join("log");
-    let mut stop = std::process::Command::new("sh")
+    // A process of its own continues kiri, once the worker has stopped it.
+    let mut wake = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!(
-            "i=0; until grep -qx 'page 1' '{}' || [ $i -ge 500 ]; do sleep 0.02; i=$((i+1)); done; \
-             sleep 0.2; kill -STOP {pid}; sleep 1.5; kill -CONT {pid}",
-            log.display()
+            "i=0; while [ ! -e '{}' ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; \
+             sleep 1.5; kill -CONT {pid}",
+            stopped.display()
         ))
         .spawn()
         .unwrap();
@@ -361,7 +460,9 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
             let _ = sender.send(result);
         });
     let came = receiver.recv_timeout(WAIT).unwrap();
-    stop.wait().unwrap();
+    assert!(wake.wait().unwrap().success());
+    // Without the stop the page is not late, and nothing is tested.
+    assert!(stopped.exists(), "kiri was not stopped");
     assert_eq!(came.map(|drawn| drawn.image.dimensions()), Ok((1000, 100)));
     fake.end();
 }
@@ -600,7 +701,6 @@ fn an_unwanted_page_at_work_gives_way_to_a_wanted_one_after_a_while() {
     let stop = Arc::new(AtomicBool::new(false));
     let unwanted = fake.ask(1, &stop);
     fake.until_sent(2);
-    let start = Instant::now();
     stop.store(true, Ordering::SeqCst);
     let wanted = fake.ask(2, &Arc::default());
     assert_eq!(unwanted.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
@@ -608,10 +708,6 @@ fn an_unwanted_page_at_work_gives_way_to_a_wanted_one_after_a_while() {
         height(wanted.recv_timeout(WAIT).unwrap().map(|page| page.image)),
         2
     );
-    if !timing_off() {
-        let waited = start.elapsed();
-        assert!(waited < Duration::from_secs(3), "{waited:?}");
-    }
     assert_eq!(fake.pids().len(), 2);
     fake.end();
 }
@@ -773,16 +869,9 @@ fn dropping_the_handle_kills_its_worker_at_work_and_tells_the_owner() {
     let at_work = fake.ask(1, &Arc::default());
     let waiting = fake.ask(2, &Arc::default());
     fake.until_sent(2);
-    let start = Instant::now();
     let pids = fake.pids();
+    // The owner is told `Stopped` below, so the drop came before the limit.
     fake.end();
-    if !timing_off() {
-        assert!(
-            start.elapsed() < Duration::from_secs(1),
-            "{:?}",
-            start.elapsed()
-        );
-    }
     assert_eq!(at_work.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
     assert_eq!(waiting.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
     assert_eq!(pids.len(), 1);

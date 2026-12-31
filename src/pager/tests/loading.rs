@@ -732,16 +732,12 @@ fn a_band_scrolled_out_of_view_does_not_move_on() {
 }
 
 #[test]
-#[ignore = "slow"]
 fn quitting_leaves_the_programs_ending_to_the_caller() {
     let mut loads = Loads::new();
-    loads.program(
-        ImageKey::rendered("mermaid", "slow\n"),
-        Duration::from_secs(2),
-    );
+    let ending = crate::load::testing::Ending::default();
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     let mut inputs = Inputs::new(screen_caps(80));
     let mut terminal = Fake::new(60, 6, &[b"q"]);
-    let start = Instant::now();
     // The program is wanted, so that it runs until the reader quits.
     let key = ImageKey::rendered("mermaid", "slow\n");
     let options = Options {
@@ -751,15 +747,12 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
         ..Options::new(SearchCase::Smart)
     };
     run_document_in(&numbers(3), &mut inputs, options, &mut loads, &mut terminal);
-    // Back before the program ends, with the loads stopped.
-    assert!(
-        start.elapsed() < Duration::from_millis(300),
-        "{:?}",
-        start.elapsed()
-    );
+    // Back with the loads stopped, and the program still running: the pager
+    // did not wait for it (see [`Ending`](crate::load::testing::Ending)).
     assert!(loads.is_empty());
     assert!(!loads.wait(Duration::ZERO));
-    assert!(loads.wait(Duration::from_secs(5)));
+    ending.let_end();
+    assert!(loads.wait(Duration::from_secs(10)));
 }
 
 #[test]

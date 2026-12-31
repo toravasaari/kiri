@@ -8,10 +8,11 @@ use crate::typeset::contents::Given;
 /// A worker that draws pages, and answers a slice of the outline from entry
 /// `$a` with `outline`.
 fn reading(outline: &str) -> Fake {
-    let rules = Rules {
-        outline: Duration::from_millis(300),
-        ..rules()
-    };
+    reading_by(outline, rules())
+}
+
+/// [`reading`] kept to `rules`.
+fn reading_by(outline: &str, rules: Rules) -> Fake {
     Fake::with(
         &format!("{DRAW} ;; outline) {outline}"),
         rules,
@@ -51,6 +52,15 @@ fn opening(fake: &Fake) -> Heard {
 
 /// Asks for the slice from the entry `from`.
 fn slice(fake: &Fake, from: usize) -> Receiver<Result<Bookmarks, Failure>> {
+    slice_until(fake, from, &Arc::default())
+}
+
+/// [`slice`] stopped by `stop`.
+fn slice_until(
+    fake: &Fake,
+    from: usize,
+    stop: &Arc<AtomicBool>,
+) -> Receiver<Result<Bookmarks, Failure>> {
     let (tell, outline) = mpsc::channel();
     let slice = Slice {
         from,
@@ -58,7 +68,7 @@ fn slice(fake: &Fake, from: usize) -> Receiver<Result<Bookmarks, Failure>> {
     };
     let key = ImageKey::from("outline".to_owned());
     fake.handle()
-        .outline(key, slice, Arc::default(), move |read| {
+        .outline(key, slice, Arc::clone(stop), move |read| {
             drop(tell.send(read));
         });
     outline
@@ -115,6 +125,27 @@ fn a_slice_goes_on_from_its_entry_also_in_a_new_worker() {
 }
 
 #[test]
+fn a_slice_asked_for_while_a_stopped_one_is_at_work_comes_from_the_same_worker() {
+    let gate = Scratch::new("worker-outline");
+    let rules = Rules {
+        outline: WAIT,
+        unwanted: WAIT,
+        ..rules()
+    };
+    let fake = reading_by(&until_released(&gate, NAMED), rules);
+    let stop = Arc::new(AtomicBool::new(false));
+    let _stopped = slice_until(&fake, 0, &stop);
+    fake.until_sent(2);
+    stop.store(true, Ordering::SeqCst);
+    let next = slice(&fake, 2);
+    release(&gate);
+    assert_eq!(came(&next).unwrap().entries, [entry("2", Some(0))]);
+    assert_eq!(fake.log(), ["open path", "outline 0", "outline 2"]);
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+#[test]
 fn a_page_past_the_end_of_the_document_is_no_page() {
     let answer = r"printf 'OUTLINE 25 2 whole\n1 open 2 In\n1 open 3 Out\n'";
     let fake = reading(answer);
@@ -127,12 +158,17 @@ fn a_page_past_the_end_of_the_document_is_no_page() {
 
 #[test]
 fn a_slice_past_its_time_ends_the_worker_and_the_pages_are_drawn_by_another() {
-    let fake = reading("sleep 100");
+    let limit = Duration::from_millis(300);
+    let rules = Rules {
+        outline: limit,
+        ..unheard()
+    };
+    let fake = reading_by("sleep 100", rules);
+    let start = Instant::now();
     let (pages, outline) = opening(&fake);
     fake.show(&came(&pages));
-    let start = Instant::now();
     assert_eq!(came(&outline).unwrap_err(), Failure::Slow);
-    assert!(start.elapsed() < Duration::from_secs(5));
+    not_before(start, limit);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();

@@ -227,6 +227,60 @@ pub(crate) fn runs(pid: &str) -> bool {
     }
 }
 
+/// Whether the process `pid`, as a program noted it, ends: waiting as
+/// [`comes_true`] does, for init reaps one whose parent has ended.
+pub(crate) fn gone(pid: &str) -> bool {
+    comes_true(|| !runs(pid.trim()))
+}
+
+/// The longest [`comes_true`] waits: a passing test does not wait it out.
+/// It is as long as a test waits for a reply.
+const COMES_TRUE: Duration = Duration::from_secs(10);
+
+/// Whether `what` comes true within ten seconds, asked again every 5 ms.
+/// A test that waits for something kiri does uses it, so that a busy
+/// machine that is slow does not fail it. A check that something does not
+/// happen waits a short time of its own instead.
+pub(crate) fn comes_true(what: impl FnMut() -> bool) -> bool {
+    comes_true_within(COMES_TRUE, what)
+}
+
+/// [`comes_true`] with a limit of the caller's own.
+pub(crate) fn comes_true_within(limit: Duration, mut what: impl FnMut() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        if what() {
+            return true;
+        }
+        if start.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The most times [`arranged`] sets a situation up.
+const TRIES: usize = 5;
+
+/// What a test that needs the real clock does, once the situation it needs
+/// has come about. `attempt`, given the number of the try from 0, sets the
+/// situation up, runs what is tested, and checks by itself, not by the result,
+/// that the situation came about: it gives what it saw, or why the situation
+/// did not come about, and then it is run again, five times at most. The
+/// caller asserts the result of what it is given, and a panic in `attempt` is
+/// not tried again, so a wrong result is never taken for a slow machine.
+#[track_caller]
+pub(crate) fn arranged<T>(mut attempt: impl FnMut(usize) -> Result<T, String>) -> T {
+    let mut why = String::new();
+    for number in 0..TRIES {
+        match attempt(number) {
+            Ok(seen) => return seen,
+            Err(not) => why = not,
+        }
+    }
+    panic!("the situation could not be arranged: {why}");
+}
+
 /// Whether a process of the process group `group` runs, zombies left out,
 /// as [`runs`] tells.
 pub(crate) fn group_runs(group: &str) -> bool {
@@ -421,8 +475,58 @@ pub(crate) fn ended_process() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scratch, cpu_of, documents, next_in_documents, place_in_documents, select};
+    use super::{
+        Scratch, arranged, cpu_of, documents, next_in_documents, place_in_documents, select,
+    };
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::path::PathBuf;
+
+    /// The message of the panic of `run`.
+    fn panic_of(run: impl FnOnce()) -> String {
+        let payload = catch_unwind(AssertUnwindSafe(run)).expect_err("no panic");
+        let text = payload.downcast_ref::<String>().map(String::as_str);
+        text.or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_situation_that_comes_on_the_third_try_is_taken_then() {
+        let mut tried = Vec::new();
+        let seen = arranged(|number| {
+            tried.push(number);
+            match number {
+                2 => Ok("came"),
+                _ => Err("not yet".to_owned()),
+            }
+        });
+        assert_eq!((seen, tried), ("came", vec![0, 1, 2]));
+    }
+
+    #[test]
+    fn a_situation_that_never_comes_fails_after_five_tries() {
+        let mut tries = 0;
+        let message = panic_of(|| {
+            arranged::<()>(|number| {
+                tries += 1;
+                Err(format!("try {number}"))
+            });
+        });
+        assert_eq!(tries, 5);
+        assert_eq!(message, "the situation could not be arranged: try 4");
+    }
+
+    #[test]
+    fn a_wrong_result_is_not_tried_again() {
+        let mut tries = 0;
+        let message = panic_of(|| {
+            arranged::<()>(|_| {
+                tries += 1;
+                panic!("a wrong result")
+            });
+        });
+        assert_eq!((tries, message.as_str()), (1, "a wrong result"));
+    }
 
     #[test]
     fn a_call_that_sleeps_takes_no_processor_time() {

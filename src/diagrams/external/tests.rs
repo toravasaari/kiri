@@ -1,10 +1,11 @@
 use super::*;
+use std::time::Instant;
+
 use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
-use crate::testing::{Scratch, png_header};
+use crate::testing::{Scratch, arranged, gone, png_header};
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
-use std::time::Instant;
 
 /// A directory of its own for the test that calls it `name`, with
 /// `temp` in it for the files. Some tests make the directory for the
@@ -53,35 +54,30 @@ fn script_renderer_with(dir: &Path, script: &str, settings: ExternalSettings) ->
     External::new(BTreeMap::from([("mermaid".to_owned(), command)]), settings)
 }
 
-/// Whether the process `pid` (as text, from a file the script wrote) has
-/// ended, or is a zombie being reaped, within 2 s.
-fn ended(pid: &str) -> bool {
-    (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    })
+/// Fails when a program stopped at `stopped` ended only at its time limit,
+/// which gives the same error.
+fn ended_by_the_stop(stopped: Instant) {
+    let took = stopped.elapsed();
+    assert!(took < TIME_LIMIT / 2, "ended {took:?} after the stop");
 }
 
 /// Renders with `renderer` and, once the script has made the file
-/// `marker` (waiting 5 s from `start` at most), sets `stop`. What the
-/// render returns.
+/// `marker`, sets `stop`. What the render returns, soon after the stop.
 fn render_stopped_after(
     renderer: &External,
     stop: &AtomicBool,
     marker: &Path,
-    start: Instant,
 ) -> Result<Drawn, DiagramError> {
     std::thread::scope(|scope| {
         let drawing =
             scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Paper::Light)));
-        while !marker.exists() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let made = crate::testing::comes_true(|| marker.exists());
         stop.store(true, Ordering::SeqCst);
-        drawing.join().unwrap()
+        let stopped = Instant::now();
+        let drawn = drawing.join().unwrap();
+        ended_by_the_stop(stopped);
+        assert!(made, "no {}", marker.display());
+        drawn
     })
 }
 
@@ -345,8 +341,8 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
     );
     // The limit starts with sh, so on a busy machine sh may not get as
     // far as the sleep in time. Then it gets a longer limit.
-    let mut limit = Duration::from_millis(300);
-    let pid = loop {
+    let pid = arranged(|number| {
+        let limit = Duration::from_millis(300 << number);
         let settings = ExternalSettings {
             time_limit: limit,
             ..settings(&scratch)
@@ -357,21 +353,18 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
             shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
             Err(format!("sh did not finish in {} s", limit.as_secs_f32()))
         );
-        assert!(
-            start.elapsed() < limit + Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
-        );
+        // Ended too soon, it is kiri's fault and not the machine's.
+        let took = start.elapsed();
+        assert!(took >= limit, "ended {took:?} into a limit of {limit:?}");
         assert_eq!(left(&scratch), Vec::<PathBuf>::new());
         match fs::read_to_string(&started) {
-            Ok(pid) if pid.ends_with('\n') => break pid,
-            _ if limit < Duration::from_secs(10) => limit *= 2,
-            read => panic!("sh did not start the sleep: {read:?}"),
+            Ok(pid) if pid.ends_with('\n') => Ok(pid),
+            read => Err(format!("sh did not start the sleep in {limit:?}: {read:?}")),
         }
-    };
+    });
     // The sleep the script started is gone too, or a zombie that is
     // being reaped.
-    assert!(ended(&pid), "sleep {pid} still runs");
+    assert!(gone(&pid), "sleep {pid} still runs");
 }
 
 #[test]
@@ -404,20 +397,17 @@ fn a_program_that_is_stopped_may_clean_up_first() {
         ready.to_string_lossy()
     );
     let stop = Arc::new(AtomicBool::new(false));
+    // A long grace, so that the trap runs however busy the machine is: the
+    // wait for it ends as soon as the program does.
     let settings = ExternalSettings {
         stop: Some(Arc::clone(&stop)),
+        grace: Duration::from_secs(10),
         ..settings(&scratch)
     };
     let renderer = script_renderer_with(&scratch, &script, settings);
-    let start = Instant::now();
     // Stopped once the trap is set, however long sh takes to start.
-    let drawn = render_stopped_after(&renderer, &stop, &ready, start);
+    let drawn = render_stopped_after(&renderer, &stop, &ready);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(fs::read_to_string(&cleaned).ok().as_deref(), Some("yes\n"));
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
 }
@@ -436,17 +426,11 @@ fn a_stop_kills_the_program_with_what_it_started_and_starts_no_more() {
         ..settings(&scratch)
     };
     let renderer = script_renderer_with(&scratch, &script, settings);
-    let start = Instant::now();
-    let drawn = render_stopped_after(&renderer, &stop, &started, start);
+    let drawn = render_stopped_after(&renderer, &stop, &started);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
     let pid = fs::read_to_string(&started).unwrap();
-    assert!(ended(&pid), "sleep {pid} still runs");
+    assert!(gone(&pid), "sleep {pid} still runs");
     // Once stopped, nothing more starts.
     fs::remove_file(&started).unwrap();
     assert_eq!(
@@ -469,23 +453,19 @@ fn a_request_s_own_stop_ends_its_program_and_leaves_the_others() {
     );
     let renderer = script_renderer(&scratch, &script);
     let stop = AtomicBool::new(false);
-    let start = Instant::now();
     let request = Request::new("mermaid", "slow\n", Paper::Light).stopped_by(&stop);
     let (slow, other) = std::thread::scope(|scope| {
         let drawing = scope.spawn(|| renderer.render(&request));
-        while !started.exists() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let slow_started = crate::testing::comes_true(|| started.exists());
         stop.store(true, Ordering::SeqCst);
+        assert!(slow_started, "the slow diagram did not start");
+        let stopped = Instant::now();
         let other = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
-        (drawing.join().unwrap(), other)
+        let slow = drawing.join().unwrap();
+        ended_by_the_stop(stopped);
+        (slow, other)
     });
     assert_eq!(shown(slow), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(other.map(|drawn| drawn.text()).as_deref(), Ok("<svg/>"));
     // A request stopped before its program starts does not start it.
     fs::remove_file(&started).unwrap();

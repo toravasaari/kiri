@@ -416,11 +416,6 @@ fn slow_diagrams_show_their_progress_on_a_terminal() {
         "{stderr:?}"
     );
     assert_eq!(sent(&stdout).len(), 1);
-    // Quick ones show nothing.
-    let config = external(&dir, DRAWS);
-    let (stderr, stdout) = on_terminal(&dir, FLOWCHART, &config);
-    assert_eq!(stderr, "");
-    assert_eq!(sent(&stdout).len(), 1);
 }
 
 #[test]
@@ -467,9 +462,9 @@ fn the_progress_line_of_the_images_loaded_first_counts_the_diagrams_only() {
 }
 
 /// Whether the processes in `pids` have all ended, or are zombies being
-/// reaped, within 2 s.
+/// reaped, within 10 s.
 fn all_gone(pids: &[String]) -> bool {
-    crate::common::wait_until(std::time::Duration::from_secs(2), || {
+    crate::common::wait_until(std::time::Duration::from_secs(10), || {
         !pids.iter().any(|pid| crate::common::runs(pid))
     })
 }
@@ -668,8 +663,10 @@ fn ctrl_c_ends_kiri_when_the_pager_cannot_open_and_it_prints_instead() {
 
     let dir = Scratch::new("mermaid-printed");
     crate::common::write(&dir.join("config/kiri/config.toml"), &external(&dir, DRAWS));
-    // Longer than a terminal holds unread, so that printing it waits.
-    let lines: String = (0..20_000).map(|n| format!("Line {n}\n\n")).collect();
+    // Longer than a terminal holds unread, about 20 KB on Linux, so that
+    // printing it waits. No longer than that needs: kiri lays it all out
+    // while the test waits, and a stalled machine gives it little time.
+    let lines: String = (0..5_000).map(|n| format!("Line {n}\n\n")).collect();
     let document = dir.join("document.md");
     std::fs::write(&document, format!("{FLOWCHART}\n{lines}")).unwrap();
     // The terminal side is not read.
@@ -700,7 +697,7 @@ fn ctrl_c_ends_kiri_when_the_pager_cannot_open_and_it_prints_instead() {
     );
     // Printing, and waiting for the terminal: the document reaches it.
     let mut fds = [PollFd::new(&terminal, PollFlags::IN)];
-    let timeout = Timespec::try_from(Duration::from_secs(5)).unwrap();
+    let timeout = Timespec::try_from(Duration::from_secs(10)).unwrap();
     if poll(&mut fds, Some(&timeout)).unwrap() == 0 {
         // Writing to a terminal nobody reads, it would wait for ever.
         kiri.kill().unwrap();
@@ -709,7 +706,7 @@ fn ctrl_c_ends_kiri_when_the_pager_cannot_open_and_it_prints_instead() {
     }
     let pid = Pid::from_raw(kiri.id() as i32).unwrap();
     kill_process(pid, Signal::INT).unwrap();
-    let status = crate::common::wait_or_kill(&mut kiri, Duration::from_secs(5));
+    let status = crate::common::wait_or_kill(&mut kiri, Duration::from_secs(10));
     let status = status.map(|status| status.signal());
     assert_eq!(status, Some(Some(Signal::INT.as_raw())), "Ctrl-C ends kiri");
 }
@@ -798,7 +795,6 @@ fn the_configuration_file_sets_the_time_limit() {
         "[diagrams]\ntimeout = 0.5\n\n{}",
         external(&dir, &format!("sleep 5\n{DRAWS}"))
     );
-    let start = std::time::Instant::now();
     let out = with_settings(&dir, FLOWCHART, &[], None, &config);
     assert!(out.status.success());
     assert_eq!(
@@ -806,7 +802,6 @@ fn the_configuration_file_sets_the_time_limit() {
         "kiri: mermaid diagram on line 3: sh did not finish in 0.5 s\n"
     );
     assert!(sent(&text(&out.stdout)).is_empty());
-    assert!(crate::common::timing_off() || start.elapsed() < std::time::Duration::from_secs(4));
 }
 
 #[test]

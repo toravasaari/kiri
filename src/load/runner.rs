@@ -598,16 +598,23 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "slow"]
     fn a_slow_page_holds_up_neither_the_threads_of_the_loads_nor_a_place_of_a_program() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();
-        let worker = page_worker(&format!("sleep 1; {DRAW}"));
+        // The page is drawn once the file `go` is there, or in the end by
+        // itself, so that a fault fails the test and does not hang it.
+        let dir = crate::testing::Scratch::new("runner-slow-page");
+        let go = dir.join("go");
+        let wait = format!(
+            "i=0; while [ ! -e '{}' ] && [ $i -lt 800 ]; do sleep 0.01; i=$((i+1)); done",
+            go.display()
+        );
+        let worker = page_worker(&format!("{wait}; {DRAW}"));
         let page = queued(Job::page(1, 8, Some(worker.clone())), 1);
         let gated = Gated::default();
         gated.open.store(true, Ordering::SeqCst);
         let diagram = diagrams(&gated, &["a"]).remove(0);
-        // The page is first in the queue and takes a second.
+        // The page is first in the queue, and waits.
         threads.run(vec![page, queued(diagram, 2)], &sender);
         let first = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(
@@ -617,6 +624,7 @@ mod tests {
         );
         let running = *threads.queue.programs.running.lock().unwrap();
         assert_eq!(running, 0, "a page holds no place of a program");
+        std::fs::write(&go, "").unwrap();
         let second = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(second.key.to_string(), "page 1");
     }

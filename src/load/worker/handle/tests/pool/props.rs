@@ -92,9 +92,11 @@ proptest! {
         events in prop::collection::vec(event(), 1..=20),
     ) {
         // A stopped page that never answers holds up the pages and the opens
-        // that wait for this long.
+        // that wait for this long. The page limit is short, so that the
+        // page that hangs on purpose ends as soon as it did before.
         let run = Run::new(Rules {
             unwanted: Duration::from_millis(20),
+            page: HUNG,
             ..rules()
         });
         let page = format!(

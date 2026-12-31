@@ -131,9 +131,11 @@ fn render_in_parallel<R: Renderer + Sync + ?Sized>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Condvar;
     use std::time::Duration;
 
     use super::*;
+    use crate::load::runner::AT_ONCE;
     use crate::typeset::theme::Paper;
 
     #[test]
@@ -169,23 +171,45 @@ mod tests {
         assert!(!none.draws("dot"));
     }
 
-    /// Counts how many diagrams it draws at once.
+    /// The diagrams that a [`Meeting`] draws.
     #[derive(Default)]
-    struct Slow {
-        now: AtomicUsize,
-        most: AtomicUsize,
+    struct Count {
+        now: usize,
+        most: usize,
+        /// Set once they have waited in vain to be [`AT_ONCE`].
+        gave_up: bool,
     }
 
-    impl Renderer for Slow {
+    /// Counts how many diagrams it draws at once: none is drawn before as
+    /// many as may be drawn at once have been there together.
+    #[derive(Default)]
+    struct Meeting {
+        count: Mutex<Count>,
+        changed: Condvar,
+    }
+
+    impl Renderer for Meeting {
         fn draws(&self, _language: &str) -> bool {
             true
         }
 
         fn render(&self, request: &Request) -> Result<Drawn, DiagramError> {
-            let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
-            self.most.fetch_max(now, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(50));
-            self.now.fetch_sub(1, Ordering::SeqCst);
+            let mut count = lock(&self.count);
+            let first = count.most < AT_ONCE;
+            count.now += 1;
+            count.most = count.most.max(count.now);
+            self.changed.notify_all();
+            let apart = |count: &mut Count| count.most < AT_ONCE && !count.gave_up;
+            let (mut count, waited) = (self.changed)
+                .wait_timeout_while(count, Duration::from_secs(10), apart)
+                .unwrap();
+            count.gave_up |= waited.timed_out();
+            drop(count);
+            // The first to meet stay a moment, for one too many to join them.
+            if first {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            lock(&self.count).now -= 1;
             match request.source {
                 "bad" => Err(format!("{}: bad", request.language).into()),
                 source => Ok(Drawn::svg(source, request.theme, None)),
@@ -201,12 +225,12 @@ mod tests {
             .map(|source| Request::new("mermaid", source, Paper::Dark))
             .collect();
         diagrams[3].source = "bad";
-        let slow = Slow::default();
+        let meeting = Meeting::default();
         let done = AtomicUsize::new(0);
         let count = || {
             done.fetch_add(1, Ordering::SeqCst);
         };
-        let drawn = render_in_parallel(&slow, &diagrams, crate::load::runner::AT_ONCE, &count);
+        let drawn = render_in_parallel(&meeting, &diagrams, AT_ONCE, &count);
         let svgs: Vec<Result<String, DiagramError>> = (drawn.into_iter())
             .map(|drawn| drawn.map(|drawn| drawn.text()))
             .collect();
@@ -217,11 +241,10 @@ mod tests {
             })
             .collect();
         assert_eq!(svgs, expected);
-        // Never more than four, but more than one, however slowly the
-        // threads start.
-        let most = slow.most.load(Ordering::SeqCst);
-        assert!((2..=4).contains(&most), "{most} at once");
+        // Four were there together, however slowly the threads started, and
+        // never more.
+        assert_eq!(lock(&meeting.count).most, AT_ONCE);
         assert_eq!(done.load(Ordering::SeqCst), 10);
-        assert!(render_in_parallel(&slow, &[], 4, &count).is_empty());
+        assert!(render_in_parallel(&meeting, &[], 4, &count).is_empty());
     }
 }

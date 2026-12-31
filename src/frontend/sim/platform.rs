@@ -91,12 +91,18 @@ pub(super) struct SimPlatform {
     pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// When a progress line is due, when the script says.
+    pub(super) progress_after: Option<std::time::Duration>,
+    /// Whether the first slice of the outline comes too late for the first
+    /// view; see [`Sim::first_slice_late`](super::Sim::first_slice_late).
+    pub(super) first_slice_late: bool,
     /// Whether the screen catches the signals and then does not open.
     pub(super) screen_fails: bool,
 }
 
-/// How long a look at the open of a PDF waits for its fake worker, which runs
-/// on the real clock: until the handle's own time is up.
+/// How long a look at the open of a PDF, or the first view for the outline,
+/// waits for the fake worker, which runs on the real clock: until the handle's
+/// own time is up.
 const UNTIL_ANSWERED: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl SimPlatform {
@@ -131,6 +137,8 @@ impl SimPlatform {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            progress_after: None,
+            first_slice_late: false,
             screen_fails: false,
         }
     }
@@ -306,6 +314,17 @@ impl Platform for SimPlatform {
             _ if self.opens_on_the_clock => Some(most),
             _ => Some(UNTIL_ANSWERED),
         }
+    }
+
+    fn open_delay(&self) -> std::time::Duration {
+        self.progress_after.unwrap_or(crate::term::progress::DELAY)
+    }
+
+    /// A first slice that the script makes late has not come, however soon
+    /// the worker answers. Any other is waited for until it comes, on the real
+    /// clock of its worker.
+    fn outline_wait(&self, _: std::time::Duration) -> Option<std::time::Duration> {
+        (!self.first_slice_late).then_some(UNTIL_ANSWERED)
     }
 
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {

@@ -16,30 +16,42 @@ const SLICE_OF: usize = 10;
 /// The most pages a test asks for.
 const MANY: usize = 1000;
 
-/// Answers the texts of the pages from `$a` to `$e`, each its number.
+/// Answers the texts of the pages from `$a` to `$e`, each its number. It
+/// starts no process, so that an answer under a short limit does not wait for
+/// one to start on a busy machine. A page is a line with the length of its
+/// text and its number of lines, the text, and then 4 bytes for each
+/// character of it and 8 for the line.
 const TEXT: &str = r#"
-    { for p in $(seq $a $e); do
-        printf '%d 1\n%d\n' $((${#p} + 1)) $p
-        head -c $((4 * (${#p} + 1) + 8)) /dev/zero
-      done; } > "$dir/body"
-    printf 'TEXT %d %d\n' $(wc -c < "$dir/body") $((e - a + 1)); cat "$dir/body""#;
+    n=0; p=$a
+    while [ $p -le $e ]; do
+      h=$((${#p} + 1)); n=$((n + ${#h} + 3 + h + 4 * h + 8)); p=$((p + 1))
+    done
+    printf 'TEXT %d %d\n' $n $((e - a + 1)); p=$a
+    while [ $p -le $e ]; do
+      h=$((${#p} + 1)); printf '%d 1\n%d\n' $h $p; z=$((4 * h + 8))
+      while [ $z -gt 0 ]; do printf '\000\000\000\000'; z=$((z - 4)); done
+      p=$((p + 1))
+    done"#;
 
 /// The script of a worker in `dir` of a document of [`PAGES`] pages, which
 /// draws pages by `page` and reads texts by `text`: the pages asked for are from
-/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. An open takes half
-/// a second when there is a file `slow-open`.
+/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. When there is a
+/// file `held-open`, an open goes on once there is a file `go` too. It makes a
+/// mark ([`MARK`]) once it has answered an open.
 fn reading_script(dir: &Path, page: &str, text: &str) -> String {
     let at = dir.display();
     let sizes = r"1 1\n".repeat(PAGES);
     let length = 4 * PAGES;
     format!(
-        r#"dir='{at}'; echo $$ >> "$dir/pids"
+        r#"dir='{at}'; {MARK}
+        echo $$ >> "$dir/pids"
         while read -r w a b; do
           echo "$w $a" >> "$dir/log"
           case $w in
-            open) if [ -e "$dir/slow-open" ]; then sleep 0.5; fi
+            open) while [ -e "$dir/held-open" ] && [ ! -e "$dir/go" ]; do sleep 0.01; done
               dd bs=1 count=$b of=/dev/null 2>/dev/null
-              printf 'PAGES {length} {PAGES}\n{sizes}' ;;
+              printf 'PAGES {length} {PAGES}\n{sizes}'
+              mark opened ;;
             page) {page} ;;
             text) echo "$a $b" >> "$dir/texts"
               if [ $b -gt {SLICE_OF} ]; then b={SLICE_OF}; fi
@@ -117,11 +129,7 @@ fn unread(fake: &Fake, from: usize, to: usize) -> Result<Vec<usize>, Failure> {
 
 /// Waits until the workers of `fake` have been asked for `count` texts.
 fn until_reading(fake: &Fake, count: usize) {
-    let start = Instant::now();
-    while fake.lines("texts").len() < count && start.elapsed() < WAIT {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(fake.lines("texts").len() >= count);
+    assert!(comes_true(|| fake.lines("texts").len() >= count));
 }
 
 /// `text`, but `at` when the page `page` is among those asked for.
@@ -161,10 +169,11 @@ fn a_page_asked_for_during_a_search_goes_before_the_texts_asked_first() {
 #[test]
 fn a_page_that_comes_while_a_worker_is_opened_for_texts_goes_before_them() {
     let fake = reading(DRAW, TEXT);
-    std::fs::write(fake.dir.join("slow-open"), "").unwrap();
+    std::fs::write(fake.dir.join("held-open"), "").unwrap();
     let texts = ask(&fake, 1, MANY);
     fake.until_sent(1);
     let page = fake.ask(2, &Arc::default());
+    std::fs::write(fake.dir.join("go"), "").unwrap();
     assert_eq!(came(&texts).map(|read| read.len()), Err(Failure::Stopped));
     assert_eq!(height(came(&page).map(|page| page.image)), 2);
     // By the worker that was opened for the texts.
@@ -185,13 +194,11 @@ fn a_slow_text_gives_way_to_a_page_and_may_be_asked_for_again() {
     fake.open().unwrap();
     let texts = ask(&fake, 5, MANY);
     until_reading(&fake, 1);
-    let start = Instant::now();
     let page = fake.ask(2, &Arc::default());
+    // The page comes only once the text has given way, so `Stopped` and the
+    // page show that it was not kept waiting for the text's limit.
     assert_eq!(came(&texts).unwrap_err(), Failure::Stopped);
     assert_eq!(height(came(&page).map(|page| page.image)), 2);
-    if !timing_off() {
-        assert!(start.elapsed() < Duration::from_secs(1));
-    }
     assert_eq!(fake.pids().len(), 2);
     // It is nobody's fault: nothing is counted, and a slice is asked for.
     assert_eq!(lock(&fake.handle().shared.state).ends.text, 0);
@@ -272,8 +279,16 @@ fn slow_texts_give_way_to_a_page_of_another_document_that_has_no_place() {
     let drawn = seated(DRAW, TEXT, rules, pool.seat(MOST_ALIVE));
     assert_eq!(height(drawn.page(3)), 3);
     // One of them, and no more, ended for it.
-    let told = asked.iter().filter_map(|told| told.try_recv().ok());
-    let told: Vec<_> = told.map(Result::unwrap_err).collect();
+    // The reply to the text that gave way may come after the page: each
+    // reader is on a thread of its own.
+    let mut told = Vec::new();
+    let replies = || asked.iter().filter_map(|told| told.try_recv().ok());
+    comes_true(|| {
+        told.extend(replies());
+        !told.is_empty()
+    });
+    told.extend(replies());
+    let told: Vec<_> = told.into_iter().map(Result::unwrap_err).collect();
     assert_eq!(told, [Failure::Stopped]);
     for fake in readers {
         fake.end();
@@ -311,12 +326,23 @@ fn a_document_with_a_bad_page_in_fifty_is_read_to_its_end() {
 
 #[test]
 fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
+    let limit = Duration::from_millis(300);
     let rules = Rules {
-        text: Duration::from_millis(300),
-        ..rules()
+        text: limit,
+        ..unheard()
     };
-    let fake = seated(DRAW, &at_page(3, "sleep 30"), rules, alone());
-    assert_eq!(unread(&fake, 1, 20), Ok(vec![3]));
+    let text = format!("{}; mark done", at_page(3, "mark hung; sleep 30"));
+    // The situation: the pages without page 3 were read well within the limit.
+    let (fake, unread) = arranged(|_| {
+        let fake = seated(DRAW, &text, rules, alone());
+        let start = Instant::now();
+        let unread = unread(&fake, 1, 20);
+        // Page 3 hangs among others and then alone.
+        not_before(start, 2 * limit);
+        fake.in_time(limit, &unread)?;
+        Ok((fake, unread))
+    });
+    assert_eq!(unread, Ok(vec![3]));
     assert_eq!(fake.pids().len(), 3);
     fake.end();
 }

@@ -510,41 +510,44 @@ fn scripted(scratch: &Scratch, script: &str) -> (Settings, Environment) {
 }
 
 /// Draws a diagram as an SVG square, once a file named as its first
-/// line is in `scratch`; notes that it started, in `started` with its
-/// source, and that it was stopped, in a file named as its first line
-/// with `.stopped` after it.
+/// line is in `scratch`; notes its process id, in a file named as that line
+/// with `.pid` after it, that it started, in `started` with its source, and
+/// that it got SIGINT, in a file with `.stopped` after the line, when it has
+/// the time before it is killed. Without the file it draws in the end by
+/// itself, after half a minute, longer than a test waits, so that a failing
+/// test leaves no program running.
 fn waiting_script(scratch: &Scratch) -> String {
     let dir = scratch.to_string_lossy();
     format!(
         "name=$(head -n 1 \"$1\")\n\
              trap \"touch '{dir}/$name.stopped'; exit 130\" INT\n\
+             echo $$ > \"{dir}/$name.pid\"\n\
              echo \"$name\" >> '{dir}/started'\n\
-             while [ ! -e \"{dir}/$name\" ]; do sleep 0.02; done\n\
+             i=0; while [ ! -e \"{dir}/$name\" ] && [ $i -lt 1500 ]; do sleep 0.02; i=$((i+1)); done\n\
              printf '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>' > \"$2\"\n"
     )
 }
 
 /// What comes of `loads` until `key` does, for at most ten seconds.
 fn until(loads: &mut Loads, key: &ImageKey) -> Vec<Arrived> {
-    let start = std::time::Instant::now();
     let mut came = Vec::new();
-    while start.elapsed() < std::time::Duration::from_secs(10) {
+    let done = crate::testing::comes_true(|| {
         came.extend(loads.poll());
-        if came.iter().any(|came| came.key == *key) {
-            return came;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("{key:?} did not come: {came:?}");
+        came.iter().any(|came| came.key == *key)
+    });
+    assert!(done, "{key:?} did not come: {came:?}");
+    came
+}
+
+/// The process id that the [`waiting_script`] drawing `name` noted.
+fn pid_of(scratch: &Scratch, name: &str) -> String {
+    let pid = std::fs::read_to_string(scratch.join(format!("{name}.pid")));
+    pid.unwrap().trim().to_owned()
 }
 
 /// Waits up to ten seconds for `path` to be there.
 fn wait_for(path: &Path) {
-    let start = std::time::Instant::now();
-    while !path.exists() && start.elapsed() < std::time::Duration::from_secs(10) {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(path.exists(), "{path:?}");
+    assert!(crate::testing::comes_true(|| path.exists()), "{path:?}");
 }
 
 #[test]
@@ -595,14 +598,15 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     assert_eq!(loads.progress(), Some((0, 2)));
     // Both programs run before the newer reload.
     let started = || std::fs::read_to_string(scratch.join("started")).unwrap_or_default();
-    let start = std::time::Instant::now();
-    while started().lines().count() < 2 && start.elapsed() < std::time::Duration::from_secs(10) {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    let both = crate::testing::comes_true(|| started().lines().count() >= 2);
+    assert!(both, "{:?}", started());
     let one = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&one, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
-    wait_for(&scratch.join("two.stopped"));
+    // Ended by the SIGINT, or killed after its grace.
+    let two = pid_of(&scratch, "two");
+    assert!(crate::testing::gone(&two), "two still runs");
+    assert!(crate::testing::runs(&pid_of(&scratch, "one")));
     assert!(!scratch.join("one.stopped").exists());
     assert_eq!(
         loads.keys().collect::<Vec<_>>(),
@@ -633,7 +637,7 @@ fn stopping_the_loads_ends_their_programs_before_it_returns() {
     wait_for(&scratch.join("started"));
     let start = std::time::Instant::now();
     loads.stop();
-    assert!(scratch.join("one.stopped").exists());
+    assert!(!crate::testing::runs(&pid_of(&scratch, "one")));
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
     assert!(loads.is_empty());
     assert!(loads.poll().is_empty());
@@ -688,10 +692,8 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         started.lines().count()
     };
     let wait_until = |count| {
-        let start = std::time::Instant::now();
-        while started() < count && start.elapsed() < std::time::Duration::from_secs(10) {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        let came = crate::testing::comes_true(|| started() >= count);
+        assert!(came, "{} of {count} started", started());
     };
     let first = diagrams(&["a1", "a2", "a3", "a4"]);
     let parts = alone(&first, &scratch);
@@ -714,11 +716,11 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         std::fs::write(scratch.join(name), "").unwrap();
     }
     let mut came = 0;
-    let start = std::time::Instant::now();
-    while came < 8 && start.elapsed() < std::time::Duration::from_secs(10) {
+    let all = crate::testing::comes_true(|| {
         came += loads.poll().len();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        came >= 8
+    });
+    assert!(all, "{came} came");
     assert_eq!(came, 8);
 }
 

@@ -121,7 +121,7 @@ const FIRST_SLICE: Duration = Duration::from_millis(200);
 
 /// How long the first view waits for the first slice of the outline: the
 /// slice, and what an entry may take past it.
-const OUTLINE_WAIT: Duration = Duration::from_millis(300);
+pub(super) const OUTLINE_WAIT: Duration = Duration::from_millis(300);
 
 /// An outline of which nothing is read.
 const UNREAD: Bookmarks = Bookmarks {
@@ -130,11 +130,11 @@ const UNREAD: Bookmarks = Bookmarks {
 };
 
 /// The first slice of the outline of the PDF that `worker` has opened, for
-/// the first view in the pager, which waits for it. One that does not come in
-/// time is an outline of which nothing is read yet: the contents bar does not
-/// open by itself for it, so that the pages do not become narrower just after
-/// they are shown.
-pub(super) fn first_outline(worker: &Share, document: usize) -> Bookmarks {
+/// the first view in the pager, which waits for it at most `wait`; `None` when
+/// it does not come in time. One that does not is an outline of which nothing
+/// is read yet: the contents bar does not open by itself for it, so that the
+/// pages do not become narrower just after they are shown.
+pub(super) fn first_outline(worker: &Share, document: usize, wait: Option<Duration>) -> Bookmarks {
     let (sender, receiver) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let slice = Slice {
@@ -149,9 +149,9 @@ pub(super) fn first_outline(worker: &Share, document: usize) -> Bookmarks {
             drop(sender.send(read));
         },
     );
-    match receiver.recv_timeout(OUTLINE_WAIT) {
-        Ok(read) => first_of(read),
-        Err(_) => {
+    match wait.and_then(|most| receiver.recv_timeout(most).ok()) {
+        Some(read) => first_of(read),
+        None => {
             // The pages may take the worker from it then.
             stop.store(true, Ordering::SeqCst);
             UNREAD

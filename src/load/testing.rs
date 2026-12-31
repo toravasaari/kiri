@@ -142,13 +142,10 @@ impl Gated {
         self.started.lock().unwrap().clone()
     }
 
-    /// Waits until `count` diagrams have started, for at most two
+    /// Waits until `count` diagrams have started, for at most ten
     /// seconds; the sources of those that have.
     pub(crate) fn until(&self, count: usize) -> Vec<String> {
-        let start = Instant::now();
-        while self.started().len() < count && start.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        crate::testing::comes_true(|| self.started().len() >= count);
         self.started()
     }
 }
@@ -420,9 +417,10 @@ impl Loads {
         (Self::with(Box::new(Threads::holding(held.clone()))), held)
     }
 
-    /// Has a program draw the diagram `key`, which ends `ending` after it
-    /// is told to stop, and draws nothing; it draws when this returns.
-    pub(crate) fn program(&mut self, key: ImageKey, ending: Duration) {
+    /// Has a program draw the diagram `key`, which ends when `ending` says
+    /// once it is told to stop, and draws nothing; it draws when this
+    /// returns.
+    pub(crate) fn program(&mut self, key: ImageKey, ending: Ending) {
         let job = Job {
             key: key.clone(),
             fetch: None,
@@ -452,9 +450,39 @@ impl Loads {
     }
 }
 
-/// Draws until it is told to stop, and ends that long after, as a
-/// program given time to close does.
-struct Slow(Duration);
+/// When a program of [`Loads::program`], told to stop, ends: once the test
+/// lets it, as a program given time to close does, or by itself after four
+/// fifths of [`STOPPING`], 4 s, so that a wait for it in vain ends and is
+/// seen. A program found still running therefore shows that nothing waited
+/// that long for it, as kiri's wait of `STOPPING` would have; a shorter wait
+/// it does not show.
+#[derive(Clone, Default)]
+pub(crate) struct Ending {
+    may: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
+}
+
+impl Ending {
+    /// An end that waits for nothing.
+    pub(crate) fn at_once() -> Self {
+        let ending = Self::default();
+        ending.let_end();
+        ending
+    }
+
+    /// Lets the program end.
+    pub(crate) fn let_end(&self) {
+        self.may.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the program has ended.
+    pub(crate) fn ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+}
+
+/// Draws until it is told to stop, and ends as its [`Ending`] says.
+struct Slow(Ending);
 
 impl Renderer for Slow {
     fn draws(&self, _: &str) -> bool {
@@ -469,7 +497,14 @@ impl Renderer for Slow {
         while !stop.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(self.0);
+        let told = Instant::now();
+        while !self.0.may.load(Ordering::SeqCst) && told.elapsed() < STOPPING * 4 / 5 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It is not over at once, so that a caller that does not wait for it
+        // returns before it is.
+        std::thread::sleep(Duration::from_millis(50));
+        self.0.ended.store(true, Ordering::SeqCst);
         Err("stopped".into())
     }
 }

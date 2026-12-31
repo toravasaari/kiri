@@ -93,6 +93,11 @@ pub(crate) struct Sim {
     pub(super) opens_at: Vec<(usize, Option<Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// When a progress line is due, when the script says.
+    pub(super) progress_after: Option<Duration>,
+    /// Whether the first slice of the outline of a lone PDF comes too late for
+    /// the first view.
+    pub(super) first_slice_late: bool,
     /// Whether the screen catches the signals and then does not open.
     pub(super) screen_fails: bool,
     /// What the test looks at as the screen closes.
@@ -157,6 +162,8 @@ impl Sim {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            progress_after: None,
+            first_slice_late: false,
             screen_fails: false,
             closing: None,
             pages_by_worker: false,
@@ -414,6 +421,14 @@ impl Sim {
         self
     }
 
+    /// The first slice of the outline of a lone PDF comes too late for the
+    /// first view, however soon its fake worker answers. Without this it comes
+    /// in time, as long as the worker takes.
+    pub(crate) fn first_slice_late(mut self) -> Self {
+        self.first_slice_late = true;
+        self
+    }
+
     /// The pager's screen catches the signals and then cannot open, as when
     /// the terminal cannot be made raw.
     pub(crate) fn screen_fails(mut self) -> Self {
@@ -437,6 +452,14 @@ impl Sim {
     /// shows there, and Space can skip it.
     pub(crate) fn stderr_terminal(mut self) -> Self {
         self.stderr_terminal = true;
+        self
+    }
+
+    /// The progress line of a wait, for loads or for the opens of PDFs, is due
+    /// once it has gone on for `delay`. Without this it is due at once for
+    /// loads, and after kiri's own delay for opens.
+    pub(crate) fn progress_after(mut self, delay: Duration) -> Self {
+        self.progress_after = Some(delay);
         self
     }
 
@@ -656,6 +679,8 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            progress_after,
+            first_slice_late,
             screen_fails,
             closing,
             pages_by_worker,
@@ -698,6 +723,8 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            progress_after,
+            first_slice_late,
             screen_fails,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };

@@ -3,7 +3,7 @@
 
 use rustix::process::{Pid, test_kill_process};
 
-use super::super::super::pool::MOST_ALIVE;
+use super::super::super::pool::{MOST_ALIVE, Rank};
 use super::*;
 
 /// What the documents of a run started.
@@ -69,7 +69,7 @@ impl Run {
         let busy: Vec<Fake> = (100..100 + MOST_ALIVE)
             .map(|file| {
                 let dir = Scratch::new("worker-pool-busy");
-                let script = script(&dir, &until_released(&dir));
+                let script = script(&dir, &until_released(&dir, DRAW));
                 self.document_of(dir, file, &script)
             })
             .collect();
@@ -81,10 +81,7 @@ impl Run {
 
     /// Waits until `count` requests wait for a place.
     fn until_waiting(&self, count: usize) {
-        let start = Instant::now();
-        while self.pool.waiting() != count && start.elapsed() < WAIT {
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        comes_true(|| self.pool.waiting() == count);
         assert_eq!(self.pool.waiting(), count);
     }
 
@@ -102,20 +99,6 @@ impl Run {
     fn most(&self) -> usize {
         lock(&self.started).most
     }
-}
-
-/// A page that is drawn once the file `go` is in `dir`.
-fn until_released(dir: &Path) -> String {
-    let go = dir.join("go");
-    format!(
-        "while [ ! -e '{}' ]; do sleep 0.01; done; {DRAW}",
-        go.display()
-    )
-}
-
-/// Has the page at work of `fake` drawn, by [`until_released`].
-fn release(fake: &Fake) {
-    std::fs::write(fake.dir.join("go"), "").unwrap();
 }
 
 fn opening(fake: &Fake) -> Receiver<Result<Pages, Failure>> {
@@ -205,7 +188,7 @@ fn a_freed_place_goes_to_the_page_wanted_first_then_to_opens_by_file_then_to_an_
         fake.ask(page, &Arc::default())
     });
     run.until_waiting(5);
-    release(&busy[0]);
+    release(&busy[0].dir);
     let _ = came(&read);
     assert!(opened.iter().all(|opened| came(opened).is_ok()));
     assert!(drawn.iter().all(|drawn| came(drawn).is_ok()));
@@ -228,9 +211,9 @@ fn a_request_that_holds_up_a_wanted_page_of_its_document_waits_by_that_page() {
     let first = holding.ask(7, &Arc::default());
     let second = other.ask(6, &Arc::default());
     run.until_waiting(2);
-    // The slice looks again at how far it is within a slice of its wait.
-    std::thread::sleep(3 * SLICE);
-    release(&busy[0]);
+    // The slice waits by its page from its next look on.
+    assert!(comes_true(|| run.pool.ranks().contains(&Rank::Page(0))));
+    release(&busy[0].dir);
     let _ = came(&read);
     assert!(came(&first).is_ok() && came(&second).is_ok());
     assert_eq!(run.started()[0], 1);
@@ -239,7 +222,8 @@ fn a_request_that_holds_up_a_wanted_page_of_its_document_waits_by_that_page() {
 /// Four places at work, one of them on page 1 of the document `first`, which
 /// `stops` or is drawn, with the page wanted first behind it; a page wanted
 /// after that one waits, of the document `other`. The reply to page 1 holds up
-/// the thread of its handle, so that the other has all the time to look.
+/// the thread of its handle until the test lets it go, so that the other has
+/// the time to look.
 fn a_page_queued_behind_one_that(stops: bool) {
     let run = Run::new(Rules {
         page: Duration::from_secs(60),
@@ -259,9 +243,7 @@ fn a_page_queued_behind_one_that(stops: bool) {
             tallest: 100,
         },
     );
-    (first.handle()).page("p1".into(), page, Arc::clone(&stop), |_| {
-        std::thread::sleep(Duration::from_millis(500));
-    });
+    let (gate, replied) = held_reply(&first, page, &stop);
     first.until_sent(2);
     let other = run.document(2, DRAW);
     let after = other.ask(6, &Arc::default());
@@ -269,8 +251,13 @@ fn a_page_queued_behind_one_that(stops: bool) {
     let before = first.ask(7, &Arc::default());
     match stops {
         true => stop.store(true, Ordering::SeqCst),
-        false => release(&first),
+        false => release(&first.dir),
     }
+    came(&replied);
+    // Nothing is to happen: the other has a few looks to take the place.
+    std::thread::sleep(3 * SLICE);
+    assert_eq!(run.started(), [1]);
+    drop(gate);
     assert!(came(&before).is_ok() && came(&after).is_ok());
     let started = match stops {
         // Its worker was ended, and it has the next one.
@@ -297,29 +284,42 @@ fn a_page_queued_behind_one_that_gives_up_waiting_has_the_place_before_a_page_wa
             tallest: 100,
         },
     );
-    // Its reply holds up the thread of the handle, so that the other has all
-    // the time to look.
-    let (sender, stopped) = mpsc::channel();
-    (first.handle()).page("p1".into(), page, Arc::clone(&stop), move |_| {
-        let _ = sender.send(());
-        std::thread::sleep(Duration::from_millis(500));
-    });
+    let (gate, stopped) = held_reply(&first, page, &stop);
     run.until_waiting(1);
     let before = first.ask(7, &Arc::default());
     let after = other.ask(6, &Arc::default());
     run.until_waiting(2);
     stop.store(true, Ordering::SeqCst);
     came(&stopped);
-    release(&busy[0]);
+    release(&busy[0].dir);
+    // The place that is freed is for page 7, whose handle is held up. Nothing
+    // is to happen: the other has a few looks to take it.
+    assert!(comes_true(|| run.pool.any() || !run.started().is_empty()));
+    std::thread::sleep(3 * SLICE);
+    assert!(run.started().is_empty());
+    drop(gate);
     assert!(came(&before).is_ok() && came(&after).is_ok());
     assert_eq!(run.started(), [1, 2]);
+}
+
+/// Asks `fake` for `page` with a reply that tells on the receiver that it
+/// came, and then holds up the thread of the handle until the sender is
+/// dropped, [`WAIT`] at most.
+fn held_reply(fake: &Fake, page: Page, stop: &Arc<AtomicBool>) -> (mpsc::Sender<()>, Receiver<()>) {
+    let (gate, held) = mpsc::channel::<()>();
+    let (tell, replied) = mpsc::channel();
+    (fake.handle()).page("p1".into(), page, Arc::clone(stop), move |_| {
+        let _ = tell.send(());
+        let _ = held.recv_timeout(WAIT);
+    });
+    (gate, replied)
 }
 
 /// Page 1 as [`until_released`], and any other drawn at once.
 fn until_page_1_released(dir: &Path) -> String {
     format!(
         "if [ $a = 1 ]; then {}; else {DRAW}; fi",
-        until_released(dir)
+        until_released(dir, DRAW)
     )
 }
 

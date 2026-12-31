@@ -88,6 +88,12 @@ fn what_came_before_the_signal_is_given_before_the_wait_ends() {
 }
 
 #[test]
+fn the_line_of_a_wait_on_a_terminal_is_due_after_kiris_delay() {
+    let pause = pausing(false).expect("a wait for the loads");
+    assert_eq!(pause.delay(), DELAY);
+}
+
+#[test]
 fn a_wait_with_nothing_loading_ends_at_once() {
     let mut loads = Loads::new();
     let over = wait(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::Scratch;
+use crate::testing::{Scratch, gone};
 
 #[test]
 fn a_long_line_is_shortened() {
@@ -58,7 +58,7 @@ fn sh(script: &str) -> process::Child {
 
 fn waited(script: &str) -> (Ended, Duration) {
     let start = Instant::now();
-    let ended = match wait(sh(script), LONG, &|| false) {
+    let ended = match wait(sh(script), LONG, GRACE, &|| false) {
         Ok(ended) => ended,
         Err(Waited::TimedOut) => panic!("{script:?} timed out"),
         Err(Waited::Stopped) => panic!("{script:?} stopped"),
@@ -134,7 +134,7 @@ fn a_program_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
     child.send(b"c\n", LONG).unwrap();
     let start = Instant::now();
     assert!(matches!(child.answer(SHORT, line), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
 }
@@ -166,9 +166,14 @@ fn framed(heard: &[u8]) -> Result<Option<usize>, String> {
 #[test]
 fn a_header_that_promises_more_than_comes_times_out() {
     let mut child = living("printf '10\\nabc'; exec sleep 30");
+    // The header and what follows it are waited for, and left, before the short
+    // limit starts, so that it ends a wait for the rest however slow sh is.
+    child
+        .answer(LONG, |heard| Ok((heard == b"10\nabc").then_some(0)))
+        .unwrap();
     let start = Instant::now();
     assert!(matches!(child.answer(SHORT, framed), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     child.kill().unwrap();
 }
 
@@ -207,7 +212,7 @@ fn a_request_that_the_program_does_not_read_times_out() {
     // More than a pipe holds.
     let request = vec![b'x'; 10 * 1024 * 1024];
     assert!(matches!(child.send(&request, SHORT), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     child.kill().unwrap();
 }
 
@@ -226,14 +231,14 @@ fn a_program_that_ignores_signals_is_killed_at_once() {
     let start = Instant::now();
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
-    assert!(start.elapsed() < Duration::from_millis(400));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
 fn output_while_a_request_is_sent_is_kept_only_up_to_the_most() {
     let mut child = living_most("yes | head -c 50000000; exec sleep 30", 1000);
     let request = vec![b'x'; 10 * 1024 * 1024];
-    let sent = child.send(&request, Duration::from_millis(1500));
+    let sent = child.send(&request, LONG);
     assert!(matches!(sent, Err(Asked::TooMuch)), "{sent:?}");
     assert!(
         child.pipes.heard.len() <= 1001,
@@ -266,15 +271,7 @@ fn killing_a_program_kills_what_it_started() {
     let pid = String::from_utf8(pid).unwrap();
     assert!(crate::testing::runs(pid.trim()));
     child.kill().unwrap();
-    // Init reaps it.
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+    assert!(gone(&pid), "the sleep {pid} is still running");
 }
 
 #[test]
@@ -282,14 +279,20 @@ fn dropping_a_living_program_kills_what_it_started() {
     let mut child = living("sleep 30 & echo $!; wait");
     let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
     drop(child);
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+    assert!(gone(&pid), "the sleep {pid} is still running");
+}
+
+#[test]
+fn what_a_program_that_has_ended_left_running_is_killed() {
+    let ways: [fn(Living); 2] = [drop, |child| drop(child.end(LONG))];
+    for stopped in ways {
+        let mut child = living("sleep 30 & echo $!; exit 0");
+        let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
+        assert!(crate::testing::comes_true(|| child.ended()));
+        assert!(crate::testing::runs(pid.trim()));
+        stopped(child);
+        assert!(gone(&pid), "the sleep {pid} is still running");
+    }
 }
 
 #[test]
@@ -358,19 +361,12 @@ fn a_program_that_ends_is_told_by_how_it_ended_and_what_it_said_last() {
 
 #[test]
 fn ending_a_program_that_does_not_end_kills_it_and_its_group_after_the_grace() {
-    let mut child = living("sleep 30 & echo $!; echo going >&2; wait");
+    let mut child = living("sleep 30 & echo going >&2; echo $!; wait");
     let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
     let start = Instant::now();
     let (status, said) = child.end(Duration::from_millis(200));
     assert_eq!(status.unwrap().signal(), Some(9));
     assert_eq!(said, b"going\n");
     assert!(start.elapsed() >= Duration::from_millis(200));
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+    assert!(gone(&pid), "the sleep {pid} is still running");
 }

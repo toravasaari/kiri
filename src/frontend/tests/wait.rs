@@ -9,9 +9,11 @@
 use std::time::Duration;
 
 use super::loads::counted;
-use super::{long, missing, on_kitty, paged, pictured, red};
+use super::pdf_late::{DIAGRAM, diagram};
+use super::{long, mermaid_draws, missing, on_kitty, paged, pictured, red};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Raise, Ran, Sim};
+use crate::images::Source;
 use crate::session::settings::{InitialLoad, Paging};
 use crate::term::progress::HINT;
 
@@ -238,6 +240,32 @@ fn the_hint_shows_only_where_the_pager_surely_opens() {
         // only diagrams, which no picture is: nothing shows.
         assert_eq!(ran.err.contains("loading images"), hint, "{paging:?}");
     }
+}
+
+/// Diagrams that load before kiri prints, as they do without keys to read,
+/// whose line counts only them.
+#[test]
+fn diagrams_drawn_before_the_line_is_due_show_none() {
+    let printed = |progress_after| {
+        let pixel = image::Rgba([255, 0, 0, 255]);
+        let square = Source::Raster((image::RgbaImage::from_pixel(20, 20, pixel)).into());
+        on_kitty(12)
+            .file("a.mmd", DIAGRAM)
+            .loads_key(diagram(), Duration::from_millis(100), Ok(square))
+            .settings(mermaid_draws)
+            .progress_after(progress_after)
+            .no_keys()
+            .stderr_terminal()
+            .kiri(&["a.mmd"])
+    };
+    // Due at once, the line shows and is wiped.
+    let line = crate::term::progress::line(0, 1);
+    let due = printed(Duration::ZERO);
+    assert_eq!(due.err, format!("\r\x1b[2K{line}\r\x1b[2K"));
+    // Due after 10 s, which the load does not take.
+    let ran = printed(Duration::from_secs(10));
+    assert_eq!(ran.err, "");
+    assert!(sent(&ran.out), "{:?}", ran.out);
 }
 
 /// SIGHUP, caught for real, arriving at the moment `when` says while the
