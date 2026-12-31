@@ -91,6 +91,8 @@ pub(super) struct SimPlatform {
     pub(super) opens_at: Vec<(usize, Option<std::time::Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// When a progress line is due, when the script says.
+    pub(super) progress_after: Option<std::time::Duration>,
     /// Whether the first slice of the outline comes too late for the first
     /// view; see [`Sim::first_slice_late`](super::Sim::first_slice_late).
     pub(super) first_slice_late: bool,
@@ -135,6 +137,7 @@ impl SimPlatform {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            progress_after: None,
             first_slice_late: false,
             screen_fails: false,
         }
@@ -311,6 +314,10 @@ impl Platform for SimPlatform {
             _ if self.opens_on_the_clock => Some(most),
             _ => Some(UNTIL_ANSWERED),
         }
+    }
+
+    fn open_delay(&self) -> std::time::Duration {
+        self.progress_after.unwrap_or(crate::term::progress::DELAY)
     }
 
     /// A first slice that the script makes late has not come, however soon

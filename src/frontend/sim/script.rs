@@ -93,6 +93,8 @@ pub(crate) struct Sim {
     pub(super) opens_at: Vec<(usize, Option<Duration>)>,
     /// Whether the waits for the opens are as long as the process's.
     pub(super) opens_on_the_clock: bool,
+    /// When a progress line is due, when the script says.
+    pub(super) progress_after: Option<Duration>,
     /// Whether the first slice of the outline of a lone PDF comes too late for
     /// the first view.
     pub(super) first_slice_late: bool,
@@ -160,6 +162,7 @@ impl Sim {
             open_within: None,
             opens_at: Vec::new(),
             opens_on_the_clock: false,
+            progress_after: None,
             first_slice_late: false,
             screen_fails: false,
             closing: None,
@@ -452,6 +455,13 @@ impl Sim {
         self
     }
 
+    /// The progress line of the wait for the opens of PDFs is due once it has
+    /// gone on for `delay`, in place of kiri's own delay.
+    pub(crate) fn progress_after(mut self, delay: Duration) -> Self {
+        self.progress_after = Some(delay);
+        self
+    }
+
     /// Standard input holding `text`; it is not a terminal.
     pub(crate) fn stdin(mut self, text: &str) -> Self {
         self.stdin = Some(text.as_bytes().to_vec());
@@ -668,6 +678,7 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            progress_after,
             first_slice_late,
             screen_fails,
             closing,
@@ -711,6 +722,7 @@ impl Sim {
             open_within,
             opens_at,
             opens_on_the_clock,
+            progress_after,
             first_slice_late,
             screen_fails,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))

@@ -148,6 +148,11 @@ pub trait Platform {
     fn outline_wait(&self, most: std::time::Duration) -> Option<std::time::Duration> {
         Some(most)
     }
+    /// How long the wait for the opens of PDFs goes on before its progress
+    /// line shows.
+    fn open_delay(&self) -> std::time::Duration {
+        crate::term::progress::DELAY
+    }
     /// What a wait for loads waits with: with `keys`, for Space and Enter
     /// too, `None` without a terminal to read them from.
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {

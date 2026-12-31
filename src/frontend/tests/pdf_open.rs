@@ -126,8 +126,10 @@ fn an_open_that_passes_its_time_is_told_as_too_slow() {
 #[test]
 #[ignore = "slow"]
 fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
-    let pictured = |worker: String| {
-        let sim = opened_by(&worker).stderr_terminal();
+    let pictured = |worker: String, progress_after: std::time::Duration| {
+        let sim = opened_by(&worker)
+            .stderr_terminal()
+            .progress_after(progress_after);
         let sim = (0..3).fold(sim, |sim, at| {
             let width =
                 super::pdf::drawn_width([(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)][at]);
@@ -139,7 +141,10 @@ fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
         });
         sim.keys(1000, "q").kiri(&["three-pages.pdf"])
     };
-    let slow = pictured(format!("sleep 1; {}", crate::frontend::sim::three_pages()));
+    let slow = pictured(
+        format!("sleep 1; {}", crate::frontend::sim::three_pages()),
+        crate::term::progress::DELAY,
+    );
     assert!(matches!(slow.result, Some(Ok(()))), "{:?}", slow.result);
     assert!(
         slow.err.contains("kiri: opening the PDF…"),
@@ -147,7 +152,10 @@ fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
         slow.err
     );
     assert!(slow.err.ends_with("\r\x1b[2K"), "wiped: {:?}", slow.err);
-    let quick = pictured(crate::frontend::sim::three_pages());
+    // A line due after 10 s, which a quick open does not take however busy
+    // the machine is.
+    let due = std::time::Duration::from_secs(10);
+    let quick = pictured(crate::frontend::sim::three_pages(), due);
     assert_eq!(quick.err, "");
 }
 
