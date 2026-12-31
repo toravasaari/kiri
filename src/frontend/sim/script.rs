@@ -455,8 +455,9 @@ impl Sim {
         self
     }
 
-    /// The progress line of the wait for the opens of PDFs is due once it has
-    /// gone on for `delay`, in place of kiri's own delay.
+    /// The progress line of a wait, for loads or for the opens of PDFs, is due
+    /// once it has gone on for `delay`. Without this it is due at once for
+    /// loads, on the virtual clock, and after kiri's own delay for opens.
     pub(crate) fn progress_after(mut self, delay: Duration) -> Self {
         self.progress_after = Some(delay);
         self

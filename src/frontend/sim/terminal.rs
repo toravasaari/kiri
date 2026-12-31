@@ -380,8 +380,8 @@ impl Pause for SimPause<'_> {
     }
 
     /// The virtual clock has no time to wait for a line to show: it shows
-    /// at once.
+    /// at once, unless the script says when it is due.
     fn delay(&self) -> Duration {
-        Duration::ZERO
+        self.platform.progress_after.unwrap_or(Duration::ZERO)
     }
 }

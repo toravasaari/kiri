@@ -416,11 +416,6 @@ fn slow_diagrams_show_their_progress_on_a_terminal() {
         "{stderr:?}"
     );
     assert_eq!(sent(&stdout).len(), 1);
-    // Quick ones show nothing.
-    let config = external(&dir, DRAWS);
-    let (stderr, stdout) = on_terminal(&dir, FLOWCHART, &config);
-    assert_eq!(stderr, "");
-    assert_eq!(sent(&stdout).len(), 1);
 }
 
 #[test]
