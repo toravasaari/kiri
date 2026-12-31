@@ -243,6 +243,18 @@ work.
   of them. The script never prints a sampled test for a mark: a sample run
   prints it when it is over the limit, with its name and the sample, and a
   person decides what to do. A full run prints nothing about it.
+- Tests must also pass on a slow machine:
+  - Do not use a sleep to make one thing happen before another. Wait for a
+    sign that the first one has happened, such as a file or a message on a
+    channel. For example, a fake worker that should answer late waits until
+    the test creates a file. `testing::comes_true` waits for such a sign.
+  - Give a time limit plenty of room, unless the limit is what you test. The
+    test must go on as soon as the thing it waits for happens, so that the
+    room does not make it slower.
+  - Some tests need real time, such as a test of a time limit. Use
+    `testing::arranged` there. The test first checks that the situation it
+    needs came about, and tries again if it did not. If it did and the result
+    is wrong, the test fails at once.
 - Tests that compare times (the growth of a parser's time, a Ctrl-C that must
   end a read early) are left out when `KIRI_NO_TIMING` is set, as it is in
   the containers, where many builds share the machine; `scripts/slow-tests.py`
