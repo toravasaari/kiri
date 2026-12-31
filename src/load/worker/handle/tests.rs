@@ -374,28 +374,32 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
     if timing_off() {
         return;
     }
-    // The worker sleeps, then writes 400,000 bytes into a pipe of 64 KiB, so
-    // it waits for kiri to read. kiri is stopped from 0.2 s after the worker
-    // has the page's request, to 1.7 s: longer than the page's limit of one
-    // second. The time it was stopped is not the time the page took, so the
-    // page still comes.
-    let page = "sleep 0.5; n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero";
+    // The worker stops kiri, then writes 400,000 bytes into a pipe of 64 KiB,
+    // so it waits for kiri to read. kiri is continued 1.5 s after the stop:
+    // longer than the page's limit of one second. The time it was stopped is
+    // not the time the page took, so the page still comes.
+    let dir = Scratch::new("worker-stopped");
+    let pid = std::process::id();
+    let stopped = dir.join("stopped");
+    let page = format!(
+        "kill -STOP {pid}; : > '{}'; \
+         n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero",
+        stopped.display()
+    );
     let rules = Rules {
         page: Duration::from_secs(1),
         ..rules()
     };
-    let fake = Fake::with(page, rules, Order::default());
+    let spawn = spawn::script(&script(&dir, &page));
+    let fake = Fake::of(dir, spawn, rules, Order::default());
     assert!(fake.open().is_ok());
-    // The stop waits for the worker to log the request of page 1, so that a
-    // slow start of `sh` cannot move it before the page.
-    let pid = std::process::id();
-    let log = fake.dir.join("log");
-    let mut stop = std::process::Command::new("sh")
+    // A process of its own continues kiri, once the worker has stopped it.
+    let mut wake = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!(
-            "i=0; until grep -qx 'page 1' '{}' || [ $i -ge 500 ]; do sleep 0.02; i=$((i+1)); done; \
-             sleep 0.2; kill -STOP {pid}; sleep 1.5; kill -CONT {pid}",
-            log.display()
+            "i=0; while [ ! -e '{}' ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; \
+             sleep 1.5; kill -CONT {pid}",
+            stopped.display()
         ))
         .spawn()
         .unwrap();
@@ -411,7 +415,7 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
             let _ = sender.send(result);
         });
     let came = receiver.recv_timeout(WAIT).unwrap();
-    stop.wait().unwrap();
+    assert!(wake.wait().unwrap().success());
     assert_eq!(came.map(|drawn| drawn.image.dimensions()), Ok((1000, 100)));
     fake.end();
 }
