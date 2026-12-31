@@ -191,8 +191,8 @@ itself, and a frame that is not ready when it is due shows the frame before it
 until it comes, so an animation cannot play faster than kiri builds its
 frames. Blocks make each frame's characters on the thread that builds the
 frames, before the frame is due, so a key is read while the frames are being
-made, and the first loop of an animation goes as fast as the second. Making
-the frames still takes time: in truecolor and 256 colours about 25
+made, and drawing a frame holds the pager no longer in the first loop than in
+the second. Making the frames still takes time: in truecolor and 256 colours about 25
 milliseconds a frame at 80 columns, and 16 colours a quarter of a second a
 frame with all six groups, which limits how fast the frames come. A narrower
 window makes the frames quicker.
