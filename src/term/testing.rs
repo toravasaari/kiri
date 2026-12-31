@@ -295,9 +295,7 @@ impl Recorded {
 /// Runs `probe` on a pseudo-terminal with a window of `window`, whose
 /// other side answers like a kitty 0.47.1 with cells of 9 × 19 pixels,
 /// and tells the cell size only when asked, as [`kitty_0_47_1`] does.
-/// Returns the queries the terminal saw and what `probe` returned. The
-/// terminal waits for the queries for 2 s at most, so a probe that sends
-/// none fails its test instead of hanging it.
+/// Returns the queries the terminal saw and what `probe` returned.
 pub(crate) fn with_kitty<T>(
     window: rustix::termios::Winsize,
     probe: impl FnOnce(&File) -> T,
@@ -409,19 +407,6 @@ pub(crate) fn with_tmux_and_sixel<T>(probe: impl FnOnce(&File) -> T) -> (String,
     })
 }
 
-/// How long the fake terminal waits for the first round of queries: the
-/// terminal and the probe need time to start, so the guard is long.
-const FIRST_ROUND_WAIT: Duration = Duration::from_secs(2);
-
-/// How long the fake terminal waits for a later round, counted from when it
-/// wrote the answers of the round before. A probe sends its next round
-/// right after it has read those answers, so a round that does not come
-/// within this time is not coming, and a test that expects no second round
-/// need not wait the full [`FIRST_ROUND_WAIT`]. The longest wait in any
-/// answer is 50 ms and it runs before this guard starts, so 300 ms leaves
-/// a wide margin for a loaded machine.
-const LATER_ROUND_WAIT: Duration = Duration::from_millis(300);
-
 /// Runs `probe` on a pseudo-terminal with a window of `window`, whose
 /// other side reads until the queries end with `last`, then writes what
 /// `answer` returns for them, each part after its wait. `answer` returns
@@ -429,9 +414,9 @@ const LATER_ROUND_WAIT: Duration = Duration::from_millis(300);
 /// like the first, by `last`, when the answers to the first list
 /// sixel, and each round after the first is read to that end. Returns the
 /// queries the terminal saw and what `probe` returned. The terminal waits
-/// for the queries of the first round for [`FIRST_ROUND_WAIT`] and for a
-/// later round for [`LATER_ROUND_WAIT`], counted from the last answer it
-/// wrote, and then does not answer.
+/// for the queries of a round as long as `probe` runs, however slow the
+/// machine is, so a probe that does not send them ends the wait by
+/// returning, and no time of the terminal's own passes.
 pub(crate) fn with_terminal<T>(
     window: rustix::termios::Winsize,
     last: &'static str,
@@ -439,36 +424,37 @@ pub(crate) fn with_terminal<T>(
     answer: impl FnOnce(&str) -> Vec<Vec<(Duration, String)>> + Send + 'static,
 ) -> (String, T) {
     use std::io::{Read, Write};
-    use std::time::Instant;
+    use std::os::unix::net::UnixStream;
 
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::event::{PollFd, PollFlags, poll};
 
     let (mut terminal, tty) = pty();
+    // Its other end is dropped when `probe` returns, which makes it readable.
+    let (returned, running) = UnixStream::pair().unwrap();
     rustix::termios::tcsetwinsize(&tty, window).unwrap();
     let kitty = std::thread::spawn(move || {
         let mut seen = Vec::new();
         let mut start = 0;
         let mut answer = Some(answer);
         let mut rounds = None;
-        let mut index = 0;
         loop {
             // Every round ends the way the first does: behind tmux, the
             // device attributes of each are wrapped.
             let end = last;
-            let wait = if index == 0 {
-                FIRST_ROUND_WAIT
-            } else {
-                LATER_ROUND_WAIT
-            };
-            let deadline = Instant::now() + wait;
             let mut buffer = [0; 1024];
             while !seen[start..].ends_with(end.as_bytes()) {
-                let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                    return (String::from_utf8(seen).unwrap(), terminal);
-                };
-                let timeout = Timespec::try_from(left).unwrap();
-                let mut fds = [PollFd::new(&terminal, PollFlags::IN)];
-                if poll(&mut fds, Some(&timeout)).unwrap() == 0 {
+                let mut fds = [
+                    PollFd::new(&terminal, PollFlags::IN),
+                    PollFd::new(&returned, PollFlags::IN),
+                ];
+                poll(&mut fds, None).unwrap();
+                let ended = !fds[1].revents().is_empty();
+                // Asked again after `ended`: the probe may have written
+                // between the two looks of the poll above.
+                if !super::readable(&terminal, Duration::ZERO).unwrap() {
+                    if ended {
+                        return (String::from_utf8(seen).unwrap(), terminal);
+                    }
                     continue;
                 }
                 let read = terminal.read(&mut buffer).unwrap();
@@ -489,10 +475,10 @@ pub(crate) fn with_terminal<T>(
             if rounds.len() == 0 {
                 return (String::from_utf8(seen).unwrap(), terminal);
             }
-            index += 1;
         }
     });
     let result = probe(&tty);
+    drop(running);
     let (seen, _terminal) = kitty.join().unwrap();
     (seen, result)
 }
