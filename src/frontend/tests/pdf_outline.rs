@@ -1,8 +1,8 @@
 //! The outline of a PDF in the contents bar: the first slice of it is read
 //! before the first view, and with the pages when the PDF is read again. The
 //! fake worker answers as its script says. Whether the first slice comes in time
-//! is not left to the clock of the machine ([`Sim::first_slice_late`]), and a
-//! later slice comes as late on the virtual clock as [`Sim::slices_take`] says.
+//! is not left to the clock of the machine ([`Sim::first_slice_late`]), but in
+//! the test of the wait itself, whose slice never comes. A later slice comes as late on the virtual clock as [`Sim::slices_take`] says.
 
 use std::time::Duration;
 
@@ -107,12 +107,22 @@ fn a_pdf_without_an_outline_has_no_bar_and_t_says_so() {
 #[test]
 fn an_outline_that_comes_late_does_not_open_the_bar() {
     let dir = Scratch::new("pdf-outline");
-    // It never comes, so the real wait for it runs out on any machine.
-    let sim = shown(120, &worker(&dir, "sleep 100")).waits_on_the_clock();
-    let ran = run(sim.keys(1500, "q"));
+    let sim = shown(120, &worker(&dir, &outline_answer(&ENTRIES, "whole")));
+    let ran = run(sim.first_slice_late().keys(1500, "q"));
     for seen in ran.shown() {
         assert!(!seen.text().contains("Alpha"), "{}", seen.text());
     }
+}
+
+#[test]
+fn the_first_view_does_not_wait_for_an_outline_until_its_worker_is_given_up() {
+    let dir = Scratch::new("pdf-outline");
+    // It never comes, so the real wait for it runs out on any machine. Had the
+    // view waited until the worker was given up, there would be no outline.
+    let sim = shown(120, &worker(&dir, "sleep 100")).waits_on_the_clock();
+    let ran = run(sim.keys(500, "t").keys(1500, "q"));
+    let said = |seen: &Seen| seen.text().contains("reading the contents");
+    assert!(ran.shown().iter().any(said));
 }
 
 #[test]

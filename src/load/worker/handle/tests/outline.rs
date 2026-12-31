@@ -12,6 +12,11 @@ fn reading(outline: &str) -> Fake {
         outline: Duration::from_millis(300),
         ..rules()
     };
+    reading_by(outline, rules)
+}
+
+/// [`reading`] kept to `rules`.
+fn reading_by(outline: &str, rules: Rules) -> Fake {
     Fake::with(
         &format!("{DRAW} ;; outline) {outline}"),
         rules,
@@ -51,6 +56,15 @@ fn opening(fake: &Fake) -> Heard {
 
 /// Asks for the slice from the entry `from`.
 fn slice(fake: &Fake, from: usize) -> Receiver<Result<Bookmarks, Failure>> {
+    slice_until(fake, from, &Arc::default())
+}
+
+/// [`slice`] stopped by `stop`.
+fn slice_until(
+    fake: &Fake,
+    from: usize,
+    stop: &Arc<AtomicBool>,
+) -> Receiver<Result<Bookmarks, Failure>> {
     let (tell, outline) = mpsc::channel();
     let slice = Slice {
         from,
@@ -58,7 +72,7 @@ fn slice(fake: &Fake, from: usize) -> Receiver<Result<Bookmarks, Failure>> {
     };
     let key = ImageKey::from("outline".to_owned());
     fake.handle()
-        .outline(key, slice, Arc::default(), move |read| {
+        .outline(key, slice, Arc::clone(stop), move |read| {
             drop(tell.send(read));
         });
     outline
@@ -111,6 +125,29 @@ fn a_slice_goes_on_from_its_entry_also_in_a_new_worker() {
         [entry("8", Some(0))]
     );
     assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_slice_asked_for_while_a_stopped_one_is_at_work_comes_from_the_same_worker() {
+    let gate = Scratch::new("worker-outline");
+    let go = gate.join("go");
+    let held = format!("while [ ! -e '{}' ]; do sleep 0.01; done", go.display());
+    let rules = Rules {
+        outline: WAIT,
+        unwanted: WAIT,
+        ..rules()
+    };
+    let fake = reading_by(&format!("{held}; {NAMED}"), rules);
+    let stop = Arc::new(AtomicBool::new(false));
+    let _stopped = slice_until(&fake, 0, &stop);
+    fake.until_sent(2);
+    stop.store(true, Ordering::SeqCst);
+    let next = slice(&fake, 2);
+    std::fs::write(&go, "").unwrap();
+    assert_eq!(came(&next).unwrap().entries, [entry("2", Some(0))]);
+    assert_eq!(fake.log(), ["open path", "outline 0", "outline 2"]);
+    assert_eq!(fake.pids().len(), 1);
     fake.end();
 }
 

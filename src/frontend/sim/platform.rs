@@ -314,9 +314,10 @@ impl Platform for SimPlatform {
         }
     }
 
-    /// A first slice that the script calls late has not come, however soon
-    /// the worker answers, and any other has: the real clock of its worker is
-    /// waited for.
+    /// A first slice that the script makes late has not come, however soon
+    /// the worker answers. Any other is waited for on the real clock of its
+    /// worker: as long as the process waits when the script asks for that, and
+    /// otherwise until it comes.
     fn outline_wait(&self, most: std::time::Duration) -> Option<std::time::Duration> {
         match (self.first_slice_late, self.waits_on_the_clock) {
             (true, _) => None,

@@ -143,8 +143,8 @@ pub trait Platform {
     }
     /// How long the first view may wait for the first slice of a PDF's
     /// outline, which has been asked for, of the time `most` that kiri gives
-    /// it; `None` when it does not come in time. The simulated frontend says
-    /// which, as in [`Platform::open_wait`].
+    /// it; `None` when it does not come in time. The simulated frontend
+    /// decides which, as in [`Platform::open_wait`].
     fn outline_wait(&self, most: std::time::Duration) -> Option<std::time::Duration> {
         Some(most)
     }
