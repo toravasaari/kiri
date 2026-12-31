@@ -394,7 +394,7 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
     let pid = std::process::id();
     let stopped = dir.join("stopped");
     let page = format!(
-        "kill -STOP {pid}; : > '{}'; \
+        "kill -STOP {pid} && : > '{}'; \
          n=$((4*b*100)); printf 'RGBA %d %d 100\\n' $n $b; head -c $n /dev/zero",
         stopped.display()
     );
@@ -428,6 +428,8 @@ fn the_page_that_comes_while_kiri_is_stopped_is_not_late__child() {
         });
     let came = receiver.recv_timeout(WAIT).unwrap();
     assert!(wake.wait().unwrap().success());
+    // Without the stop the page is not late, and nothing is tested.
+    assert!(stopped.exists(), "kiri was not stopped");
     assert_eq!(came.map(|drawn| drawn.image.dimensions()), Ok((1000, 100)));
     fake.end();
 }
