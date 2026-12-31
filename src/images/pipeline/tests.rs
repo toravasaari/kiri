@@ -596,7 +596,8 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     assert_eq!(loads.progress(), Some((0, 2)));
     // Both programs run before the newer reload.
     let started = || std::fs::read_to_string(scratch.join("started")).unwrap_or_default();
-    crate::testing::comes_true(|| started().lines().count() >= 2);
+    let both = crate::testing::comes_true(|| started().lines().count() >= 2);
+    assert!(both, "{:?}", started());
     let one = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&one, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
@@ -690,7 +691,8 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         started.lines().count()
     };
     let wait_until = |count| {
-        crate::testing::comes_true(|| started() >= count);
+        let came = crate::testing::comes_true(|| started() >= count);
+        assert!(came, "{} of {count} started", started());
     };
     let first = diagrams(&["a1", "a2", "a3", "a4"]);
     let parts = alone(&first, &scratch);
@@ -713,10 +715,11 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         std::fs::write(scratch.join(name), "").unwrap();
     }
     let mut came = 0;
-    crate::testing::comes_true(|| {
+    let all = crate::testing::comes_true(|| {
         came += loads.poll().len();
         came >= 8
     });
+    assert!(all, "{came} came");
     assert_eq!(came, 8);
 }
 

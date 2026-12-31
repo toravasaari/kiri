@@ -68,9 +68,11 @@ fn render_stopped_after(
     std::thread::scope(|scope| {
         let drawing =
             scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Paper::Light)));
-        crate::testing::comes_true(|| marker.exists());
+        let made = crate::testing::comes_true(|| marker.exists());
         stop.store(true, Ordering::SeqCst);
-        drawing.join().unwrap()
+        let drawn = drawing.join().unwrap();
+        assert!(made, "no {}", marker.display());
+        drawn
     })
 }
 
@@ -445,8 +447,9 @@ fn a_request_s_own_stop_ends_its_program_and_leaves_the_others() {
     let request = Request::new("mermaid", "slow\n", Paper::Light).stopped_by(&stop);
     let (slow, other) = std::thread::scope(|scope| {
         let drawing = scope.spawn(|| renderer.render(&request));
-        crate::testing::comes_true(|| started.exists());
+        let slow_started = crate::testing::comes_true(|| started.exists());
         stop.store(true, Ordering::SeqCst);
+        assert!(slow_started, "the slow diagram did not start");
         let other = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
         (drawing.join().unwrap(), other)
     });
