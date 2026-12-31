@@ -88,7 +88,7 @@ fn what_came_before_the_signal_is_given_before_the_wait_ends() {
 }
 
 #[test]
-fn a_run_on_a_terminal_shows_its_line_after_the_delay() {
+fn the_line_of_a_wait_on_a_terminal_is_due_after_kiris_delay() {
     let pause = pausing(false).expect("a wait for the loads");
     assert_eq!(pause.delay(), DELAY);
 }

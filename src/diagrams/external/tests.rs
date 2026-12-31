@@ -1,4 +1,6 @@
 use super::*;
+use std::time::Instant;
+
 use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
 use crate::testing::{Scratch, arranged, png_header};
@@ -58,8 +60,15 @@ fn ended(pid: &str) -> bool {
     crate::testing::comes_true(|| !crate::testing::runs(pid.trim()))
 }
 
+/// Fails when a program stopped at `stopped` ended only at its time limit,
+/// which gives the same error.
+fn ended_by_the_stop(stopped: Instant) {
+    let took = stopped.elapsed();
+    assert!(took < TIME_LIMIT / 2, "ended {took:?} after the stop");
+}
+
 /// Renders with `renderer` and, once the script has made the file
-/// `marker`, sets `stop`. What the render returns.
+/// `marker`, sets `stop`. What the render returns, soon after the stop.
 fn render_stopped_after(
     renderer: &External,
     stop: &AtomicBool,
@@ -70,7 +79,9 @@ fn render_stopped_after(
             scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Paper::Light)));
         let made = crate::testing::comes_true(|| marker.exists());
         stop.store(true, Ordering::SeqCst);
+        let stopped = Instant::now();
         let drawn = drawing.join().unwrap();
+        ended_by_the_stop(stopped);
         assert!(made, "no {}", marker.display());
         drawn
     })
@@ -450,8 +461,11 @@ fn a_request_s_own_stop_ends_its_program_and_leaves_the_others() {
         let slow_started = crate::testing::comes_true(|| started.exists());
         stop.store(true, Ordering::SeqCst);
         assert!(slow_started, "the slow diagram did not start");
+        let stopped = Instant::now();
         let other = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
-        (drawing.join().unwrap(), other)
+        let slow = drawing.join().unwrap();
+        ended_by_the_stop(stopped);
+        (slow, other)
     });
     assert_eq!(shown(slow), Err("sh was stopped: interrupted".to_owned()));
     assert_eq!(other.map(|drawn| drawn.text()).as_deref(), Ok("<svg/>"));
