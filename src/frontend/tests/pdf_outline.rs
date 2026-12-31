@@ -8,7 +8,12 @@ use std::time::Duration;
 
 use super::pdf_files::refuses;
 use super::{on_kitty, paged};
+use crate::frontend::pdf::{OUTLINE_WAIT, first_outline};
 use crate::frontend::sim::{NO_OUTLINE, Ran, Sim, opening, outline_answer, pages_answer, requests};
+use crate::load::worker::handle::Rules;
+use crate::load::worker::limits::Limits;
+use crate::load::worker::protocol::Source;
+use crate::load::worker::share::Share;
 use crate::present::seen::Seen;
 use crate::session::settings::{InitialLoad, Paging, Toc};
 use crate::testing::Scratch;
@@ -115,14 +120,19 @@ fn an_outline_that_comes_late_does_not_open_the_bar() {
 }
 
 #[test]
-fn the_first_view_does_not_wait_for_an_outline_until_its_worker_is_given_up() {
-    let dir = Scratch::new("pdf-outline");
-    // It never comes, so the real wait for it runs out on any machine. Had the
-    // view waited until the worker was given up, there would be no outline.
-    let sim = shown(120, &worker(&dir, "sleep 100")).waits_on_the_clock();
-    let ran = run(sim.keys(500, "t").keys(1500, "q"));
-    let said = |seen: &Seen| seen.text().contains("reading the contents");
-    assert!(ran.shown().iter().any(said));
+fn the_wait_of_the_first_view_for_an_outline_ends_before_its_worker_is_given_up() {
+    let script = format!("{}; {}", pages_answer(&SIZES), requests("sleep 100", ":"));
+    let source = Source::Path("three-pages.pdf".into());
+    let rules = Rules::of(Limits {
+        cpu: 1,
+        heap: 1 << 30,
+    });
+    let worker = Share::fake(source, &script, rules).unwrap();
+    // It never comes, so the real wait runs out on any machine. An outline
+    // whose worker was given up would be an empty one that has no more.
+    let read = first_outline(&worker, 0, Some(OUTLINE_WAIT));
+    assert!(read.entries.is_empty());
+    assert!(read.more);
 }
 
 #[test]

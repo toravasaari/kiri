@@ -91,7 +91,7 @@ fn the_view_opens_while_a_pdf_does_not_and_quitting_ends_its_worker() {
     let dir = Scratch::new("pdf-late");
     let started = Instant::now();
     let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
-        .waits_on_the_clock()
+        .opens_on_the_clock()
         .keys(50, "/gamma\r")
         .keys(100, "q")
         .kiri(&FILES);
@@ -318,7 +318,7 @@ fn sigterm(when: Raise) {
         .settings(mermaid_draws)
         .file("a.md", &format!("```mermaid\n{DIAGRAM}```\n"))
         .loads_key(diagram(), Duration::from_millis(100), Err(gone()))
-        .waits_on_the_clock()
+        .opens_on_the_clock()
         .raising(signal_hook::consts::SIGTERM, when)
         .keys(50, "j")
         .kiri(&FILES);

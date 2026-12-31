@@ -91,9 +91,8 @@ pub(crate) struct Sim {
     pub(super) open_within: Option<Duration>,
     /// When the opens of these files come, by the files' numbers, or never.
     pub(super) opens_at: Vec<(usize, Option<Duration>)>,
-    /// Whether the waits for the opens and for the first slice of the outline
-    /// are as long as the process's.
-    pub(super) waits_on_the_clock: bool,
+    /// Whether the waits for the opens are as long as the process's.
+    pub(super) opens_on_the_clock: bool,
     /// Whether the first slice of the outline of a lone PDF comes too late for
     /// the first view.
     pub(super) first_slice_late: bool,
@@ -160,7 +159,7 @@ impl Sim {
             workers_of: Vec::new(),
             open_within: None,
             opens_at: Vec::new(),
-            waits_on_the_clock: false,
+            opens_on_the_clock: false,
             first_slice_late: false,
             screen_fails: false,
             closing: None,
@@ -412,11 +411,10 @@ impl Sim {
         self
     }
 
-    /// The opens of the PDFs among several files, and the first slice of the
-    /// outline of a lone one, are waited for on the real clock, no longer than
-    /// the process waits.
-    pub(crate) fn waits_on_the_clock(mut self) -> Self {
-        self.waits_on_the_clock = true;
+    /// The opens of the PDFs among several files are waited for on the real
+    /// clock, no longer than the process waits.
+    pub(crate) fn opens_on_the_clock(mut self) -> Self {
+        self.opens_on_the_clock = true;
         self
     }
 
@@ -669,7 +667,7 @@ impl Sim {
             workers_of,
             open_within,
             opens_at,
-            waits_on_the_clock,
+            opens_on_the_clock,
             first_slice_late,
             screen_fails,
             closing,
@@ -712,7 +710,7 @@ impl Sim {
             workers_of,
             open_within,
             opens_at,
-            waits_on_the_clock,
+            opens_on_the_clock,
             first_slice_late,
             screen_fails,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
