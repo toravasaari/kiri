@@ -3,9 +3,10 @@
 
 use image::RgbaImage;
 
-use super::colour::{Palette16, Rgb, clamp8};
+use super::colour::{Palette16, clamp8};
 use super::encode::{gray, mono, palette16, palette256, truecolour};
-use super::{Cell, Grid, H, Sample, Set, W};
+use super::{H, Sample, Set, W};
+use crate::present::cells::{Grid, Rgb};
 use crate::typeset::caps::Depth;
 
 /// What a picture is encoded with: the characters allowed, the colours the
@@ -17,38 +18,17 @@ pub struct Look {
     pub palette: Palette16,
 }
 
-/// A picture as cells: the grid of its characters and colours.
-#[derive(Debug)]
-pub struct Prepared {
-    grid: Grid,
-}
-
-impl Prepared {
-    /// The cells of `image`, which is `cell` pixels to a cell, on `backdrop`
-    /// where it is transparent.
-    pub fn new(image: &RgbaImage, cell: (u16, u16), backdrop: Rgb, look: &Look) -> Self {
-        let (cols, rows, rgb) = resample(image, cell, backdrop);
-        let sample = Sample::new(cols, rows, &rgb);
-        let grid = match look.depth {
-            Depth::True => truecolour(&sample, look.set),
-            Depth::C256 => palette256(&sample, look.set),
-            Depth::Gray => gray(&sample, look.set),
-            Depth::Mono => mono(&sample, look.set, &look.palette),
-            Depth::C16 => palette16(&sample, look.set, &look.palette),
-        };
-        Self { grid }
-    }
-
-    /// The cell at `row`, `col`, or none past the picture.
-    pub fn cell(&self, row: u16, col: u16) -> Option<Cell> {
-        let (row, col) = (usize::from(row), usize::from(col));
-        (row < self.grid.rows && col < self.grid.cols)
-            .then(|| self.grid.cells[row * self.grid.cols + col])
-    }
-
-    /// About how many bytes the grid holds, for a cache's budget.
-    pub fn weight(&self) -> usize {
-        self.grid.cells.len() * std::mem::size_of::<Cell>()
+/// The cells of `image`, which is `cell` pixels to a cell, on `backdrop`
+/// where it is transparent, encoded with `look`.
+pub fn picture_grid(image: &RgbaImage, cell: (u16, u16), backdrop: Rgb, look: &Look) -> Grid {
+    let (cols, rows, rgb) = resample(image, cell, backdrop);
+    let sample = Sample::new(cols, rows, &rgb);
+    match look.depth {
+        Depth::True => truecolour(&sample, look.set),
+        Depth::C256 => palette256(&sample, look.set),
+        Depth::Gray => gray(&sample, look.set),
+        Depth::Mono => mono(&sample, look.set, &look.palette),
+        Depth::C16 => palette16(&sample, look.set, &look.palette),
     }
 }
 

@@ -1,10 +1,11 @@
 //! Tests of the block encoder on small synthetic pictures, from the picture
 //! to the cells.
 
-use super::colour::{Ink, Palette16};
+use super::colour::Palette16;
 use super::encode::{gray, mono, palette16, palette256, truecolour};
 use super::symbols::{Group, Set, candidates};
-use super::{Cell, Grid, H, Sample, W};
+use super::{H, Sample, W};
+use crate::present::cells::{Cell, Grid, Ink};
 
 /// A picture of `cols` by `rows` cells, each pixel from `f(x, y)` with x
 /// and y counted over the whole picture.

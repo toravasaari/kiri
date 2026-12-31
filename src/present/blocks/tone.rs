@@ -7,8 +7,9 @@
 //! colour alone. The strength is the preset's, and the values are the ones
 //! the experiment's sheets were judged by.
 
-use super::colour::{Palette16, Rgb, from_oklab, oklab};
+use super::colour::{Palette16, from_oklab, oklab};
 use super::{H, Sample, W};
+use crate::present::cells::Rgb;
 
 /// The percentage of the lightest pixels that the stretch's top reaches.
 const PERCENT: f32 = 0.5;

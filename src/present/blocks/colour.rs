@@ -1,21 +1,7 @@
 //! Colours of the block encoder: sRGB bytes, their linear light and Oklab,
 //! the palettes, and the colour a cell is written with.
 
-/// An sRGB colour.
-pub type Rgb = [u8; 3];
-
-/// A colour of a cell's character: a true colour, an entry of the terminal's
-/// palette, or the terminal's own default foreground or background.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ink {
-    Rgb(Rgb),
-    /// 0 to 15 are the terminal's 16 colours, 16 to 255 the 256 palette.
-    Index(u8),
-    /// The terminal's default foreground.
-    Fg,
-    /// The terminal's default background.
-    Default,
-}
+use crate::present::cells::{Ink, Rgb};
 
 /// The colours a terminal shows for the 16 and its defaults, as the caller
 /// knows them (its own theme, or one it assumes).

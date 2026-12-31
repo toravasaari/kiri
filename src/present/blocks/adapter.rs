@@ -16,9 +16,10 @@ use std::io::{self, Write};
 use std::rc::Rc;
 
 use crate::present::adapter::{Adapter, Drawing, Facts, FrameSignal, Identity, Model, Row};
-use crate::present::blocks::prepare::{Look, Prepared};
-use crate::present::blocks::{Cell, Ink, Palette16, Rgb};
+use crate::present::blocks::Palette16;
+use crate::present::blocks::prepare::{Look, picture_grid};
 use crate::present::cache::Lru;
+use crate::present::cells::{Cell, Grid, Ink, Rgb};
 use crate::present::cells::{clip, write_runs};
 use crate::present::sgr;
 use crate::typeset::caps::{BlockGraphics, Capabilities};
@@ -39,7 +40,7 @@ pub struct Blocks {
     /// nothing: the terminal's background as far as it is known.
     backdrop: Rgb,
     /// Pictures as cells, by image and the colour under them.
-    grids: Lru<(Identity, Option<Rgb>), Prepared>,
+    grids: Lru<(Identity, Option<Rgb>), Grid>,
 }
 
 impl Blocks {
@@ -91,7 +92,7 @@ impl Blocks {
 
     /// The cells of `image`, an image of `row`, from the pixels the row
     /// offers when they are not kept.
-    fn grid(&mut self, row: &Row<'_>, image: Identity) -> io::Result<Rc<Prepared>> {
+    fn grid(&mut self, row: &Row<'_>, image: Identity) -> io::Result<Rc<Grid>> {
         let key = (image, row.background);
         if let Some(grid) = self.grids.get(&key) {
             return Ok(grid);
@@ -103,7 +104,7 @@ impl Blocks {
             )
         })?;
         let backdrop = row.background.unwrap_or(self.backdrop);
-        let grid = Prepared::new(pixels(image)?.as_ref(), row.cell, backdrop, &self.look);
+        let grid = picture_grid(pixels(image)?.as_ref(), row.cell, backdrop, &self.look);
         let weight = grid.weight();
         Ok(self.grids.put(key, grid, weight))
     }

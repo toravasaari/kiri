@@ -9,9 +9,10 @@
 //! chroma scaled by `sqrt(chroma)`, and a palette colour more saturated than
 //! the cell costs `pure` per pixel.
 
-use super::colour::{Ink, Rgb, dist2, oklab_lin, to_linear};
+use super::colour::{dist2, oklab_lin, to_linear};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
-use super::{Cell, Grid, H, Sample, W};
+use super::{H, Sample, W};
+use crate::present::cells::{Cell, Grid, Ink, Rgb};
 
 /// Steps of coverage in the table of mixed colours.
 const KS: usize = 32;

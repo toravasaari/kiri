@@ -19,7 +19,9 @@ mod tests;
 #[cfg(test)]
 mod tests_tables;
 
-pub use colour::{Ink, Palette16, Rgb};
+pub use crate::present::cells::Ink;
+use crate::present::cells::Rgb;
+pub use colour::Palette16;
 #[cfg(test)]
 pub use symbols::Group;
 pub use symbols::{H, N, Set, W};
@@ -50,20 +52,4 @@ impl<'a> Sample<'a> {
         let i = ((row * H + y) * self.cols * W + col * W + x) * 3;
         [self.rgb[i], self.rgb[i + 1], self.rgb[i + 2]]
     }
-}
-
-/// One cell: a character and the colours of its foreground and background.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cell {
-    pub ch: char,
-    pub fg: Ink,
-    pub bg: Ink,
-}
-
-/// The cells of a picture, row by row: `cells[row * cols + col]`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Grid {
-    pub cols: usize,
-    pub rows: usize,
-    pub cells: Vec<Cell>,
 }

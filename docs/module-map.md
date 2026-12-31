@@ -270,7 +270,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
 | [`cache.rs`](../src/present/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
-| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
+| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the cells themselves: their colours, and the grid of characters a picture is cut into. |
 | [`chosen.rs`](../src/present/chosen.rs) | The adapter of the terminal kiri draws on, chosen once by its graphics. Tests: `tests.rs`. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |
 | [`encoder.rs`](../src/present/encoder.rs) | Scales the images a layout shows and sends them through the adapter contract, keeping what the terminal holds of them in the ledger. Tests: `tests.rs`. |
