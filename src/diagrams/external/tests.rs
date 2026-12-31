@@ -1,7 +1,7 @@
 use super::*;
 use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
-use crate::testing::{Scratch, png_header};
+use crate::testing::{Scratch, arranged, png_header};
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
 
@@ -334,8 +334,8 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
     );
     // The limit starts with sh, so on a busy machine sh may not get as
     // far as the sleep in time. Then it gets a longer limit.
-    let mut limit = Duration::from_millis(300);
-    let pid = loop {
+    let pid = arranged(|number| {
+        let limit = Duration::from_millis(300 << number);
         let settings = ExternalSettings {
             time_limit: limit,
             ..settings(&scratch)
@@ -347,11 +347,10 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
         );
         assert_eq!(left(&scratch), Vec::<PathBuf>::new());
         match fs::read_to_string(&started) {
-            Ok(pid) if pid.ends_with('\n') => break pid,
-            _ if limit < Duration::from_secs(10) => limit *= 2,
-            read => panic!("sh did not start the sleep: {read:?}"),
+            Ok(pid) if pid.ends_with('\n') => Ok(pid),
+            read => Err(format!("sh did not start the sleep in {limit:?}: {read:?}")),
         }
-    };
+    });
     // The sleep the script started is gone too, or a zombie that is
     // being reaped.
     assert!(ended(&pid), "sleep {pid} still runs");
