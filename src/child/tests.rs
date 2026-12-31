@@ -259,6 +259,18 @@ fn a_program_without_a_pipe_is_not_left_running() {
     );
 }
 
+/// Whether the process `pid` ends within two seconds: init reaps one whose
+/// parent has ended.
+fn gone(pid: &str) -> bool {
+    (0..100).any(|_| {
+        let alive = crate::testing::runs(pid.trim());
+        if alive {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        !alive
+    })
+}
+
 #[test]
 fn killing_a_program_kills_what_it_started() {
     let mut child = living("sleep 30 & echo $!; wait");
@@ -266,15 +278,7 @@ fn killing_a_program_kills_what_it_started() {
     let pid = String::from_utf8(pid).unwrap();
     assert!(crate::testing::runs(pid.trim()));
     child.kill().unwrap();
-    // Init reaps it.
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+    assert!(gone(&pid), "the sleep {pid} is still running");
 }
 
 #[test]
@@ -282,14 +286,24 @@ fn dropping_a_living_program_kills_what_it_started() {
     let mut child = living("sleep 30 & echo $!; wait");
     let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
     drop(child);
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
+    assert!(gone(&pid), "the sleep {pid} is still running");
+}
+
+#[test]
+fn what_a_program_that_has_ended_left_running_is_killed() {
+    let ways: [fn(Living); 2] = [drop, |child| drop(child.end(LONG))];
+    for stopped in ways {
+        let mut child = living("sleep 30 & echo $!; exit 0");
+        let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
+        let start = Instant::now();
+        while !child.ended() && start.elapsed() < LONG {
+            std::thread::sleep(Duration::from_millis(5));
         }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+        assert!(child.ended());
+        assert!(crate::testing::runs(pid.trim()));
+        stopped(child);
+        assert!(gone(&pid), "the sleep {pid} is still running");
+    }
 }
 
 #[test]
@@ -365,12 +379,5 @@ fn ending_a_program_that_does_not_end_kills_it_and_its_group_after_the_grace() {
     assert_eq!(status.unwrap().signal(), Some(9));
     assert_eq!(said, b"going\n");
     assert!(start.elapsed() >= Duration::from_millis(200));
-    let gone = (0..100).any(|_| {
-        let alive = crate::testing::runs(pid.trim());
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    assert!(gone, "the sleep {pid} is still running");
+    assert!(gone(&pid), "the sleep {pid} is still running");
 }

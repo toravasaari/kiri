@@ -487,11 +487,7 @@ impl Living {
     /// unreaped, as `end` leaves it, so that its group can still be
     /// killed.
     pub fn ended(&self) -> bool {
-        use rustix::process::{WaitId, WaitIdOptions, waitid};
-
-        let pid = rustix::process::Pid::from_child(&self.child);
-        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        self.reaped || !matches!(waitid(WaitId::Pid(pid), options), Ok(None))
+        self.reaped || has_ended(&self.child)
     }
 
     /// Ends it: waits at most `grace` for it to end by itself, reading what
@@ -528,19 +524,37 @@ impl Drop for Living {
 }
 
 /// Kills `child` with SIGKILL, and the rest of its process group when it
-/// leads one, as [`end`] does.
+/// leads one, and waits for it to end. It must not have been reaped, and is
+/// left so: until then its id is not given to another process or group.
+///
+/// The group is killed by the child's id without asking for its group, which
+/// macOS does not give for a program that has ended. It is killed again once
+/// the child has ended: macOS lists the group before it signals it, so a
+/// program that the child was just starting can be missed the first time,
+/// and an ended child starts no more.
 fn stop(child: &mut process::Child) {
-    use rustix::process::{Pid, Signal, getpgid, kill_process_group};
+    use rustix::io::Errno;
+    use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
     let pid = Pid::from_child(child);
-    match getpgid(Some(pid)) {
-        Ok(group) if group == pid => {
-            let _ = kill_process_group(group, Signal::KILL);
-        }
-        _ => {
-            let _ = child.kill();
-        }
-    }
+    // Fails when it leads no group.
+    let _ = kill_process_group(pid, Signal::KILL);
+    let _ = child.kill();
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    while matches!(waitid(WaitId::Pid(pid), options), Err(Errno::INTR)) {}
+    let _ = kill_process_group(pid, Signal::KILL);
+}
+
+/// Whether `child`, which has not been reaped, has ended. It is left
+/// unreaped.
+fn has_ended(child: &process::Child) -> bool {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    !matches!(
+        waitid(WaitId::Pid(Pid::from_child(child)), options),
+        Ok(None)
+    )
 }
 
 /// How long is left until `deadline`; `None` when it has passed. No
@@ -563,21 +577,17 @@ const GRACE: Duration = Duration::from_millis(500);
 /// its browser, which runs in a session of its own, out of the group's
 /// reach. Then the group is killed.
 pub fn end(child: &mut process::Child) {
-    use rustix::process::{Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+    use rustix::process::{Signal, kill_process_group};
 
     let group = rustix::process::Pid::from_child(child);
     let _ = kill_process_group(group, Signal::INT);
     let deadline = Instant::now() + GRACE;
     // Left unreaped, so that the group's id cannot go to another process
     // before it is killed.
-    let ended = || {
-        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        !matches!(waitid(WaitId::Pid(group), options), Ok(None))
-    };
-    while !ended() && Instant::now() < deadline {
+    while !has_ended(child) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let _ = kill_process_group(group, Signal::KILL);
+    stop(child);
     let _ = child.wait();
 }
 
