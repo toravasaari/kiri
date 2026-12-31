@@ -124,6 +124,29 @@ fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
 }
 
 #[test]
+fn an_image_that_fails_during_a_completed_wait_is_told_before_the_pager_leaves() {
+    for screen_fails in [false, true] {
+        let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+        let sim = sim.file("a.md", &pictured("a.png")).file("b.md", "Other\n");
+        // The measure finds the file missing, and the reader waits for it.
+        let sim = missing(sim, "a.png", 300).measures("a.png", Duration::from_millis(300));
+        let sim = if screen_fails {
+            sim.screen_fails()
+        } else {
+            sim.keys(3000, "q")
+        };
+        let ran = sim.kiri(&["a.md", "b.md"]);
+        let told = ran.told_before_the_pager_left();
+        assert_eq!(
+            told.matches("kiri: a.md: a.png: file not found\n").count(),
+            1,
+            "screen fails: {screen_fails}: {:?}",
+            ran.err
+        );
+    }
+}
+
+#[test]
 fn a_skipped_wait_then_a_screen_that_fails_prints_the_picture_after_all() {
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
     let sim = slow(sim.file("doc.md", &pictured("a.png")));
