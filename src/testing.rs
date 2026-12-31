@@ -241,13 +241,18 @@ const COMES_TRUE: Duration = Duration::from_secs(10);
 /// A test that waits for something kiri does uses it, so that a busy
 /// machine that is slow does not fail it. A check that something does not
 /// happen waits a short time of its own instead.
-pub(crate) fn comes_true(mut what: impl FnMut() -> bool) -> bool {
+pub(crate) fn comes_true(what: impl FnMut() -> bool) -> bool {
+    comes_true_within(COMES_TRUE, what)
+}
+
+/// [`comes_true`] with a limit of the caller's own.
+pub(crate) fn comes_true_within(limit: Duration, mut what: impl FnMut() -> bool) -> bool {
     let start = std::time::Instant::now();
     loop {
         if what() {
             return true;
         }
-        if start.elapsed() >= COMES_TRUE {
+        if start.elapsed() >= limit {
             return false;
         }
         std::thread::sleep(Duration::from_millis(5));

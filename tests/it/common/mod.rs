@@ -553,18 +553,10 @@ pub fn pty() -> (File, File) {
     pty::pty()
 }
 
-/// Whether `done` holds within `limit`, asked every 20 ms.
-pub fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    loop {
-        if done() {
-            return true;
-        }
-        if Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+/// Whether `done` holds within `limit`, asked as
+/// [`comes_true`](testing::comes_true) asks.
+pub fn wait_until(limit: Duration, done: impl FnMut() -> bool) -> bool {
+    testing::comes_true_within(limit, done)
 }
 
 /// How `child` exited, or `None` when it did not within `limit`; then it
