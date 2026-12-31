@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use crate::common::{Scratch, command, read_terminal, text};
+use crate::common::{Scratch, arranged, command, read_terminal, text};
 
 /// The graphics query, wrapped for tmux, which kiri sends after its
 /// checks: kitty's answer to it comes last.
@@ -26,17 +26,30 @@ fn ids_after(seen: &str, prefix: &str) -> Vec<String> {
         .collect()
 }
 
+/// How long kiri waits for the answer to its checks, as the probe does.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// What [`printed`] saw.
+struct Printed {
+    /// Everything kiri wrote.
+    seen: String,
+    took: Duration,
+    /// The longest an answer of the terminal can have taken to come: from
+    /// when the test was done with what came before it until it had written
+    /// the answer.
+    slowest: Duration,
+}
+
 /// Prints `documents` documents with one image each, `-P`, on a
 /// terminal of its own, with `args`, while the terminal answers each round of checks with
 /// what `answer` returns for its number, counting from 0, and the ids
-/// checked; nothing when it returns `None`. Returns everything kiri
-/// wrote, and how long it took.
+/// checked; nothing when it returns `None`.
 fn printed(
     name: &str,
     documents: usize,
     args: &[&str],
     mut answer: impl FnMut(usize, &[String]) -> Option<String>,
-) -> (String, Duration) {
+) -> Printed {
     let dir = Scratch::new(name);
     image::RgbaImage::from_pixel(40, 40, image::Rgba([255, 0, 0, 255]))
         .save(dir.join("red.png"))
@@ -76,6 +89,7 @@ fn printed(
     let mut child = kiri.spawn().unwrap();
     drop(kiri);
     let mut rounds = 0;
+    let (mut done, mut slowest) = (start, Duration::ZERO);
     let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
         let seen = text(seen);
         let asked = seen.matches(END).count();
@@ -87,14 +101,40 @@ fn printed(
             };
             let checked = ids_after(&round[start..], CHECK);
             if let Some(answer) = answer(rounds, &checked) {
-                terminal.write_all(answer.as_bytes()).unwrap();
+                // An answer that comes once kiri has given up and ended goes
+                // to no one, which macOS fails with EIO.
+                if let Err(error) = terminal.write_all(answer.as_bytes()) {
+                    let gone = rustix::io::Errno::IO.raw_os_error();
+                    assert_eq!(error.raw_os_error(), Some(gone), "{error}");
+                }
+                slowest = slowest.max(done.elapsed());
             }
             rounds += 1;
         }
+        done = Instant::now();
     };
     let seen = read_terminal(&mut terminal, &mut child, Duration::from_secs(20), act);
     assert!(child.wait().unwrap().success());
-    (text(&seen), start.elapsed())
+    Printed {
+        seen: text(&seen),
+        took: start.elapsed(),
+        slowest,
+    }
+}
+
+/// [`printed`] through tmux with a terminal that answers every round of
+/// checks, run again until each answer came well within [`PATIENCE`], so that
+/// kiri cannot have given up waiting on a slow machine. Everything it wrote.
+fn answered(name: &str, documents: usize, answer: impl Fn(usize, &[String]) -> String) -> String {
+    arranged(|_| {
+        let run = printed(name, documents, &["--passthrough", "tmux"], |round, ids| {
+            Some(answer(round, ids))
+        });
+        match run.slowest < PATIENCE / 2 {
+            true => Ok(run.seen),
+            false => Err(format!("the terminal took {:?} to answer", run.slowest)),
+        }
+    })
 }
 
 /// Where the `n`th round of checks ends in `seen`, counting from 0.
@@ -119,10 +159,10 @@ const ANSWERED: &str = "\x1b_Gi=31;OK\x1b\\";
 
 #[test]
 fn through_tmux_an_image_kitty_lost_is_sent_again() {
-    let (seen, _) = printed("tmux-lost", 1, &["--passthrough", "tmux"], |round, ids| {
+    let seen = answered("tmux-lost", 1, |round, ids| {
         let held = round > 0;
         let answers: String = ids.iter().map(|id| checked(id, held)).collect();
-        Some(answers + ANSWERED)
+        answers + ANSWERED
     });
     let sent = ids_after(&seen, SENT);
     assert_eq!(sent.len(), 2, "{seen:?}");
@@ -138,19 +178,20 @@ fn through_tmux_an_image_kitty_lost_is_sent_again() {
 
 #[test]
 fn through_tmux_an_image_kitty_holds_is_sent_once() {
-    let (seen, _) = printed("tmux-held", 1, &["--passthrough", "tmux"], |_, ids| {
+    let run = printed("tmux-held", 1, &["--passthrough", "tmux"], |_, ids| {
         let answers: String = ids.iter().map(|id| checked(id, true)).collect();
         Some(answers + ANSWERED)
     });
+    let seen = run.seen;
     assert_eq!(ids_after(&seen, SENT).len(), 1, "{seen:?}");
     assert_eq!(seen.matches(END).count(), 1, "{seen:?}");
 }
 
 #[test]
 fn through_tmux_an_image_kitty_never_holds_is_sent_a_few_times_at_most() {
-    let (seen, _) = printed("tmux-never", 1, &["--passthrough", "tmux"], |_, ids| {
+    let seen = answered("tmux-never", 1, |_, ids| {
         let answers: String = ids.iter().map(|id| checked(id, false)).collect();
-        Some(answers + ANSWERED)
+        answers + ANSWERED
     });
     // Sent once, and three times again.
     assert_eq!(ids_after(&seen, SENT).len(), 4, "{seen:?}");
@@ -159,7 +200,8 @@ fn through_tmux_an_image_kitty_never_holds_is_sent_a_few_times_at_most() {
 #[test]
 fn through_tmux_kiri_does_not_hang_when_kitty_does_not_answer() {
     // As when tmux shows the pane in no window.
-    let (seen, took) = printed("tmux-silent", 1, &["--passthrough", "tmux"], |_, _| None);
+    let Printed { seen, took, .. } =
+        printed("tmux-silent", 1, &["--passthrough", "tmux"], |_, _| None);
     assert_eq!(ids_after(&seen, SENT).len(), 1, "{seen:?}");
     assert_eq!(seen.matches(END).count(), 1, "{seen:?}");
     assert!(took < Duration::from_secs(5), "{took:?}");
@@ -168,7 +210,7 @@ fn through_tmux_kiri_does_not_hang_when_kitty_does_not_answer() {
 #[test]
 fn once_kitty_did_not_answer_nothing_more_is_checked() {
     // Each file would wait half a second for nothing.
-    let (seen, took) = printed(
+    let Printed { seen, took, .. } = printed(
         "tmux-silent-files",
         3,
         &["--passthrough", "tmux"],
@@ -181,16 +223,16 @@ fn once_kitty_did_not_answer_nothing_more_is_checked() {
 
 #[test]
 fn kitty_is_asked_after_each_file_while_it_answers() {
-    let (seen, _) = printed("tmux-files", 3, &["--passthrough", "tmux"], |_, ids| {
+    let seen = answered("tmux-files", 3, |_, ids| {
         let answers: String = ids.iter().map(|id| checked(id, true)).collect();
-        Some(answers + ANSWERED)
+        answers + ANSWERED
     });
     assert_eq!(seen.matches(END).count(), 3, "{seen:?}");
 }
 
 #[test]
 fn without_tmux_nothing_is_checked() {
-    let (seen, _) = printed("tmux-none", 1, &["--passthrough", "none"], |_, _| None);
+    let seen = printed("tmux-none", 1, &["--passthrough", "none"], |_, _| None).seen;
     assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
     assert!(!seen.contains("a=p,U=1"), "{seen:?}");
     assert!(!seen.contains("\x1b_Gi=31,"), "{seen:?}");

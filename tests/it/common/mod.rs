@@ -27,7 +27,7 @@ pub mod steps;
 mod testing;
 
 #[allow(unused_imports)]
-pub(crate) use testing::{Scratch, props_config, runs, timing_off};
+pub(crate) use testing::{Scratch, arranged, props_config, runs, timing_off};
 
 pub const WIDTH: u16 = 48;
 
