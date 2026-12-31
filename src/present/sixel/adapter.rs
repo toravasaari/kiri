@@ -20,7 +20,6 @@
 //! redraws its window; and in zellij an erase leaves the pictures under the
 //! cells.
 
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::rc::Rc;
@@ -190,19 +189,6 @@ impl Sixel {
         Ok(self.prepared.put(key, prepared, weight))
     }
 
-    /// The kept slices of each of `images`, as the keys that name them, for
-    /// the images in the order given, each with its own: an image of which
-    /// nothing is kept has none.
-    fn keys_of(&self, images: &[Identity]) -> Vec<Vec<SliceKey>> {
-        let mut by_image: HashMap<Identity, Vec<SliceKey>> = HashMap::new();
-        for key in self.slices.keys() {
-            by_image.entry(key.image).or_default().push(key.clone());
-        }
-        (images.iter())
-            .filter_map(|image| by_image.get(image).cloned())
-            .collect()
-    }
-
     /// How many slices are kept.
     #[cfg(test)]
     pub(crate) fn kept(&self) -> usize {
@@ -305,48 +291,44 @@ impl Adapter for Sixel {
     /// The slices a thread may make for the placement: the pins take half
     /// the cache's budget, and the placements of a picture share it.
     fn preparing(&self, plan: Plan) -> Option<Arc<dyn Prepare>> {
-        let budget = self.slices_budget / 2 / plan.share.max(1);
+        let budget = self.slices.pin_share(plan.share);
         let preparer = Preparer::new(self.registers, self.max_width, plan, budget);
         Some(Arc::new(preparer))
     }
 
     fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
         for frame in slices {
-            let mut keys = Vec::with_capacity(frame.rows.len());
-            for row in frame.rows {
-                let key = SliceKey {
-                    image: frame.image,
-                    row: row.row,
-                    columns: (row.columns.start, row.columns.end),
-                    background: row.background,
-                };
-                keys.push(key.clone());
-                if self.slices.get(&key).is_some() {
-                    continue;
-                }
-                let tiles: Vec<Tile> = (row.pieces.into_iter())
-                    .map(|piece| Tile {
-                        offset: piece.offset,
-                        bytes: piece.bytes,
-                    })
-                    .collect();
-                let weight = tiles.iter().map(|tile| tile.bytes.len() + 16).sum();
-                self.slices.put(key, tiles, weight);
-            }
-            if pinned {
-                self.slices.pin_all(&keys);
-            }
+            let image = frame.image;
+            let values = (frame.rows.into_iter())
+                .map(|row| {
+                    let key = SliceKey {
+                        image,
+                        row: row.row,
+                        columns: (row.columns.start, row.columns.end),
+                        background: row.background,
+                    };
+                    let tiles: Vec<Tile> = (row.pieces.into_iter())
+                        .map(|piece| Tile {
+                            offset: piece.offset,
+                            bytes: piece.bytes,
+                        })
+                        .collect();
+                    let weight = tiles.iter().map(|tile| tile.bytes.len() + 16).sum();
+                    (key, tiles, weight)
+                })
+                .collect();
+            self.slices.adopt(values, pinned);
         }
     }
 
     fn pin(&mut self, images: &[Identity]) {
-        for keys in self.keys_of(images) {
+        for keys in self.slices.keys_of(images, |key| key.image) {
             self.slices.pin_all(&keys);
         }
     }
 
     fn unpin(&mut self, images: &[Identity]) {
-        for keys in self.keys_of(images) {
+        for keys in self.slices.keys_of(images, |key| key.image) {
             self.slices.unpin_all(&keys);
         }
     }

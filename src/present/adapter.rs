@@ -508,6 +508,27 @@ pub struct Plan {
     pub share: usize,
 }
 
+impl Plan {
+    /// The identity of `frame`, a frame of the image the plan is for, as the
+    /// loop makes it ([`Identity::of`] with the plan's cells and run).
+    pub fn identity(&self, frame: &RgbaImage) -> Identity {
+        let (width, height) = frame.dimensions();
+        Identity::of(frame.as_raw(), width, height, self.cells, self.run)
+    }
+
+    /// The different colours under the plan's rows, each once, in the order
+    /// the rows first show them.
+    pub fn backgrounds(&self) -> Vec<Option<[u8; 3]>> {
+        let mut found: Vec<Option<[u8; 3]>> = Vec::new();
+        for row in &self.rows {
+            if !found.contains(&row.background) {
+                found.push(row.background);
+            }
+        }
+        found
+    }
+}
+
 /// A piece of a row's bytes, from the cell `offset` cells from the row's
 /// first: a row wider than the terminal takes is several side by side.
 #[derive(Debug, Clone, PartialEq, Eq)]

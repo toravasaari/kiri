@@ -139,6 +139,41 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         }
     }
 
+    /// What each of `share` holders may pin: its part of half the budget.
+    pub fn pin_share(&self, share: usize) -> usize {
+        self.budget / 2 / share.max(1)
+    }
+
+    /// Holds the values not held yet, from `values` as (key, value, weight),
+    /// and pins them all as one group when `pinned`, as [`Lru::pin_all`]
+    /// does.
+    pub fn adopt(&mut self, values: Vec<(K, V, usize)>, pinned: bool) {
+        let mut keys = Vec::with_capacity(values.len());
+        for (key, value, weight) in values {
+            keys.push(key.clone());
+            if self.get(&key).is_some() {
+                continue;
+            }
+            self.put(key, value, weight);
+        }
+        if pinned {
+            self.pin_all(&keys);
+        }
+    }
+
+    /// The keys held of each of `wanted`, by the part of the key that `of`
+    /// gives, in the order of `wanted`: a value that nothing is held of has
+    /// no keys and is left out.
+    pub fn keys_of<I: Eq + Hash>(&self, wanted: &[I], of: impl Fn(&K) -> I) -> Vec<Vec<K>> {
+        let mut by_part: HashMap<I, Vec<K>> = HashMap::new();
+        for key in self.entries.keys() {
+            by_part.entry(of(key)).or_default().push(key.clone());
+        }
+        (wanted.iter())
+            .filter_map(|part| by_part.get(part).cloned())
+            .collect()
+    }
+
     /// The bytes of the values that are pinned.
     #[cfg(test)]
     pub fn pinned(&self) -> usize {
@@ -248,6 +283,17 @@ mod tests {
         assert!(!cache.pin_all(&[3]), "60 is over half");
         assert!(cache.pin_all(&[5]), "one that fits is pinned alone");
         assert_eq!(cache.pinned(), 50);
+
+        // Adopting a group holds the values not held yet and pins them as one
+        // group, or none of them when the group does not fit.
+        let mut cache: Lru<u32, &str> = Lru::new(100);
+        cache.put(1, "a", 20);
+        cache.adopt(vec![(1, "a", 20), (2, "b", 20)], true);
+        assert_eq!(cache.len(), 2, "1 is held already, 2 is put");
+        assert_eq!(cache.pinned(), 40, "both are pinned as one group");
+        cache.adopt(vec![(3, "c", 30), (4, "d", 30)], true);
+        assert_eq!(cache.pinned(), 40, "the group would make 100");
+        assert_eq!(cache.len(), 4);
     }
 
     #[test]
