@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
-use crate::testing::{Scratch, arranged, png_header};
+use crate::testing::{Scratch, arranged, gone, png_header};
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
 
@@ -52,12 +52,6 @@ fn script_renderer_with(dir: &Path, script: &str, settings: ExternalSettings) ->
     ];
     let command = Command::new(argv.map(String::from).to_vec());
     External::new(BTreeMap::from([("mermaid".to_owned(), command)]), settings)
-}
-
-/// Whether the process `pid` (as text, from a file the script wrote) has
-/// ended, or is a zombie being reaped, within ten seconds.
-fn ended(pid: &str) -> bool {
-    crate::testing::comes_true(|| !crate::testing::runs(pid.trim()))
 }
 
 /// Fails when a program stopped at `stopped` ended only at its time limit,
@@ -370,7 +364,7 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
     });
     // The sleep the script started is gone too, or a zombie that is
     // being reaped.
-    assert!(ended(&pid), "sleep {pid} still runs");
+    assert!(gone(&pid), "sleep {pid} still runs");
 }
 
 #[test]
@@ -436,7 +430,7 @@ fn a_stop_kills_the_program_with_what_it_started_and_starts_no_more() {
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
     let pid = fs::read_to_string(&started).unwrap();
-    assert!(ended(&pid), "sleep {pid} still runs");
+    assert!(gone(&pid), "sleep {pid} still runs");
     // Once stopped, nothing more starts.
     fs::remove_file(&started).unwrap();
     assert_eq!(

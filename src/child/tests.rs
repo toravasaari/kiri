@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::Scratch;
+use crate::testing::{Scratch, gone};
 
 #[test]
 fn a_long_line_is_shortened() {
@@ -262,12 +262,6 @@ fn a_program_without_a_pipe_is_not_left_running() {
         !crate::testing::runs(&pid),
         "the program {pid} is still running"
     );
-}
-
-/// Whether the process `pid` ends within ten seconds: init reaps one whose
-/// parent has ended.
-fn gone(pid: &str) -> bool {
-    crate::testing::comes_true(|| !crate::testing::runs(pid.trim()))
 }
 
 #[test]

@@ -227,6 +227,12 @@ pub(crate) fn runs(pid: &str) -> bool {
     }
 }
 
+/// Whether the process `pid`, as a program noted it, ends: waiting as
+/// [`comes_true`] does, for init reaps one whose parent has ended.
+pub(crate) fn gone(pid: &str) -> bool {
+    comes_true(|| !runs(pid.trim()))
+}
+
 /// The longest [`comes_true`] waits: a passing test does not wait it out.
 /// It is as long as a test waits for a reply.
 const COMES_TRUE: Duration = Duration::from_secs(10);

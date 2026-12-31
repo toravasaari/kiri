@@ -605,8 +605,7 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     // Ended by the SIGINT, or killed after its grace.
     let two = pid_of(&scratch, "two");
-    let ended = crate::testing::comes_true(|| !crate::testing::runs(&two));
-    assert!(ended, "two still runs");
+    assert!(crate::testing::gone(&two), "two still runs");
     assert!(crate::testing::runs(&pid_of(&scratch, "one")));
     assert!(!scratch.join("one.stopped").exists());
     assert_eq!(
