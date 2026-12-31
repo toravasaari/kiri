@@ -6,7 +6,7 @@ use image::RgbaImage;
 
 use super::super::pool::WorkerPool;
 use super::*;
-use crate::testing::{Scratch, comes_true, group_runs, timing_off};
+use crate::testing::{Scratch, arranged, comes_true, group_runs, timing_off};
 
 /// The longest a test waits for anything.
 const WAIT: Duration = Duration::from_secs(10);
@@ -43,15 +43,23 @@ fn alone() -> Seat {
     WorkerPool::default().seat(0)
 }
 
+/// Defines the shell function `mark`, which makes a file in the directory
+/// `$dir`, with its argument in the name and no process started: the time the
+/// file changed is the time of the mark.
+const MARK: &str = r#"marked=0
+        mark() { marked=$((marked + 1)); : > "$dir/mark-$1-$$-$marked"; }"#;
+
 /// The script of a fake worker in `dir`: it notes its process id in `pids`
 /// and the words of each request in `log`, opens any document as two pages
 /// (as many as the file `pages` says, when there is one, or claims 10^9 of
 /// them when it says `huge`), and does `page`
-/// for a page, with the page's number in `$a` and its width in `$b`.
+/// for a page, with the page's number in `$a` and its width in `$b`. It makes a
+/// mark ([`MARK`]) once it has answered an open.
 fn script(dir: &Path, page: &str) -> String {
     let dir = dir.display();
     format!(
-        r#"echo $$ >> '{dir}/pids'
+        r#"dir='{dir}'; {MARK}
+        echo $$ >> '{dir}/pids'
         while read -r w a b; do
           echo "$w $a" >> '{dir}/log'
           case $w in
@@ -65,7 +73,8 @@ fn script(dir: &Path, page: &str) -> String {
                 printf 'PAGES 0 1000000000\n'
               else
                 printf 'PAGES 8 2\n1 1\n1 1\n'
-              fi ;;
+              fi
+              mark opened ;;
             page) {page} ;;
           esac
         done"#
@@ -186,6 +195,40 @@ impl Fake {
         assert!(sent, "{:?}", self.log());
     }
 
+    /// Whether the machine was quick enough for a test of a short `limit`, by
+    /// the marks of the workers and one made now: half of the limit passed
+    /// between no two that follow each other, but after a worker that marked
+    /// that it hangs on purpose. A request that the machine was too slow to
+    /// answer under the limit leaves such a gap, whatever kiri then did.
+    fn in_time(&self, limit: Duration) -> Result<(), String> {
+        std::fs::write(self.dir.join("mark-end"), "").unwrap();
+        let mut marks: Vec<_> = std::fs::read_dir(&*self.dir)
+            .unwrap()
+            .map(Result::unwrap)
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().unwrap();
+                let at = entry.metadata().unwrap().modified().unwrap();
+                // The count of the worker's marks orders two of the same time.
+                let count = name.rsplit('-').next().and_then(|count| count.parse().ok());
+                name.starts_with("mark-")
+                    .then_some((at, count.unwrap_or(usize::MAX), name))
+            })
+            .collect();
+        marks.sort();
+        for pair in marks.windows(2) {
+            let [(before, _, from), (after, _, to)] = pair else {
+                unreachable!("a window of two")
+            };
+            let gap = after.duration_since(*before).unwrap_or_default();
+            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
+                return Err(format!(
+                    "{gap:?} from {from} to {to}, under a limit of {limit:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Ends the handle, and checks that no process of any of its workers is
     /// left.
     fn end(mut self) {
@@ -291,24 +334,24 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
     // Page 2 as `DRAW` draws it, but with no process to start: the new
     // worker has the same short limit for it.
     let drawn = r"printf 'RGBA 8 1 2\n\000\000\000\000\000\000\000\000'";
-    let page = format!("if [ $a = 1 ]; then sleep 30; else {drawn}; fi");
+    let page = format!("if [ $a = 1 ]; then mark hung; sleep 30; else {drawn}; mark done; fi");
+    let limit = Duration::from_millis(500);
     let rules = Rules {
-        page: Duration::from_millis(500),
+        page: limit,
         ..rules()
     };
-    let fake = Fake::with(&page, rules, Order::default());
-    let start = Instant::now();
-    assert_eq!(fake.page(1), Err(Failure::Slow));
-    if !timing_off() {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            start.elapsed()
-        );
-    }
-    let first = fake.pids()[0].clone();
-    assert!(gone(&first), "the hung worker {first} runs");
-    assert_eq!(height(fake.page(2)), 2);
+    // The situation: page 2 was answered well within the limit.
+    let (fake, hung, next) = arranged(|_| {
+        let fake = Fake::with(&page, rules, Order::default());
+        let hung = fake.page(1);
+        let first = fake.pids()[0].clone();
+        assert!(gone(&first), "the hung worker {first} runs");
+        let next = fake.page(2);
+        fake.in_time(limit)?;
+        Ok((fake, hung, next))
+    });
+    assert_eq!(hung, Err(Failure::Slow));
+    assert_eq!(height(next), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();
 }

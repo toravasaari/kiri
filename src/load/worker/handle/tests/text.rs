@@ -36,19 +36,22 @@ const TEXT: &str = r#"
 /// The script of a worker in `dir` of a document of [`PAGES`] pages, which
 /// draws pages by `page` and reads texts by `text`: the pages asked for are from
 /// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. When there is a
-/// file `held-open`, an open goes on once there is a file `go` too.
+/// file `held-open`, an open goes on once there is a file `go` too. It makes a
+/// mark ([`MARK`]) once it has answered an open.
 fn reading_script(dir: &Path, page: &str, text: &str) -> String {
     let at = dir.display();
     let sizes = r"1 1\n".repeat(PAGES);
     let length = 4 * PAGES;
     format!(
-        r#"dir='{at}'; echo $$ >> "$dir/pids"
+        r#"dir='{at}'; {MARK}
+        echo $$ >> "$dir/pids"
         while read -r w a b; do
           echo "$w $a" >> "$dir/log"
           case $w in
             open) while [ -e "$dir/held-open" ] && [ ! -e "$dir/go" ]; do sleep 0.01; done
               dd bs=1 count=$b of=/dev/null 2>/dev/null
-              printf 'PAGES {length} {PAGES}\n{sizes}' ;;
+              printf 'PAGES {length} {PAGES}\n{sizes}'
+              mark opened ;;
             page) {page} ;;
             text) echo "$a $b" >> "$dir/texts"
               if [ $b -gt {SLICE_OF} ]; then b={SLICE_OF}; fi
@@ -323,12 +326,20 @@ fn a_document_with_a_bad_page_in_fifty_is_read_to_its_end() {
 
 #[test]
 fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
+    let limit = Duration::from_millis(300);
     let rules = Rules {
-        text: Duration::from_millis(300),
+        text: limit,
         ..rules()
     };
-    let fake = seated(DRAW, &at_page(3, "sleep 30"), rules, alone());
-    assert_eq!(unread(&fake, 1, 20), Ok(vec![3]));
+    let text = format!("{}; mark done", at_page(3, "mark hung; sleep 30"));
+    // The situation: the pages without page 3 were read well within the limit.
+    let (fake, unread) = arranged(|_| {
+        let fake = seated(DRAW, &text, rules, alone());
+        let unread = unread(&fake, 1, 20);
+        fake.in_time(limit)?;
+        Ok((fake, unread))
+    });
+    assert_eq!(unread, Ok(vec![3]));
     assert_eq!(fake.pids().len(), 3);
     fake.end();
 }
