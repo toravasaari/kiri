@@ -732,13 +732,10 @@ fn a_band_scrolled_out_of_view_does_not_move_on() {
 }
 
 #[test]
-#[ignore = "slow"]
 fn quitting_leaves_the_programs_ending_to_the_caller() {
     let mut loads = Loads::new();
-    loads.program(
-        ImageKey::rendered("mermaid", "slow\n"),
-        Duration::from_secs(2),
-    );
+    let ending = crate::load::testing::Ending::default();
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     let mut inputs = Inputs::new(screen_caps(80));
     let mut terminal = Fake::new(60, 6, &[b"q"]);
     // The program is wanted, so that it runs until the reader quits.
@@ -750,11 +747,12 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
         ..Options::new(SearchCase::Smart)
     };
     run_document_in(&numbers(3), &mut inputs, options, &mut loads, &mut terminal);
-    // Back with the loads stopped, and the program still running: it takes
-    // 2 s, so a return that waited for it would find it ended.
+    // Back with the loads stopped, and the program still running: a return
+    // that waited for it would have seen it give up and end.
     assert!(loads.is_empty());
     assert!(!loads.wait(Duration::ZERO));
-    assert!(loads.wait(Duration::from_secs(5)));
+    ending.let_end();
+    assert!(loads.wait(Duration::from_secs(10)));
 }
 
 #[test]

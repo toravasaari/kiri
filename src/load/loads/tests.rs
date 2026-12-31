@@ -1,7 +1,7 @@
 use super::*;
 use crate::images::{Images, Source};
 use crate::load::jobs::What;
-use crate::load::testing::{Gated, context, diagram, diagrams};
+use crate::load::testing::{Ending, Gated, context, diagram, diagrams};
 
 /// What `loads` has come to, polled until `count` images have, for at
 /// most ten seconds.
@@ -576,15 +576,20 @@ fn wanting_what_is_there_does_no_work_on_the_caller_s_thread() {
     assert_eq!(gated.until(1), ["a"]);
     // A reconcile that starts nothing.
     let open = gated.clone();
+    let (returned, returns) = std::sync::mpsc::channel();
+    // Opens the gate once the call has returned; in the end also if it does
+    // not, so that a call that waits for the draw fails the test.
     let opener = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(700));
+        let _ = returns.recv_timeout(Duration::from_secs(10));
         open.open.store(true, Ordering::SeqCst);
     });
-    let start = Instant::now();
     want_in_order(&mut loads, &jobs, &["a", "b"]);
-    let elapsed = start.elapsed();
+    assert!(
+        !gated.open.load(Ordering::SeqCst),
+        "the call waited for a draw"
+    );
+    returned.send(()).unwrap();
     opener.join().unwrap();
-    assert!(elapsed < Duration::from_millis(300), "{elapsed:?}");
 }
 
 #[test]
@@ -643,7 +648,7 @@ fn halting_has_the_runner_stop_every_load_in_one_go() {
 fn a_test_s_program_draws_when_it_returns() {
     let mut loads = Loads::new();
     let start = Instant::now();
-    loads.program(ImageKey::rendered("mermaid", "slow\n"), Duration::ZERO);
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), Ending::at_once());
     assert!(
         start.elapsed() < Duration::from_secs(5),
         "{:?}",
@@ -653,35 +658,27 @@ fn a_test_s_program_draws_when_it_returns() {
 }
 
 #[test]
-#[ignore = "slow"]
 fn halting_does_not_wait_for_the_programs_and_waiting_does() {
     let mut loads = Loads::new();
-    loads.program(
-        ImageKey::rendered("mermaid", "slow\n"),
-        Duration::from_secs(2),
-    );
+    let ending = Ending::default();
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     loads.halt();
     assert!(loads.is_empty());
-    // Still running: the program takes 2 s, so a halt that waited would
-    // have let it end.
+    // Still running: a halt that waited would have seen it give up and end.
     assert!(!loads.wait(Duration::ZERO));
-    assert!(loads.wait(Duration::from_secs(5)));
+    ending.let_end();
+    assert!(loads.wait(Duration::from_secs(10)));
 }
 
 #[test]
 fn dropping_the_loads_stops_them_without_waiting() {
     let mut loads = Loads::new();
-    loads.program(
-        ImageKey::rendered("mermaid", "slow\n"),
-        Duration::from_secs(2),
-    );
-    let start = Instant::now();
+    let ending = Ending::default();
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     drop(loads);
-    assert!(
-        start.elapsed() < Duration::from_millis(500),
-        "{:?}",
-        start.elapsed()
-    );
+    // A drop that waited would have seen it give up and end.
+    assert!(!ending.ended());
+    ending.let_end();
 }
 
 fn square() -> Result<Source, ImageError> {

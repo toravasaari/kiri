@@ -290,29 +290,25 @@ impl Terminal for SimTerminal {
     }
 }
 
-/// When [`close_over_screen`] started, left the screen, and returned, on
-/// the real clock.
+/// When [`close_over_screen`] started and returned, on the real clock.
 pub(crate) struct Closed {
     pub(crate) started: Instant,
-    pub(crate) left: Instant,
     pub(crate) returned: Instant,
 }
 
 /// Ends a pager with [`close`] over a simulated screen that nothing is
-/// shown on, with `loads` for its loads, and tells when the screen was left.
-pub(crate) fn close_over_screen(loads: &mut Loads) -> Closed {
+/// shown on, with `loads` for its loads, and runs `leaving` as the screen
+/// is left.
+pub(crate) fn close_over_screen(loads: &mut Loads, leaving: impl FnOnce() + 'static) -> Closed {
     let world = Rc::new(World::new(Disk::default(), 40, 5));
     let platform = SimPlatform::new(&world, Capabilities::ansi(40), None);
-    let screen = Box::new(SimTerminal::new(Rc::clone(&world), Vec::new()));
+    let mut screen = Box::new(SimTerminal::new(Rc::clone(&world), Vec::new()));
+    screen.closing = Some((Box::new(leaving), Box::new(|| {})));
     let started = Instant::now();
     close(&platform, screen, loads, &Default::default());
     let returned = Instant::now();
-    let left = world.left.get().expect("close left the screen");
-    Closed {
-        started,
-        left,
-        returned,
-    }
+    assert!(world.left.get().is_some(), "close left the screen");
+    Closed { started, returned }
 }
 
 impl Screen for SimTerminal {

@@ -5,18 +5,20 @@ use std::time::Duration;
 
 use crate::frontend::sim::close_over_screen;
 use crate::images::{ImageKey, Loads};
+use crate::load::testing::Ending;
 
 #[test]
 fn close_leaves_the_screen_and_then_waits_for_the_programs_to_end() {
-    let ending = Duration::from_millis(400);
+    let ending = Ending::default();
     let mut loads = Loads::new();
-    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending);
-    let closed = close_over_screen(&mut loads);
-    // The screen was left at once, before the wait for the program that
-    // ends `ending` after it is told to stop.
-    assert!(closed.left - closed.started < ending / 2);
-    assert!(closed.returned - closed.left >= ending / 2);
-    assert!(closed.returned - closed.started >= ending);
+    loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
+    let program = ending.clone();
+    close_over_screen(&mut loads, move || {
+        // Left while the program still runs, which may end only now.
+        assert!(!program.ended(), "the screen was left after the wait");
+        program.let_end();
+    });
+    assert!(ending.ended(), "close did not wait for the program");
     // Nothing is left running: not a load, nor a program.
     assert!(loads.is_empty());
     assert!(loads.wait(Duration::ZERO));
@@ -24,6 +26,6 @@ fn close_leaves_the_screen_and_then_waits_for_the_programs_to_end() {
 
 #[test]
 fn close_with_nothing_loading_returns_at_once() {
-    let closed = close_over_screen(&mut Loads::new());
+    let closed = close_over_screen(&mut Loads::new(), || {});
     assert!(closed.returned - closed.started < Duration::from_secs(5));
 }
