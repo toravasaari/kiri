@@ -14,10 +14,13 @@
 
 use std::io::{self, Write};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Drawing, Facts, FrameSignal, Identity, Model, Row};
+use crate::present::adapter::{
+    Adapter, Drawing, Facts, FrameSignal, Identity, Made, Model, Plan, Prepare, Row, Slices,
+};
 use crate::present::blocks::Palette16;
-use crate::present::blocks::prepare::{Look, picture_grid};
+use crate::present::blocks::prepare::{Look, Preparer, picture_grid};
 use crate::present::cache::Lru;
 use crate::present::cells::{Cell, Grid, Ink, Rgb};
 use crate::present::cells::{clip, write_runs};
@@ -41,6 +44,11 @@ pub struct Blocks {
     backdrop: Rgb,
     /// Pictures as cells, by image and the colour under them.
     grids: Lru<(Identity, Option<Rgb>), Grid>,
+    /// What the grids may take, in bytes.
+    grids_budget: usize,
+    /// How many grids were made on the loop, for the tests.
+    #[cfg(test)]
+    encoded: usize,
 }
 
 impl Blocks {
@@ -83,10 +91,18 @@ impl Blocks {
     }
 
     fn made(look: Look, backdrop: Rgb) -> Self {
+        Self::sized(look, backdrop, GRIDS)
+    }
+
+    /// [`Blocks::made`] with a cache of `budget` bytes of grids.
+    fn sized(look: Look, backdrop: Rgb, budget: usize) -> Self {
         Self {
             look,
             backdrop,
-            grids: Lru::new(GRIDS),
+            grids: Lru::new(budget),
+            grids_budget: budget,
+            #[cfg(test)]
+            encoded: 0,
         }
     }
 
@@ -106,6 +122,10 @@ impl Blocks {
         let backdrop = row.background.unwrap_or(self.backdrop);
         let grid = picture_grid(pixels(image)?.as_ref(), row.cell, backdrop, &self.look);
         let weight = grid.weight();
+        #[cfg(test)]
+        {
+            self.encoded += 1;
+        }
         Ok(self.grids.put(key, grid, weight))
     }
 
@@ -113,6 +133,19 @@ impl Blocks {
     #[cfg(test)]
     pub(crate) fn kept(&self) -> usize {
         self.grids.len()
+    }
+
+    /// How many bytes of pictures are pinned.
+    #[cfg(test)]
+    pub(crate) fn pinned(&self) -> usize {
+        self.grids.pinned()
+    }
+
+    /// How many pictures were made on the loop, a row that a frame drew
+    /// with its cells not made ahead.
+    #[cfg(test)]
+    pub(crate) fn encoded_pictures(&self) -> usize {
+        self.encoded
     }
 }
 
@@ -164,7 +197,48 @@ impl Adapter for Blocks {
     fn release_unused(&mut self) {}
 
     fn release_all(&mut self) {
-        self.grids = Lru::new(GRIDS);
+        self.grids = Lru::new(self.grids_budget);
+    }
+
+    /// The cells a thread may make for the placement: the pins take half
+    /// the cache's budget, and the placements of a picture share it.
+    fn preparing(&self, plan: Plan) -> Option<Arc<dyn Prepare>> {
+        let budget = self.grids.pin_share(plan.share);
+        Some(Arc::new(Preparer::new(
+            self.look,
+            self.backdrop,
+            plan,
+            budget,
+        )))
+    }
+
+    fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
+        for frame in slices {
+            let image = frame.image;
+            // Rows are sixel's: such a frame is not held here.
+            let Made::Cells(cells) = frame.made else {
+                continue;
+            };
+            let values = (cells.into_iter())
+                .map(|under| {
+                    let weight = under.grid.weight();
+                    ((image, under.background), under.grid, weight)
+                })
+                .collect();
+            self.grids.adopt(values, pinned);
+        }
+    }
+
+    fn pin(&mut self, images: &[Identity]) {
+        for keys in self.grids.keys_of(images, |key| key.0) {
+            self.grids.pin_all(&keys);
+        }
+    }
+
+    fn unpin(&mut self, images: &[Identity]) {
+        for keys in self.grids.keys_of(images, |key| key.0) {
+            self.grids.unpin_all(&keys);
+        }
     }
 }
 

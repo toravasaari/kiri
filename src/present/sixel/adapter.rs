@@ -299,7 +299,10 @@ impl Adapter for Sixel {
     fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
         for frame in slices {
             let image = frame.image;
-            let Made::Rows(rows) = frame.made;
+            // Cells are another adapter's: sixel encodes such a row itself.
+            let Made::Rows(rows) = frame.made else {
+                continue;
+            };
             let values = (rows.into_iter())
                 .map(|row| {
                     let key = SliceKey {

@@ -318,8 +318,16 @@ fn rows_that_were_adopted_weigh_what_they_would_encoded_in_the_frame() {
 
 #[test]
 fn sixel_prepares_ahead_and_kitty_prepares_nothing() {
-    // Only sixel prepares; the contract's default says none.
+    // Sixel and blocks prepare; the contract's default says none.
     assert!(xterm().preparing(plan()).is_some());
+    let caps = crate::typeset::caps::Capabilities::blocks(40);
+    let crate::typeset::caps::Graphics::Blocks(graphics) = caps.graphics.clone() else {
+        panic!("blocks");
+    };
+    let blocks = crate::present::chosen::Chosen::Blocks(
+        crate::present::blocks::adapter::Blocks::new(&graphics, &caps),
+    );
+    assert!(blocks.preparing(plan()).is_some());
     let kitty = crate::present::chosen::Chosen::Kitty(Default::default());
     assert!(kitty.preparing(plan()).is_none());
 }

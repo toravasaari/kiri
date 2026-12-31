@@ -2975,7 +2975,9 @@ mod parts_on_screen {
             // What was made ahead is the inset's image, for each of its
             // rows, over its own columns and the colour under the part.
             assert_eq!(made.image, inset.image, "frame {index}");
-            let crate::present::adapter::Made::Rows(rows) = &made.made;
+            let crate::present::adapter::Made::Rows(rows) = &made.made else {
+                panic!("sixel makes rows")
+            };
             let at_rows: Vec<u16> = rows.iter().map(|row| row.row).collect();
             let expected: Vec<u16> = (0..inset.rows.end - inset.rows.start).collect();
             assert_eq!(at_rows, expected, "frame {index}");

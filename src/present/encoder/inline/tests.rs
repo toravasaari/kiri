@@ -70,9 +70,8 @@ fn written(
 fn kept(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.kept(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.kept(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -200,12 +199,30 @@ fn gif(images: &mut Images, name: &str) -> Placement {
     Placement::block(ImageKey::from(name), size, Shows::Image)
 }
 
+/// The terminals the tests play pictures on: sixel, and block characters
+/// with all their groups in true colour.
+#[derive(Clone, Copy, Debug)]
+enum Draws {
+    Sixel,
+    Blocks,
+}
+
 /// A sixel terminal that plays what it is shown, and an encoder for it
 /// with every picture in `names` playing.
 fn playing(names: &[&str]) -> (Encoder, Capabilities) {
-    let mut caps = Capabilities::sixel(40);
-    caps.playback = Playback::Redraw;
-    let mut encoder = Encoder::with(Sending::default(), &caps);
+    playing_on(Draws::Sixel, names)
+}
+
+/// [`playing`] on the terminal `draws` says.
+fn playing_on(draws: Draws, names: &[&str]) -> (Encoder, Capabilities) {
+    let (mut encoder, caps) = match draws {
+        Draws::Sixel => {
+            let mut caps = Capabilities::sixel(40);
+            caps.playback = Playback::Redraw;
+            (Encoder::with(Sending::default(), &caps), caps)
+        }
+        Draws::Blocks => blocks_playing(40, Set::ALL, Depth::True),
+    };
     encoder.show_marks(
         names
             .iter()
@@ -322,9 +339,8 @@ fn a_frame_asked_before_another_is_drawn_with_its_own_pixels() {
 fn pinned(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.pinned(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.pinned(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -333,9 +349,8 @@ fn pinned(encoder: &Encoder) -> usize {
 fn encoded_in_the_frame(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.encoded_pictures(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -343,9 +358,18 @@ fn encoded_in_the_frame(encoder: &Encoder) -> usize {
 /// `a.gif` drawn once as a still (so that jobs can be made) and then
 /// `state`, and the row 0 of it written on `background`.
 fn drawn(background: Option<[u8; 3]>, state: State) -> (Encoder, Capabilities, Images, Placement) {
+    drawn_on(Draws::Sixel, background, state)
+}
+
+/// [`drawn`] on the terminal `draws` says.
+fn drawn_on(
+    draws: Draws,
+    background: Option<[u8; 3]>,
+    state: State,
+) -> (Encoder, Capabilities, Images, Placement) {
     let mut images = Images::new();
     let placement = gif(&mut images, "a.gif");
-    let (mut encoder, caps) = playing(&[]);
+    let (mut encoder, caps) = playing_on(draws, &[]);
     let mut sends = Vec::new();
     let id = encoder.id(&placement, &images, &caps, &mut sends).unwrap();
     let row = |image| Row {
@@ -423,25 +447,31 @@ fn built_ahead_selected(
 
 #[test]
 fn after_a_build_that_slices_ahead_writing_every_frame_encodes_nothing() {
-    let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
-    // The still was written before, which encoded a picture.
-    let before = encoded_in_the_frame(&encoder);
-    built_ahead(&mut encoder, &caps, &images, 2);
-    assert_eq!(encoded_in_the_frame(&encoder), before);
-    let mut plain = playing(&["a.gif"]);
-    for k in 0..3 {
-        shown(&mut encoder, &[("a.gif", k)]);
-        shown(&mut plain.0, &[("a.gif", k)]);
-        let ahead = written(&mut encoder, &placement, &images, &caps);
-        let own = written(&mut plain.0, &placement, &images, &plain.1);
-        assert_eq!(ahead, own, "frame {k}");
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        let (mut encoder, caps, images, placement) = drawn_on(draws, None, State::Playing);
+        // The still was written before, which encoded a picture.
+        let before = encoded_in_the_frame(&encoder);
+        built_ahead(&mut encoder, &caps, &images, 2);
+        assert_eq!(encoded_in_the_frame(&encoder), before, "{draws:?}");
+        let mut plain = playing_on(draws, &["a.gif"]);
+        for k in 0..3 {
+            shown(&mut encoder, &[("a.gif", k)]);
+            shown(&mut plain.0, &[("a.gif", k)]);
+            let ahead = written(&mut encoder, &placement, &images, &caps);
+            let own = written(&mut plain.0, &placement, &images, &plain.1);
+            assert_eq!(ahead, own, "{draws:?}, frame {k}");
+        }
+        assert_eq!(
+            encoded_in_the_frame(&encoder),
+            before,
+            "{draws:?}: no row was encoded in the frame"
+        );
+        assert_eq!(
+            encoded_in_the_frame(&plain.0),
+            3,
+            "{draws:?}: the control encodes"
+        );
     }
-    assert_eq!(
-        encoded_in_the_frame(&encoder),
-        before,
-        "no row was encoded in the frame"
-    );
-    assert_eq!(encoded_in_the_frame(&plain.0), 3, "the control encodes");
 }
 
 #[test]
@@ -457,7 +487,9 @@ fn the_rows_are_sliced_as_they_were_last_written() {
             0,
         )
         .unwrap();
-    let crate::present::adapter::Made::Rows(rows) = &slices.made;
+    let crate::present::adapter::Made::Rows(rows) = &slices.made else {
+        panic!("sixel makes rows")
+    };
     assert_eq!(rows.len(), 1, "the one row that was written");
     let row = &rows[0];
     assert_eq!((row.row, row.columns.clone()), (0, 0..2));
@@ -473,7 +505,14 @@ fn the_rows_are_sliced_as_they_were_last_written() {
 
 #[test]
 fn the_frames_prepared_stay_pinned_while_the_picture_plays_and_go_with_it() {
-    let (mut encoder, caps, images, _) = drawn(None, State::Waiting(0));
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        pinned_frames_follow_the_picture(draws);
+    }
+}
+
+/// [`the_frames_prepared_stay_pinned_while_the_picture_plays_and_go_with_it`] on the terminal `draws` says.
+fn pinned_frames_follow_the_picture(draws: Draws) {
+    let (mut encoder, caps, images, _) = drawn_on(draws, None, State::Waiting(0));
     built_ahead(&mut encoder, &caps, &images, 1);
     let pinned_while_waiting = pinned(&encoder);
     assert_ne!(pinned_while_waiting, 0, "waiting for the frames counts");
@@ -528,7 +567,13 @@ fn slices_that_come_for_a_picture_that_is_not_playing_are_kept_but_not_pinned() 
 
 #[test]
 fn a_frame_whose_slices_were_evicted_is_drawn_right() {
-    let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        evicted_frame_is_drawn_right(draws);
+    }
+}
+
+fn evicted_frame_is_drawn_right(draws: Draws) {
+    let (mut encoder, caps, images, placement) = drawn_on(draws, None, State::Playing);
     let before = encoded_in_the_frame(&encoder);
     built_ahead(&mut encoder, &caps, &images, 3);
     shown(&mut encoder, &[("a.gif", 2)]);

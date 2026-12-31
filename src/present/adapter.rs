@@ -64,6 +64,7 @@ use std::time::Duration;
 
 use image::RgbaImage;
 
+use crate::present::cells::Grid;
 use crate::typeset::caps::Effort;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::{Placement, Size};
@@ -599,16 +600,29 @@ pub struct Slices {
 pub enum Made {
     /// Sixel: the bytes of each row, as the terminal is sent them.
     Rows(Vec<RowSlices>),
+    /// Block characters: the picture's cells, once for each colour under
+    /// the rows it is drawn on.
+    Cells(Vec<UnderCells>),
+}
+
+/// A picture's cells as they are drawn on one colour under them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnderCells {
+    /// The colour under the rows, as [`RowSlices::background`] has it.
+    pub background: Option<[u8; 3]>,
+    pub grid: Grid,
 }
 
 impl Slices {
     /// About how many bytes it holds, which a budget weighs.
     pub fn weight(&self) -> usize {
-        let Made::Rows(rows) = &self.made;
-        (rows.iter())
-            .flat_map(|row| &row.pieces)
-            .map(|piece| piece.bytes.len() + 16)
-            .sum()
+        match &self.made {
+            Made::Rows(rows) => (rows.iter())
+                .flat_map(|row| &row.pieces)
+                .map(|piece| piece.bytes.len() + 16)
+                .sum(),
+            Made::Cells(cells) => cells.iter().map(|under| under.grid.weight()).sum(),
+        }
     }
 }
 
