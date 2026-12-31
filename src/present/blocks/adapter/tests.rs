@@ -62,25 +62,13 @@ fn write(
     background: Option<Rgb>,
     links: &[RowLink],
 ) -> String {
-    let (placement, images) = (placement(2, 2), Images::new());
     let pixels = |_: Identity| Ok(std::rc::Rc::new(picture.clone()));
-    let row = Row {
-        image: IMAGE,
-        placement: &placement,
-        images: &images,
+    let row = RowPlan {
         row: at,
         columns,
-        frame: None,
         background,
-        links,
-        inset: None,
-        whole: false,
-        last: false,
-        cell: (10, 20),
-        pixels: Some(&pixels),
     };
-    let mut out = Vec::new();
-    blocks.write_row(&row, &mut out).unwrap();
+    let out = written_row(blocks, IMAGE, Some(&pixels), &row, links);
     String::from_utf8(out).unwrap().replace('\x1b', "ESC ")
 }
 
