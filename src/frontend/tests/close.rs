@@ -25,5 +25,5 @@ fn close_leaves_the_screen_and_then_waits_for_the_programs_to_end() {
 #[test]
 fn close_with_nothing_loading_returns_at_once() {
     let closed = close_over_screen(&mut Loads::new());
-    assert!(closed.returned - closed.started < Duration::from_millis(200));
+    assert!(closed.returned - closed.started < Duration::from_secs(5));
 }

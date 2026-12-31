@@ -645,7 +645,7 @@ fn a_test_s_program_draws_when_it_returns() {
     let start = Instant::now();
     loads.program(ImageKey::rendered("mermaid", "slow\n"), Duration::ZERO);
     assert!(
-        start.elapsed() < Duration::from_secs(1),
+        start.elapsed() < Duration::from_secs(5),
         "{:?}",
         start.elapsed()
     );

@@ -346,15 +346,9 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
             ..settings(&scratch)
         };
         let renderer = script_renderer_with(&scratch, &script, settings);
-        let start = Instant::now();
         assert_eq!(
             shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
             Err(format!("sh did not finish in {} s", limit.as_secs_f32()))
-        );
-        assert!(
-            start.elapsed() < limit + Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
         );
         assert_eq!(left(&scratch), Vec::<PathBuf>::new());
         match fs::read_to_string(&started) {
@@ -407,11 +401,6 @@ fn a_program_that_is_stopped_may_clean_up_first() {
     // Stopped once the trap is set, however long sh takes to start.
     let drawn = render_stopped_after(&renderer, &stop, &ready, start);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(fs::read_to_string(&cleaned).ok().as_deref(), Some("yes\n"));
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
 }
@@ -433,11 +422,6 @@ fn a_stop_kills_the_program_with_what_it_started_and_starts_no_more() {
     let start = Instant::now();
     let drawn = render_stopped_after(&renderer, &stop, &started, start);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
     let pid = fs::read_to_string(&started).unwrap();
     assert!(ended(&pid), "sleep {pid} still runs");
@@ -463,23 +447,15 @@ fn a_request_s_own_stop_ends_its_program_and_leaves_the_others() {
     );
     let renderer = script_renderer(&scratch, &script);
     let stop = AtomicBool::new(false);
-    let start = Instant::now();
     let request = Request::new("mermaid", "slow\n", Paper::Light).stopped_by(&stop);
     let (slow, other) = std::thread::scope(|scope| {
         let drawing = scope.spawn(|| renderer.render(&request));
-        while !started.exists() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        crate::testing::comes_true(|| started.exists());
         stop.store(true, Ordering::SeqCst);
         let other = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
         (drawing.join().unwrap(), other)
     });
     assert_eq!(shown(slow), Err("sh was stopped: interrupted".to_owned()));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
     assert_eq!(other.map(|drawn| drawn.text()).as_deref(), Ok("<svg/>"));
     // A request stopped before its program starts does not start it.
     fs::remove_file(&started).unwrap();

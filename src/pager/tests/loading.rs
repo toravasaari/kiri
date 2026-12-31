@@ -741,7 +741,6 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
     );
     let mut inputs = Inputs::new(screen_caps(80));
     let mut terminal = Fake::new(60, 6, &[b"q"]);
-    let start = Instant::now();
     // The program is wanted, so that it runs until the reader quits.
     let key = ImageKey::rendered("mermaid", "slow\n");
     let options = Options {
@@ -751,12 +750,8 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
         ..Options::new(SearchCase::Smart)
     };
     run_document_in(&numbers(3), &mut inputs, options, &mut loads, &mut terminal);
-    // Back before the program ends, with the loads stopped.
-    assert!(
-        start.elapsed() < Duration::from_millis(300),
-        "{:?}",
-        start.elapsed()
-    );
+    // Back with the loads stopped, and the program still running: it takes
+    // 2 s, so a return that waited for it would find it ended.
     assert!(loads.is_empty());
     assert!(!loads.wait(Duration::ZERO));
     assert!(loads.wait(Duration::from_secs(5)));

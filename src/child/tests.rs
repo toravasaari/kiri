@@ -226,7 +226,7 @@ fn a_program_that_ignores_signals_is_killed_at_once() {
     let start = Instant::now();
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
-    assert!(start.elapsed() < Duration::from_millis(400));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

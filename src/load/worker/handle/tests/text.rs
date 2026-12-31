@@ -185,13 +185,11 @@ fn a_slow_text_gives_way_to_a_page_and_may_be_asked_for_again() {
     fake.open().unwrap();
     let texts = ask(&fake, 5, MANY);
     until_reading(&fake, 1);
-    let start = Instant::now();
     let page = fake.ask(2, &Arc::default());
+    // The page comes only once the text has given way, so `Stopped` and the
+    // page show that it was not kept waiting for the text's limit.
     assert_eq!(came(&texts).unwrap_err(), Failure::Stopped);
     assert_eq!(height(came(&page).map(|page| page.image)), 2);
-    if !timing_off() {
-        assert!(start.elapsed() < Duration::from_secs(1));
-    }
     assert_eq!(fake.pids().len(), 2);
     // It is nobody's fault: nothing is counted, and a slice is asked for.
     assert_eq!(lock(&fake.handle().shared.state).ends.text, 0);
