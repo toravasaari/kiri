@@ -769,13 +769,28 @@ fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
         times.longest = times.longest.max(worst);
     }
 
-    // The frames, built off the loop as the lane builds them.
-    let mut built = Vec::new();
+    // The frames, built off the loop as the lane builds them: each is made
+    // and, where the adapter prepares ahead, its slices are made too.
+    let ahead = encoder.preparing(&jobs, &caps);
+    let prepare = ahead.get(&placement);
+    let (mut built, mut slices, mut spent) = (Vec::new(), Vec::new(), 0);
     for k in 0..FRAMES {
         let mut pixels = None;
         let t = cpu_of(|| pixels = Some(frame(job, k)));
-        times.build.push(t.as_secs_f64() * 1000.0);
-        built.push(pixels.unwrap());
+        let picture_k = pixels.unwrap();
+        let mut made = None;
+        let p = match prepare {
+            Some(prepare) => {
+                let t2 = cpu_of(|| made = prepare.prepare(&picture_k, spent));
+                let made = made.expect("room");
+                spent += made.weight();
+                slices.push(made);
+                t2
+            }
+            None => std::time::Duration::ZERO,
+        };
+        times.build.push((t + p).as_secs_f64() * 1000.0);
+        built.push(picture_k);
     }
     assert!(encoder.append_frames(
         placement.clone(),
@@ -784,6 +799,9 @@ fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
         0,
         built,
     ));
+    if prepare.is_some() {
+        encoder.adopt_slices(&placement, &picture, slices);
+    }
     encoder.show_marks([(picture.clone(), State::Playing)].into());
 
     // The first loop, then the second, one frame after another.
