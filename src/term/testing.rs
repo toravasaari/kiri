@@ -7,6 +7,10 @@ use super::{Detection, WindowSize};
 
 pub(crate) use super::pty::pty;
 
+/// The timeout of a probe whose fake terminal answers all of it: long, for
+/// a busy machine, and never waited out.
+pub(crate) const LONG: Duration = Duration::from_secs(8);
+
 /// The local modes of `termios` that are settings. PENDIN is not: macOS
 /// sets it when canonical mode comes back on, until the next read has
 /// gone over the input again.
@@ -541,7 +545,8 @@ mod tests {
     #[test]
     fn the_fake_ghostty_answers_the_probe_as_the_fixture_does() {
         let (seen, answered) = with_ghostty(size(80, 24, 0, 0), |tty| {
-            crate::term::probe::ask(tty, true, crate::term::probe::GraphicsQuery::Plain, false)
+            let graphics = crate::term::probe::GraphicsQuery::Plain;
+            crate::term::probe::ask(tty, true, graphics, false, LONG)
         });
         assert!(seen.contains("\x1b[16t"), "{seen:?}");
         let answered = String::from_utf8(answered.unwrap()).unwrap();

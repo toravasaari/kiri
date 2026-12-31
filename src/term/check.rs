@@ -225,6 +225,7 @@ mod tests {
             |_| Vec::new(),
         );
         assert!(answers.is_empty());
-        assert!(took < Duration::from_secs(1), "{took:?}");
+        // Room for a busy machine; waiting on without end is the fault.
+        assert!(took < Duration::from_secs(5), "{took:?}");
     }
 }

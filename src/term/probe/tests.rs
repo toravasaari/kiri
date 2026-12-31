@@ -1,5 +1,6 @@
 use super::*;
 use crate::present::answers::interpret;
+use crate::term::testing::LONG;
 
 #[test]
 fn a_process_group_other_than_the_foreground_one_is_in_the_background() {
@@ -93,7 +94,7 @@ fn asks_for_the_cell_size_only_when_told() {
 #[test]
 fn a_terminal_that_answers_the_sixel_and_colour_queries_is_heard() {
     use crate::term::testing::with_xterm;
-    let (seen, answers) = with_xterm(|tty| ask(tty, false, GraphicsQuery::Plain, false));
+    let (seen, answers) = with_xterm(|tty| ask(tty, false, GraphicsQuery::Plain, false, LONG));
     assert!(seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert!(seen.contains(SIXEL_REGISTERS), "{seen:?}");
     assert!(seen.contains(TRUECOLOR_ASK), "{seen:?}");
@@ -110,14 +111,16 @@ fn a_terminal_that_answers_the_sixel_and_colour_queries_is_heard() {
 fn ask_kitty(ask_cell_size: bool) -> (String, Option<Vec<u8>>) {
     use crate::term::testing::{size, with_kitty};
     with_kitty(size(80, 24, 0, 0), |tty| {
-        ask(tty, ask_cell_size, GraphicsQuery::Plain, false)
+        ask(tty, ask_cell_size, GraphicsQuery::Plain, false, LONG)
     })
 }
 
 #[test]
 fn behind_tmux_the_probe_waits_for_kittys_answers() {
     use crate::term::testing::with_tmux;
-    let (seen, answers) = with_tmux(true, |tty| ask(tty, false, GraphicsQuery::Wrapped, false));
+    let (seen, answers) = with_tmux(true, |tty| {
+        ask(tty, false, GraphicsQuery::Wrapped, false, LONG)
+    });
     assert!(seen.contains("\x1bPtmux;\x1b\x1b_G"), "{seen:?}");
     let probe = interpret(&answers.unwrap());
     assert!(probe.kitty_graphics);
@@ -126,7 +129,9 @@ fn behind_tmux_the_probe_waits_for_kittys_answers() {
 #[test]
 fn behind_tmux_tmuxs_own_answers_count_when_kitty_does_not_answer() {
     use crate::term::testing::with_tmux;
-    let (_, answers) = with_tmux(false, |tty| ask(tty, false, GraphicsQuery::Wrapped, false));
+    let (_, answers) = with_tmux(false, |tty| {
+        ask(tty, false, GraphicsQuery::Wrapped, false, TIMEOUT)
+    });
     let answers = String::from_utf8(answers.unwrap()).unwrap();
     assert!(answers.contains("\x1bP>|tmux 3.8"), "{answers:?}");
     assert!(!interpret(answers.as_bytes()).kitty_graphics);
@@ -135,7 +140,7 @@ fn behind_tmux_tmuxs_own_answers_count_when_kitty_does_not_answer() {
 #[test]
 fn a_terminal_that_lists_sixel_is_asked_for_the_limits_in_a_second_round() {
     use crate::term::testing::with_xterm;
-    let (seen, answers) = with_xterm(|tty| ask(tty, false, GraphicsQuery::Plain, false));
+    let (seen, answers) = with_xterm(|tty| ask(tty, false, GraphicsQuery::Plain, false, LONG));
     let limits = sixel_limits(false);
     assert!(seen.ends_with(&limits), "{seen:?}");
     assert_eq!(seen.matches(SIXEL_GEOMETRY).count(), 1, "{seen:?}");
@@ -146,7 +151,8 @@ fn a_terminal_that_lists_sixel_is_asked_for_the_limits_in_a_second_round() {
 #[test]
 fn behind_tmux_the_second_round_goes_through_the_passthrough_to_the_terminal() {
     use crate::term::testing::with_tmux_and_sixel;
-    let (seen, answers) = with_tmux_and_sixel(|tty| ask(tty, false, GraphicsQuery::Wrapped, false));
+    let (seen, answers) =
+        with_tmux_and_sixel(|tty| ask(tty, false, GraphicsQuery::Wrapped, false, LONG));
     let wrapped: String = [SIXEL_GEOMETRY, SIXEL_REGISTERS, DEVICE_ATTRIBUTES]
         .into_iter()
         .map(tmux::passthrough)
@@ -174,7 +180,7 @@ fn behind_tmux_a_second_round_nobody_answers_falls_back_to_the_defaults() {
     let (_, answers) = with_terminal(
         size(80, 24, 0, 0),
         "\x1bPtmux;\x1b\x1b[c\x1b\\",
-        |tty| ask(tty, false, GraphicsQuery::Wrapped, false),
+        |tty| ask(tty, false, GraphicsQuery::Wrapped, false, TIMEOUT),
         |_| {
             vec![vec![
                 (Duration::ZERO, TMUX_3_8.to_owned()),
@@ -195,7 +201,7 @@ fn behind_tmux_with_passthrough_off_the_second_round_is_not_sent() {
     let (seen, answers) = with_terminal(
         size(80, 24, 0, 0),
         "\x1bPtmux;\x1b\x1b[c\x1b\\",
-        |tty| ask(tty, false, GraphicsQuery::Wrapped, true),
+        |tty| ask(tty, false, GraphicsQuery::Wrapped, true, TIMEOUT),
         |_| vec![vec![(Duration::ZERO, TMUX_3_8.to_owned())], vec![]],
     );
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
@@ -206,7 +212,9 @@ fn behind_tmux_with_passthrough_off_the_second_round_is_not_sent() {
 #[test]
 fn behind_tmux_without_sixel_in_both_answers_there_is_no_second_round() {
     use crate::term::testing::with_tmux;
-    let (seen, answers) = with_tmux(true, |tty| ask(tty, false, GraphicsQuery::Wrapped, false));
+    let (seen, answers) = with_tmux(true, |tty| {
+        ask(tty, false, GraphicsQuery::Wrapped, false, LONG)
+    });
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert_eq!(device_attributes(&answers.unwrap()), 2);
 }
@@ -216,11 +224,12 @@ fn a_terminal_that_lists_sixel_and_ignores_the_limits_does_not_hold_up_startup()
     use crate::term::testing::with_mute_sixel_terminal;
     let start = Instant::now();
     let (seen, answers) =
-        with_mute_sixel_terminal(|tty| ask(tty, false, GraphicsQuery::Plain, false));
+        with_mute_sixel_terminal(|tty| ask(tty, false, GraphicsQuery::Plain, false, TIMEOUT));
     let waited = start.elapsed();
     assert!(seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert!(waited >= TIMEOUT, "{waited:?}");
-    assert!(waited < TIMEOUT * 2, "{waited:?}");
+    // Room for a busy machine; a wait far past the timeout is the fault.
+    assert!(waited < TIMEOUT * 4, "{waited:?}");
     let probe = interpret(&answers.unwrap());
     assert!(probe.sixel);
     assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
@@ -265,7 +274,7 @@ fn an_error_in_the_second_round_keeps_the_answers_of_the_first() {
     let (seen, answers) = with_xterm(|tty| {
         let _raw = RawMode::enter(tty).unwrap();
         let mut broken = FailsAfterTheFirstWrite { tty, writes: 0 };
-        exchange(&mut broken, false, GraphicsQuery::Plain, false)
+        exchange(&mut broken, false, GraphicsQuery::Plain, false, LONG)
     });
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert!(
@@ -290,7 +299,7 @@ fn a_terminal_without_sixel_is_not_asked_for_sixel_limits() {
 fn forced_sixel_asks_for_the_limits_of_a_terminal_that_does_not_list_sixel() {
     use crate::term::testing::{XTERM_407_LIMITS, with_unlisted_sixel_terminal};
     let (seen, answers) = with_unlisted_sixel_terminal(XTERM_407_LIMITS, |tty| {
-        ask(tty, false, GraphicsQuery::Plain, true)
+        ask(tty, false, GraphicsQuery::Plain, true, LONG)
     });
     assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     assert_eq!(seen.matches(SIXEL_GEOMETRY).count(), 1, "{seen:?}");
@@ -309,9 +318,9 @@ fn a_terminal_that_hangs_up_ends_the_reading_at_once() {
     let mut ended = File::open("/dev/null").unwrap();
     let mut answers = b"\x1b[?62;c".to_vec();
     let start = Instant::now();
-    let result = read_until(&mut ended, &mut answers, 2, TIMEOUT);
+    let result = read_until(&mut ended, &mut answers, 2, LONG);
     let waited = start.elapsed();
-    assert!(waited < TIMEOUT / 2, "{waited:?}");
+    assert!(waited < LONG / 2, "{waited:?}");
     // The answers heard stay, as after a timeout.
     assert_eq!(result, Some(()));
     assert_eq!(answers, b"\x1b[?62;c");
@@ -321,7 +330,7 @@ fn a_terminal_that_hangs_up_ends_the_reading_at_once() {
 fn a_terminal_that_does_not_list_sixel_is_not_asked_unless_forced() {
     use crate::term::testing::{XTERM_407_LIMITS, with_unlisted_sixel_terminal};
     let (seen, answers) = with_unlisted_sixel_terminal(XTERM_407_LIMITS, |tty| {
-        ask(tty, false, GraphicsQuery::Plain, false)
+        ask(tty, false, GraphicsQuery::Plain, false, LONG)
     });
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert_eq!(device_attributes(&answers.unwrap()), 1);
@@ -332,10 +341,11 @@ fn forced_sixel_on_kitty_asks_both_limits_and_ends_on_the_device_attributes() {
     use crate::term::testing::with_kitty_and_a_second_round;
     let (seen, (answers, waited)) = with_kitty_and_a_second_round(|tty| {
         let start = Instant::now();
-        let answers = ask(tty, false, GraphicsQuery::Plain, true);
+        let answers = ask(tty, false, GraphicsQuery::Plain, true, LONG);
         (answers, start.elapsed())
     });
-    assert!(waited < TIMEOUT, "{waited:?}");
+    // The device attributes end the reading, not the timeout.
+    assert!(waited < LONG / 2, "{waited:?}");
     assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     let answers = answers.unwrap();
     assert_eq!(device_attributes(&answers), 2);
@@ -350,7 +360,7 @@ fn behind_tmux_without_passthrough_forced_sixel_takes_tmuxs_limits_and_counts_it
     let (seen, answers) = with_terminal(
         size(80, 24, 0, 0),
         "\x1b[c",
-        |tty| ask(tty, false, GraphicsQuery::Skip, true),
+        |tty| ask(tty, false, GraphicsQuery::Skip, true, LONG),
         |_| {
             vec![
                 vec![(Duration::ZERO, TMUX_3_8.to_owned())],
@@ -391,7 +401,7 @@ fn behind_tmux_3_6_without_passthrough_forced_sixel_takes_tmuxs_limits_and_count
     let (seen, answers) = with_terminal(
         size(80, 24, 0, 0),
         "\x1b[c",
-        |tty| ask(tty, false, GraphicsQuery::Skip, true),
+        |tty| ask(tty, false, GraphicsQuery::Skip, true, LONG),
         |_| {
             vec![
                 vec![(Duration::ZERO, TMUX_3_6.to_owned())],

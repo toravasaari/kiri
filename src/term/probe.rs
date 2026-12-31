@@ -150,6 +150,7 @@ pub fn run(
         ask_cell_size,
         graphics,
         always_ask_limits,
+        TIMEOUT,
     )
 }
 
@@ -172,18 +173,25 @@ pub fn runs_in_background(tty: &File) -> bool {
     in_background(tcgetpgrp(tty).ok(), getpgrp())
 }
 
-/// [`run`] on `tty`.
+/// [`run`] on `tty`, each round of queries waiting `timeout` at most.
 pub fn ask(
     tty: &File,
     ask_cell_size: bool,
     graphics: GraphicsQuery,
     always_ask_limits: bool,
+    timeout: Duration,
 ) -> Option<Vec<u8>> {
     if runs_in_background(tty) {
         return None;
     }
     let raw = RawMode::enter(tty)?;
-    let answers = exchange(&mut &*tty, ask_cell_size, graphics, always_ask_limits);
+    let answers = exchange(
+        &mut &*tty,
+        ask_cell_size,
+        graphics,
+        always_ask_limits,
+        timeout,
+    );
     // Erase whatever the OSC 66 tests drew before restoring the mode.
     let _ = (&*tty).write_all(query::erase_text_sizing_tests().as_bytes());
     drop(raw);
@@ -229,10 +237,11 @@ fn ask_limits(
     answers: &mut Vec<u8>,
     wanted: usize,
     wrapped: bool,
+    timeout: Duration,
 ) -> Option<()> {
     tty.write_all(sixel_limits(wrapped).as_bytes()).ok()?;
     tty.flush().ok()?;
-    read_until(tty, answers, wanted, TIMEOUT)
+    read_until(tty, answers, wanted, timeout)
 }
 
 /// Two rounds of queries. The first is [`queries`]. If its device
@@ -246,7 +255,7 @@ fn ask_limits(
 /// terminal outside answered the first round, as else the passthrough is off
 /// and nothing would come, and the limits are then not known, which means
 /// the defaults and never tmux's own. Without a passthrough, `Skip`, tmux
-/// answers the round itself. Both rounds wait for [`TIMEOUT`] at most, the second from
+/// answers the round itself. Both rounds wait for `timeout` at most, the second from
 /// its start: a terminal that answered the first is there, and answers the
 /// device attributes that end the second, so the wait is long only for one
 /// that lists sixel and then goes silent.
@@ -255,6 +264,7 @@ fn exchange(
     ask_cell_size: bool,
     graphics: GraphicsQuery,
     always_ask_limits: bool,
+    timeout: Duration,
 ) -> Option<Vec<u8>> {
     tty.write_all(queries(ask_cell_size, graphics).as_bytes())
         .ok()?;
@@ -266,7 +276,7 @@ fn exchange(
         GraphicsQuery::Wrapped => (2, 1),
         GraphicsQuery::Plain | GraphicsQuery::Skip => (1, 1),
     };
-    read_until(tty, &mut answers, wanted, TIMEOUT)?;
+    read_until(tty, &mut answers, wanted, timeout)?;
     let heard = device_attributes(&answers);
     if heard < enough {
         return None;
@@ -278,7 +288,7 @@ fn exchange(
     if asks && (!wrapped || heard >= wanted) {
         // An error here leaves the first round's answers as they are,
         // as a timeout does.
-        let _ = ask_limits(tty, &mut answers, heard + 1, wrapped);
+        let _ = ask_limits(tty, &mut answers, heard + 1, wrapped, timeout);
     }
     Some(answers)
 }

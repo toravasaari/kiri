@@ -1,6 +1,6 @@
 use super::*;
 use crate::present::profile::tests::{profiled, with_probe, with_probe_behind};
-use crate::term::testing::{XTERM_407_LIMITS, ghostty_1_1_3, size, with_kitty};
+use crate::term::testing::{LONG, XTERM_407_LIMITS, ghostty_1_1_3, size, with_kitty};
 use crate::typeset::caps::{BlockGraphics, Carrier, Graphics, MAX_CELLS, Playback, Set};
 use crate::typeset::color::Color;
 
@@ -28,6 +28,7 @@ fn examine_with(tty: &File, mode: Mode) -> Detection {
         Passthrough::Detect,
         None,
         NO_TMUX,
+        LONG,
     )
 }
 
@@ -587,6 +588,7 @@ fn examining_a_window_with_pixels_takes_the_cell_size_from_it() {
             Passthrough::Detect,
             None,
             NO_TMUX,
+            LONG,
         )
     });
     assert!(!seen.contains("\x1b[16t"), "{seen:?}");

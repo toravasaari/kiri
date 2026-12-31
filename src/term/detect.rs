@@ -11,6 +11,7 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
+use std::time::Duration;
 
 use super::probe;
 use super::probe::GraphicsQuery;
@@ -181,7 +182,16 @@ pub fn examine(
     colours: Option<Depth>,
 ) -> Detection {
     match probe::controlling_terminal() {
-        Some(tty) => examine_on(&tty, mode, width, env, passthrough, colours, &tmux::run),
+        Some(tty) => examine_on(
+            &tty,
+            mode,
+            width,
+            env,
+            passthrough,
+            colours,
+            &tmux::run,
+            probe::TIMEOUT,
+        ),
         None => {
             let (window, terminal) = stdout_window();
             let ask = |_, _| None;
@@ -206,7 +216,9 @@ fn stdout_window() -> (Option<WindowSize>, bool) {
     (window_size(&stdout), rustix::termios::isatty(&stdout))
 }
 
-/// [`examine`] on the terminal `tty`.
+/// [`examine`] on the terminal `tty`, whose probe waits `timeout` at most
+/// for each round of answers.
+#[allow(clippy::too_many_arguments)]
 fn examine_on(
     tty: &File,
     mode: Mode,
@@ -215,9 +227,10 @@ fn examine_on(
     passthrough: Passthrough,
     colours: Option<Depth>,
     tmux: Run,
+    timeout: Duration,
 ) -> Detection {
     let forced = mode == Mode::Sixel;
-    let ask = |ask_cell_size, graphics| probe::ask(tty, ask_cell_size, graphics, forced);
+    let ask = |ask_cell_size, graphics| probe::ask(tty, ask_cell_size, graphics, forced, timeout);
     let window = window_size(tty);
     let detection = detect(
         mode,
