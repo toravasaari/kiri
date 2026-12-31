@@ -513,7 +513,9 @@ fn scripted(scratch: &Scratch, script: &str) -> (Settings, Environment) {
 /// line is in `scratch`; notes its process id, in a file named as that line
 /// with `.pid` after it, that it started, in `started` with its source, and
 /// that it got SIGINT, in a file with `.stopped` after the line, when it has
-/// the time before it is killed.
+/// the time before it is killed. Without the file it draws in the end by
+/// itself, after half a minute, longer than a test waits, so that a failing
+/// test leaves no program running.
 fn waiting_script(scratch: &Scratch) -> String {
     let dir = scratch.to_string_lossy();
     format!(
@@ -521,7 +523,7 @@ fn waiting_script(scratch: &Scratch) -> String {
              trap \"touch '{dir}/$name.stopped'; exit 130\" INT\n\
              echo $$ > \"{dir}/$name.pid\"\n\
              echo \"$name\" >> '{dir}/started'\n\
-             while [ ! -e \"{dir}/$name\" ]; do sleep 0.02; done\n\
+             i=0; while [ ! -e \"{dir}/$name\" ] && [ $i -lt 1500 ]; do sleep 0.02; i=$((i+1)); done\n\
              printf '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>' > \"$2\"\n"
     )
 }
