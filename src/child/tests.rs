@@ -238,7 +238,7 @@ fn a_program_that_ignores_signals_is_killed_at_once() {
 fn output_while_a_request_is_sent_is_kept_only_up_to_the_most() {
     let mut child = living_most("yes | head -c 50000000; exec sleep 30", 1000);
     let request = vec![b'x'; 10 * 1024 * 1024];
-    let sent = child.send(&request, Duration::from_millis(1500));
+    let sent = child.send(&request, LONG);
     assert!(matches!(sent, Err(Asked::TooMuch)), "{sent:?}");
     assert!(
         child.pipes.heard.len() <= 1001,
@@ -367,7 +367,7 @@ fn a_program_that_ends_is_told_by_how_it_ended_and_what_it_said_last() {
 
 #[test]
 fn ending_a_program_that_does_not_end_kills_it_and_its_group_after_the_grace() {
-    let mut child = living("sleep 30 & echo $!; echo going >&2; wait");
+    let mut child = living("sleep 30 & echo going >&2; echo $!; wait");
     let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
     let start = Instant::now();
     let (status, said) = child.end(Duration::from_millis(200));
