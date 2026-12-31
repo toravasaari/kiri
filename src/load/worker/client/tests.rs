@@ -107,7 +107,15 @@ fn a_short_answer_is_closed_or_times_out() {
     let short = ask(&mut worker, &PAGE, 10, LONG);
     assert!(matches!(short, Err(Asked::Closed)), "{short:?}");
     let mut worker = fake(r"read l; printf 'RGBA 8 1 2\n\001\002\003'; exec sleep 60");
-    let short = ask(&mut worker, &PAGE, 10, Duration::from_millis(300));
+    // The header and part of the picture are waited for, and left, before the
+    // short limit starts, so that it ends a wait for the rest however slow sh
+    // is.
+    tell(&mut worker, &PAGE.to_bytes(), LONG).unwrap();
+    let part: &[u8] = b"RGBA 8 1 2\n\x01\x02\x03";
+    worker
+        .answer(LONG, |heard| Ok((heard == part).then_some(0)))
+        .unwrap();
+    let short = hear(&mut worker, PAGE.expect(10), Duration::from_millis(300));
     assert!(matches!(short, Err(Asked::TimedOut)), "{short:?}");
 }
 
