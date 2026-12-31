@@ -3,6 +3,8 @@ use image::RgbaImage;
 use super::*;
 use crate::present::adapter::Sending;
 use crate::present::chosen::Chosen;
+use crate::testing::cpu_of;
+use crate::typeset::caps::{BlockGraphics, Depth, Graphics, Group, Set};
 use crate::typeset::images::size::{Shows, Size};
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::style::Line;
@@ -152,6 +154,30 @@ fn animation() -> Source {
         .into_iter()
         .map(|rgba| Frame {
             image: RgbaImage::from_pixel(20, 20, image::Rgba(rgba)),
+            gap: std::time::Duration::from_millis(100),
+        })
+        .collect();
+    Source::Animated(std::sync::Arc::new(Animation {
+        frames,
+        plays: Plays::Forever,
+        over_budget: false,
+    }))
+}
+
+/// An animation of `frames` frames of `width` × `height` pixels, each one
+/// shaded differently.
+fn animation_of(width: u32, height: u32, frames: usize) -> Source {
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    let frames = (0..frames)
+        .map(|k| Frame {
+            image: RgbaImage::from_fn(width, height, |x, y| {
+                image::Rgba([
+                    (x * 255 / width) as u8,
+                    (y * 255 / height) as u8,
+                    (k * 30) as u8,
+                    255,
+                ])
+            }),
             gap: std::time::Duration::from_millis(100),
         })
         .collect();
@@ -562,4 +588,228 @@ fn a_sixel_terminal_that_redraws_has_its_rows_noted_for_a_preparation() {
     caps.playback = Playback::Redraw;
     written(&mut encoder, &placement, &images, &caps);
     assert_eq!(encoder.written[&placement].len(), 1);
+}
+
+/// A terminal that draws pictures in block characters, `width` cells wide
+/// with cells of 10 × 20 pixels, with the groups `set` and the colours
+/// `depth`, and that plays what it is shown.
+fn blocks_playing(width: u16, set: Set, depth: Depth) -> (Encoder, Capabilities) {
+    let mut caps = Capabilities::blocks(width);
+    caps.graphics = Graphics::Blocks(BlockGraphics {
+        set,
+        colours: depth,
+        terminal: None,
+    });
+    caps.cell_pixels = Some((10, 20));
+    caps.playback = Playback::Redraw;
+    (Encoder::with(Sending::default(), &caps), caps)
+}
+
+/// The times of one animation of `cols` × `rows` cells, in milliseconds.
+struct Holds {
+    /// Building each frame, off the loop.
+    build: Vec<f64>,
+    /// Each step of the waiting mark: the time to write all its rows.
+    waiting: Vec<f64>,
+    /// Each frame of the first loop: the time to write all its rows.
+    first: Vec<f64>,
+    /// Each frame of the second loop.
+    second: Vec<f64>,
+    /// The longest single write of a row, over the steps and both loops.
+    longest: f64,
+}
+
+/// Writes every row of an image of `placement` as frame `k`, and returns the
+/// time of the whole and of the longest row.
+fn write_rows(
+    encoder: &mut Encoder,
+    placement: &Placement,
+    images: &Images,
+    caps: &Capabilities,
+    k: u32,
+) -> (f64, f64) {
+    let mut sends = Vec::new();
+    let id = encoder.id(placement, images, caps, &mut sends).unwrap();
+    let (mut total, mut worst) = (0.0, 0.0f64);
+    for row in 0..placement.size.rows {
+        let r = Row {
+            image: id,
+            placement,
+            images,
+            row,
+            columns: 0..placement.size.columns,
+            frame: Some(k),
+            background: None,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: row + 1 == placement.size.rows,
+            cell: cell_size(caps),
+            pixels: None,
+        };
+        let t = cpu_of(|| encoder.write_row(r, caps, &mut std::io::sink()).unwrap());
+        let t = t.as_secs_f64() * 1000.0;
+        total += t;
+        worst = worst.max(t);
+    }
+    (total, worst)
+}
+
+/// Starts an animation of `cols` × `rows` cells on a blocks terminal with
+/// `set` and `depth`, as a manual measurement of its holds.
+fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
+    use crate::typeset::images::build::frame;
+    const FRAMES: usize = 8;
+    const STEPS: u8 = 8;
+    let picture = ImageKey::from("a.gif");
+    let (mut encoder, caps) = blocks_playing(cols, set, depth);
+    let mut images = Images::new();
+    let (width, height) = (u32::from(cols) * 10, u32::from(rows) * 20);
+    images.insert("a.gif", Ok(animation_of(width, height, FRAMES)));
+    let placement = Placement::block(
+        picture.clone(),
+        Size {
+            width,
+            height,
+            columns: cols,
+            rows,
+        },
+        Shows::Image,
+    );
+    // The placement is seen once, as `drawn` does, so that jobs can be made.
+    let mut sends = Vec::new();
+    let id = encoder.id(&placement, &images, &caps, &mut sends).unwrap();
+    let still = Row {
+        image: id,
+        placement: &placement,
+        images: &images,
+        row: 0,
+        columns: 0..cols,
+        frame: None,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last: false,
+        cell: cell_size(&caps),
+        pixels: None,
+    };
+    encoder
+        .write_row(still, &caps, &mut std::io::sink())
+        .unwrap();
+    encoder.show_marks([(picture.clone(), State::Playing)].into());
+    let jobs = encoder.frame_jobs(&picture, &images, &caps);
+    assert_eq!(jobs.len(), 1);
+    let (placement, job) = (jobs[0].0.clone(), &jobs[0].1);
+
+    // The start: the waiting mark's steps, before any frame is given.
+    let mut times = Holds {
+        build: Vec::new(),
+        waiting: Vec::new(),
+        first: Vec::new(),
+        second: Vec::new(),
+        longest: 0.0,
+    };
+    for step in 0..STEPS {
+        encoder.show_marks([(picture.clone(), State::Waiting(step))].into());
+        let (total, worst) = write_rows(&mut encoder, &placement, &images, &caps, 0);
+        times.waiting.push(total);
+        times.longest = times.longest.max(worst);
+    }
+
+    // The frames, built off the loop as the lane builds them.
+    let mut built = Vec::new();
+    for k in 0..FRAMES {
+        let mut pixels = None;
+        let t = cpu_of(|| pixels = Some(frame(job, k)));
+        times.build.push(t.as_secs_f64() * 1000.0);
+        built.push(pixels.unwrap());
+    }
+    assert!(encoder.append_frames(
+        placement.clone(),
+        picture.clone(),
+        job.signature(),
+        0,
+        built,
+    ));
+    encoder.show_marks([(picture.clone(), State::Playing)].into());
+
+    // The first loop, then the second, one frame after another.
+    for lap in 0..2 {
+        for k in 0..FRAMES {
+            shown(&mut encoder, &[("a.gif", k)]);
+            let (total, worst) = write_rows(&mut encoder, &placement, &images, &caps, k as u32);
+            if lap == 0 {
+                times.first.push(total);
+            } else {
+                times.second.push(total);
+            }
+            times.longest = times.longest.max(worst);
+        }
+    }
+    times
+}
+
+/// Prints the median and the longest of the times, as the table of the
+/// manual measurement reads them.
+fn print_holds(cols: u16, rows: u16, depth: &str, set: &str, mut times: Holds) {
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        }
+    }
+    let start: f64 = times.waiting.iter().sum::<f64>() + times.first.iter().sum::<f64>();
+    let first_longest = times.first.iter().copied().fold(0.0, f64::max);
+    println!(
+        "{cols}x{rows} | {depth} | {set} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}",
+        median(&mut times.build),
+        median(&mut times.first),
+        first_longest,
+        median(&mut times.second),
+        median(&mut times.waiting),
+        start,
+        times.longest,
+    );
+}
+
+/// A manual measurement, not a test: how long the loop is held while an
+/// animation of 80 × 22 or 120 × 34 cells starts in block characters.
+///
+/// The frames are built as the lane builds them, off the loop, and timed
+/// there. The waiting mark's eight steps are each a picture made on the
+/// loop, so they come first, before the frames are given to the encoder;
+/// then the first loop and the second loop of the frames, one frame at a
+/// time, each frame's rows written in turn. Every write is timed with the
+/// processor time of its thread. The blocks adapter prepares no frame ahead
+/// today, so no piece is handed over before the first loop. The longest hold
+/// is the longest single write of a row, over the steps and both loops; the
+/// start is the waiting steps and the first loop.
+///
+/// ```sh
+/// cargo test --release --lib how_long_a_frame -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement to run by hand, see the module's comment"]
+fn how_long_a_frame_holds_the_loop__manual() {
+    println!(
+        "cells | colours | groups | build median | loop 1 median | loop 1 longest frame | loop 2 median | \
+         waiting median | start | longest hold (all ms)"
+    );
+    let depths = [("true colour", Depth::True), ("16 colours", Depth::C16)];
+    let sets = [
+        ("half and quadrants", Set::of(&[Group::Half, Group::Quad])),
+        ("all groups", Set::ALL),
+    ];
+    for (cols, rows) in [(80u16, 22u16), (120, 34)] {
+        for (depth, colours) in depths {
+            for (set, groups) in sets {
+                let times = holds_of(cols, rows, groups, colours);
+                print_holds(cols, rows, depth, set, times);
+            }
+        }
+    }
 }
