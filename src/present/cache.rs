@@ -113,7 +113,7 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
                 more += entry.weight;
             }
         }
-        if self.pinned + more > self.budget / 2 {
+        if self.pinned + more > self.pin_share(1) {
             return false;
         }
         for key in keys {
@@ -139,15 +139,52 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         }
     }
 
+    /// What each of `share` holders may pin: its part of half the budget.
+    pub fn pin_share(&self, share: usize) -> usize {
+        self.budget / 2 / share.max(1)
+    }
+
+    /// Holds the values not held yet, from `values` as (key, value, weight),
+    /// and pins them all as one group when `pinned`, as [`Lru::pin_all`]
+    /// does.
+    pub fn adopt(&mut self, values: Vec<(K, V, usize)>, pinned: bool) {
+        let mut keys = Vec::with_capacity(values.len());
+        for (key, value, weight) in values {
+            keys.push(key.clone());
+            if self.get(&key).is_some() {
+                continue;
+            }
+            self.put(key, value, weight);
+        }
+        if pinned {
+            self.pin_all(&keys);
+        }
+    }
+
+    /// The keys held of each of `wanted`, by the part of the key that `of`
+    /// gives, in the order of `wanted`: a value that nothing is held of has
+    /// no keys and is left out.
+    pub fn keys_of<I: Eq + Hash>(&self, wanted: &[I], of: impl Fn(&K) -> I) -> Vec<Vec<K>> {
+        let mut by_part: HashMap<I, Vec<K>> = HashMap::new();
+        for key in self.entries.keys() {
+            by_part.entry(of(key)).or_default().push(key.clone());
+        }
+        (wanted.iter())
+            .filter_map(|part| by_part.get(part).cloned())
+            .collect()
+    }
+
+    /// Lets go of every value, pinned or not, and keeps the budget.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.weight = 0;
+        self.pinned = 0;
+    }
+
     /// The bytes of the values that are pinned.
     #[cfg(test)]
     pub fn pinned(&self) -> usize {
         self.pinned
-    }
-
-    /// The keys of the values held, in no order.
-    pub fn keys(&self) -> impl Iterator<Item = &K> {
-        self.entries.keys()
     }
 
     /// How many values are held.
@@ -248,6 +285,19 @@ mod tests {
         assert!(!cache.pin_all(&[3]), "60 is over half");
         assert!(cache.pin_all(&[5]), "one that fits is pinned alone");
         assert_eq!(cache.pinned(), 50);
+
+        // Adopting a group holds the values not held yet and pins them as one
+        // group, or none of them when the group does not fit.
+        let mut cache: Lru<u32, &str> = Lru::new(100);
+        cache.put(1, "a", 20);
+        cache.adopt(vec![(1, "a", 20), (2, "b", 20)], true);
+        assert_eq!(cache.len(), 2, "1 is held already, 2 is put");
+        assert_eq!(cache.pinned(), 40, "both are pinned as one group");
+        cache.adopt(vec![(1, "z", 20)], false);
+        assert_eq!(cache.get(&1).as_deref(), Some(&"a"), "a held value is kept");
+        cache.adopt(vec![(3, "c", 30), (4, "d", 30)], true);
+        assert_eq!(cache.pinned(), 40, "the group would make 100");
+        assert_eq!(cache.len(), 4);
     }
 
     #[test]
@@ -279,6 +329,21 @@ mod tests {
         assert!(cache.weight() <= 100, "{}", cache.weight());
         assert!(cache.get(&39).is_some() && cache.get(&38).is_some());
         assert!((1..=5).all(|key| cache.get(&key).is_some()));
+    }
+
+    #[test]
+    fn clear_lets_go_of_every_value_and_keeps_the_budget() {
+        let mut cache: Lru<u32, &str> = Lru::new(100);
+        cache.put(1, "a", 30);
+        cache.put(2, "b", 30);
+        cache.pin_all(&[1]);
+        cache.clear();
+        assert_eq!((cache.len(), cache.weight(), cache.pinned()), (0, 0, 0));
+        // The budget is still 100: a fourth value of 30 lets the oldest go.
+        for key in 3..=6 {
+            cache.put(key, "x", 30);
+        }
+        assert_eq!((cache.len(), cache.weight()), (2, 60));
     }
 
     #[test]

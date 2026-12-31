@@ -11,7 +11,7 @@
 use image::RgbaImage;
 
 use super::{Options, Prepared, slice_row};
-use crate::present::adapter::{Identity, Piece, Plan, Prepare, RowSlices, Slices};
+use crate::present::adapter::{Made, Piece, Plan, Prepare, RowSlices, Slices};
 use crate::present::cells::Rgb;
 
 /// What a thread slices a placement's frames with.
@@ -44,23 +44,23 @@ impl Prepare for Preparer {
             return None;
         }
         let plan = &self.plan;
-        let (width, height) = frame.dimensions();
-        let image = Identity::of(frame.as_raw(), width, height, plan.cells, plan.run);
+        let image = plan.identity(frame);
         // The picture is made ready once for each colour under it.
-        let mut ready: Vec<(Option<Rgb>, Prepared)> = Vec::new();
+        let ready: Vec<(Option<Rgb>, Prepared)> = (plan.backgrounds().into_iter())
+            .map(|background| {
+                let options = Options {
+                    registers: self.registers,
+                    background,
+                };
+                (background, Prepared::new(frame, options))
+            })
+            .collect();
         let mut rows = Vec::with_capacity(plan.rows.len());
         for row in &plan.rows {
-            let at = match ready.iter().position(|(bg, _)| *bg == row.background) {
-                Some(at) => at,
-                None => {
-                    let options = Options {
-                        registers: self.registers,
-                        background: row.background,
-                    };
-                    ready.push((row.background, Prepared::new(frame, options)));
-                    ready.len() - 1
-                }
-            };
+            let at = ready
+                .iter()
+                .position(|(bg, _)| *bg == row.background)
+                .expect("every colour under the rows is in the plan's backgrounds");
             let tiles = slice_row(
                 &ready[at].1,
                 plan.cell,
@@ -80,7 +80,10 @@ impl Prepare for Preparer {
                     .collect(),
             });
         }
-        let slices = Slices { image, rows };
+        let slices = Slices {
+            image,
+            made: Made::Rows(rows),
+        };
         (spent + slices.weight() <= self.budget).then_some(slices)
     }
 }

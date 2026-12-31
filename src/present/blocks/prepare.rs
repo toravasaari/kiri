@@ -1,11 +1,16 @@
-//! A picture made ready for the block adapter: resampled to 8 by 16 pixels a
-//! cell, flattened onto the colour under it, and encoded into cells.
+//! A picture made ready for the block adapter, and the preparing part of
+//! blocks.
+//!
+//! A picture is resampled to 8 by 16 pixels a cell, flattened onto the colour
+//! under it, and encoded into cells, by the function the adapter draws with.
 
 use image::RgbaImage;
 
-use super::colour::{Palette16, Rgb, clamp8};
+use super::colour::{Palette16, clamp8};
 use super::encode::{gray, mono, palette16, palette256, truecolour};
-use super::{Cell, Grid, H, Sample, Set, W};
+use super::{H, Sample, Set, W};
+use crate::present::adapter::{Made, Plan, Prepare, Slices, UnderCells};
+use crate::present::cells::{Grid, Rgb};
 use crate::typeset::caps::Depth;
 
 /// What a picture is encoded with: the characters allowed, the colours the
@@ -17,38 +22,17 @@ pub struct Look {
     pub palette: Palette16,
 }
 
-/// A picture as cells: the grid of its characters and colours.
-#[derive(Debug)]
-pub struct Prepared {
-    grid: Grid,
-}
-
-impl Prepared {
-    /// The cells of `image`, which is `cell` pixels to a cell, on `backdrop`
-    /// where it is transparent.
-    pub fn new(image: &RgbaImage, cell: (u16, u16), backdrop: Rgb, look: &Look) -> Self {
-        let (cols, rows, rgb) = resample(image, cell, backdrop);
-        let sample = Sample::new(cols, rows, &rgb);
-        let grid = match look.depth {
-            Depth::True => truecolour(&sample, look.set),
-            Depth::C256 => palette256(&sample, look.set),
-            Depth::Gray => gray(&sample, look.set),
-            Depth::Mono => mono(&sample, look.set, &look.palette),
-            Depth::C16 => palette16(&sample, look.set, &look.palette),
-        };
-        Self { grid }
-    }
-
-    /// The cell at `row`, `col`, or none past the picture.
-    pub fn cell(&self, row: u16, col: u16) -> Option<Cell> {
-        let (row, col) = (usize::from(row), usize::from(col));
-        (row < self.grid.rows && col < self.grid.cols)
-            .then(|| self.grid.cells[row * self.grid.cols + col])
-    }
-
-    /// About how many bytes the grid holds, for a cache's budget.
-    pub fn weight(&self) -> usize {
-        self.grid.cells.len() * std::mem::size_of::<Cell>()
+/// The cells of `image`, which is `cell` pixels to a cell, on `backdrop`
+/// where it is transparent, encoded with `look`.
+pub fn picture_grid(image: &RgbaImage, cell: (u16, u16), backdrop: Rgb, look: &Look) -> Grid {
+    let (cols, rows, rgb) = resample(image, cell, backdrop);
+    let sample = Sample::new(cols, rows, &rgb);
+    match look.depth {
+        Depth::True => truecolour(&sample, look.set),
+        Depth::C256 => palette256(&sample, look.set),
+        Depth::Gray => gray(&sample, look.set),
+        Depth::Mono => mono(&sample, look.set, &look.palette),
+        Depth::C16 => palette16(&sample, look.set, &look.palette),
     }
 }
 
@@ -123,6 +107,59 @@ fn spans(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
                 .collect()
         })
         .collect()
+}
+
+/// What a thread makes the cells of a placement's frames with: plain data,
+/// made from the adapter's look and backdrop and the rows a placement was
+/// last written with.
+#[derive(Debug)]
+pub struct Preparer {
+    look: Look,
+    backdrop: Rgb,
+    plan: Plan,
+    /// How many bytes of cells to make at most for the placement.
+    budget: usize,
+}
+
+impl Preparer {
+    /// A preparer for the rows of `plan`, which makes cells up to `budget`
+    /// bytes with `look`, on `backdrop` where a picture is transparent.
+    pub fn new(look: Look, backdrop: Rgb, plan: Plan, budget: usize) -> Self {
+        Self {
+            look,
+            backdrop,
+            plan,
+            budget,
+        }
+    }
+}
+
+impl Prepare for Preparer {
+    fn prepare(&self, frame: &RgbaImage, spent: usize) -> Option<Slices> {
+        if spent >= self.budget || self.plan.rows.is_empty() {
+            return None;
+        }
+        let plan = &self.plan;
+        let image = plan.identity(frame);
+        // The picture is made once for each colour under the rows, with the
+        // backdrop where the row shows none, as the adapter makes it.
+        let made = (plan.backgrounds().into_iter())
+            .map(|background| UnderCells {
+                background,
+                grid: picture_grid(
+                    frame,
+                    plan.cell,
+                    background.unwrap_or(self.backdrop),
+                    &self.look,
+                ),
+            })
+            .collect();
+        let slices = Slices {
+            image,
+            made: Made::Cells(made),
+        };
+        (spent + slices.weight() <= self.budget).then_some(slices)
+    }
 }
 
 #[cfg(test)]

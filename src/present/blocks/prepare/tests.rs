@@ -80,7 +80,7 @@ fn an_empty_picture_has_no_cells() {
 
 #[test]
 fn the_look_decides_the_colours_of_the_cells() {
-    use crate::present::blocks::Ink;
+    use crate::present::cells::Ink;
     let image = RgbaImage::from_pixel(10, 20, Rgba([200, 30, 30, 255]));
     let look = |depth| Look {
         set: Set::ALL,
@@ -88,7 +88,7 @@ fn the_look_decides_the_colours_of_the_cells() {
         palette: Palette16::tango(),
     };
     let ink = |depth| {
-        Prepared::new(&image, CELL, [0, 0, 0], &look(depth))
+        picture_grid(&image, CELL, [0, 0, 0], &look(depth))
             .cell(0, 0)
             .unwrap()
             .bg
@@ -108,7 +108,7 @@ fn the_look_decides_the_colours_of_the_cells() {
 
 #[test]
 fn the_look_decides_the_colours_of_grey_and_mono_too() {
-    use crate::present::blocks::Ink;
+    use crate::present::cells::Ink;
     let image = RgbaImage::from_pixel(10, 20, Rgba([200, 30, 30, 255]));
     let look = |depth| Look {
         set: Set::ALL,
@@ -116,7 +116,7 @@ fn the_look_decides_the_colours_of_grey_and_mono_too() {
         palette: Palette16::tango(),
     };
     let cell = |depth| {
-        Prepared::new(&image, CELL, [0, 0, 0], &look(depth))
+        picture_grid(&image, CELL, [0, 0, 0], &look(depth))
             .cell(0, 0)
             .unwrap()
     };
@@ -137,7 +137,7 @@ fn cells_past_the_picture_are_none() {
         depth: Depth::True,
         palette: Palette16::tango(),
     };
-    let prepared = Prepared::new(&image, CELL, [0, 0, 0], &look);
+    let prepared = picture_grid(&image, CELL, [0, 0, 0], &look);
     assert!(prepared.cell(0, 1).is_some());
     assert!(prepared.cell(0, 2).is_none());
     assert!(prepared.cell(1, 0).is_none());

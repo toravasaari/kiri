@@ -1,5 +1,6 @@
-//! Hyperlinks over a run of cells, written in one place, and the colour type of
-//! the cells.
+//! Hyperlinks over a run of cells, written in one place, and the cells
+//! themselves: their colours, and the grid of characters a picture is cut
+//! into.
 //!
 //! The walk along a row lets a caller write the cells of each run.
 //! A caller says which cells there are and what they hold: the blank cells
@@ -14,6 +15,48 @@ use crate::typeset::reading::engine::RowLink;
 
 /// A colour as red, green and blue.
 pub type Rgb = [u8; 3];
+
+/// A colour of a cell's character: a true colour, an entry of the terminal's
+/// palette, or the terminal's own default foreground or background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    Rgb(Rgb),
+    /// 0 to 15 are the terminal's 16 colours, 16 to 255 the 256 palette.
+    Index(u8),
+    /// The terminal's default foreground.
+    Fg,
+    /// The terminal's default background.
+    Default,
+}
+
+/// One cell: a character and the colours of its foreground and background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub ch: char,
+    pub fg: Ink,
+    pub bg: Ink,
+}
+
+/// The cells of a picture, row by row: `cells[row * cols + col]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub cols: usize,
+    pub rows: usize,
+    pub cells: Vec<Cell>,
+}
+
+impl Grid {
+    /// The cell at `row`, `col`, or none past the picture.
+    pub fn cell(&self, row: u16, col: u16) -> Option<Cell> {
+        let (row, col) = (usize::from(row), usize::from(col));
+        (row < self.rows && col < self.cols).then(|| self.cells[row * self.cols + col])
+    }
+
+    /// About how many bytes the grid holds, for a cache's budget.
+    pub fn weight(&self) -> usize {
+        self.cells.len() * std::mem::size_of::<Cell>()
+    }
+}
 
 /// A hyperlink over some of a row's cells, counted from the first.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,7 +4,7 @@ use std::ops::Range;
 use image::{Rgba, RgbaImage};
 
 use super::*;
-use crate::present::adapter::Inset;
+use crate::present::adapter::{Cells, Inset, Plan, RowPlan};
 use crate::present::blocks::{Group, Set};
 use crate::typeset::caps::{Depth, Graphics};
 use crate::typeset::color::Color;
@@ -62,25 +62,13 @@ fn write(
     background: Option<Rgb>,
     links: &[RowLink],
 ) -> String {
-    let (placement, images) = (placement(2, 2), Images::new());
     let pixels = |_: Identity| Ok(std::rc::Rc::new(picture.clone()));
-    let row = Row {
-        image: IMAGE,
-        placement: &placement,
-        images: &images,
+    let row = RowPlan {
         row: at,
         columns,
-        frame: None,
         background,
-        links,
-        inset: None,
-        whole: false,
-        last: false,
-        cell: (10, 20),
-        pixels: Some(&pixels),
     };
-    let mut out = Vec::new();
-    blocks.write_row(&row, &mut out).unwrap();
+    let out = written_row(blocks, IMAGE, Some(&pixels), &row, links);
     String::from_utf8(out).unwrap().replace('\x1b', "ESC ")
 }
 
@@ -515,4 +503,150 @@ fn a_light_terminal_that_tells_no_palette_gets_black_on_white() {
     let blocks = Blocks::new(&graphics, &caps);
     assert_eq!(blocks.look.palette.fg, [1, 2, 3]);
     assert_eq!(blocks.look.palette.bg, [250, 250, 240]);
+}
+
+/// The plan of a picture of 2 by 3 cells: a row under no colour, a row cut
+/// at its right under one colour, and a row under another colour.
+fn cells_plan() -> Plan {
+    let row = |row, columns: Range<u16>, background| RowPlan {
+        row,
+        columns,
+        background,
+    };
+    Plan {
+        cells: Cells {
+            columns: 2,
+            rows: 3,
+        },
+        run: None,
+        cell: (10, 20),
+        rows: vec![
+            row(0, 0..2, None),
+            row(1, 0..1, Some([1, 2, 3])),
+            row(2, 0..2, Some([200, 40, 10])),
+        ],
+        share: 1,
+    }
+}
+
+/// A picture of 2 by 3 cells in which part of the pixels are half
+/// transparent, so that the colour under them shows.
+fn see_through() -> RgbaImage {
+    picture(2, 3, |x, y| {
+        let alpha = if (x / 5 + y / 7) % 2 == 0 { 128 } else { 255 };
+        Rgba([(x * 90) as u8, (y * 30) as u8, 200, alpha])
+    })
+}
+
+/// What `blocks` writes for `row` of `image`, with `pixels` the picture to
+/// make it from if it holds nothing of the row, and `links` over it.
+fn written_row(
+    blocks: &mut Blocks,
+    image: Identity,
+    pixels: Option<&dyn Fn(Identity) -> io::Result<std::rc::Rc<RgbaImage>>>,
+    row: &RowPlan,
+    links: &[RowLink],
+) -> Vec<u8> {
+    let (placement, images) = (placement(2, 3), Images::new());
+    let row = Row {
+        image,
+        placement: &placement,
+        images: &images,
+        row: row.row,
+        columns: row.columns.clone(),
+        frame: None,
+        background: row.background,
+        links,
+        inset: None,
+        whole: false,
+        last: false,
+        cell: (10, 20),
+        pixels,
+    };
+    let mut out = Vec::new();
+    blocks.write_row(&row, &mut out).unwrap();
+    out
+}
+
+#[test]
+fn the_cells_made_ahead_are_the_cells_the_adapter_draws_itself() {
+    let picture = see_through();
+    let plan = cells_plan();
+    let image = Identity::of(picture.as_raw(), 20, 60, plan.cells, None);
+    let pixels = |_: Identity| Ok(std::rc::Rc::new(picture.clone()));
+    // Not black: the rows without a background show what is under a
+    // transparent pixel, and that must be the adapter's backdrop.
+    let backdrop = [30, 120, 60];
+    for depth in [
+        Depth::True,
+        Depth::C256,
+        Depth::Gray,
+        Depth::Mono,
+        Depth::C16,
+    ] {
+        let adapter = || {
+            Blocks::made(
+                Look {
+                    set: Set::ALL,
+                    depth,
+                    palette: Palette16::tango(),
+                },
+                backdrop,
+            )
+        };
+        let prepare = adapter()
+            .preparing(plan.clone())
+            .expect("blocks prepares ahead");
+        let ahead = prepare
+            .prepare(&picture, 0)
+            .expect("the picture is prepared");
+        assert_eq!(ahead.image, image, "{depth:?}");
+        let mut adopter = adapter();
+        adopter.adopt(vec![ahead], false);
+        let mut own = adapter();
+        for row in &plan.rows {
+            // A link over the first row, which the row writes around.
+            let links = if row.row == 0 {
+                vec![link(0..1)]
+            } else {
+                vec![]
+            };
+            let adopted = written_row(&mut adopter, image, None, row, &links);
+            let encoded = written_row(&mut own, image, Some(&pixels), row, &links);
+            assert_eq!(adopted, encoded, "{depth:?}, row {}", row.row);
+        }
+        assert_eq!(adopter.encoded_pictures(), 0, "{depth:?}: nothing encoded");
+    }
+}
+
+#[test]
+fn a_frame_is_not_prepared_once_the_frames_before_it_took_the_share_of_the_cache() {
+    let picture = see_through();
+    let look = Look {
+        set: Set::ALL,
+        depth: Depth::True,
+        palette: Palette16::tango(),
+    };
+    let one = Blocks::made(look, [0, 0, 0])
+        .preparing(cells_plan())
+        .unwrap()
+        .prepare(&picture, 0)
+        .unwrap()
+        .weight();
+    // The pins may take half the cache's budget.
+    let half = 4 * one;
+    let adapter = Blocks::sized(look, [0, 0, 0], 2 * half);
+    let prepare = adapter.preparing(cells_plan()).unwrap();
+    assert!(prepare.prepare(&picture, half - one).is_some(), "just fits");
+    assert!(prepare.prepare(&picture, half - one + 1).is_none());
+    assert!(prepare.prepare(&picture, half).is_none());
+    // Two placements of the picture share it.
+    let shared = adapter
+        .preparing(Plan {
+            share: 2,
+            ..cells_plan()
+        })
+        .unwrap();
+    assert!(shared.prepare(&picture, half / 2 - one).is_some());
+    assert!(shared.prepare(&picture, half / 2 - one + 1).is_none());
 }

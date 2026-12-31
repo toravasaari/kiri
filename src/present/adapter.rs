@@ -28,9 +28,10 @@
 //! ([`Adapter::preparing`]), the thread makes [`Slices`] of each frame with
 //! it, and the adapter takes them ([`Adapter::adopt`]) and keeps the first
 //! ones through the loops ([`Adapter::pin`], [`Adapter::unpin`]). Preparing
-//! is not sending: it makes the adapter's bytes ready, and the row still goes
-//! out in the frame, where it is written. Sixel is the first adapter that
-//! prepares; an adapter that does not, does nothing for these methods.
+//! is not sending: it makes what the adapter writes ready, bytes for sixel and
+//! cells for blocks, and the row still goes out in the frame, where it is
+//! written. Sixel prepares its rows, and blocks prepare their cells; an
+//! adapter that does not, does nothing for these methods.
 //!
 //! The ledger of what the terminal holds stays in the encoder, with the
 //! scaling and the caching; what to send again after a loss, which images
@@ -64,6 +65,7 @@ use std::time::Duration;
 
 use image::RgbaImage;
 
+use crate::present::cells::Grid;
 use crate::typeset::caps::Effort;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::{Placement, Size};
@@ -508,6 +510,27 @@ pub struct Plan {
     pub share: usize,
 }
 
+impl Plan {
+    /// The identity of `frame`, a frame of the image the plan is for, as the
+    /// loop makes it ([`Identity::of`] with the plan's cells and run).
+    pub fn identity(&self, frame: &RgbaImage) -> Identity {
+        let (width, height) = frame.dimensions();
+        Identity::of(frame.as_raw(), width, height, self.cells, self.run)
+    }
+
+    /// The different colours under the plan's rows, each once, in the order
+    /// the rows first show them.
+    pub fn backgrounds(&self) -> Vec<Option<[u8; 3]>> {
+        let mut found: Vec<Option<[u8; 3]>> = Vec::new();
+        for row in &self.rows {
+            if !found.contains(&row.background) {
+                found.push(row.background);
+            }
+        }
+        found
+    }
+}
+
 /// A piece of a row's bytes, from the cell `offset` cells from the row's
 /// first: a row wider than the terminal takes is several side by side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -569,16 +592,38 @@ pub struct RowSlices {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slices {
     pub image: Identity,
-    pub rows: Vec<RowSlices>,
+    pub made: Made,
+}
+
+/// What was made ahead of a frame. Only the adapter whose [`Prepare`] made
+/// it reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Made {
+    /// Sixel: the bytes of each row, as the terminal is sent them.
+    Rows(Vec<RowSlices>),
+    /// Block characters: the picture's cells, once for each colour under
+    /// the rows it is drawn on.
+    Cells(Vec<UnderCells>),
+}
+
+/// A picture's cells as they are drawn on one colour under them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnderCells {
+    /// The colour under the rows, as [`RowSlices::background`] has it.
+    pub background: Option<[u8; 3]>,
+    pub grid: Grid,
 }
 
 impl Slices {
     /// About how many bytes it holds, which a budget weighs.
     pub fn weight(&self) -> usize {
-        (self.rows.iter())
-            .flat_map(|row| &row.pieces)
-            .map(|piece| piece.bytes.len() + 16)
-            .sum()
+        match &self.made {
+            Made::Rows(rows) => (rows.iter())
+                .flat_map(|row| &row.pieces)
+                .map(|piece| piece.bytes.len() + 16)
+                .sum(),
+            Made::Cells(cells) => cells.iter().map(|under| under.grid.weight()).sum(),
+        }
     }
 }
 

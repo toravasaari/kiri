@@ -7,6 +7,10 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Fixed
+
+- Playing an animation in block characters no longer slows the pager's keys.
+
 ## [0.5.1] - 2026-12-30
 
 In this release, we focus on smaller &mdash; but rather usefull &mdash;

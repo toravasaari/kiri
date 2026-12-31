@@ -1,8 +1,10 @@
 use image::RgbaImage;
 
 use super::*;
-use crate::present::adapter::Sending;
+use crate::present::adapter::{Prepare, Sending, Slices};
 use crate::present::chosen::Chosen;
+use crate::testing::cpu_of;
+use crate::typeset::caps::{BlockGraphics, Depth, Graphics, Group, Set};
 use crate::typeset::images::size::{Shows, Size};
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::style::Line;
@@ -33,6 +35,34 @@ fn on_sixel() -> (Encoder, Capabilities) {
     (Encoder::with(Sending::default(), &caps), caps)
 }
 
+/// The row `row` of image `id` in `placement`, its whole width, as frame
+/// `frame`, with no pixels offered: it is drawn from what the adapter holds.
+fn row_of<'a>(
+    id: Identity,
+    placement: &'a Placement,
+    images: &'a Images,
+    caps: &Capabilities,
+    row: u16,
+    frame: Option<u32>,
+    last: bool,
+) -> Row<'a> {
+    Row {
+        image: id,
+        placement,
+        images,
+        row,
+        columns: 0..placement.size.columns,
+        frame,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last,
+        cell: cell_size(caps),
+        pixels: None,
+    }
+}
+
 /// The identity of the first row of `placement` and the bytes the
 /// encoder's adapter writes for it, as the writer asks for them.
 fn written(
@@ -44,21 +74,7 @@ fn written(
     let mut sends = Vec::new();
     let id = encoder.id(placement, images, caps, &mut sends).unwrap();
     assert!(sends.is_empty(), "{sends:?}");
-    let row = Row {
-        image: id,
-        placement,
-        images,
-        row: 0,
-        columns: 0..2,
-        frame: None,
-        background: None,
-        links: &[],
-        inset: None,
-        whole: false,
-        last: false,
-        cell: cell_size(caps),
-        pixels: None,
-    };
+    let row = row_of(id, placement, images, caps, 0, None, false);
     let mut out = Vec::new();
     encoder.write_row(row, caps, &mut out).unwrap();
     (id, out)
@@ -68,9 +84,8 @@ fn written(
 fn kept(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.kept(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.kept(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -162,6 +177,30 @@ fn animation() -> Source {
     }))
 }
 
+/// An animation of `frames` frames of `width` × `height` pixels, each one
+/// shaded differently.
+fn animation_of(width: u32, height: u32, frames: usize) -> Source {
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    let frames = (0..frames)
+        .map(|k| Frame {
+            image: RgbaImage::from_fn(width, height, |x, y| {
+                image::Rgba([
+                    (x * 255 / width) as u8,
+                    (y * 255 / height) as u8,
+                    (k * 30) as u8,
+                    255,
+                ])
+            }),
+            gap: std::time::Duration::from_millis(100),
+        })
+        .collect();
+    Source::Animated(std::sync::Arc::new(Animation {
+        frames,
+        plays: Plays::Forever,
+        over_budget: false,
+    }))
+}
+
 /// An animated image of 2 × 1 cells, named `name`.
 fn gif(images: &mut Images, name: &str) -> Placement {
     images.insert(name, Ok(animation()));
@@ -174,12 +213,30 @@ fn gif(images: &mut Images, name: &str) -> Placement {
     Placement::block(ImageKey::from(name), size, Shows::Image)
 }
 
+/// The terminals the tests play pictures on: sixel, and block characters
+/// with all their groups in true colour.
+#[derive(Clone, Copy, Debug)]
+enum Draws {
+    Sixel,
+    Blocks,
+}
+
 /// A sixel terminal that plays what it is shown, and an encoder for it
 /// with every picture in `names` playing.
 fn playing(names: &[&str]) -> (Encoder, Capabilities) {
-    let mut caps = Capabilities::sixel(40);
-    caps.playback = Playback::Redraw;
-    let mut encoder = Encoder::with(Sending::default(), &caps);
+    playing_on(Draws::Sixel, names)
+}
+
+/// [`playing`] on the terminal `draws` says.
+fn playing_on(draws: Draws, names: &[&str]) -> (Encoder, Capabilities) {
+    let (mut encoder, caps) = match draws {
+        Draws::Sixel => {
+            let mut caps = Capabilities::sixel(40);
+            caps.playback = Playback::Redraw;
+            (Encoder::with(Sending::default(), &caps), caps)
+        }
+        Draws::Blocks => blocks_playing(40, Set::ALL, Depth::True),
+    };
     encoder.show_marks(
         names
             .iter()
@@ -296,9 +353,8 @@ fn a_frame_asked_before_another_is_drawn_with_its_own_pixels() {
 fn pinned(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.pinned(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.pinned(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -307,9 +363,8 @@ fn pinned(encoder: &Encoder) -> usize {
 fn encoded_in_the_frame(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
-            panic!("the encoder is not on sixel")
-        }
+        Chosen::Blocks(blocks) => blocks.encoded_pictures(),
+        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel or blocks"),
     }
 }
 
@@ -317,9 +372,18 @@ fn encoded_in_the_frame(encoder: &Encoder) -> usize {
 /// `a.gif` drawn once as a still (so that jobs can be made) and then
 /// `state`, and the row 0 of it written on `background`.
 fn drawn(background: Option<[u8; 3]>, state: State) -> (Encoder, Capabilities, Images, Placement) {
+    drawn_on(Draws::Sixel, background, state)
+}
+
+/// [`drawn`] on the terminal `draws` says.
+fn drawn_on(
+    draws: Draws,
+    background: Option<[u8; 3]>,
+    state: State,
+) -> (Encoder, Capabilities, Images, Placement) {
     let mut images = Images::new();
     let placement = gif(&mut images, "a.gif");
-    let (mut encoder, caps) = playing(&[]);
+    let (mut encoder, caps) = playing_on(draws, &[]);
     let mut sends = Vec::new();
     let id = encoder.id(&placement, &images, &caps, &mut sends).unwrap();
     let row = |image| Row {
@@ -340,6 +404,14 @@ fn drawn(background: Option<[u8; 3]>, state: State) -> (Encoder, Capabilities, I
     encoder.write_row(row(id), &caps, &mut Vec::new()).unwrap();
     encoder.show_marks([(ImageKey::from("a.gif"), state)].into());
     (encoder, caps, images, placement)
+}
+
+/// The slices `prepare` makes of `picture`, after the `spent` bytes of the
+/// frames before it, which it adds to.
+fn made_ahead(prepare: &dyn Prepare, picture: &RgbaImage, spent: &mut usize) -> Slices {
+    let made = prepare.prepare(picture, *spent).expect("room");
+    *spent += made.weight();
+    made
 }
 
 /// Builds the frames of `a.gif` as the lane does, and gives them to the
@@ -376,12 +448,10 @@ fn built_ahead_selected(
     let all: Vec<RgbaImage> = (0..3).map(|k| frame(job, k)).collect();
     let (mut spent, mut at) = (0, 0);
     for frames in all.chunks(piece) {
-        let mut slices = Vec::new();
-        for picture in frames {
-            let made = prepare.prepare(picture, spent).expect("room");
-            spent += made.weight();
-            slices.push(made);
-        }
+        let slices: Vec<Slices> = frames
+            .iter()
+            .map(|picture| made_ahead(prepare.as_ref(), picture, &mut spent))
+            .collect();
         assert!(encoder.append_frames(
             placement.clone(),
             picture.clone(),
@@ -397,25 +467,31 @@ fn built_ahead_selected(
 
 #[test]
 fn after_a_build_that_slices_ahead_writing_every_frame_encodes_nothing() {
-    let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
-    // The still was written before, which encoded a picture.
-    let before = encoded_in_the_frame(&encoder);
-    built_ahead(&mut encoder, &caps, &images, 2);
-    assert_eq!(encoded_in_the_frame(&encoder), before);
-    let mut plain = playing(&["a.gif"]);
-    for k in 0..3 {
-        shown(&mut encoder, &[("a.gif", k)]);
-        shown(&mut plain.0, &[("a.gif", k)]);
-        let ahead = written(&mut encoder, &placement, &images, &caps);
-        let own = written(&mut plain.0, &placement, &images, &plain.1);
-        assert_eq!(ahead, own, "frame {k}");
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        let (mut encoder, caps, images, placement) = drawn_on(draws, None, State::Playing);
+        // The still was written before, which encoded a picture.
+        let before = encoded_in_the_frame(&encoder);
+        built_ahead(&mut encoder, &caps, &images, 2);
+        assert_eq!(encoded_in_the_frame(&encoder), before, "{draws:?}");
+        let mut plain = playing_on(draws, &["a.gif"]);
+        for k in 0..3 {
+            shown(&mut encoder, &[("a.gif", k)]);
+            shown(&mut plain.0, &[("a.gif", k)]);
+            let ahead = written(&mut encoder, &placement, &images, &caps);
+            let own = written(&mut plain.0, &placement, &images, &plain.1);
+            assert_eq!(ahead, own, "{draws:?}, frame {k}");
+        }
+        assert_eq!(
+            encoded_in_the_frame(&encoder),
+            before,
+            "{draws:?}: no row was encoded in the frame"
+        );
+        assert_eq!(
+            encoded_in_the_frame(&plain.0),
+            3,
+            "{draws:?}: the control encodes"
+        );
     }
-    assert_eq!(
-        encoded_in_the_frame(&encoder),
-        before,
-        "no row was encoded in the frame"
-    );
-    assert_eq!(encoded_in_the_frame(&plain.0), 3, "the control encodes");
 }
 
 #[test]
@@ -431,8 +507,11 @@ fn the_rows_are_sliced_as_they_were_last_written() {
             0,
         )
         .unwrap();
-    assert_eq!(slices.rows.len(), 1, "the one row that was written");
-    let row = &slices.rows[0];
+    let crate::present::adapter::Made::Rows(rows) = &slices.made else {
+        panic!("sixel makes rows")
+    };
+    assert_eq!(rows.len(), 1, "the one row that was written");
+    let row = &rows[0];
     assert_eq!((row.row, row.columns.clone()), (0, 0..2));
     assert_eq!(row.background, background);
     // What was never written has nothing to prepare, and a terminal that
@@ -446,7 +525,14 @@ fn the_rows_are_sliced_as_they_were_last_written() {
 
 #[test]
 fn the_frames_prepared_stay_pinned_while_the_picture_plays_and_go_with_it() {
-    let (mut encoder, caps, images, _) = drawn(None, State::Waiting(0));
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        pinned_frames_follow_the_picture(draws);
+    }
+}
+
+/// [`the_frames_prepared_stay_pinned_while_the_picture_plays_and_go_with_it`] on the terminal `draws` says.
+fn pinned_frames_follow_the_picture(draws: Draws) {
+    let (mut encoder, caps, images, _) = drawn_on(draws, None, State::Waiting(0));
     built_ahead(&mut encoder, &caps, &images, 1);
     let pinned_while_waiting = pinned(&encoder);
     assert_ne!(pinned_while_waiting, 0, "waiting for the frames counts");
@@ -492,7 +578,13 @@ fn frames_replaced_by_a_rebuild_are_not_pinned_beside_the_new_ones() {
 
 #[test]
 fn slices_that_come_for_a_picture_that_is_not_playing_are_kept_but_not_pinned() {
-    let (mut encoder, caps, images, _) = drawn(None, State::Stopped);
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        kept_but_not_pinned_while_stopped(draws);
+    }
+}
+
+fn kept_but_not_pinned_while_stopped(draws: Draws) {
+    let (mut encoder, caps, images, _) = drawn_on(draws, None, State::Stopped);
     built_ahead(&mut encoder, &caps, &images, 3);
     assert_eq!((kept(&encoder), pinned(&encoder)), (3, 0));
     encoder.show_marks([(ImageKey::from("a.gif"), State::Playing)].into());
@@ -501,7 +593,13 @@ fn slices_that_come_for_a_picture_that_is_not_playing_are_kept_but_not_pinned() 
 
 #[test]
 fn a_frame_whose_slices_were_evicted_is_drawn_right() {
-    let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        evicted_frame_is_drawn_right(draws);
+    }
+}
+
+fn evicted_frame_is_drawn_right(draws: Draws) {
+    let (mut encoder, caps, images, placement) = drawn_on(draws, None, State::Playing);
     let before = encoded_in_the_frame(&encoder);
     built_ahead(&mut encoder, &caps, &images, 3);
     shown(&mut encoder, &[("a.gif", 2)]);
@@ -562,4 +660,232 @@ fn a_sixel_terminal_that_redraws_has_its_rows_noted_for_a_preparation() {
     caps.playback = Playback::Redraw;
     written(&mut encoder, &placement, &images, &caps);
     assert_eq!(encoder.written[&placement].len(), 1);
+}
+
+/// A terminal that draws pictures in block characters, `width` cells wide
+/// with cells of 10 × 20 pixels, with the groups `set` and the colours
+/// `depth`, and that plays what it is shown.
+fn blocks_playing(width: u16, set: Set, depth: Depth) -> (Encoder, Capabilities) {
+    let mut caps = Capabilities::blocks(width);
+    caps.graphics = Graphics::Blocks(BlockGraphics {
+        set,
+        colours: depth,
+        terminal: None,
+    });
+    caps.cell_pixels = Some((10, 20));
+    caps.playback = Playback::Redraw;
+    (Encoder::with(Sending::default(), &caps), caps)
+}
+
+/// The times of one animation of `cols` × `rows` cells, in milliseconds.
+struct Holds {
+    /// Building each frame, off the loop.
+    build: Vec<f64>,
+    /// Each step of the waiting mark: the time to write all its rows.
+    waiting: Vec<f64>,
+    /// Each frame of the first loop: the time to write all its rows.
+    first: Vec<f64>,
+    /// Each frame of the second loop.
+    second: Vec<f64>,
+    /// The longest single write of a row, over the steps and both loops.
+    longest: f64,
+}
+
+/// Writes every row of an image of `placement` as frame `k`, and returns the
+/// time of the whole and of the longest row.
+fn write_rows(
+    encoder: &mut Encoder,
+    placement: &Placement,
+    images: &Images,
+    caps: &Capabilities,
+    k: u32,
+) -> (f64, f64) {
+    let mut sends = Vec::new();
+    let id = encoder.id(placement, images, caps, &mut sends).unwrap();
+    let (mut total, mut worst) = (0.0, 0.0f64);
+    for row in 0..placement.size.rows {
+        let last = row + 1 == placement.size.rows;
+        let r = row_of(id, placement, images, caps, row, Some(k), last);
+        let t = cpu_of(|| encoder.write_row(r, caps, &mut std::io::sink()).unwrap());
+        let t = t.as_secs_f64() * 1000.0;
+        total += t;
+        worst = worst.max(t);
+    }
+    (total, worst)
+}
+
+/// Starts an animation of `cols` × `rows` cells on a blocks terminal with
+/// `set` and `depth`, as a manual measurement of its holds.
+fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
+    use crate::typeset::images::build::frame;
+    const FRAMES: usize = 8;
+    const STEPS: u8 = 8;
+    let picture = ImageKey::from("a.gif");
+    let (mut encoder, caps) = blocks_playing(cols, set, depth);
+    let mut images = Images::new();
+    let (width, height) = (u32::from(cols) * 10, u32::from(rows) * 20);
+    images.insert("a.gif", Ok(animation_of(width, height, FRAMES)));
+    let placement = Placement::block(
+        picture.clone(),
+        Size {
+            width,
+            height,
+            columns: cols,
+            rows,
+        },
+        Shows::Image,
+    );
+    // The placement is seen once, as `drawn` does, so that jobs can be made.
+    let mut sends = Vec::new();
+    let id = encoder.id(&placement, &images, &caps, &mut sends).unwrap();
+    let still = Row {
+        image: id,
+        placement: &placement,
+        images: &images,
+        row: 0,
+        columns: 0..cols,
+        frame: None,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last: false,
+        cell: cell_size(&caps),
+        pixels: None,
+    };
+    encoder
+        .write_row(still, &caps, &mut std::io::sink())
+        .unwrap();
+    encoder.show_marks([(picture.clone(), State::Playing)].into());
+    let jobs = encoder.frame_jobs(&picture, &images, &caps);
+    assert_eq!(jobs.len(), 1);
+    let (placement, job) = (jobs[0].0.clone(), &jobs[0].1);
+
+    // The start: the waiting mark's steps, before any frame is given.
+    let mut times = Holds {
+        build: Vec::new(),
+        waiting: Vec::new(),
+        first: Vec::new(),
+        second: Vec::new(),
+        longest: 0.0,
+    };
+    for step in 0..STEPS {
+        encoder.show_marks([(picture.clone(), State::Waiting(step))].into());
+        let (total, worst) = write_rows(&mut encoder, &placement, &images, &caps, 0);
+        times.waiting.push(total);
+        times.longest = times.longest.max(worst);
+    }
+
+    // The frames, built off the loop as the lane builds them: each is made
+    // and, where the adapter prepares ahead, its slices are made too.
+    let ahead = encoder.preparing(&jobs, &caps);
+    let prepare = ahead.get(&placement);
+    let (mut built, mut slices, mut spent) = (Vec::new(), Vec::new(), 0);
+    for k in 0..FRAMES {
+        let mut pixels = None;
+        let t = cpu_of(|| pixels = Some(frame(job, k)));
+        let picture_k = pixels.unwrap();
+        let p = match prepare {
+            Some(prepare) => {
+                let mut made = None;
+                let t2 =
+                    cpu_of(|| made = Some(made_ahead(prepare.as_ref(), &picture_k, &mut spent)));
+                slices.push(made.expect("the frame is made"));
+                t2
+            }
+            None => std::time::Duration::ZERO,
+        };
+        times.build.push((t + p).as_secs_f64() * 1000.0);
+        built.push(picture_k);
+    }
+    assert!(encoder.append_frames(
+        placement.clone(),
+        picture.clone(),
+        job.signature(),
+        0,
+        built,
+    ));
+    // Nothing is adopted where the adapter prepares nothing: no slices.
+    encoder.adopt_slices(&placement, &picture, slices);
+    encoder.show_marks([(picture.clone(), State::Playing)].into());
+
+    // The first loop, then the second, one frame after another.
+    for lap in 0..2 {
+        for k in 0..FRAMES {
+            shown(&mut encoder, &[("a.gif", k)]);
+            let (total, worst) = write_rows(&mut encoder, &placement, &images, &caps, k as u32);
+            if lap == 0 {
+                times.first.push(total);
+            } else {
+                times.second.push(total);
+            }
+            times.longest = times.longest.max(worst);
+        }
+    }
+    times
+}
+
+/// Prints the median and the longest of the times, as the table of the
+/// manual measurement reads them.
+fn print_holds(cols: u16, rows: u16, depth: &str, set: &str, mut times: Holds) {
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        }
+    }
+    let start: f64 = times.waiting.iter().sum::<f64>() + times.first.iter().sum::<f64>();
+    let first_longest = times.first.iter().copied().fold(0.0, f64::max);
+    println!(
+        "{cols}x{rows} | {depth} | {set} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}",
+        median(&mut times.build),
+        median(&mut times.first),
+        first_longest,
+        median(&mut times.second),
+        median(&mut times.waiting),
+        start,
+        times.longest,
+    );
+}
+
+/// A manual measurement, not a test: how long the loop is held while an
+/// animation of 80 × 22 or 120 × 34 cells starts in block characters.
+///
+/// The frames are built as the lane builds them, off the loop, and timed
+/// there. The waiting mark's eight steps are each a picture made on the
+/// loop, so they come first, before the frames are given to the encoder;
+/// then the first loop and the second loop of the frames, one frame at a
+/// time, each frame's rows written in turn. Every write is timed with the
+/// processor time of its thread. The blocks adapter prepares each frame's
+/// cells on the thread that builds the frames, so the build time includes
+/// them, and the frames are handed over before the first loop. The longest hold
+/// is the longest single write of a row, over the steps and both loops; the
+/// start is the waiting steps and the first loop.
+///
+/// ```sh
+/// cargo test --release --lib how_long_a_frame -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement to run by hand, see the module's comment"]
+fn how_long_a_frame_holds_the_loop__manual() {
+    println!(
+        "cells | colours | groups | build median | loop 1 median | loop 1 longest frame | loop 2 median | \
+         waiting median | start | longest hold (all ms)"
+    );
+    let depths = [("true colour", Depth::True), ("16 colours", Depth::C16)];
+    let sets = [
+        ("half and quadrants", Set::of(&[Group::Half, Group::Quad])),
+        ("all groups", Set::ALL),
+    ];
+    for (cols, rows) in [(80u16, 22u16), (120, 34)] {
+        for (depth, colours) in depths {
+            for (set, groups) in sets {
+                let times = holds_of(cols, rows, groups, colours);
+                print_holds(cols, rows, depth, set, times);
+            }
+        }
+    }
 }

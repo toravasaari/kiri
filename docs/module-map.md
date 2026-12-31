@@ -270,7 +270,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
 | [`cache.rs`](../src/present/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
-| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
+| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the cells themselves: their colours, and the grid of characters a picture is cut into. |
 | [`chosen.rs`](../src/present/chosen.rs) | The adapter of the terminal kiri draws on, chosen once by its graphics. Tests: `tests.rs`. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |
 | [`encoder.rs`](../src/present/encoder.rs) | Scales the images a layout shows and sends them through the adapter contract, keeping what the terminal holds of them in the ledger. Tests: `tests.rs`. |
@@ -293,7 +293,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 | [`adapter.rs`](../src/present/blocks/adapter.rs) | Block characters behind the adapter contract, in the Inline model: a row of a picture is its cells' characters in their colours. Tests: `tests.rs`. |
 | [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes, their linear light and Oklab, the palettes, and the colour a cell is written with. |
 | [`encode.rs`](../src/present/blocks/encode.rs) | The encoders of a picture into cells: true colour, and its cells mapped to 256 colours, grey, black and white or the 16 colours. |
-| [`prepare.rs`](../src/present/blocks/prepare.rs) | A picture made ready for the block adapter: resampled to 8 by 16 pixels a cell, flattened onto the colour under it, and encoded into cells. Tests: `tests.rs`. |
+| [`prepare.rs`](../src/present/blocks/prepare.rs) | A picture made ready for the block adapter, and the preparing part of blocks. Tests: `tests.rs`. |
 | [`quant.rs`](../src/present/blocks/quant.rs) | The 16-colour encoder: each character and pair of palette colours is judged by its pixels and by the colour the cell shows from a distance. |
 | [`symbols.rs`](../src/present/blocks/symbols.rs) | Block characters as coverage masks: each character draws the pixels of an 8 x 16 cell that its mask marks, grouped by the sets a caller may allow. |
 | [`tone.rs`](../src/present/blocks/tone.rs) | The tone step of the 16-colour preset: the picture's light end lifted and its faint colours made stronger, before the palette sees it. |

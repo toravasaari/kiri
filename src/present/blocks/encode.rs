@@ -1,10 +1,11 @@
 //! The encoders of a picture into cells: true colour, and its cells mapped to 256 colours, grey, black and white or the 16 colours.
 
-use super::colour::{Ink, Palette16, Rgb, clamp8};
+use super::colour::{Palette16, clamp8};
 use super::quant::{self, Mix};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
 use super::tone;
-use super::{Cell, Grid, H, Sample, W};
+use super::{H, Sample, W};
+use crate::present::cells::{Cell, Grid, Ink, Rgb};
 use crate::present::sgr;
 
 /// A pixel as three floats, sRGB.

@@ -189,6 +189,16 @@ picture of blocks, written again where the one before it was, when you start
 it, as [Animations](config.md#animations) describes. kiri draws every frame
 itself, and a frame that is not ready when it is due shows the frame before it
 until it comes, so an animation cannot play faster than kiri builds its
-frames. In truecolor and 256 colours that is about 25 milliseconds a frame at
-80 columns; 16 colours, a quarter of a second a frame, plays slowly, at about
-four frames a second at best. A narrower window makes the frames quicker.
+frames. Blocks make each frame's characters on the thread that builds the
+frames, before the frame is due, so a key is read while the frames are being
+made, and drawing a frame holds the pager no longer in the first loop than in
+the second. Making the frames still takes time: in truecolor and 256 colours about 25
+milliseconds a frame at 80 columns, and 16 colours a quarter of a second a
+frame with all six groups, which limits how fast the frames come. A narrower
+window makes the frames quicker.
+
+The start is not all off the loop. The button and each step of the turning
+mark that waits for the frames are drawn into the picture's pixels, so the
+start still makes a whole picture on the loop for each of them. At 80 columns
+in 16 colours with all six groups a step takes about 0.2 seconds, and at 120
+by 34 about 0.45 seconds, so a key can wait that long while the mark turns.
