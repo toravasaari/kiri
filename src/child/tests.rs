@@ -166,6 +166,11 @@ fn framed(heard: &[u8]) -> Result<Option<usize>, String> {
 #[test]
 fn a_header_that_promises_more_than_comes_times_out() {
     let mut child = living("printf '10\\nabc'; exec sleep 30");
+    // The header and what follows it are waited for, and left, before the short
+    // limit starts, so that it ends a wait for the rest however slow sh is.
+    child
+        .answer(LONG, |heard| Ok((heard == b"10\nabc").then_some(0)))
+        .unwrap();
     let start = Instant::now();
     assert!(matches!(child.answer(SHORT, framed), Err(Asked::TimedOut)));
     assert!(start.elapsed() < LONG);
