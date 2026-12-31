@@ -761,11 +761,18 @@ fn stuck_on_lr(dir: &std::path::Path) {
     std::fs::write(dir.join("diagram.md"), document).unwrap();
 }
 
-/// The process noted in `pid` of the scratch directory `dir`, if it is
-/// there yet.
+/// The process noted in `pid` of the scratch directory `dir`, waited for:
+/// kiri can show that it loads before the program has noted itself, and then
+/// writes nothing more until a key comes, so there is no later output to look
+/// again at.
 fn noted_pid(dir: &std::path::Path) -> Option<i32> {
-    let noted = std::fs::read_to_string(dir.join("pid")).ok()?;
-    noted.trim().parse().ok()
+    let mut noted = None;
+    crate::common::wait_until(Duration::from_secs(10), || {
+        let text = std::fs::read_to_string(dir.join("pid")).unwrap_or_default();
+        noted = text.trim().parse().ok();
+        noted.is_some()
+    });
+    noted
 }
 
 /// Whether `pid` is gone within five seconds, once whoever takes it in has
@@ -800,8 +807,8 @@ fn the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit() {
     ] {
         let (pid, mut typed) = (std::cell::Cell::new(None), false);
         let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-            pid.set(pid.get().or(noted_pid(dir)));
-            if !typed && pid.get().is_some() && seen.contains("loading images") {
+            if !typed && seen.contains("loading images") {
+                pid.set(noted_pid(dir));
                 press(terminal, b"\x03");
                 typed = true;
             }
@@ -827,8 +834,10 @@ fn the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit() {
     // `q` in the pager, while the program of the background load runs.
     let pid = std::cell::Cell::new(None);
     let running = |frames: &[String], dir: &std::path::Path| {
-        pid.set(noted_pid(dir));
-        !frames.is_empty() && pid.get().is_some()
+        if !frames.is_empty() {
+            pid.set(noted_pid(dir));
+        }
+        pid.get().is_some()
     };
     let args = [&BACKGROUND[..], &["diagram.md"]].concat();
     let name = "pager-initial-load-quit";
