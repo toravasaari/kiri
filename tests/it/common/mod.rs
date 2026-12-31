@@ -27,7 +27,7 @@ pub mod steps;
 mod testing;
 
 #[allow(unused_imports)]
-pub(crate) use testing::{Scratch, props_config, runs};
+pub(crate) use testing::{Scratch, props_config, runs, timing_off};
 
 pub const WIDTH: u16 = 48;
 
@@ -640,11 +640,4 @@ pub fn read_terminal_quiet(
         act(&seen, terminal, child);
     }
     seen
-}
-
-/// Whether the tests that compare times are left out here: `KIRI_NO_TIMING`
-/// is set, as it is in the containers of agents. `make check` on the host
-/// runs them.
-pub fn timing_off() -> bool {
-    std::env::var_os("KIRI_NO_TIMING").is_some()
 }
