@@ -113,7 +113,7 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
                 more += entry.weight;
             }
         }
-        if self.pinned + more > self.budget / 2 {
+        if self.pinned + more > self.pin_share(1) {
             return false;
         }
         for key in keys {
@@ -172,6 +172,13 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         (wanted.iter())
             .filter_map(|part| by_part.get(part).cloned())
             .collect()
+    }
+
+    /// Lets go of every value, pinned or not, and keeps the budget.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.weight = 0;
+        self.pinned = 0;
     }
 
     /// The bytes of the values that are pinned.
@@ -322,6 +329,21 @@ mod tests {
         assert!(cache.weight() <= 100, "{}", cache.weight());
         assert!(cache.get(&39).is_some() && cache.get(&38).is_some());
         assert!((1..=5).all(|key| cache.get(&key).is_some()));
+    }
+
+    #[test]
+    fn clear_lets_go_of_every_value_and_keeps_the_budget() {
+        let mut cache: Lru<u32, &str> = Lru::new(100);
+        cache.put(1, "a", 30);
+        cache.put(2, "b", 30);
+        cache.pin_all(&[1]);
+        cache.clear();
+        assert_eq!((cache.len(), cache.weight(), cache.pinned()), (0, 0, 0));
+        // The budget is still 100: a fourth value of 30 lets the oldest go.
+        for key in 3..=6 {
+            cache.put(key, "x", 30);
+        }
+        assert_eq!((cache.len(), cache.weight()), (2, 60));
     }
 
     #[test]

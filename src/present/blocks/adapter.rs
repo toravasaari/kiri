@@ -46,8 +46,6 @@ pub struct Blocks {
     backdrop: Rgb,
     /// Pictures as cells, by image and the colour under them.
     grids: Lru<(Identity, Option<Rgb>), Grid>,
-    /// What the grids may take, in bytes.
-    grids_budget: usize,
     /// How many grids were made on the loop, for the tests.
     #[cfg(test)]
     encoded: usize,
@@ -102,7 +100,6 @@ impl Blocks {
             look,
             backdrop,
             grids: Lru::new(budget),
-            grids_budget: budget,
             #[cfg(test)]
             encoded: 0,
         }
@@ -199,7 +196,7 @@ impl Adapter for Blocks {
     fn release_unused(&mut self) {}
 
     fn release_all(&mut self) {
-        self.grids = Lru::new(self.grids_budget);
+        self.grids.clear();
     }
 
     /// The cells a thread may make for the placement: the pins take half

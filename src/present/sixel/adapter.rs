@@ -67,8 +67,6 @@ pub struct Sixel {
     /// moves the cursor below that height.
     pads_to_bands: bool,
     slices: Lru<SliceKey, Vec<Tile>>,
-    /// What the slices may take, in bytes.
-    slices_budget: usize,
     /// Pictures ready for slicing, by image and the colour under them.
     prepared: Lru<(Identity, Option<Rgb>), Prepared>,
     /// Whether a row's tiles are kept back from its cells for
@@ -96,7 +94,6 @@ impl Sixel {
             erase_keeps_pictures: sending.erase_keeps_sixel,
             pads_to_bands: sending.pads_sixel_to_bands,
             slices: Lru::new(budget),
-            slices_budget: budget,
             prepared: Lru::new(PREPARED),
             keep_tiles,
             kept: Vec::new(),
@@ -284,8 +281,8 @@ impl Adapter for Sixel {
     fn release_unused(&mut self) {}
 
     fn release_all(&mut self) {
-        self.slices = Lru::new(self.slices_budget);
-        self.prepared = Lru::new(PREPARED);
+        self.slices.clear();
+        self.prepared.clear();
     }
 
     /// The slices a thread may make for the placement: the pins take half
