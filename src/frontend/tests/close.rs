@@ -14,7 +14,8 @@ fn close_leaves_the_screen_and_then_waits_for_the_programs_to_end() {
     loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     let program = ending.clone();
     close_over_screen(&mut loads, move || {
-        // Left while the program still runs, which may end only now.
+        // Left while the program still runs, which may end only now: a wait
+        // for it before this would have seen it end (see [`Ending`]).
         assert!(!program.ended(), "the screen was left after the wait");
         program.let_end();
     });

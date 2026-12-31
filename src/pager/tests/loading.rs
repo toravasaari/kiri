@@ -747,8 +747,8 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
         ..Options::new(SearchCase::Smart)
     };
     run_document_in(&numbers(3), &mut inputs, options, &mut loads, &mut terminal);
-    // Back with the loads stopped, and the program still running: a return
-    // that waited for it would have seen it give up and end.
+    // Back with the loads stopped, and the program still running: the pager
+    // did not wait for it (see [`Ending`](crate::load::testing::Ending)).
     assert!(loads.is_empty());
     assert!(!loads.wait(Duration::ZERO));
     ending.let_end();

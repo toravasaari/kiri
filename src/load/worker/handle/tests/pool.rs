@@ -318,7 +318,7 @@ fn a_page_queued_behind_one_that_gives_up_waiting_has_the_place_before_a_page_wa
 
 /// Asks `fake` for `page` with a reply that tells on the receiver that it
 /// came, and then holds up the thread of the handle until the sender is
-/// dropped.
+/// dropped, [`WAIT`] at most.
 fn held_reply(fake: &Fake, page: Page, stop: &Arc<AtomicBool>) -> (mpsc::Sender<()>, Receiver<()>) {
     let (gate, held) = mpsc::channel::<()>();
     let (tell, replied) = mpsc::channel();

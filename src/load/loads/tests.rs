@@ -664,7 +664,7 @@ fn halting_does_not_wait_for_the_programs_and_waiting_does() {
     loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     loads.halt();
     assert!(loads.is_empty());
-    // Still running: a halt that waited would have seen it give up and end.
+    // Still running: the halt did not wait for it (see [`Ending`]).
     assert!(!loads.wait(Duration::ZERO));
     ending.let_end();
     assert!(loads.wait(Duration::from_secs(10)));
@@ -676,7 +676,7 @@ fn dropping_the_loads_stops_them_without_waiting() {
     let ending = Ending::default();
     loads.program(ImageKey::rendered("mermaid", "slow\n"), ending.clone());
     drop(loads);
-    // A drop that waited would have seen it give up and end.
+    // Still running: the drop did not wait for it (see [`Ending`]).
     assert!(!ending.ended());
     ending.let_end();
 }

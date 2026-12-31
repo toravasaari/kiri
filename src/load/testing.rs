@@ -451,8 +451,11 @@ impl Loads {
 }
 
 /// When a program of [`Loads::program`], told to stop, ends: once the test
-/// lets it, as a program given time to close does, or by itself before
-/// [`STOPPING`] is over, so that a wait for it in vain ends and is seen.
+/// lets it, as a program given time to close does, or by itself after four
+/// fifths of [`STOPPING`], 4 s, so that a wait for it in vain ends and is
+/// seen. A program found still running therefore shows that nothing waited
+/// that long for it, as kiri's wait of `STOPPING` would have; a shorter wait
+/// it does not show.
 #[derive(Clone, Default)]
 pub(crate) struct Ending {
     may: Arc<AtomicBool>,
