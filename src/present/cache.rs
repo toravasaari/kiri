@@ -291,6 +291,8 @@ mod tests {
         cache.adopt(vec![(1, "a", 20), (2, "b", 20)], true);
         assert_eq!(cache.len(), 2, "1 is held already, 2 is put");
         assert_eq!(cache.pinned(), 40, "both are pinned as one group");
+        cache.adopt(vec![(1, "z", 20)], false);
+        assert_eq!(cache.get(&1).as_deref(), Some(&"a"), "a held value is kept");
         cache.adopt(vec![(3, "c", 30), (4, "d", 30)], true);
         assert_eq!(cache.pinned(), 40, "the group would make 100");
         assert_eq!(cache.len(), 4);

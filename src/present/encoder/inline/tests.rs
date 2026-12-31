@@ -558,7 +558,13 @@ fn frames_replaced_by_a_rebuild_are_not_pinned_beside_the_new_ones() {
 
 #[test]
 fn slices_that_come_for_a_picture_that_is_not_playing_are_kept_but_not_pinned() {
-    let (mut encoder, caps, images, _) = drawn(None, State::Stopped);
+    for draws in [Draws::Sixel, Draws::Blocks] {
+        kept_but_not_pinned_while_stopped(draws);
+    }
+}
+
+fn kept_but_not_pinned_while_stopped(draws: Draws) {
+    let (mut encoder, caps, images, _) = drawn_on(draws, None, State::Stopped);
     built_ahead(&mut encoder, &caps, &images, 3);
     assert_eq!((kept(&encoder), pinned(&encoder)), (3, 0));
     encoder.show_marks([(ImageKey::from("a.gif"), State::Playing)].into());

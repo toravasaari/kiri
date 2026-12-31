@@ -518,7 +518,7 @@ fn a_light_terminal_that_tells_no_palette_gets_black_on_white() {
 }
 
 /// The plan of a picture of 2 by 3 cells: a row under no colour, a row cut
-/// at its right, and a row under a colour.
+/// at its right under one colour, and a row under another colour.
 fn cells_plan() -> Plan {
     let row = |row, columns: Range<u16>, background| RowPlan {
         row,
@@ -534,8 +534,8 @@ fn cells_plan() -> Plan {
         cell: (10, 20),
         rows: vec![
             row(0, 0..2, None),
-            row(1, 0..1, None),
-            row(2, 0..2, Some([1, 2, 3])),
+            row(1, 0..1, Some([1, 2, 3])),
+            row(2, 0..2, Some([200, 40, 10])),
         ],
         share: 1,
     }
