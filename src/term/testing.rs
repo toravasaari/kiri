@@ -318,18 +318,6 @@ pub(crate) fn with_xterm<T>(probe: impl FnOnce(&File) -> T) -> (String, T) {
     })
 }
 
-/// [`with_xterm`], for a terminal that lists sixel in its device
-/// attributes but answers nothing to the second round of queries.
-pub(crate) fn with_mute_sixel_terminal<T>(probe: impl FnOnce(&File) -> T) -> (String, T) {
-    let window = size(100, 30, 1204, 694);
-    with_terminal(window, "\x1b[c", probe, |_| {
-        vec![
-            vec![(Duration::ZERO, XTERM_407_FIRST_ROUND.to_owned())],
-            vec![],
-        ]
-    })
-}
-
 /// [`with_xterm`], for a terminal that has sixel and does not list it in
 /// its device attributes: the first round's answers are xterm's without
 /// the 4, and the second round's are `limits`, such as [`XTERM_407_LIMITS`],
@@ -376,17 +364,14 @@ pub(crate) fn with_ghostty<T>(
 /// Runs `probe` on a pseudo-terminal like [`with_kitty`], whose other side
 /// answers like tmux 3.8 in a kitty 0.47.1: tmux's own answers at once
 /// ([`TMUX_3_8`]), and kitty's ([`KITTY_BEHIND_TMUX`]) to the queries
-/// wrapped in passthrough 50 ms later, if `kitty_answers`, as they come
-/// back through tmux. A second round of queries is read and not answered.
-pub(crate) fn with_tmux<T>(kitty_answers: bool, probe: impl FnOnce(&File) -> T) -> (String, T) {
+/// wrapped in passthrough 50 ms later, as they come back through tmux.
+pub(crate) fn with_tmux<T>(probe: impl FnOnce(&File) -> T) -> (String, T) {
     let window = size(80, 24, 0, 0);
-    with_terminal(window, "\x1bPtmux;\x1b\x1b[c\x1b\\", probe, move |_| {
-        let mut answers = vec![(Duration::ZERO, TMUX_3_8.to_owned())];
-        if kitty_answers {
-            let kitty = KITTY_BEHIND_TMUX.to_owned();
-            answers.push((Duration::from_millis(50), kitty));
-        }
-        vec![answers, Vec::new()]
+    with_terminal(window, "\x1bPtmux;\x1b\x1b[c\x1b\\", probe, |_| {
+        vec![vec![
+            (Duration::ZERO, TMUX_3_8.to_owned()),
+            (Duration::from_millis(50), KITTY_BEHIND_TMUX.to_owned()),
+        ]]
     })
 }
 

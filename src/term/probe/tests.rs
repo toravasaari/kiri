@@ -1,3 +1,6 @@
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+
 use super::*;
 use crate::present::answers::interpret;
 use crate::term::testing::LONG;
@@ -97,6 +100,23 @@ fn then_erased(last: &str) -> String {
     format!("{last}{}", query::erase_text_sizing_tests())
 }
 
+/// Runs [`exchange`] on a stream on which `answers` wait already, so that no
+/// answer has to come within the timeout: only a round without one waits it
+/// out. Returns the queries that were sent and what the probe read.
+fn answered_ahead(
+    answers: &str,
+    graphics: GraphicsQuery,
+    always_ask_limits: bool,
+) -> (String, Option<Vec<u8>>) {
+    let (mut tty, mut terminal) = UnixStream::pair().unwrap();
+    terminal.write_all(answers.as_bytes()).unwrap();
+    let read = exchange(&mut tty, false, graphics, always_ask_limits, TIMEOUT);
+    tty.shutdown(Shutdown::Write).unwrap();
+    let mut seen = String::new();
+    terminal.read_to_string(&mut seen).unwrap();
+    (seen, read)
+}
+
 #[test]
 fn a_terminal_that_answers_the_sixel_and_colour_queries_is_heard() {
     use crate::term::testing::with_xterm;
@@ -124,9 +144,7 @@ fn ask_kitty(ask_cell_size: bool) -> (String, Option<Vec<u8>>) {
 #[test]
 fn behind_tmux_the_probe_waits_for_kittys_answers() {
     use crate::term::testing::with_tmux;
-    let (seen, answers) = with_tmux(true, |tty| {
-        ask(tty, false, GraphicsQuery::Wrapped, false, LONG)
-    });
+    let (seen, answers) = with_tmux(|tty| ask(tty, false, GraphicsQuery::Wrapped, false, LONG));
     assert!(seen.contains("\x1bPtmux;\x1b\x1b_G"), "{seen:?}");
     let probe = interpret(&answers.unwrap());
     assert!(probe.kitty_graphics);
@@ -134,10 +152,8 @@ fn behind_tmux_the_probe_waits_for_kittys_answers() {
 
 #[test]
 fn behind_tmux_tmuxs_own_answers_count_when_kitty_does_not_answer() {
-    use crate::term::testing::with_tmux;
-    let (_, answers) = with_tmux(false, |tty| {
-        ask(tty, false, GraphicsQuery::Wrapped, false, TIMEOUT)
-    });
+    use crate::term::testing::TMUX_3_8;
+    let (_, answers) = answered_ahead(TMUX_3_8, GraphicsQuery::Wrapped, false);
     let answers = String::from_utf8(answers.unwrap()).unwrap();
     assert!(answers.contains("\x1bP>|tmux 3.8"), "{answers:?}");
     assert!(!interpret(answers.as_bytes()).kitty_graphics);
@@ -180,20 +196,12 @@ fn behind_tmux_the_second_round_goes_through_the_passthrough_to_the_terminal() {
 
 #[test]
 fn behind_tmux_a_second_round_nobody_answers_falls_back_to_the_defaults() {
-    use crate::term::testing::{SIXEL_FOOT_BEHIND_TMUX, TMUX_3_8, size, with_terminal};
+    use crate::term::testing::{SIXEL_FOOT_BEHIND_TMUX, TMUX_3_8};
     // Passthrough is on for the first round but the terminal says nothing
     // to the second: no limits, and not tmux's.
-    let (_, answers) = with_terminal(
-        size(80, 24, 0, 0),
-        "\x1bPtmux;\x1b\x1b[c\x1b\\",
-        |tty| ask(tty, false, GraphicsQuery::Wrapped, false, TIMEOUT),
-        |_| {
-            vec![vec![
-                (Duration::ZERO, TMUX_3_8.to_owned()),
-                (Duration::from_millis(50), SIXEL_FOOT_BEHIND_TMUX.to_owned()),
-            ]]
-        },
-    );
+    let first = [TMUX_3_8, SIXEL_FOOT_BEHIND_TMUX].concat();
+    let (seen, answers) = answered_ahead(&first, GraphicsQuery::Wrapped, false);
+    assert!(seen.ends_with(&sixel_limits(true)), "{seen:?}");
     let probe = interpret(&answers.unwrap());
     assert!(probe.sixel);
     assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
@@ -201,15 +209,10 @@ fn behind_tmux_a_second_round_nobody_answers_falls_back_to_the_defaults() {
 
 #[test]
 fn behind_tmux_with_passthrough_off_the_second_round_is_not_sent() {
-    use crate::term::testing::{TMUX_3_8, size, with_terminal};
+    use crate::term::testing::TMUX_3_8;
     // Only tmux answered the first round, so wrapped queries would not
-    // be answered either. The terminal is ready for a second round.
-    let (seen, answers) = with_terminal(
-        size(80, 24, 0, 0),
-        "\x1bPtmux;\x1b\x1b[c\x1b\\",
-        |tty| ask(tty, false, GraphicsQuery::Wrapped, true, TIMEOUT),
-        |_| vec![vec![(Duration::ZERO, TMUX_3_8.to_owned())], vec![]],
-    );
+    // be answered either.
+    let (seen, answers) = answered_ahead(TMUX_3_8, GraphicsQuery::Wrapped, true);
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     let probe = interpret(&answers.unwrap());
     assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
@@ -218,24 +221,22 @@ fn behind_tmux_with_passthrough_off_the_second_round_is_not_sent() {
 #[test]
 fn behind_tmux_without_sixel_in_both_answers_there_is_no_second_round() {
     use crate::term::testing::with_tmux;
-    let (seen, answers) = with_tmux(true, |tty| {
-        ask(tty, false, GraphicsQuery::Wrapped, false, LONG)
-    });
+    let (seen, answers) = with_tmux(|tty| ask(tty, false, GraphicsQuery::Wrapped, false, LONG));
     assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert_eq!(device_attributes(&answers.unwrap()), 2);
 }
 
 #[test]
 fn a_terminal_that_lists_sixel_and_ignores_the_limits_does_not_hold_up_startup() {
-    use crate::term::testing::with_mute_sixel_terminal;
+    use crate::term::testing::XTERM_407_FIRST_ROUND;
     let start = Instant::now();
-    let (seen, answers) =
-        with_mute_sixel_terminal(|tty| ask(tty, false, GraphicsQuery::Plain, false, TIMEOUT));
+    let (seen, answers) = answered_ahead(XTERM_407_FIRST_ROUND, GraphicsQuery::Plain, false);
+    // The first round's answers wait already, so this is the second's wait.
     let waited = start.elapsed();
     assert!(seen.contains(SIXEL_GEOMETRY), "{seen:?}");
     assert!(waited >= TIMEOUT, "{waited:?}");
-    // Room for a busy machine; a wait far past the timeout is the fault.
-    assert!(waited < TIMEOUT * 4, "{waited:?}");
+    // Room for a busy machine; a wait twice the timeout is the fault.
+    assert!(waited < TIMEOUT * 2, "{waited:?}");
     let probe = interpret(&answers.unwrap());
     assert!(probe.sixel);
     assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
