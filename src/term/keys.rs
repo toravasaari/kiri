@@ -94,6 +94,7 @@ mod tests {
 
     use super::*;
     use crate::term::testing::{local_settings, pty};
+    use crate::testing::comes_true;
 
     #[test]
     fn space_or_enter_skips_and_other_keys_do_not() {
@@ -128,7 +129,8 @@ mod tests {
             assert!(keys.skip(Duration::from_secs(1)));
             // Typed while kiri waits, for no one: gone with the mode.
             terminal.write_all(b"j").unwrap();
-            std::thread::sleep(Duration::from_millis(50));
+            let came = comes_true(|| rustix::io::ioctl_fionread(&tty).unwrap() > 0);
+            assert!(came, "the key did not reach the terminal");
         }
         let restored = tcgetattr(&tty).unwrap();
         assert_eq!(local_settings(&restored), local_settings(&original));
