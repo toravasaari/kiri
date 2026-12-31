@@ -1231,7 +1231,6 @@ Needs G3.6.
 
 - A cell keeps its character while its part of the picture stays, and
   only the cells that change are written.
-- Frames encoded off the loop, so that 16 colours do not stall the pager.
 
 ##### 5.1.4.3 Finer 256 colours
 
@@ -1927,7 +1926,7 @@ apart from it, so that scrolling does not wait for them.
   (programs, the network). Done at the start of its first user: 4.3.3,
   4.7.1, 4.12.2.2 or 4.12.8.
 
-#### G6.13 `page_files` by its stages
+#### G6.13 `page_files` by its stages (done)
 
 ### G7 Pager
 
