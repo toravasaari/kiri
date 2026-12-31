@@ -224,10 +224,12 @@ mod tests {
             |_| Vec::new(),
         );
         assert!(answers.is_empty());
-        // It waits the time it is given, with room for a busy machine: a
-        // doubled wait is not told apart, one of many seconds is.
+        // It waits the time it is given, and a wait cannot run short on a
+        // busy machine.
+        assert!(took >= Duration::from_millis(100), "{took:?}");
+        // Room for a busy machine: a doubled wait is not told apart, one of
+        // many seconds is.
         if !crate::testing::timing_off() {
-            assert!(took >= Duration::from_millis(100), "{took:?}");
             assert!(took < Duration::from_secs(5), "{took:?}");
         }
     }

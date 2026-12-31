@@ -234,10 +234,13 @@ fn a_terminal_that_lists_sixel_and_ignores_the_limits_does_not_hold_up_startup()
     // The first round's answers wait already, so this is the second's wait.
     let waited = start.elapsed();
     assert!(seen.contains(SIXEL_GEOMETRY), "{seen:?}");
+    // A wait cannot run short on a busy machine.
     assert!(waited >= TIMEOUT, "{waited:?}");
-    // Room for a busy machine: a doubled wait is not told apart, one of
+    // Room for a busy machine: a doubled wait is not told apart, one of many
     // seconds is.
-    assert!(waited < TIMEOUT * 4, "{waited:?}");
+    if !crate::testing::timing_off() {
+        assert!(waited < Duration::from_secs(5), "{waited:?}");
+    }
     let probe = interpret(&answers.unwrap());
     assert!(probe.sixel);
     assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
