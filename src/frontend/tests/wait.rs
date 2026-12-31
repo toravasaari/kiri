@@ -137,6 +137,7 @@ fn an_image_that_fails_during_a_completed_wait_is_told_before_the_pager_leaves()
             sim.keys(3000, "q")
         };
         let ran = sim.kiri(&["a.md", "b.md"]);
+        assert_eq!(ran.frames().is_empty(), screen_fails, "{:?}", ran.out);
         let told = ran.told_before_the_pager_left();
         assert_eq!(
             told.matches("kiri: a.md: a.png: file not found\n").count(),
