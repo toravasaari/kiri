@@ -377,7 +377,7 @@ pub(crate) fn with_ghostty<T>(
 /// answers like tmux 3.8 in a kitty 0.47.1: tmux's own answers at once
 /// ([`TMUX_3_8`]), and kitty's ([`KITTY_BEHIND_TMUX`]) to the queries
 /// wrapped in passthrough 50 ms later, if `kitty_answers`, as they come
-/// back through tmux.
+/// back through tmux. A second round of queries is read and not answered.
 pub(crate) fn with_tmux<T>(kitty_answers: bool, probe: impl FnOnce(&File) -> T) -> (String, T) {
     let window = size(80, 24, 0, 0);
     with_terminal(window, "\x1bPtmux;\x1b\x1b[c\x1b\\", probe, move |_| {
@@ -386,7 +386,7 @@ pub(crate) fn with_tmux<T>(kitty_answers: bool, probe: impl FnOnce(&File) -> T) 
             let kitty = KITTY_BEHIND_TMUX.to_owned();
             answers.push((Duration::from_millis(50), kitty));
         }
-        vec![answers]
+        vec![answers, Vec::new()]
     })
 }
 
