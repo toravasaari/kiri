@@ -81,10 +81,7 @@ impl Run {
 
     /// Waits until `count` requests wait for a place.
     fn until_waiting(&self, count: usize) {
-        let start = Instant::now();
-        while self.pool.waiting() != count && start.elapsed() < WAIT {
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        comes_true(|| self.pool.waiting() == count);
         assert_eq!(self.pool.waiting(), count);
     }
 

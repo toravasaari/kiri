@@ -117,11 +117,7 @@ fn unread(fake: &Fake, from: usize, to: usize) -> Result<Vec<usize>, Failure> {
 
 /// Waits until the workers of `fake` have been asked for `count` texts.
 fn until_reading(fake: &Fake, count: usize) {
-    let start = Instant::now();
-    while fake.lines("texts").len() < count && start.elapsed() < WAIT {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(fake.lines("texts").len() >= count);
+    assert!(comes_true(|| fake.lines("texts").len() >= count));
 }
 
 /// `text`, but `at` when the page `page` is among those asked for.

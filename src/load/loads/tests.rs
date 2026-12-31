@@ -810,11 +810,10 @@ fn a_load_that_panics_fails_and_the_others_still_load() {
     // One thread, as no program draws: the second job waits for it.
     start(&mut loads, vec![job("boom\n"), job("fine\n")]);
     let mut came = Vec::new();
-    let start = Instant::now();
-    while came.len() < 2 && start.elapsed() < Duration::from_secs(5) {
+    crate::testing::comes_true(|| {
         came.extend(loads.poll());
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        came.len() >= 2
+    });
     assert_eq!(came.len(), 2, "{came:?}");
     assert_eq!(came[0].key, ImageKey::rendered("mermaid", "boom\n"));
     match &came[0].image {

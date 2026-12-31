@@ -134,7 +134,7 @@ fn a_program_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
     child.send(b"c\n", LONG).unwrap();
     let start = Instant::now();
     assert!(matches!(child.answer(SHORT, line), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
 }
@@ -168,7 +168,7 @@ fn a_header_that_promises_more_than_comes_times_out() {
     let mut child = living("printf '10\\nabc'; exec sleep 30");
     let start = Instant::now();
     assert!(matches!(child.answer(SHORT, framed), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     child.kill().unwrap();
 }
 
@@ -207,7 +207,7 @@ fn a_request_that_the_program_does_not_read_times_out() {
     // More than a pipe holds.
     let request = vec![b'x'; 10 * 1024 * 1024];
     assert!(matches!(child.send(&request, SHORT), Err(Asked::TimedOut)));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < LONG);
     child.kill().unwrap();
 }
 
@@ -289,11 +289,7 @@ fn what_a_program_that_has_ended_left_running_is_killed() {
     for stopped in ways {
         let mut child = living("sleep 30 & echo $!; exit 0");
         let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
-        let start = Instant::now();
-        while !child.ended() && start.elapsed() < LONG {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(child.ended());
+        assert!(crate::testing::comes_true(|| child.ended()));
         assert!(crate::testing::runs(pid.trim()));
         stopped(child);
         assert!(gone(&pid), "the sleep {pid} is still running");

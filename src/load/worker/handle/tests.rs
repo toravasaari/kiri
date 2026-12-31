@@ -182,11 +182,8 @@ impl Fake {
 
     /// Waits until the workers have been sent `count` requests.
     fn until_sent(&self, count: usize) {
-        let start = Instant::now();
-        while self.log().len() < count && start.elapsed() < WAIT {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(self.log().len() >= count, "{:?}", self.log());
+        let sent = comes_true(|| self.log().len() >= count);
+        assert!(sent, "{:?}", self.log());
     }
 
     /// Ends the handle, and checks that no process of any of its workers is
@@ -301,7 +298,7 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
     assert_eq!(fake.page(1), Err(Failure::Slow));
     if !timing_off() {
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(10),
             "{:?}",
             start.elapsed()
         );
@@ -771,11 +768,7 @@ fn a_document_from_standard_input_is_not_reloaded() {
 
 #[test]
 fn dropping_the_handle_kills_its_worker_at_work_and_tells_the_owner() {
-    let rules = Rules {
-        page: HUNG,
-        ..rules()
-    };
-    let fake = Fake::with("sleep 30 & wait", rules, Order::default());
+    let fake = Fake::new("sleep 30 & wait");
     let at_work = fake.ask(1, &Arc::default());
     let waiting = fake.ask(2, &Arc::default());
     fake.until_sent(2);

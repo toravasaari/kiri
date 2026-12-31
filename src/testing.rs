@@ -227,8 +227,8 @@ pub(crate) fn runs(pid: &str) -> bool {
     }
 }
 
-/// The longest [`comes_true`] waits: a passing test does not wait it out,
-/// and it is below the 10 s that a test waits for a reply.
+/// The longest [`comes_true`] waits: a passing test does not wait it out.
+/// It is as long as a test waits for a reply.
 const COMES_TRUE: Duration = Duration::from_secs(10);
 
 /// Whether `what` comes true within ten seconds, asked again every 5 ms.

@@ -526,25 +526,18 @@ fn waiting_script(scratch: &Scratch) -> String {
 
 /// What comes of `loads` until `key` does, for at most ten seconds.
 fn until(loads: &mut Loads, key: &ImageKey) -> Vec<Arrived> {
-    let start = std::time::Instant::now();
     let mut came = Vec::new();
-    while start.elapsed() < std::time::Duration::from_secs(10) {
+    let done = crate::testing::comes_true(|| {
         came.extend(loads.poll());
-        if came.iter().any(|came| came.key == *key) {
-            return came;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("{key:?} did not come: {came:?}");
+        came.iter().any(|came| came.key == *key)
+    });
+    assert!(done, "{key:?} did not come: {came:?}");
+    came
 }
 
 /// Waits up to ten seconds for `path` to be there.
 fn wait_for(path: &Path) {
-    let start = std::time::Instant::now();
-    while !path.exists() && start.elapsed() < std::time::Duration::from_secs(10) {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(path.exists(), "{path:?}");
+    assert!(crate::testing::comes_true(|| path.exists()), "{path:?}");
 }
 
 #[test]
@@ -595,10 +588,7 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     assert_eq!(loads.progress(), Some((0, 2)));
     // Both programs run before the newer reload.
     let started = || std::fs::read_to_string(scratch.join("started")).unwrap_or_default();
-    let start = std::time::Instant::now();
-    while started().lines().count() < 2 && start.elapsed() < std::time::Duration::from_secs(10) {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    crate::testing::comes_true(|| started().lines().count() >= 2);
     let one = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&one, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
@@ -688,10 +678,7 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         started.lines().count()
     };
     let wait_until = |count| {
-        let start = std::time::Instant::now();
-        while started() < count && start.elapsed() < std::time::Duration::from_secs(10) {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        crate::testing::comes_true(|| started() >= count);
     };
     let first = diagrams(&["a1", "a2", "a3", "a4"]);
     let parts = alone(&first, &scratch);
@@ -714,11 +701,10 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
         std::fs::write(scratch.join(name), "").unwrap();
     }
     let mut came = 0;
-    let start = std::time::Instant::now();
-    while came < 8 && start.elapsed() < std::time::Duration::from_secs(10) {
+    crate::testing::comes_true(|| {
         came += loads.poll().len();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        came >= 8
+    });
     assert_eq!(came, 8);
 }
 

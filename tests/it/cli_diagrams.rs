@@ -467,7 +467,7 @@ fn the_progress_line_of_the_images_loaded_first_counts_the_diagrams_only() {
 }
 
 /// Whether the processes in `pids` have all ended, or are zombies being
-/// reaped, within 2 s.
+/// reaped, within 10 s.
 fn all_gone(pids: &[String]) -> bool {
     crate::common::wait_until(std::time::Duration::from_secs(10), || {
         !pids.iter().any(|pid| crate::common::runs(pid))

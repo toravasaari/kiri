@@ -4,7 +4,6 @@ use crate::diagrams::DiagramError;
 use crate::testing::{Scratch, png_header};
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
-use std::time::Instant;
 
 /// A directory of its own for the test that calls it `name`, with
 /// `temp` in it for the files. Some tests make the directory for the
@@ -60,20 +59,16 @@ fn ended(pid: &str) -> bool {
 }
 
 /// Renders with `renderer` and, once the script has made the file
-/// `marker` (waiting 5 s from `start` at most), sets `stop`. What the
-/// render returns.
+/// `marker`, sets `stop`. What the render returns.
 fn render_stopped_after(
     renderer: &External,
     stop: &AtomicBool,
     marker: &Path,
-    start: Instant,
 ) -> Result<Drawn, DiagramError> {
     std::thread::scope(|scope| {
         let drawing =
             scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Paper::Light)));
-        while !marker.exists() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        crate::testing::comes_true(|| marker.exists());
         stop.store(true, Ordering::SeqCst);
         drawing.join().unwrap()
     })
@@ -397,9 +392,8 @@ fn a_program_that_is_stopped_may_clean_up_first() {
         ..settings(&scratch)
     };
     let renderer = script_renderer_with(&scratch, &script, settings);
-    let start = Instant::now();
     // Stopped once the trap is set, however long sh takes to start.
-    let drawn = render_stopped_after(&renderer, &stop, &ready, start);
+    let drawn = render_stopped_after(&renderer, &stop, &ready);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
     assert_eq!(fs::read_to_string(&cleaned).ok().as_deref(), Some("yes\n"));
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
@@ -419,8 +413,7 @@ fn a_stop_kills_the_program_with_what_it_started_and_starts_no_more() {
         ..settings(&scratch)
     };
     let renderer = script_renderer_with(&scratch, &script, settings);
-    let start = Instant::now();
-    let drawn = render_stopped_after(&renderer, &stop, &started, start);
+    let drawn = render_stopped_after(&renderer, &stop, &started);
     assert_eq!(shown(drawn), Err("sh was stopped: interrupted".to_owned()));
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
     let pid = fs::read_to_string(&started).unwrap();
