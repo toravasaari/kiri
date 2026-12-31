@@ -1583,20 +1583,21 @@ fn the_links_of_a_printed_pdf_are_hyperlinks() {
 }
 
 /// Runs `kiri --mode kitty -p name` on a copy of the PDF `name` of the
-/// fixtures, with `act` called after each read of the terminal with all that
-/// was read so far, the terminal side and kiri's process. Returns what it
-/// came to.
+/// fixtures in a window of `rows` rows, with `act` called after each read of
+/// the terminal with all that was read so far, the terminal side and kiri's
+/// process. Returns what it came to.
 #[cfg(feature = "pdf")]
 fn pdf_in_terminal(
     test: &str,
     name: &str,
+    rows: u16,
     act: impl FnMut(&[u8], &mut std::fs::File, &std::process::Child),
 ) -> (ExitStatus, String, String) {
     let prepare = |dir: &std::path::Path| {
         std::fs::copy(fixtures().join("pdf").join(name), dir.join(name)).unwrap();
     };
     let args = ["--mode", "kitty", "-p", name];
-    in_terminal_seeing(test, prepare, &args, 40, None, Setup::default(), act)
+    in_terminal_seeing(test, prepare, &args, rows, None, Setup::default(), act)
 }
 
 /// The pictures sent in `seen`, each by the start of its transmission, which
@@ -1662,7 +1663,7 @@ fn a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all() {
             scrolled = 2;
         }
     };
-    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-three", "three-pages.pdf", act);
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-three", "three-pages.pdf", 40, act);
     assert!(status.success(), "{seen:?} {stderr}");
     assert_eq!(stderr, "");
     let pages = pictures(&seen);
@@ -1678,7 +1679,8 @@ fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
         ("encrypted.pdf", "the PDF is encrypted"),
         ("truncated.pdf", "the PDF is damaged"),
     ] {
-        let (status, seen, stderr) = pdf_in_terminal(&format!("pager-{name}"), name, |_, _, _| {});
+        let (status, seen, stderr) =
+            pdf_in_terminal(&format!("pager-{name}"), name, 40, |_, _, _| {});
         assert!(!status.success(), "{name}: {seen:?}");
         assert!(stderr.contains(told), "{name}: {stderr:?}");
         assert!(!stderr.contains("panicked"), "{name}: {stderr:?}");
@@ -1703,17 +1705,20 @@ fn redrawn(frames: &[String]) -> bool {
 #[test]
 #[ignore = "slow"]
 fn a_killed_worker_is_replaced_for_the_next_page() {
+    // The window holds all three pages.
+    const ROWS: u16 = 140;
     // Where the last whole frame before the kill ends.
     let (mut killed_at, mut quit) = (None, false);
     let act = |seen: &[u8], terminal: &mut std::fs::File, kiri: &std::process::Child| {
         let seen = text(seen);
         let Some(at) = killed_at else {
-            // The kill comes once the two pages of the window are drawn.
+            // The kill comes once a picture of each page is sent: every page
+            // is loaded then, and the worker has none left to draw.
             let end = "\x1b[?2026l";
             let Some(whole) = seen.rfind(end).map(|at| at + end.len()) else {
                 return;
             };
-            if pictures(&seen[..whole]).len() < 2 {
+            if pictures(&seen[..whole]).len() < 3 {
                 return;
             }
             killed_at = Some(whole);
@@ -1732,7 +1737,7 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
             }
             let window = rustix::termios::Winsize {
                 ws_col: 30,
-                ws_row: 40,
+                ws_row: ROWS,
                 ws_xpixel: 0,
                 ws_ypixel: 0,
             };
@@ -1746,7 +1751,7 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
             quit = true;
         }
     };
-    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", act);
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", ROWS, act);
     assert!(status.success(), "{seen:?} {stderr}");
     // A page that the new worker could not draw is told after the pager
     // closes; so is one that no worker was there to draw.
