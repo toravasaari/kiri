@@ -38,6 +38,24 @@ fn rules() -> Rules {
     }
 }
 
+/// A limit past [`WAIT`]: a request kept to it is not heard of while the test
+/// waits for it, and no test that passes waits it out.
+const UNHEARD: Duration = Duration::from_secs(20);
+
+/// The rules of a test of one short limit, which it sets: every other limit is
+/// [`UNHEARD`], so that a request kept to another one fails the test. A bound
+/// on the time `Slow` takes would not tell as much: a limit counts the time
+/// kiri ran, which a stalled machine stretches.
+fn unheard() -> Rules {
+    Rules {
+        open: UNHEARD,
+        page: UNHEARD,
+        outline: UNHEARD,
+        text: UNHEARD,
+        ..rules()
+    }
+}
+
 /// A seat in a pool of its own, as the handle of a lone document has.
 fn alone() -> Seat {
     WorkerPool::default().seat(0)
@@ -203,33 +221,6 @@ impl Fake {
     /// slow between two marks, so the error carries what the run `returned`.
     fn in_time(&self, limit: Duration, returned: impl std::fmt::Debug) -> Result<(), String> {
         std::fs::write(self.dir.join("mark-end"), "").unwrap();
-        for (gap, from, to) in self.gaps() {
-            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
-                return Err(format!(
-                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
-                     the run returned {returned:?}"
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    /// Fails when a request that a worker marked that it hangs on ran out only
-    /// at the [`LIMIT`] of the other requests, which is `Slow` too: the next
-    /// mark, a new worker's, then came that much later. From one mark to the
-    /// next there is one limit and one start of a worker, however many
-    /// requests the test makes.
-    fn hung_for_its_own_limit(&self) {
-        let longest = (self.gaps().into_iter())
-            .filter(|(_, from, _)| from.starts_with("mark-hung-"))
-            .map(|(gap, ..)| gap)
-            .max()
-            .expect("a worker marked that it hangs");
-        assert!(longest < LIMIT / 2, "`Slow` came after {longest:?}");
-    }
-
-    /// The time from each mark to the next, and the names of the two.
-    fn gaps(&self) -> Vec<(Duration, String, String)> {
         let mut marks: Vec<_> = std::fs::read_dir(&*self.dir)
             .unwrap()
             .map(Result::unwrap)
@@ -243,15 +234,19 @@ impl Fake {
             })
             .collect();
         marks.sort();
-        (marks.windows(2))
-            .map(|pair| {
-                let [(before, _, from), (after, _, to)] = pair else {
-                    unreachable!("a window of two")
-                };
-                let gap = after.duration_since(*before).unwrap_or_default();
-                (gap, from.clone(), to.clone())
-            })
-            .collect()
+        for pair in marks.windows(2) {
+            let [(before, _, from), (after, _, to)] = pair else {
+                unreachable!("a window of two")
+            };
+            let gap = after.duration_since(*before).unwrap_or_default();
+            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
+                return Err(format!(
+                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
+                     the run returned {returned:?}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Ends the handle, and checks that no process of any of its workers is
@@ -377,7 +372,7 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
     let limit = Duration::from_millis(500);
     let rules = Rules {
         page: limit,
-        ..rules()
+        ..unheard()
     };
     // The situation: page 2 was answered well within the limit.
     let (fake, hung, next) = arranged(|_| {
@@ -391,7 +386,6 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
         Ok((fake, hung, next))
     });
     assert_eq!(hung, Err(Failure::Slow));
-    fake.hung_for_its_own_limit();
     assert_eq!(height(next), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();

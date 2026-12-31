@@ -160,15 +160,14 @@ fn a_page_past_the_end_of_the_document_is_no_page() {
 fn a_slice_past_its_time_ends_the_worker_and_the_pages_are_drawn_by_another() {
     let rules = Rules {
         outline: Duration::from_millis(300),
-        ..rules()
+        ..unheard()
     };
-    let fake = reading_by("mark hung; sleep 100", rules);
+    let fake = reading_by("sleep 100", rules);
     let (pages, outline) = opening(&fake);
     fake.show(&came(&pages));
     assert_eq!(came(&outline).unwrap_err(), Failure::Slow);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 2);
-    fake.hung_for_its_own_limit();
     fake.end();
 }
 

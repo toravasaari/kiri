@@ -329,7 +329,7 @@ fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
     let limit = Duration::from_millis(300);
     let rules = Rules {
         text: limit,
-        ..rules()
+        ..unheard()
     };
     let text = format!("{}; mark done", at_page(3, "mark hung; sleep 30"));
     // The situation: the pages without page 3 were read well within the limit.
@@ -340,7 +340,6 @@ fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
         Ok((fake, unread))
     });
     assert_eq!(unread, Ok(vec![3]));
-    fake.hung_for_its_own_limit();
     assert_eq!(fake.pids().len(), 3);
     fake.end();
 }
