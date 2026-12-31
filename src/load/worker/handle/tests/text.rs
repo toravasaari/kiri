@@ -16,13 +16,22 @@ const SLICE_OF: usize = 10;
 /// The most pages a test asks for.
 const MANY: usize = 1000;
 
-/// Answers the texts of the pages from `$a` to `$e`, each its number.
+/// Answers the texts of the pages from `$a` to `$e`, each its number. It
+/// starts no process, so that an answer under a short limit does not wait for
+/// one to start on a busy machine. A page is a line with the length of its
+/// text and its number of lines, the text, and then 4 bytes for each
+/// character of it and 8 for the line.
 const TEXT: &str = r#"
-    { for p in $(seq $a $e); do
-        printf '%d 1\n%d\n' $((${#p} + 1)) $p
-        head -c $((4 * (${#p} + 1) + 8)) /dev/zero
-      done; } > "$dir/body"
-    printf 'TEXT %d %d\n' $(wc -c < "$dir/body") $((e - a + 1)); cat "$dir/body""#;
+    n=0; p=$a
+    while [ $p -le $e ]; do
+      h=$((${#p} + 1)); n=$((n + ${#h} + 3 + h + 4 * h + 8)); p=$((p + 1))
+    done
+    printf 'TEXT %d %d\n' $n $((e - a + 1)); p=$a
+    while [ $p -le $e ]; do
+      h=$((${#p} + 1)); printf '%d 1\n%d\n' $h $p; z=$((4 * h + 8))
+      while [ $z -gt 0 ]; do printf '\000\000\000\000'; z=$((z - 4)); done
+      p=$((p + 1))
+    done"#;
 
 /// The script of a worker in `dir` of a document of [`PAGES`] pages, which
 /// draws pages by `page` and reads texts by `text`: the pages asked for are from

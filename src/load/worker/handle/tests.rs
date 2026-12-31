@@ -288,7 +288,10 @@ fn a_stopped_request_is_not_sent_and_its_owner_is_told() {
 
 #[test]
 fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a_new_one() {
-    let page = format!("if [ $a = 1 ]; then sleep 30; else {DRAW}; fi");
+    // Page 2 as `DRAW` draws it, but with no process to start: the new
+    // worker has the same short limit for it.
+    let drawn = r"printf 'RGBA 8 1 2\n\000\000\000\000\000\000\000\000'";
+    let page = format!("if [ $a = 1 ]; then sleep 30; else {drawn}; fi");
     let rules = Rules {
         page: Duration::from_millis(500),
         ..rules()
