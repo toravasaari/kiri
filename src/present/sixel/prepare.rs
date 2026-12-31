@@ -11,7 +11,7 @@
 use image::RgbaImage;
 
 use super::{Options, Prepared, slice_row};
-use crate::present::adapter::{Piece, Plan, Prepare, RowSlices, Slices};
+use crate::present::adapter::{Made, Piece, Plan, Prepare, RowSlices, Slices};
 use crate::present::cells::Rgb;
 
 /// What a thread slices a placement's frames with.
@@ -80,7 +80,10 @@ impl Prepare for Preparer {
                     .collect(),
             });
         }
-        let slices = Slices { image, rows };
+        let slices = Slices {
+            image,
+            made: Made::Rows(rows),
+        };
         (spent + slices.weight() <= self.budget).then_some(slices)
     }
 }

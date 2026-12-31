@@ -590,13 +590,22 @@ pub struct RowSlices {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slices {
     pub image: Identity,
-    pub rows: Vec<RowSlices>,
+    pub made: Made,
+}
+
+/// What was made ahead of a frame. Only the adapter whose [`Prepare`] made
+/// it reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Made {
+    /// Sixel: the bytes of each row, as the terminal is sent them.
+    Rows(Vec<RowSlices>),
 }
 
 impl Slices {
     /// About how many bytes it holds, which a budget weighs.
     pub fn weight(&self) -> usize {
-        (self.rows.iter())
+        let Made::Rows(rows) = &self.made;
+        (rows.iter())
             .flat_map(|row| &row.pieces)
             .map(|piece| piece.bytes.len() + 16)
             .sum()

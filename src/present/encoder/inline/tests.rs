@@ -457,8 +457,9 @@ fn the_rows_are_sliced_as_they_were_last_written() {
             0,
         )
         .unwrap();
-    assert_eq!(slices.rows.len(), 1, "the one row that was written");
-    let row = &slices.rows[0];
+    let crate::present::adapter::Made::Rows(rows) = &slices.made;
+    assert_eq!(rows.len(), 1, "the one row that was written");
+    let row = &rows[0];
     assert_eq!((row.row, row.columns.clone()), (0, 0..2));
     assert_eq!(row.background, background);
     // What was never written has nothing to prepare, and a terminal that

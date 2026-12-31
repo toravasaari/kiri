@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row,
+    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Made, Model, Plan, Prepare, Row,
     Sending, Slices,
 };
 use crate::present::cache::Lru;
@@ -299,7 +299,8 @@ impl Adapter for Sixel {
     fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
         for frame in slices {
             let image = frame.image;
-            let values = (frame.rows.into_iter())
+            let Made::Rows(rows) = frame.made;
+            let values = (rows.into_iter())
                 .map(|row| {
                     let key = SliceKey {
                         image,

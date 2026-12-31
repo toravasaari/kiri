@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use super::*;
-use crate::present::adapter::{Identity, Piece, RowSlices};
+use crate::present::adapter::{Identity, Made, Piece, RowSlices};
 use crate::typeset::images::animation::{Animation, Frame, Plays};
 
 /// The names of the pictures that pieces were done for, in order.
@@ -480,7 +480,7 @@ impl Prepare for Counting {
         }
         Some(Slices {
             image: Identity::new(n as u32 + 1),
-            rows: vec![RowSlices {
+            made: Made::Rows(vec![RowSlices {
                 row: 0,
                 columns: 0..1,
                 background: None,
@@ -488,7 +488,7 @@ impl Prepare for Counting {
                     offset: 0,
                     bytes: vec![0; 4],
                 }],
-            }],
+            }]),
         })
     }
 }

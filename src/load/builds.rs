@@ -605,11 +605,11 @@ mod tests {
 
     impl Prepare for Slicing {
         fn prepare(&self, _: &image::RgbaImage, _: usize) -> Option<Slices> {
-            use crate::present::adapter::{Identity, Piece, RowSlices};
+            use crate::present::adapter::{Identity, Made, Piece, RowSlices};
             let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
             Some(Slices {
                 image: Identity::new(n),
-                rows: vec![RowSlices {
+                made: Made::Rows(vec![RowSlices {
                     row: 0,
                     columns: 0..1,
                     background: None,
@@ -617,7 +617,7 @@ mod tests {
                         offset: 0,
                         bytes: vec![0],
                     }],
-                }],
+                }]),
             })
         }
     }
