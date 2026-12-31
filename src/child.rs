@@ -146,8 +146,9 @@ pub struct Ended {
 }
 
 /// How `child` exited, waiting at most `limit` and until `stop` says
-/// otherwise; then `child` and the rest of its process group are killed.
-/// A limit longer than the clock reaches means no limit.
+/// otherwise; then `child` and the rest of its process group are ended, with
+/// `grace` to clean up ([`end`]). A limit longer than the clock reaches means
+/// no limit.
 ///
 /// Its standard output and error, when they are pipes, are read while it
 /// runs, so that a program that writes more than a pipe holds does not wait
@@ -156,6 +157,7 @@ pub struct Ended {
 pub fn wait(
     mut child: process::Child,
     limit: Duration,
+    grace: Duration,
     stop: &dyn Fn() -> bool,
 ) -> Result<Ended, Waited> {
     #[cfg(test)]
@@ -178,7 +180,7 @@ pub fn wait(
                 });
             }
             Ok(None) if stop() || passed() => {
-                end(&mut child);
+                end(&mut child, grace);
                 return Err(match stop() {
                     true => Waited::Stopped,
                     false => Waited::TimedOut,
@@ -570,18 +572,18 @@ fn left(deadline: Option<Instant>) -> Option<Duration> {
 }
 
 /// How long a program that is to stop may take to end by itself.
-const GRACE: Duration = Duration::from_millis(500);
+pub const GRACE: Duration = Duration::from_millis(500);
 
 /// Ends `child` and the rest of its process group. It gets SIGINT first,
-/// as from Ctrl-C, and `GRACE` to end by itself: mermaid-cli then closes
+/// as from Ctrl-C, and `grace` to end by itself: mermaid-cli then closes
 /// its browser, which runs in a session of its own, out of the group's
 /// reach. Then the group is killed.
-pub fn end(child: &mut process::Child) {
+pub fn end(child: &mut process::Child, grace: Duration) {
     use rustix::process::{Signal, kill_process_group};
 
     let group = rustix::process::Pid::from_child(child);
     let _ = kill_process_group(group, Signal::INT);
-    let deadline = Instant::now() + GRACE;
+    let deadline = Instant::now() + grace;
     // Left unreaped, so that the group's id cannot go to another process
     // before it is killed.
     while !has_ended(child) && Instant::now() < deadline {

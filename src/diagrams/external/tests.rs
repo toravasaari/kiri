@@ -387,8 +387,11 @@ fn a_program_that_is_stopped_may_clean_up_first() {
         ready.to_string_lossy()
     );
     let stop = Arc::new(AtomicBool::new(false));
+    // A long grace, so that the trap runs however busy the machine is: the
+    // wait for it ends as soon as the program does.
     let settings = ExternalSettings {
         stop: Some(Arc::clone(&stop)),
+        grace: Duration::from_secs(10),
         ..settings(&scratch)
     };
     let renderer = script_renderer_with(&scratch, &script, settings);

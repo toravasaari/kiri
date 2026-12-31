@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use super::{DiagramError, Drawn, Renderer, Request};
 use crate::child::{
-    HOST_FILE, MAKING, SAID, TempDir, Waited, Work, first_lines, host_name, read_start, wait,
+    GRACE, HOST_FILE, MAKING, SAID, TempDir, Waited, Work, first_lines, host_name, read_start, wait,
 };
 use crate::typeset::diagrams::output::Output;
 
@@ -154,6 +154,9 @@ pub struct ExternalSettings {
     /// How long a program may take to draw one diagram before it is
     /// stopped.
     pub time_limit: Duration,
+    /// How long a program that is stopped may take to clean up and end by
+    /// itself before it is killed.
+    pub grace: Duration,
     /// The most bytes of an image that is read; by default
     /// [`MAX_IMAGE_SIZE`].
     pub max_size: u64,
@@ -176,6 +179,7 @@ impl ExternalSettings {
     pub fn new(temp_dir: PathBuf) -> Self {
         ExternalSettings {
             time_limit: TIME_LIMIT,
+            grace: GRACE,
             max_size: MAX_IMAGE_SIZE,
             work_dir: None,
             temp_dir,
@@ -337,7 +341,7 @@ impl External {
         let limit = self.settings.time_limit;
         let stop = || self.stopped(request);
         let named = program.to_owned();
-        let status = wait(child, limit, &stop)
+        let status = wait(child, limit, self.settings.grace, &stop)
             .map_err(|error| match error {
                 Waited::TimedOut => DiagramError::TimedOut {
                     program: named,

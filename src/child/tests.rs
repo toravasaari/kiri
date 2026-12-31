@@ -58,7 +58,7 @@ fn sh(script: &str) -> process::Child {
 
 fn waited(script: &str) -> (Ended, Duration) {
     let start = Instant::now();
-    let ended = match wait(sh(script), LONG, &|| false) {
+    let ended = match wait(sh(script), LONG, GRACE, &|| false) {
         Ok(ended) => ended,
         Err(Waited::TimedOut) => panic!("{script:?} timed out"),
         Err(Waited::Stopped) => panic!("{script:?} stopped"),
