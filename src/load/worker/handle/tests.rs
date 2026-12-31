@@ -81,6 +81,12 @@ fn script(dir: &Path, page: &str) -> String {
     )
 }
 
+/// Fails when a request left hanging `took` until the [`LIMIT`] of the other
+/// requests, which is `Slow` too, and not until its own.
+fn before_the_other_limits(took: Duration) {
+    assert!(took < LIMIT / 2, "`Slow` came after {took:?}");
+}
+
 /// A handle of fake workers, and the directory they note in.
 struct Fake {
     handle: Option<Handle>,
@@ -341,16 +347,19 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
         ..rules()
     };
     // The situation: page 2 was answered well within the limit.
-    let (fake, hung, next) = arranged(|_| {
+    let (fake, hung, took, next) = arranged(|_| {
         let fake = Fake::with(&page, rules, Order::default());
+        let asked = Instant::now();
         let hung = fake.page(1);
+        let took = asked.elapsed();
         let first = fake.pids()[0].clone();
         assert!(gone(&first), "the hung worker {first} runs");
         let next = fake.page(2);
         fake.in_time(limit)?;
-        Ok((fake, hung, next))
+        Ok((fake, hung, took, next))
     });
     assert_eq!(hung, Err(Failure::Slow));
+    before_the_other_limits(took);
     assert_eq!(height(next), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();

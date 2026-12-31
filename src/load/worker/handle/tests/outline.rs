@@ -165,9 +165,11 @@ fn a_slice_past_its_time_ends_the_worker_and_the_pages_are_drawn_by_another() {
         ..rules()
     };
     let fake = reading_by("sleep 100", rules);
+    let asked = Instant::now();
     let (pages, outline) = opening(&fake);
     fake.show(&came(&pages));
     assert_eq!(came(&outline).unwrap_err(), Failure::Slow);
+    before_the_other_limits(asked.elapsed());
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();
