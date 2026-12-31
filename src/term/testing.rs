@@ -416,17 +416,17 @@ pub(crate) fn with_tmux_and_sixel<T>(probe: impl FnOnce(&File) -> T) -> (String,
 /// queries the terminal saw and what `probe` returned. The terminal waits
 /// for the queries of a round as long as `probe` runs, however slow the
 /// machine is, so a probe that does not send them ends the wait by
-/// returning, and no time of the terminal's own passes.
+/// returning, and no time of the terminal's own passes. After the last
+/// round it reads on until `probe` returns, so what the probe writes then,
+/// a round that should not come included, is among the queries it saw.
 pub(crate) fn with_terminal<T>(
     window: rustix::termios::Winsize,
     last: &'static str,
     probe: impl FnOnce(&File) -> T,
     answer: impl FnOnce(&str) -> Vec<Vec<(Duration, String)>> + Send + 'static,
 ) -> (String, T) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::os::unix::net::UnixStream;
-
-    use rustix::event::{PollFd, PollFlags, poll};
 
     let (mut terminal, tty) = pty();
     // Its other end is dropped when `probe` returns, which makes it readable.
@@ -437,50 +437,59 @@ pub(crate) fn with_terminal<T>(
         let mut start = 0;
         let mut answer = Some(answer);
         let mut rounds = None;
-        loop {
-            // Every round ends the way the first does: behind tmux, the
-            // device attributes of each are wrapped.
-            let end = last;
-            let mut buffer = [0; 1024];
-            while !seen[start..].ends_with(end.as_bytes()) {
-                let mut fds = [
-                    PollFd::new(&terminal, PollFlags::IN),
-                    PollFd::new(&returned, PollFlags::IN),
-                ];
-                poll(&mut fds, None).unwrap();
-                let ended = !fds[1].revents().is_empty();
-                // Asked again after `ended`: the probe may have written
-                // between the two looks of the poll above.
-                if !super::readable(&terminal, Duration::ZERO).unwrap() {
-                    if ended {
-                        return (String::from_utf8(seen).unwrap(), terminal);
-                    }
-                    continue;
-                }
-                let read = terminal.read(&mut buffer).unwrap();
-                seen.extend_from_slice(&buffer[..read]);
-            }
+        // Every round ends the way the first does: behind tmux, the device
+        // attributes of each are wrapped.
+        while read_queries(&mut terminal, &returned, &mut seen, |seen| {
+            seen[start..].ends_with(last.as_bytes())
+        }) {
             start = seen.len();
             let rounds = rounds.get_or_insert_with(|| {
                 let answer = answer.take().unwrap();
                 answer(&String::from_utf8(seen.clone()).unwrap()).into_iter()
             });
-            let Some(parts) = rounds.next() else {
-                return (String::from_utf8(seen).unwrap(), terminal);
-            };
+            let Some(parts) = rounds.next() else { break };
             for (wait, part) in parts {
                 std::thread::sleep(wait);
                 terminal.write_all(part.as_bytes()).unwrap();
             }
             if rounds.len() == 0 {
-                return (String::from_utf8(seen).unwrap(), terminal);
+                break;
             }
         }
+        read_queries(&mut terminal, &returned, &mut seen, |_| false);
+        (String::from_utf8(seen).unwrap(), terminal)
     });
     let result = probe(&tty);
     drop(running);
     let (seen, _terminal) = kitty.join().unwrap();
     (seen, result)
+}
+
+/// Reads what comes to `terminal` into `seen` until `done` says it is
+/// enough. `false` once the other end of `returned` is dropped, as when the
+/// probe has returned, and all that was written to the terminal is read.
+fn read_queries(
+    terminal: &mut File,
+    returned: &std::os::unix::net::UnixStream,
+    seen: &mut Vec<u8>,
+    done: impl Fn(&[u8]) -> bool,
+) -> bool {
+    use std::io::Read;
+
+    let mut buffer = [0; 1024];
+    while !done(seen) {
+        // Looked at before the terminal: once the probe has returned, all
+        // that it wrote is there.
+        let ended = super::readable(returned, Duration::ZERO).unwrap();
+        // As kiri waits: on macOS poll does not work on a terminal.
+        if super::readable(&*terminal, Duration::from_millis(10)).unwrap() {
+            let read = terminal.read(&mut buffer).unwrap();
+            seen.extend_from_slice(&buffer[..read]);
+        } else if ended {
+            return false;
+        }
+    }
+    true
 }
 
 mod tests {
