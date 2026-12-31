@@ -1093,7 +1093,8 @@ An inline adapter may also have a **preparing part**: what it makes of an
 animation's rows can be made ahead, off the loop. The adapter hands out a
 `Prepare`, plain data that the thread building the frames holds, and takes
 what it made (`Slices`) into its own cache, pinning the frames of the
-animation that plays. Sixel does this (`src/present/sixel/prepare.rs`), so
+animation that plays. Sixel does this (`src/present/sixel/prepare.rs`), and
+blocks prepare the cells of a picture (`src/present/blocks/prepare.rs`), so
 that a frame is not encoded in the frame it is shown in; an adapter that
 prepares nothing leaves the methods as they are. Preparing is not sending.
 kitty prepares the still pictures near the view with a preparing part of
