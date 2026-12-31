@@ -354,10 +354,14 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
             ..settings(&scratch)
         };
         let renderer = script_renderer_with(&scratch, &script, settings);
+        let start = Instant::now();
         assert_eq!(
             shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
             Err(format!("sh did not finish in {} s", limit.as_secs_f32()))
         );
+        // Ended too soon, it is kiri's fault and not the machine's.
+        let took = start.elapsed();
+        assert!(took >= limit, "ended {took:?} into a limit of {limit:?}");
         assert_eq!(left(&scratch), Vec::<PathBuf>::new());
         match fs::read_to_string(&started) {
             Ok(pid) if pid.ends_with('\n') => Ok(pid),
