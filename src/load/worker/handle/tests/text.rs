@@ -26,8 +26,8 @@ const TEXT: &str = r#"
 
 /// The script of a worker in `dir` of a document of [`PAGES`] pages, which
 /// draws pages by `page` and reads texts by `text`: the pages asked for are from
-/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. An open takes half
-/// a second when there is a file `slow-open`.
+/// `$a` to `$e`, and [`SLICE_OF`] at most. `$dir` is `dir`. When there is a
+/// file `held-open`, an open goes on once there is a file `go` too.
 fn reading_script(dir: &Path, page: &str, text: &str) -> String {
     let at = dir.display();
     let sizes = r"1 1\n".repeat(PAGES);
@@ -37,7 +37,7 @@ fn reading_script(dir: &Path, page: &str, text: &str) -> String {
         while read -r w a b; do
           echo "$w $a" >> "$dir/log"
           case $w in
-            open) if [ -e "$dir/slow-open" ]; then sleep 0.5; fi
+            open) while [ -e "$dir/held-open" ] && [ ! -e "$dir/go" ]; do sleep 0.01; done
               dd bs=1 count=$b of=/dev/null 2>/dev/null
               printf 'PAGES {length} {PAGES}\n{sizes}' ;;
             page) {page} ;;
@@ -157,10 +157,11 @@ fn a_page_asked_for_during_a_search_goes_before_the_texts_asked_first() {
 #[test]
 fn a_page_that_comes_while_a_worker_is_opened_for_texts_goes_before_them() {
     let fake = reading(DRAW, TEXT);
-    std::fs::write(fake.dir.join("slow-open"), "").unwrap();
+    std::fs::write(fake.dir.join("held-open"), "").unwrap();
     let texts = ask(&fake, 1, MANY);
     fake.until_sent(1);
     let page = fake.ask(2, &Arc::default());
+    std::fs::write(fake.dir.join("go"), "").unwrap();
     assert_eq!(came(&texts).map(|read| read.len()), Err(Failure::Stopped));
     assert_eq!(height(came(&page).map(|page| page.image)), 2);
     // By the worker that was opened for the texts.
@@ -266,8 +267,16 @@ fn slow_texts_give_way_to_a_page_of_another_document_that_has_no_place() {
     let drawn = seated(DRAW, TEXT, rules, pool.seat(MOST_ALIVE));
     assert_eq!(height(drawn.page(3)), 3);
     // One of them, and no more, ended for it.
-    let told = asked.iter().filter_map(|told| told.try_recv().ok());
-    let told: Vec<_> = told.map(Result::unwrap_err).collect();
+    // The reply to the text that gave way may come after the page: each
+    // reader is on a thread of its own.
+    let mut told = Vec::new();
+    let replies = || asked.iter().filter_map(|told| told.try_recv().ok());
+    comes_true(|| {
+        told.extend(replies());
+        !told.is_empty()
+    });
+    told.extend(replies());
+    let told: Vec<_> = told.into_iter().map(Result::unwrap_err).collect();
     assert_eq!(told, [Failure::Stopped]);
     for fake in readers {
         fake.end();
