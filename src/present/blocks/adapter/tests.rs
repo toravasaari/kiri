@@ -586,6 +586,9 @@ fn the_cells_made_ahead_are_the_cells_the_adapter_draws_itself() {
     let plan = cells_plan();
     let image = Identity::of(picture.as_raw(), 20, 60, plan.cells, None);
     let pixels = |_: Identity| Ok(std::rc::Rc::new(picture.clone()));
+    // Not black: the rows without a background show what is under a
+    // transparent pixel, and that must be the adapter's backdrop.
+    let backdrop = [30, 120, 60];
     for depth in [
         Depth::True,
         Depth::C256,
@@ -600,7 +603,7 @@ fn the_cells_made_ahead_are_the_cells_the_adapter_draws_itself() {
                     depth,
                     palette: Palette16::tango(),
                 },
-                [0, 0, 0],
+                backdrop,
             )
         };
         let prepare = adapter()
