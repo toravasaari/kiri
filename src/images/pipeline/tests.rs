@@ -510,14 +510,16 @@ fn scripted(scratch: &Scratch, script: &str) -> (Settings, Environment) {
 }
 
 /// Draws a diagram as an SVG square, once a file named as its first
-/// line is in `scratch`; notes that it started, in `started` with its
-/// source, and that it was stopped, in a file named as its first line
-/// with `.stopped` after it.
+/// line is in `scratch`; notes its process id, in a file named as that line
+/// with `.pid` after it, that it started, in `started` with its source, and
+/// that it got SIGINT, in a file with `.stopped` after the line, when it has
+/// the time before it is killed.
 fn waiting_script(scratch: &Scratch) -> String {
     let dir = scratch.to_string_lossy();
     format!(
         "name=$(head -n 1 \"$1\")\n\
              trap \"touch '{dir}/$name.stopped'; exit 130\" INT\n\
+             echo $$ > \"{dir}/$name.pid\"\n\
              echo \"$name\" >> '{dir}/started'\n\
              while [ ! -e \"{dir}/$name\" ]; do sleep 0.02; done\n\
              printf '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>' > \"$2\"\n"
@@ -533,6 +535,12 @@ fn until(loads: &mut Loads, key: &ImageKey) -> Vec<Arrived> {
     });
     assert!(done, "{key:?} did not come: {came:?}");
     came
+}
+
+/// The process id that the [`waiting_script`] drawing `name` noted.
+fn pid_of(scratch: &Scratch, name: &str) -> String {
+    let pid = std::fs::read_to_string(scratch.join(format!("{name}.pid")));
+    pid.unwrap().trim().to_owned()
 }
 
 /// Waits up to ten seconds for `path` to be there.
@@ -592,7 +600,11 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     let one = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&one, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
-    wait_for(&scratch.join("two.stopped"));
+    // Ended by the SIGINT, or killed after its grace.
+    let two = pid_of(&scratch, "two");
+    let ended = crate::testing::comes_true(|| !crate::testing::runs(&two));
+    assert!(ended, "two still runs");
+    assert!(crate::testing::runs(&pid_of(&scratch, "one")));
     assert!(!scratch.join("one.stopped").exists());
     assert_eq!(
         loads.keys().collect::<Vec<_>>(),
@@ -623,7 +635,7 @@ fn stopping_the_loads_ends_their_programs_before_it_returns() {
     wait_for(&scratch.join("started"));
     let start = std::time::Instant::now();
     loads.stop();
-    assert!(scratch.join("one.stopped").exists());
+    assert!(!crate::testing::runs(&pid_of(&scratch, "one")));
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
     assert!(loads.is_empty());
     assert!(loads.poll().is_empty());
