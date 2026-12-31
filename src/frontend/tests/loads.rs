@@ -218,7 +218,7 @@ fn several_files_without_a_terminal_for_keys_print_as_when_waiting() {
 /// A document of `top` lines in one paragraph, a picture and three
 /// paragraphs of a line each: with the picture counted at three rows, it
 /// takes `top` + 10 rows.
-fn counted(top: usize, url: &str) -> String {
+pub(super) fn counted(top: usize, url: &str) -> String {
     let top: Vec<String> = (1..=top).map(|n| format!("Top {n}")).collect();
     let rest = "Line 1\n\nLine 2\n\nLine 3\n";
     format!("{}\n\n![a]({url})\n\n{rest}", top.join("  \n"))

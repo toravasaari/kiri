@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use super::loads::counted;
 use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Raise, Ran, Sim};
@@ -144,6 +145,18 @@ fn an_image_that_fails_during_a_completed_wait_is_told_before_the_pager_leaves()
             ran.err
         );
     }
+}
+
+#[test]
+fn space_during_the_wait_opens_the_pager_though_the_picture_counts_for_the_length() {
+    // 13 rows in a window of 12 only with the picture counted at three, as
+    // it still is once the wait is skipped.
+    let sim = on_kitty(12).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &counted(3, "a.png")));
+    let ran = sim.keys(200, " ").keys(3000, "q").kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "printed: {:?}", ran.out);
+    assert!(opened_at(&ran) < Duration::from_millis(AFTER));
 }
 
 #[test]
