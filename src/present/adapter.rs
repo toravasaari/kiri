@@ -28,10 +28,10 @@
 //! ([`Adapter::preparing`]), the thread makes [`Slices`] of each frame with
 //! it, and the adapter takes them ([`Adapter::adopt`]) and keeps the first
 //! ones through the loops ([`Adapter::pin`], [`Adapter::unpin`]). Preparing
-//! is not sending: it makes the adapter's bytes ready, and the row still goes
-//! out in the frame, where it is written. Sixel prepares its rows, and blocks
-//! prepare their cells; an adapter that does not, does nothing for these
-//! methods.
+//! is not sending: it makes what the adapter writes ready, bytes for sixel and
+//! cells for blocks, and the row still goes out in the frame, where it is
+//! written. Sixel prepares its rows, and blocks prepare their cells; an
+//! adapter that does not, does nothing for these methods.
 //!
 //! The ledger of what the terminal holds stays in the encoder, with the
 //! scaling and the caching; what to send again after a loss, which images

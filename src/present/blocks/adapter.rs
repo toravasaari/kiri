@@ -6,7 +6,9 @@
 //! Nothing is held, so the adapter has no held part and answers nothing. What
 //! it keeps between frames is kiri's own: the cells of each picture, by image
 //! and the colour under it, in a cache with a budget. A picture is asked of
-//! the row only when it is not kept.
+//! the row only when it is not kept. The cells of a picture can also be made
+//! ahead, on the thread that builds an animation's frames, and handed over to
+//! the cache (`preparing`, `adopt`), as sixel's bytes are.
 //!
 //! A cell is written as the colours that differ from the cell before it and
 //! its character. A row ends with the terminal's own colours again (`39;49`),

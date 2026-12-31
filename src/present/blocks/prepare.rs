@@ -122,7 +122,7 @@ pub struct Preparer {
 }
 
 impl Preparer {
-    /// A preparer for the rows `plan` tells, which makes cells up to `budget`
+    /// A preparer for the rows of `plan`, which makes cells up to `budget`
     /// bytes with `look`, on `backdrop` where a picture is transparent.
     pub fn new(look: Look, backdrop: Rgb, plan: Plan, budget: usize) -> Self {
         Self {
