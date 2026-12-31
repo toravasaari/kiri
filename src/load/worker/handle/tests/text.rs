@@ -335,7 +335,10 @@ fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
     // The situation: the pages without page 3 were read well within the limit.
     let (fake, unread) = arranged(|_| {
         let fake = seated(DRAW, &text, rules, alone());
+        let start = Instant::now();
         let unread = unread(&fake, 1, 20);
+        // Page 3 hangs among others and then alone.
+        not_before(start, 2 * limit);
         fake.in_time(limit, &unread)?;
         Ok((fake, unread))
     });

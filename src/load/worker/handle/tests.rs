@@ -56,6 +56,14 @@ fn unheard() -> Rules {
     }
 }
 
+/// Fails when a request asked at `start` was given up before its `limit`. A
+/// limit counts no more than the time that passed, so no machine is too slow
+/// for this.
+fn not_before(start: Instant, limit: Duration) {
+    let took = start.elapsed();
+    assert!(took >= limit, "given up {took:?} into a limit of {limit:?}");
+}
+
 /// A seat in a pool of its own, as the handle of a lone document has.
 fn alone() -> Seat {
     WorkerPool::default().seat(0)
@@ -377,7 +385,9 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
     // The situation: page 2 was answered well within the limit.
     let (fake, hung, next) = arranged(|_| {
         let fake = Fake::with(&page, rules, Order::default());
+        let start = Instant::now();
         let hung = fake.page(1);
+        not_before(start, limit);
         let first = fake.pids()[0].clone();
         assert!(gone(&first), "the hung worker {first} runs");
         let next = fake.page(2);

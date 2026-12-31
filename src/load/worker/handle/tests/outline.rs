@@ -158,14 +158,17 @@ fn a_page_past_the_end_of_the_document_is_no_page() {
 
 #[test]
 fn a_slice_past_its_time_ends_the_worker_and_the_pages_are_drawn_by_another() {
+    let limit = Duration::from_millis(300);
     let rules = Rules {
-        outline: Duration::from_millis(300),
+        outline: limit,
         ..unheard()
     };
     let fake = reading_by("sleep 100", rules);
+    let start = Instant::now();
     let (pages, outline) = opening(&fake);
     fake.show(&came(&pages));
     assert_eq!(came(&outline).unwrap_err(), Failure::Slow);
+    not_before(start, limit);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();
