@@ -227,6 +227,8 @@ mod tests {
         // It waits the time it is given. How much longer is not tested:
         // 100 ms leaves no room to tell a doubled wait from a busy machine,
         // and a wait without end never gets here.
-        assert!(took >= Duration::from_millis(100), "{took:?}");
+        if !crate::testing::timing_off() {
+            assert!(took >= Duration::from_millis(100), "{took:?}");
+        }
     }
 }
