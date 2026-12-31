@@ -242,9 +242,14 @@ fn a_screen_that_catches_the_signals_and_fails_tells_each_file_once_up_front() {
         "{:?}",
         ran.result
     );
-    // The pager never opened, so everything was told before it: the
-    // missing file and the warning, each once, in the order of the files.
-    assert_eq!(ran.told_before_the_pager_left(), ran.err, "{:?}", ran.err);
+    // The missing file and the warning are told up front, before anything
+    // is printed, each once, in the order of the files.
+    let stream = ran.stream();
+    let printed = stream.find("Alpha text.").expect("the first file");
+    for told in ["missing.md: ", "front matter"] {
+        let at = stream.find(told).expect("told");
+        assert!(at < printed, "{told}: {stream:?}");
+    }
     assert_eq!(ran.err.matches("missing.md").count(), 1, "{:?}", ran.err);
     assert_eq!(ran.err.matches("front matter").count(), 1, "{:?}", ran.err);
     let missing = ran.err.find("missing.md");
