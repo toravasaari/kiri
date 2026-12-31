@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use crate::common::{Scratch, command, fixtures, read_terminal, read_terminal_quiet, text};
+use crate::common::{Scratch, command, fixtures, read_terminal, text};
 
 /// The alternate screen, which the pager draws on.
 const ENTER: &str = "\x1b[?1049h";
@@ -109,9 +109,6 @@ struct Setup<'a> {
     /// terminal side and the scratch directory, whether or not kiri
     /// writes anything.
     meanwhile: Option<fn(&mut std::fs::File, &std::path::Path)>,
-    /// How long the terminal stays silent before `act` is called again
-    /// with nothing new, for a test that waits for nothing to happen.
-    quiet: Option<Duration>,
 }
 
 /// [`in_terminal_told`], set up as `setup` says.
@@ -194,7 +191,7 @@ fn in_terminal_seeing(
     }
     // kiri gets 10 s at most.
     let limit = Duration::from_secs(10);
-    let seen = read_terminal_quiet(&mut terminal, &mut child, limit, setup.quiet, act);
+    let seen = read_terminal(&mut terminal, &mut child, limit, act);
     let status = child.wait().unwrap();
     let mut stderr = String::new();
     if let Some(mut told) = child.stderr.take() {
@@ -1586,45 +1583,29 @@ fn the_links_of_a_printed_pdf_are_hyperlinks() {
 }
 
 /// Runs `kiri --mode kitty -p name` on a copy of the PDF `name` of the
-/// fixtures, calling `act` at the first quiet moment after a picture is sent
-/// and then pressing `keys` and `q` at each quiet moment, and returns what it came to.
+/// fixtures, with `act` called after each read of the terminal with all that
+/// was read so far, the terminal side and kiri's process. Returns what it
+/// came to.
 #[cfg(feature = "pdf")]
 fn pdf_in_terminal(
     test: &str,
     name: &str,
-    keys: &[&[u8]],
-    mut act: impl FnMut(&std::process::Child, &mut std::fs::File, usize),
+    act: impl FnMut(&[u8], &mut std::fs::File, &std::process::Child),
 ) -> (ExitStatus, String, String) {
     let prepare = |dir: &std::path::Path| {
         std::fs::copy(fixtures().join("pdf").join(name), dir.join(name)).unwrap();
     };
-    let (mut started, mut acted, mut pressed, mut length) = (false, false, 0, 0);
-    let act = |seen: &[u8], terminal: &mut std::fs::File, kiri: &std::process::Child| {
-        let quiet = seen.len() == length;
-        length = seen.len();
-        started = started || text(seen).contains("\x1b_Ga=T,");
-        // Once the pages are drawn and nothing more comes, `act` is done,
-        // and then a key at each quiet moment, so that what a key started
-        // is drawn before the next one comes.
-        if !(started && quiet) {
-            return;
-        }
-        if !std::mem::replace(&mut acted, true) {
-            act(kiri, terminal, text(seen).len());
-            return;
-        }
-        match keys.get(pressed) {
-            Some(key) => press(terminal, key),
-            None => press(terminal, b"q"),
-        }
-        pressed += 1;
-    };
     let args = ["--mode", "kitty", "-p", name];
-    let setup = Setup {
-        quiet: Some(Duration::from_millis(500)),
-        ..Setup::default()
-    };
-    in_terminal_seeing(test, prepare, &args, 40, None, setup, act)
+    in_terminal_seeing(test, prepare, &args, 40, None, Setup::default(), act)
+}
+
+/// The pictures sent in `seen`, each by the start of its transmission, which
+/// has its id and size.
+#[cfg(feature = "pdf")]
+fn pictures(seen: &str) -> std::collections::HashSet<&str> {
+    seen.match_indices("\x1b_Ga=T,")
+        .map(|(at, _)| &seen[at..][..seen[at..].find(';').unwrap_or(0)])
+        .collect()
 }
 
 /// A printed PDF whose every page ends its worker gets no new worker once
@@ -1668,18 +1649,23 @@ fn a_printed_pdf_whose_pages_end_their_workers_is_given_up_after_five() {
 #[test]
 #[ignore = "slow"]
 fn a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all() {
-    let (status, seen, stderr) = pdf_in_terminal(
-        "pager-pdf-three",
-        "three-pages.pdf",
-        &[b" ", b" ", b" "],
-        |_, _, _| {},
-    );
+    let mut scrolled = 0;
+    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
+        // A space once the two pages of the first window are drawn, and on to
+        // the end and `q` once the third, which it brings, is.
+        let drawn = pictures(&text(seen)).len();
+        if scrolled == 0 && drawn >= 2 {
+            press(terminal, b" ");
+            scrolled = 1;
+        } else if scrolled == 1 && drawn >= 3 {
+            press(terminal, b"  q");
+            scrolled = 2;
+        }
+    };
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-three", "three-pages.pdf", act);
     assert!(status.success(), "{seen:?} {stderr}");
     assert_eq!(stderr, "");
-    let pages: std::collections::HashSet<&str> = seen
-        .match_indices("\x1b_Ga=T,")
-        .map(|(at, _)| &seen[at..][..seen[at..].find(';').unwrap_or(0)])
-        .collect();
+    let pages = pictures(&seen);
     assert!(pages.len() >= 3, "{pages:?}");
 }
 
@@ -1692,13 +1678,22 @@ fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
         ("encrypted.pdf", "the PDF is encrypted"),
         ("truncated.pdf", "the PDF is damaged"),
     ] {
-        let (status, seen, stderr) =
-            pdf_in_terminal(&format!("pager-{name}"), name, &[], |_, _, _| {});
+        let (status, seen, stderr) = pdf_in_terminal(&format!("pager-{name}"), name, |_, _, _| {});
         assert!(!status.success(), "{name}: {seen:?}");
         assert!(stderr.contains(told), "{name}: {stderr:?}");
         assert!(!stderr.contains("panicked"), "{name}: {stderr:?}");
         assert!(!seen.contains("\x1b_Ga=T,"), "{name}: {seen:?}");
     }
+}
+
+/// Whether `frames` show something loading and, in a later one, the status
+/// line with nothing loading.
+#[cfg(feature = "pdf")]
+fn redrawn(frames: &[String]) -> bool {
+    let loading = |frame: &String| text_of(frame).contains("[rendering");
+    frames.iter().position(loading).is_some_and(|at| {
+        (frames[at..].iter()).any(|frame| !loading(frame) && text_of(frame).contains("1/3"))
+    })
 }
 
 /// A worker that is killed under the pager is replaced: once the pages are
@@ -1708,31 +1703,50 @@ fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
 #[test]
 #[ignore = "slow"]
 fn a_killed_worker_is_replaced_for_the_next_page() {
-    let killed_at = std::cell::Cell::new(None);
-    let kill = |kiri: &std::process::Child, terminal: &mut std::fs::File, seen: usize| {
-        killed_at.set(Some(seen));
-        // `pgrep -P` lists the children of a process on Linux and on macOS,
-        // where there is no `/proc`.
-        let listed = std::process::Command::new("pgrep")
-            .args(["-P", &kiri.id().to_string()])
-            .output()
-            .unwrap();
-        let children = String::from_utf8(listed.stdout).unwrap();
-        assert!(!children.trim().is_empty(), "kiri has no worker to kill");
-        for pid in children.split_whitespace() {
-            let pid: i32 = pid.parse().unwrap();
-            // SAFETY: kill is async-signal-safe and touches no memory.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-        }
-        let window = rustix::termios::Winsize {
-            ws_col: 30,
-            ws_row: 40,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
+    // Where the last whole frame before the kill ends.
+    let (mut killed_at, mut quit) = (None, false);
+    let act = |seen: &[u8], terminal: &mut std::fs::File, kiri: &std::process::Child| {
+        let seen = text(seen);
+        let Some(at) = killed_at else {
+            // The kill comes once the two pages of the window are drawn.
+            let end = "\x1b[?2026l";
+            let Some(whole) = seen.rfind(end).map(|at| at + end.len()) else {
+                return;
+            };
+            if pictures(&seen[..whole]).len() < 2 {
+                return;
+            }
+            killed_at = Some(whole);
+            // `pgrep -P` lists the children of a process on Linux and on macOS,
+            // where there is no `/proc`.
+            let listed = std::process::Command::new("pgrep")
+                .args(["-P", &kiri.id().to_string()])
+                .output()
+                .unwrap();
+            let children = String::from_utf8(listed.stdout).unwrap();
+            assert!(!children.trim().is_empty(), "kiri has no worker to kill");
+            for pid in children.split_whitespace() {
+                let pid: i32 = pid.parse().unwrap();
+                // SAFETY: kill is async-signal-safe and touches no memory.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            let window = rustix::termios::Winsize {
+                ws_col: 30,
+                ws_row: 40,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            };
+            rustix::termios::tcsetwinsize(&*terminal, window).unwrap();
+            return;
         };
-        rustix::termios::tcsetwinsize(&*terminal, window).unwrap();
+        // `q` once the pages that the new width asked for are no longer
+        // loading, whether they were drawn or not.
+        if !quit && redrawn(&whole_frames(&seen[at..])) {
+            press(terminal, b"q");
+            quit = true;
+        }
     };
-    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", &[], kill);
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", act);
     assert!(status.success(), "{seen:?} {stderr}");
     // A page that the new worker could not draw is told after the pager
     // closes; so is one that no worker was there to draw.
@@ -1742,7 +1756,7 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
     // before, shown dimmed in its new box, and a page drawn at the new width
     // is a second picture of the same size with another id. One picture
     // alone, the dimmed one, is what a page lost to the kill leaves.
-    let killed_at = killed_at.get().expect("the worker was killed");
+    let killed_at = killed_at.expect("the worker was killed");
     // Each picture sent after the kill as its id and its size in pixels.
     let sent: Vec<[&str; 3]> = seen[killed_at..]
         .split("\x1b_Ga=T,")
