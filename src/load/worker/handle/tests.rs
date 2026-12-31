@@ -81,12 +81,6 @@ fn script(dir: &Path, page: &str) -> String {
     )
 }
 
-/// Fails when a request left hanging `took` until the [`LIMIT`] of the other
-/// requests, which is `Slow` too, and not until its own.
-fn before_the_other_limits(took: Duration) {
-    assert!(took < LIMIT / 2, "`Slow` came after {took:?}");
-}
-
 /// A handle of fake workers, and the directory they note in.
 struct Fake {
     handle: Option<Handle>,
@@ -209,6 +203,33 @@ impl Fake {
     /// slow between two marks, so the error carries what the run `returned`.
     fn in_time(&self, limit: Duration, returned: impl std::fmt::Debug) -> Result<(), String> {
         std::fs::write(self.dir.join("mark-end"), "").unwrap();
+        for (gap, from, to) in self.gaps() {
+            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
+                return Err(format!(
+                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
+                     the run returned {returned:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Fails when a request that a worker marked that it hangs on ran out only
+    /// at the [`LIMIT`] of the other requests, which is `Slow` too: the next
+    /// mark, a new worker's, then came that much later. From one mark to the
+    /// next there is one limit and one start of a worker, however many
+    /// requests the test makes.
+    fn hung_for_its_own_limit(&self) {
+        let longest = (self.gaps().into_iter())
+            .filter(|(_, from, _)| from.starts_with("mark-hung-"))
+            .map(|(gap, ..)| gap)
+            .max()
+            .expect("a worker marked that it hangs");
+        assert!(longest < LIMIT / 2, "`Slow` came after {longest:?}");
+    }
+
+    /// The time from each mark to the next, and the names of the two.
+    fn gaps(&self) -> Vec<(Duration, String, String)> {
         let mut marks: Vec<_> = std::fs::read_dir(&*self.dir)
             .unwrap()
             .map(Result::unwrap)
@@ -222,19 +243,15 @@ impl Fake {
             })
             .collect();
         marks.sort();
-        for pair in marks.windows(2) {
-            let [(before, _, from), (after, _, to)] = pair else {
-                unreachable!("a window of two")
-            };
-            let gap = after.duration_since(*before).unwrap_or_default();
-            if !from.starts_with("mark-hung-") && gap >= limit / 2 {
-                return Err(format!(
-                    "{gap:?} from {from} to {to}, under a limit of {limit:?}; \
-                     the run returned {returned:?}"
-                ));
-            }
-        }
-        Ok(())
+        (marks.windows(2))
+            .map(|pair| {
+                let [(before, _, from), (after, _, to)] = pair else {
+                    unreachable!("a window of two")
+                };
+                let gap = after.duration_since(*before).unwrap_or_default();
+                (gap, from.clone(), to.clone())
+            })
+            .collect()
     }
 
     /// Ends the handle, and checks that no process of any of its workers is
@@ -363,20 +380,18 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
         ..rules()
     };
     // The situation: page 2 was answered well within the limit.
-    let (fake, hung, took, next) = arranged(|_| {
+    let (fake, hung, next) = arranged(|_| {
         let fake = Fake::with(&page, rules, Order::default());
-        let asked = Instant::now();
         let hung = fake.page(1);
-        let took = asked.elapsed();
         let first = fake.pids()[0].clone();
         assert!(gone(&first), "the hung worker {first} runs");
         let next = fake.page(2);
         let height = next.as_ref().map(RgbaImage::height);
-        fake.in_time(limit, (&hung, took, height))?;
-        Ok((fake, hung, took, next))
+        fake.in_time(limit, (&hung, height))?;
+        Ok((fake, hung, next))
     });
     assert_eq!(hung, Err(Failure::Slow));
-    before_the_other_limits(took);
+    fake.hung_for_its_own_limit();
     assert_eq!(height(next), 2);
     assert_eq!(fake.pids().len(), 2);
     fake.end();

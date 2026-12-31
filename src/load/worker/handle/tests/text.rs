@@ -333,16 +333,14 @@ fn a_page_past_its_time_is_skipped_as_one_that_ends_its_worker() {
     };
     let text = format!("{}; mark done", at_page(3, "mark hung; sleep 30"));
     // The situation: the pages without page 3 were read well within the limit.
-    let (fake, unread, took) = arranged(|_| {
+    let (fake, unread) = arranged(|_| {
         let fake = seated(DRAW, &text, rules, alone());
-        let asked = Instant::now();
         let unread = unread(&fake, 1, 20);
-        let took = asked.elapsed();
-        fake.in_time(limit, (&unread, took))?;
-        Ok((fake, unread, took))
+        fake.in_time(limit, &unread)?;
+        Ok((fake, unread))
     });
     assert_eq!(unread, Ok(vec![3]));
-    before_the_other_limits(took);
+    fake.hung_for_its_own_limit();
     assert_eq!(fake.pids().len(), 3);
     fake.end();
 }
