@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::pdf::{SIZES, THREE_PAGES};
 use super::pdf_files::{fine, never_answers, none_lives, pictures, refuses, wait_for_a_worker};
-use super::{on_kitty, paged, paragraphs};
+use super::{mermaid_draws, on_kitty, paged, paragraphs};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Raise, Ran, Sim, drawing, plain};
 use crate::images::{ImageError, ImageKey};
@@ -43,14 +43,14 @@ fn ends_its_worker(sim: Sim, dir: &Scratch) -> Sim {
 }
 
 /// Why an image does not come.
-fn gone() -> ImageError {
+pub(super) fn gone() -> ImageError {
     ImageError::Missing("gone".into())
 }
 
-const DIAGRAM: &str = "flowchart TD\n  A --> B\n";
+pub(super) const DIAGRAM: &str = "flowchart TD\n  A --> B\n";
 
 /// The key of [`DIAGRAM`], as the settings of the script have it drawn.
-fn diagram() -> ImageKey {
+pub(super) fn diagram() -> ImageKey {
     use crate::typeset::caps::Capabilities;
     use crate::typeset::fonts::Fonts;
     use crate::typeset::images::{Looks, diagram_look_for};
@@ -315,10 +315,7 @@ fn a_pdf_that_fails_after_the_screen_did_not_open_is_told() {
 fn sigterm(when: Raise) {
     let dir = Scratch::new("pdf-late");
     let ran = ends_its_worker(stream(&never_answers(&dir)), &dir)
-        .settings(|settings| {
-            let command = ["draw", "{input}", "{output}"].map(str::to_owned);
-            (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
-        })
+        .settings(mermaid_draws)
         .file("a.md", &format!("```mermaid\n{DIAGRAM}```\n"))
         .loads_key(diagram(), Duration::from_millis(100), Err(gone()))
         .opens_on_the_clock()

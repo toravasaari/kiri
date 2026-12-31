@@ -3,12 +3,15 @@
 //! and of one that cannot be shown, and what standard error gets. The
 //! keys come at their times on the virtual clock.
 
-use super::{ended_showing, long, on_kitty, paragraphs};
+use super::pdf_late::{DIAGRAM, diagram};
+use super::{ended_showing, long, mermaid_draws, on_kitty, paragraphs, red};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Sim, plain};
+use crate::images::{ImageError, Source};
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
+use std::time::Duration;
 
 /// `front-matter-invalid.md`, whose front matter kiri warns about.
 const INVALID: &str = include_str!("../../../tests/fixtures/front-matter-invalid.md");
@@ -453,6 +456,11 @@ fn a_broken_image_file_is_told_once_when_the_files_are_printed_after_all() {
         .file_of("a.png", &broken(640, 640))
         .file_of("b.png", &broken(640, 640))
         .kiri(&["a.png", "b.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
     assert!(ran.frames().is_empty(), "printed: {:?}", plain(&ran.out));
     assert_eq!(ran.err.matches("a.png").count(), 1, "{:?}", ran.err);
     assert_eq!(ran.err.matches("b.png").count(), 1, "{:?}", ran.err);
@@ -583,9 +591,83 @@ fn what_is_told_of_the_files_comes_in_the_order_of_the_files() {
 }
 
 #[test]
+fn within_a_printed_file_the_front_matter_warning_comes_before_its_image_error() {
+    let text = format!("{INVALID}\n\n![a](bad.png)\n");
+    let sim = red(on_kitty(12).no_keys().file("doc.md", &text), "bad.png", 300);
+    let error = ImageError::Corrupt("the body is broken".to_owned());
+    let ran = sim
+        .fails_to_decode("bad.png", error)
+        .file("other.md", "Other\n")
+        .kiri(&["doc.md", "other.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "printed: {:?}", ran.out);
+    let warning = ran.err.find("front matter");
+    let broken = ran.err.find("the body is broken");
+    assert!(warning.is_some() && warning < broken, "{:?}", ran.err);
+    assert_eq!(
+        ran.err.matches("the body is broken").count(),
+        1,
+        "{:?}",
+        ran.err
+    );
+}
+
+#[test]
+fn printed_after_all_the_stream_of_warnings_missing_files_and_images_with_no_keys() {
+    let sim = on_kitty(12)
+        .no_keys()
+        .file("front.md", INVALID)
+        .file_of("good.png", &png(16, 16))
+        .file_of("broken.png", &broken(640, 640));
+    let ran = sim.kiri(&["front.md", "missing.md", "good.png", "broken.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    insta::assert_snapshot!(ran.stream());
+}
+
+#[test]
+fn printed_after_all_the_stream_when_the_pager_screen_fails() {
+    let sim = on_kitty(12)
+        .settings(|settings| settings.paging = Paging::Always)
+        .screen_fails()
+        .file("front.md", INVALID)
+        .file_of("good.png", &png(16, 16))
+        .file_of("broken.png", &broken(640, 640));
+    let ran = sim.kiri(&["front.md", "missing.md", "good.png", "broken.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    insta::assert_snapshot!(ran.stream());
+}
+
+#[test]
+fn a_drawn_diagram_alone_printed_with_paging_auto_is_snapshotted() {
+    let picture = image::RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    let ran = on_kitty(40)
+        .file("doc.md", &format!("```mermaid\n{DIAGRAM}```\n"))
+        .settings(|settings| {
+            mermaid_draws(settings);
+            settings.paging = Paging::Auto;
+        })
+        .loads_key(
+            diagram(),
+            Duration::ZERO,
+            Ok(Source::Raster(picture.into())),
+        )
+        .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    insta::assert_snapshot!(ran.stream());
+}
+
+#[test]
 fn a_link_to_another_of_several_files_jumps_to_it_and_does_not_copy() {
-    // The files get their paths in `page_files`; without them the link would
-    // be copied, as one to a file that is not shown is.
+    // The files get their paths in `session_of` (`pager.rs`); without them
+    // the link would be copied, as one to a file that is not shown is.
     let filler: String = (1..=10).map(|n| format!("Filler {n}.\n\n")).collect();
     let ran = Sim::new(40, 8)
         .caps(crate::typeset::caps::Capabilities {

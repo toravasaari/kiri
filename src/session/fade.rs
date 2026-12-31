@@ -72,7 +72,7 @@ impl Fade<'_> {
     /// How far a fade that takes `length` has come, from 0 to 1; `None` when
     /// it is over.
     pub fn share(&self, length: Duration) -> Option<f32> {
-        (self.elapsed < length).then(|| self.elapsed.as_secs_f32() / length.as_secs_f32())
+        (self.elapsed < length).then_some(self.elapsed.as_secs_f32() / length.as_secs_f32())
     }
 }
 

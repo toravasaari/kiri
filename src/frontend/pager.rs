@@ -1,14 +1,12 @@
-//! Showing the files in the pager as one stream. The documents, errors and
-//! warnings of the files given are gathered, the images load first or in the
-//! background, and the pager's loop runs on the terminal's screen. Where the
-//! pager does not open, the files are printed after all.
+//! Showing the files in the pager as one stream: `page_files` runs the stages
+//! in order. It gathers the files (`gather`), loads their images first or in
+//! the background, and opens the pager's loop on the terminal's screen. Where
+//! the pager does not open, the files are printed after all (`fallback`).
 //!
 //! This is the interactive frontend. `Screen` is the trait of the pager's
-//! screen, which the platform opens, and `page_files` gathers the files
-//! into one stream, loads their images first or in the background and runs
-//! the pager's loop on the terminal's screen. The `PlatformFiles` it gives
-//! the loop read again a lone file, and open the file a link names, from any
-//! document.
+//! screen, which the platform opens. The `PlatformFiles` that `open_pager`
+//! gives the loop reads again a lone file, and opens the file a link names,
+//! from any document.
 //!
 //! What does not belong here is the loop itself (`src/pager/`) or what a
 //! key does (`src/session/`).
@@ -20,36 +18,41 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod fallback;
+mod gather;
+
 use crate::config::Environment;
-use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
+use crate::images::{ImageKey, Loads, Placeholder, Stamps};
 use crate::load::editor;
 use crate::load::watch::SourceFiles;
-use crate::pager::{SettingsCheck, Terminal};
-use crate::present::output::Page;
+use crate::pager::{Planner, SettingsCheck, Terminal};
 use crate::present::scene::Scene;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
-use crate::session::sources::{Session, SettingsFile, SourceFile};
+use crate::session::sources::{FileKind, Session, SettingsFile, SourceFile};
 use crate::session::step::{Done, Work};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
-use crate::typeset::model::{Block, Document};
+use crate::typeset::model::File;
 use crate::typeset::style::Line;
 
-use super::given::{Given, Shown, image_file};
+use super::given::Given;
 use super::loads::{
-    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
-    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, file_error, load_parts, loading, part,
+    planned_parts, surely_paged, wait_or_skip,
 };
 use super::pdf;
 use super::pdf::late::Pdfs;
-use super::print::{Held, print_alone, print_pdf};
 use super::resolve::{checked, theme_files};
-use super::route::{Resolver, Show, tell_drawn, told, told_line};
+use super::route::{Resolver, Show, tell_drawn, told};
 use super::{Failure, Platform, shown, tell};
+use fallback::print_after_all;
+use gather::{
+    Gathered, PagerOnly, Pictures, content_of, document_parts, gather, image_part, told_files,
+};
 
 /// What the platform runs once as its screen opens.
 pub type Callback<'a> = Box<dyn FnOnce() + 'a>;
@@ -130,30 +133,21 @@ pub(super) struct Opening<'a> {
     pub(super) resolver: Option<Resolver<'a>>,
 }
 
-/// The documents of `files` whose images load once the pager has opened, given
-/// by `documents`, their numbers and the files they were read from, as parts.
-fn document_parts<'a>(
-    documents: &'a [(usize, Option<PathBuf>)],
-    files: &'a [crate::typeset::model::File],
-) -> Vec<Part<'a>> {
-    (documents.iter())
-        .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
-        .collect()
+/// What is still to load as the pager opens, after `before_pager`.
+enum Unloaded {
+    /// Nothing is left to load.
+    Nothing,
+    /// The loads the reader skipped, which the pager takes over.
+    Skipped(Box<Loads>),
+    /// The images of the documents load once the pager has opened, or before
+    /// the files are printed.
+    Later,
 }
 
-/// The image file `number` among `files` as a part: its base is the path it
-/// is read from.
-fn image_part<'a>(
-    files: &'a [crate::typeset::model::File],
-    number: usize,
-    path: &'a std::path::Path,
-) -> Part<'a> {
-    Part {
-        document: &files[number].document,
-        number,
-        base: path,
-        by_line: false,
-        inline_images: false,
+impl Unloaded {
+    /// Takes what is left to load, and leaves `Nothing` in its place.
+    fn take(&mut self) -> Self {
+        std::mem::replace(self, Unloaded::Nothing)
     }
 }
 
@@ -163,23 +157,121 @@ pub(super) fn editor_of(env: &Environment) -> Option<OsString> {
     editor::command(env.visual.as_deref(), env.editor.as_deref()).map(OsStr::to_os_string)
 }
 
-/// The warnings about `images` of `parts`, documents among `files`, under
-/// each file's name, by the file's number among `files`.
-fn told_files(
-    images: &Images,
-    parts: &[Part],
-    files: &[crate::typeset::model::File],
+/// Reads the outline of a lone PDF into its document. It is read only where the
+/// pager surely opens. It runs before the images load: its `surely_paged` may
+/// take out the image placeholders, which must not be the ones the loads set.
+fn read_first_outline(
     show: &Show,
-) -> Vec<Vec<Diagnostic>> {
-    let stderr = show.settings.render_errors.stderr();
-    let mut told = vec![Vec::new(); files.len()];
-    for part in parts {
-        let name = &files[part.number].name;
-        told[part.number] = (images.warnings_in(part.number, stderr).into_iter())
-            .map(|warning| told_line(show.lone, name, warning))
-            .collect();
+    gathered: &mut Gathered,
+    pager_only: &PagerOnly,
+    inputs: &mut Inputs,
+) {
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let one = gathered.one();
+    let Gathered { files, pdfs, .. } = gathered;
+    // Printed pages have no contents bar, so the outline is read only where
+    // the pager surely opens; before the pages, which take the worker longer.
+    if let Some(worker) = pdfs.workers().get(0).filter(|_| one) {
+        let document = &files[0].document;
+        let parts = [part(document, pager_only.origins[0].0.as_deref(), 0)];
+        let content = Content::Document(document);
+        if surely_paged(
+            context,
+            content,
+            (&parts, false),
+            settings,
+            adjusted,
+            inputs,
+        ) {
+            // Nothing else holds the document yet, so nothing is copied.
+            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
+        }
     }
-    told
+}
+
+/// Reads the outline of a lone PDF, then loads the images the pager needs before
+/// it opens: with paging on `auto`, they load first unless the files are longer
+/// than the window without them. Returns what is still to load, which the pager
+/// or the printing after all takes over.
+fn before_pager(
+    show: &Show,
+    gathered: &mut Gathered,
+    pager_only: &PagerOnly,
+    inputs: &mut Inputs,
+    guard: &mut Guard,
+) -> Result<Unloaded, Failure> {
+    read_first_outline(show, gathered, pager_only, inputs);
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let Gathered {
+        files,
+        messages,
+        pictures,
+        pdfs,
+        ..
+    } = gathered;
+    let files = &*files;
+    let content = content_of(files);
+    let mut parts = document_parts(&pictures.documents, files);
+    // Waiting, the reader can open the pager before they have all come, and
+    // the rest then load in the background.
+    let load = (!parts.is_empty()).then(|| {
+        plan::load(
+            surely_paged(
+                context,
+                content,
+                (&parts, pdfs.waits()),
+                settings,
+                adjusted,
+                inputs,
+            ),
+            settings.initial_load,
+        )
+    });
+    let waited = match (load == Some(Load::Wait))
+        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, guard))
+    {
+        Some(Some(waited)) => Some(waited?),
+        _ => None,
+    };
+    let mut still = None;
+    if let Some(loads) = waited {
+        let told = told_files(&inputs.images, &parts, files, show);
+        for (message, told) in messages.iter_mut().zip(told) {
+            message.warnings.extend(told);
+        }
+        // The pager decides as it was told: with three rows for each
+        // image that has not come.
+        for key in loads.iter().flat_map(Loads::keys) {
+            inputs
+                .images
+                .wait(key.clone(), Placeholder::Rows(ROWS_UNLOADED));
+        }
+        still = loads;
+        parts.clear();
+    } else if matches!(load, Some(Load::Now | Load::Wait)) {
+        let images = load_parts(context, &parts, settings, adjusted, &inputs.caps, guard)?;
+        let told = told_files(&images, &parts, files, show);
+        for (message, told) in messages.iter_mut().zip(told) {
+            message.warnings.extend(told);
+        }
+        inputs.images.extend(images);
+        parts.clear();
+    }
+    Ok(match (parts.is_empty(), still) {
+        (false, _) => Unloaded::Later,
+        (true, Some(loads)) => Unloaded::Skipped(Box::new(loads)),
+        (true, None) => Unloaded::Nothing,
+    })
 }
 
 /// Shows `given` in the pager as one stream, and prints them as `print_files`
@@ -198,7 +290,6 @@ fn told_files(
 /// opened; should it not open, they load before the files are printed.
 /// A PDF that has not opened yet is a note until it does, in the pager; the
 /// files are printed only once it has.
-#[expect(clippy::too_many_lines)]
 pub(super) fn page_files(
     show: &Show,
     given: Vec<Given>,
@@ -206,14 +297,8 @@ pub(super) fn page_files(
     opening: Opening,
 ) -> Result<(), Failure> {
     let Show {
-        context,
-        sending,
-        settings,
-        adjusted,
-        lone,
-        failed,
+        context, failed, ..
     } = *show;
-    let platform = context.platform;
     let Opening {
         later,
         reading_warning,
@@ -221,214 +306,109 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
-    // The workers that draw the pages of the PDFs, by the files' numbers, and
-    // the opens that still wait.
-    let pdfs = Pdfs::new(
-        (given.iter().enumerate())
-            .filter_map(|(number, given)| Some((number, given.pdf.clone()?)))
-            .collect(),
+    let (mut gathered, pager_only) = gather(show, given, later, inputs);
+    // Kept whole, not taken apart, so that `unloaded` below drops before the
+    // PDFs in `gathered` do: the loads go first.
+    let mut unloaded = before_pager(show, &mut gathered, &pager_only, inputs, &mut guard)?;
+    let paged = open_pager(
+        show,
+        &gathered,
+        pager_only,
+        (reading_warning, file, resolver),
+        (&mut unloaded, &mut guard),
+        inputs,
     );
-    let mut files = Vec::new();
-    // What is told about each file before it is shown.
-    let mut errors = Vec::new();
-    let mut warnings = Vec::new();
-    // What the pager tells of a file alone, as it was read.
-    let mut warned_of = Vec::new();
-    // What is told about each file after it is shown.
-    let mut drawn = Vec::new();
-    // The documents whose images load later, by number, and their files.
-    let mut documents = Vec::new();
-    // The numbers of the image files among several, whose jobs the pager's
-    // loads run, as for a document's pictures.
-    let mut image_files: Vec<(usize, PathBuf)> = Vec::new();
-    // The key of the image file that is shown on its own, if it is.
-    let mut alone = None;
-    // The path each file was read from, which a link between them follows.
-    let mut origins = Vec::new();
-    // What each file is for `E`, by the same numbers.
-    let mut kinds = Vec::new();
-    for (number, given) in given.into_iter().enumerate() {
-        drawn.push(given.drawn);
-        origins.push(given.file.clone());
-        kinds.push(given.kind);
-        if let Shown::Document { images: true, .. } | Shown::Pdf(_) = given.shown
-            && later
-            && settings.images.shown()
-        {
-            documents.push((number, given.file.clone()));
+    match paged {
+        Paged::Shown(result) => {
+            // What the pager would have hidden.
+            (gathered
+                .messages
+                .iter()
+                .filter_map(|message| message.drawn.as_ref()))
+            .for_each(|drawn| tell_drawn(context.platform, drawn, failed));
+            shown(result)
         }
-        let name = given.name;
-        let mut error = None;
-        let mut warned = Vec::new();
-        for warning in &given.warnings {
-            match lone {
-                true => warned_of.push(warning.clone()),
-                false => warned.push(warning.clone().in_file(&name).of_file(number)),
-            }
+        Paged::NotOpened { told } => {
+            print_after_all(show, &gathered, &mut unloaded, told, inputs, &mut guard)
         }
-        let document = match given.shown {
-            Shown::Failed(why) => {
-                // The header names the file already.
-                let reason = without_path(why.clone(), &given.path);
-                error = Some(why);
-                Document::new(vec![Block::Error(reason)]).into()
-            }
-            Shown::Read(image) => {
-                let key = ImageKey::from(name.as_str()).in_document(number);
-                alone = lone.then(|| key.clone());
-                inputs.images.insert(key, Ok(image));
-                image_file(name.clone()).document
-            }
-            Shown::Sized { measured } => {
-                let key = ImageKey::from(name.as_str()).in_document(number);
-                inputs.images.sized(key, measured);
-                let path = (given.file.clone()).unwrap_or_else(|| given.path.clone());
-                image_files.push((number, path));
-                image_file(name.clone()).document
-            }
-            Shown::Document { document, .. } => {
-                let stderr = settings.render_errors.stderr();
-                for warning in inputs.images.warnings_in(number, stderr) {
-                    warned.push(told_line(lone, &name, warning));
-                }
-                document.into()
-            }
-            Shown::Diagram { document, .. } => document.into(),
-            // Plain output, the only one to get text as it is, has no
-            // pager, nor do images read as they are shown.
-            Shown::AsIs(text) => crate::typeset::parse::code(&text, None).into(),
-            Shown::Image { .. } => unreachable!("an image file in the pager is read or measured"),
-            Shown::Pdf(opening) => pdfs.note(number, &name, opening).into(),
-        };
-        errors.push(error);
-        warnings.push(warned);
-        files.push(crate::typeset::model::File { name, document });
     }
-    let one = files.len() == 1;
+}
+
+/// What the pager did when `open_pager` asked it to open the files.
+enum Paged {
+    /// The pager ran, and this is how it ended.
+    Shown(io::Result<()>),
+    /// The pager did not open, so the files are printed after all; `told` says
+    /// whether their messages were told already, as the screen caught the
+    /// signals.
+    NotOpened { told: bool },
+}
+
+/// Asks the pager to show `gathered`, with the session of its sources, the
+/// options it takes and the loads `unloaded` holds. `reading_warning` is the
+/// warning of the document as first read, `file` the file it is read from and
+/// `resolver` what resolves the settings again, when the pager has them.
+/// `guard` goes once the pager's screen catches the signals.
+fn open_pager(
+    show: &Show,
+    gathered: &Gathered,
+    pager_only: PagerOnly,
+    (reading_warning, file, resolver): (
+        Option<Diagnostic>,
+        Option<(SourceFile, Stamps)>,
+        Option<Resolver<'_>>,
+    ),
+    (unloaded, guard): (&mut Unloaded, &mut Guard),
+    inputs: &mut Inputs,
+) -> Paged {
+    let Show {
+        context,
+        sending,
+        settings,
+        adjusted,
+        failed,
+        ..
+    } = *show;
+    let platform = context.platform;
+    let one = gathered.one();
+    let Gathered {
+        files,
+        messages,
+        pdfs,
+        ..
+    } = gathered;
+    let PagerOnly { origins, warned_of } = pager_only;
     // What a warning about a PDF among several calls it.
     let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
     let name_of = move |number: usize| (!one).then(|| names[number].clone());
-    // Printed pages have no contents bar, so the outline is read only where
-    // the pager surely opens; before the pages, which take the worker longer.
-    if let Some(worker) = pdfs.workers().get(0).filter(|_| one) {
-        let document = &files[0].document;
-        let parts = [part(document, origins[0].as_deref(), 0)];
-        let content = Content::Document(document);
-        if surely_paged(
-            context,
-            content,
-            (&parts, false),
-            settings,
-            adjusted,
-            inputs,
-        ) {
-            // Nothing else holds the document yet, so nothing is copied.
-            Arc::make_mut(&mut files[0].document).outline = Some(pdf::first_outline(worker, 0));
-        }
-    }
-    // The pager's status line names a lone file, and each of several, after
-    // its source in the session.
-    let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
-    for (number, (path, kind)) in origins.into_iter().zip(kinds).enumerate() {
-        session.came_from(session.sources()[number].id(), path, kind);
-    }
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.
     let reread = file.is_some();
     // The settings are watched whatever the pager shows, and not followed.
-    let resolve = resolver.as_ref().map(|resolver| resolver.resolve);
-    let themes = (resolver.as_ref()).map_or_else(Vec::new, |resolver| resolver.themes.clone());
-    if let Some(file) = resolver.and_then(|resolver| resolver.file) {
-        session.watch_settings(file);
-    }
-    let stamps = match file {
-        Some((file, stamps)) => {
-            session.read_from(session.sources()[0].id(), file);
-            stamps
-        }
-        None => Stamps::default(),
+    let (resolve, themes, settings_file) = match resolver {
+        Some(Resolver {
+            resolve,
+            file,
+            themes,
+        }) => (Some(resolve), themes, file),
+        None => (None, Vec::new(), None),
     };
+    let (session, stamps) = session_of(files, origins, file, settings_file);
     let mut source_files = Some(PlatformFiles {
         context,
         settings,
         adjusted,
         stamps,
-        pdfs: &pdfs,
+        pdfs,
         opening: Default::default(),
         opened: Default::default(),
         outline: Default::default(),
         texts: Default::default(),
     });
-    let content = match one {
-        true => Content::Document(&files[0].document),
-        false => Content::Files(&files),
-    };
-    let mut parts = document_parts(&documents, &files);
-    // With paging on auto, the images load first unless the files are
-    // longer than the window without them.
-    // Waiting, the reader can open the pager before they have all come,
-    // and the rest then load in the background.
-    let mut still = None;
-    let load = (!parts.is_empty()).then(|| {
-        plan::load(
-            surely_paged(
-                context,
-                content,
-                (&parts, pdfs.waits()),
-                settings,
-                adjusted,
-                inputs,
-            ),
-            settings.initial_load,
-        )
-    });
-    let waited = match (load == Some(Load::Wait))
-        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, &mut guard))
-    {
-        Some(Some(waited)) => Some(waited?),
-        _ => None,
-    };
-    if let Some(loads) = waited {
-        let told = told_files(&inputs.images, &parts, &files, show);
-        for (warned, told) in warnings.iter_mut().zip(told) {
-            warned.extend(told);
-        }
-        // The pager decides as it was told: with three rows for each
-        // image that has not come.
-        for key in loads.iter().flat_map(Loads::keys) {
-            inputs
-                .images
-                .wait(key.clone(), Placeholder::Rows(ROWS_UNLOADED));
-        }
-        still = loads;
-        parts.clear();
-    } else if matches!(load, Some(Load::Now | Load::Wait)) {
-        let images = load_parts(
-            context,
-            &parts,
-            settings,
-            adjusted,
-            &inputs.caps,
-            &mut guard,
-        )?;
-        let told = told_files(&images, &parts, &files, show);
-        for (warned, told) in warnings.iter_mut().zip(told) {
-            warned.extend(told);
-        }
-        inputs.images.extend(images);
-        parts.clear();
-    }
-    let tell_before = |number: usize| {
-        for warning in &warnings[number] {
-            tell(platform, warning);
-        }
-        if let Some(error) = &errors[number] {
-            told(platform, failed, error.clone());
-        }
-    };
+    let content = content_of(files);
     let told_before = Cell::new(false);
     let opening = || {
-        (0..files.len()).for_each(tell_before);
+        (0..files.len()).for_each(|number| messages[number].tell_before(platform, failed));
         told_before.set(true);
         guard.caught();
     };
@@ -454,40 +434,7 @@ pub(super) fn page_files(
             .as_mut()
             .map(|files| files as &mut dyn SourceFiles),
         reading: Some(context.reading_mode()),
-        // The images the documents want: those that load when the pager
-        // opens, when `M` turns reading mode on, and for the document as
-        // the last reload read it.
-        planner: Some(Box::new(|planned, caps, _reading, room| {
-            // The base view's files are known better here than to the
-            // session: an image file or standard input has no source file.
-            // Their documents are those shown now, as a PDF may have come.
-            let mut parts = planned_parts(planned, |content| match content {
-                Content::Document(document) => (documents.first().iter())
-                    .map(|(_, file)| part(document, file.as_deref(), 0))
-                    .collect(),
-                Content::Files(files) => {
-                    let mut parts = document_parts(&documents, files);
-                    let images =
-                        (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
-                    parts.extend(images);
-                    parts
-                }
-            });
-            // `images = off` and a terminal that draws no pictures are about
-            // the pictures of documents: an image file named on the command
-            // line is still read, as it is when it is printed. A PDF is not
-            // shown then, so it has no pages.
-            if !images_wanted(settings.images, caps) {
-                parts.retain(|part| part.document.is_image_file());
-            }
-            let loading = loading(context, settings, adjusted, caps);
-            let workers = pdfs.workers().among_files(!one);
-            let loading = match workers.is_empty() {
-                true => loading,
-                false => loading.with_pdf(room, workers),
-            };
-            crate::images::jobs(&parts, &loading)
-        })),
+        planner: Some(planner(show, gathered)),
         settings: resolve.map(|resolve| {
             let platform = context.platform;
             let check = Box::new(move |kept: &[SettingsFile]| {
@@ -498,7 +445,6 @@ pub(super) fn page_files(
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
         missing_fonts: (pdfs.waits() || !pdfs.workers().is_empty()).then(|| {
-            let pdfs = &pdfs;
             Box::new(move || pdf::missing_fonts(&pdfs.workers(), &name_of))
                 as crate::pager::MissingFonts
         }),
@@ -507,151 +453,95 @@ pub(super) fn page_files(
     // The loads the reader skipped carry on in the pager; its loop loads
     // the rest of what the documents want.
     let start = |loads: &mut Loads| {
-        if let Some(still) = still.take() {
-            *loads = still;
+        if let Unloaded::Skipped(still) = unloaded.take() {
+            *loads = *still;
         }
     };
     let opening = (opening, start);
-    if let Some(result) = page(show, content, session, inputs, options, (opening, &pdfs)) {
-        // What the pager would have hidden.
-        (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
-        return shown(result);
+    match page(show, content, session, inputs, options, (opening, pdfs)) {
+        Some(result) => Paged::Shown(result),
+        None => Paged::NotOpened {
+            told: told_before.get(),
+        },
     }
-    // Printed after all, so the PDFs that have not opened yet are waited for:
-    // their notes are never printed.
-    let mut files = files.clone();
-    // Why those that came to nothing did, which is told in any case: the
-    // screen may have told the errors of the other files and then not opened.
-    let mut late_errors = vec![None; files.len()];
-    for (number, opened) in pdfs.wait(platform, &mut guard)? {
-        match opened {
-            Ok(document) => files[number].document = document.into(),
-            Err(why) => late_errors[number] = Some(why),
-        }
+}
+
+/// The session of the pager's sources, one for each file, named as the status
+/// line names it and with the path each was read from and what it is for `E`.
+/// The file the settings were read from is watched, and the file the document
+/// is read from, if the pager can read it again, is read from with its stamps.
+fn session_of(
+    files: &[File],
+    origins: Vec<(Option<PathBuf>, FileKind)>,
+    file: Option<(SourceFile, Stamps)>,
+    settings_file: Option<SettingsFile>,
+) -> (Session, Stamps) {
+    // The pager's status line names a lone file, and each of several, after
+    // its source in the session.
+    let mut session = Session::new(files.iter().map(|file| file.name.as_str()));
+    for (number, (path, kind)) in origins.into_iter().enumerate() {
+        session.came_from(session.sources()[number].id(), path, kind);
     }
-    let workers = pdfs.workers();
-    // The images load first, and what they tell is told at each document's
-    // place; the guard lives on to the end, as it does when they loaded before.
-    let images_told = match (parts.is_empty(), still.take()) {
-        (false, _) => {
-            let images = load_parts(
-                context,
-                &parts,
-                settings,
-                adjusted,
-                &inputs.caps,
-                &mut guard,
-            )?;
-            let told = told_files(&images, &parts, &files, show);
-            inputs.images.extend(images);
-            told
+    if let Some(file) = settings_file {
+        session.watch_settings(file);
+    }
+    let stamps = match file {
+        Some((file, stamps)) => {
+            session.read_from(session.sources()[0].id(), file);
+            stamps
         }
-        // What the reader skipped comes first.
-        (true, Some(still)) => {
-            let came = finish_loading(
-                &mut *waiting(platform),
-                still,
-                &mut inputs.images,
-                &mut guard,
-            )?;
-            told_files(&came, &document_parts(&documents, &files), &files, show)
-        }
-        (true, None) => vec![Vec::new(); files.len()],
+        None => Stamps::default(),
     };
-    // After a wait, the pictures that may be let go of came as their sizes,
-    // which the pager would have decoded: printed, they are decoded now.
-    let mut images_told = images_told;
-    if inputs.images.has_evicted() {
-        let parts = document_parts(&documents, &files);
-        let choices = (settings, adjusted, &inputs.caps);
-        let noted = decode_noted(context, &parts, choices, &mut guard, &inputs.images)?;
-        let told = told_files(&noted, &parts, &files, show);
-        for (all, more) in images_told.iter_mut().zip(told) {
-            all.extend(more);
-        }
-        inputs.images.extend(noted);
-    }
-    plan::printing(inputs.reading.as_mut());
-    // Printed, an animation shows its first frame, so the image files read
-    // as they are printed are decoded as that alone; the output is the same
-    // either way, it is the memory of the other frames that is saved.
-    inputs.caps = plan::printing_still(inputs.caps.clone());
-    let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
-    let mut apart = false;
-    let held = Held::new(platform, *show.sending);
-    // The number last used for a placed piece, one for all the files.
-    let mut next = show.sending.print_start;
-    for (number, file) in files.iter().enumerate() {
-        if !told_before.get() {
-            tell_before(number);
-        }
-        if let Some(error) = &late_errors[number] {
-            told(platform, failed, error.clone());
-        }
-        for warning in &images_told[number] {
-            tell(platform, warning);
-        }
-        if errors[number].is_some() || late_errors[number].is_some() {
-            continue;
-        }
-        // An image file is read as it is printed, and let go after, so that
-        // no more than one is held: the pager did not open, so the files
-        // were only measured.
-        let key = ImageKey::from(file.name.as_str()).in_document(number);
-        let image_file = image_files.iter().find(|(at, _)| *at == number);
-        if let Some((_, path)) = image_file {
-            let part = image_part(&files, number, path);
-            let choices = (settings, adjusted, &inputs.caps);
-            let read = decode_noted(context, &[part], choices, &mut guard, &inputs.images)?;
-            inputs.images.extend(read);
-            if let Some(Err(error)) = inputs.images.get(&key) {
-                told(
-                    platform,
-                    failed,
-                    file_error(std::path::Path::new(&file.name), error),
-                );
-                inputs.images.remove(&key);
-                continue;
+    (session, stamps)
+}
+
+/// The images the documents of `gathered` want: those that load when the pager
+/// opens, when `M` turns reading mode on, and for the document as the last
+/// reload read it.
+fn planner<'a>(show: &Show<'a>, gathered: &'a Gathered) -> Planner<'a> {
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let one = gathered.one();
+    let Pictures {
+        documents,
+        image_files,
+    } = &gathered.pictures;
+    let pdfs = &gathered.pdfs;
+    Box::new(move |planned, caps, _reading, room| {
+        // The base view's files are known better here than to the
+        // session: an image file or standard input has no source file.
+        // Their documents are those shown now, as a PDF may have come.
+        let mut parts = planned_parts(planned, |content| match content {
+            Content::Document(document) => (documents.first().iter())
+                .map(|(_, file)| part(document, file.as_deref(), 0))
+                .collect(),
+            Content::Files(files) => {
+                let mut parts = document_parts(documents, files);
+                let images =
+                    (image_files.iter()).map(|(number, path)| image_part(files, *number, path));
+                parts.extend(images);
+                parts
             }
+        });
+        // `images = off` and a terminal that draws no pictures are about
+        // the pictures of documents: an image file named on the command
+        // line is still read, as it is when it is printed. A PDF is not
+        // shown then, so it has no pages.
+        if !images_wanted(settings.images, caps) {
+            parts.retain(|part| part.document.is_image_file());
         }
-        // An image alone is printed as it is without paging, not on the
-        // page of the theme.
-        let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
-        let printed = match (one, image) {
-            // A PDF, its pages drawn by its worker.
-            _ if workers.get(number).is_some() => {
-                let pages = (&*file.document, number, file.name.as_str(), &workers);
-                let counter = (&held, &mut next);
-                print_pdf(show, pages, apart, inputs, counter, &mut guard, &mut out)?
-            }
-            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
-            (true, _) => crate::present::render::render(
-                &file.document,
-                inputs,
-                (held.sending(), &mut next),
-                &mut out,
-            )
-            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
-            (false, _) => crate::present::render::render_file(
-                file,
-                number,
-                apart,
-                inputs,
-                (held.sending(), &mut next),
-                &mut out,
-            )
-            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
+        let loading = loading(context, settings, adjusted, caps);
+        let workers = pdfs.workers().among_files(!one);
+        let loading = match workers.is_empty() {
+            true => loading,
+            false => loading.with_pdf(room, workers),
         };
-        if image_file.is_some() {
-            inputs.images.remove(&key);
-        }
-        shown(printed)?;
-        apart = true;
-        if let Some(drawn) = &drawn[number] {
-            tell_drawn(platform, drawn, failed);
-        }
-    }
-    Ok(())
+        crate::images::jobs(&parts, &loading)
+    })
 }
 
 /// The layout of `content` that decides the paging. Both engines lay out only

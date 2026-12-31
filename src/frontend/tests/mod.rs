@@ -42,6 +42,7 @@ mod wait;
 
 use std::time::Duration;
 
+use crate::config::Settings;
 use crate::frontend::sim::{Ran, Sim};
 use crate::images::{ImageError, Source};
 use crate::session::settings::{InitialLoad, Paging};
@@ -50,6 +51,13 @@ use crate::typeset::caps::Capabilities;
 /// A window of 40 columns and `rows` rows on kitty, which draws images.
 fn on_kitty(rows: u16) -> Sim {
     Sim::new(40, rows).caps(Capabilities::kitty(40))
+}
+
+/// Draws mermaid diagrams with a command that reads `{input}` and writes
+/// `{output}`, the way a diagram program is set up in a test.
+fn mermaid_draws(settings: &mut Settings) {
+    let command = ["draw", "{input}", "{output}"].map(str::to_owned);
+    (settings.diagram_commands).insert("mermaid".to_owned(), command.to_vec());
 }
 
 /// Paging as `-p` asks, and the images loaded as `initial_load` says.

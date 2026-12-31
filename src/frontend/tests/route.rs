@@ -227,6 +227,61 @@ fn a_front_matter_warning_is_told_at_its_place_when_the_files_fit() {
 }
 
 #[test]
+fn a_screen_that_catches_the_signals_and_fails_tells_each_file_once_up_front() {
+    let invalid = include_str!("../../../tests/fixtures/front-matter-invalid.md");
+    let ran = Sim::new(40, 24)
+        .stderr_terminal()
+        .file("a.md", "Alpha text.\n")
+        .file("b.md", "Beta text.\n")
+        .file("c.md", invalid)
+        .settings(|settings| settings.paging = Paging::Always)
+        .screen_fails()
+        .kiri(&["a.md", "missing.md", "c.md", "b.md"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    // The missing file and the warning are told up front, before anything
+    // is printed, each once, in the order of the files.
+    let stream = ran.stream();
+    let printed = stream.find("Alpha text.").expect("the first file");
+    for told in ["missing.md: ", "front matter"] {
+        let at = stream.find(told).expect("told");
+        assert!(at < printed, "{told}: {stream:?}");
+    }
+    assert_eq!(ran.err.matches("missing.md").count(), 1, "{:?}", ran.err);
+    assert_eq!(ran.err.matches("front matter").count(), 1, "{:?}", ran.err);
+    let missing = ran.err.find("missing.md");
+    let warning = ran.err.find("front matter");
+    assert!(missing < warning, "{:?}", ran.err);
+}
+
+#[test]
+fn one_image_left_by_a_broken_configuration_is_printed_with_no_header_when_printed_after_all() {
+    let icon = include_bytes!("../../../tests/fixtures/images/icon.png");
+    let ran = Sim::new(40, 5)
+        .caps(Capabilities::kitty(40))
+        .file("a.md", "Alpha\n")
+        .file_of("pic.png", icon)
+        .settings_fail("config.toml: expected a value")
+        .settings(|settings| settings.paging = Paging::Always)
+        .no_keys()
+        .kiri(&["a.md", "pic.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(ran.frames().is_empty(), "printed: {:?}", ran.out);
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
+    // The one image left among the files has no header, so its name is not
+    // in the output.
+    assert_eq!(ran.err.matches("config.toml").count(), 1, "{:?}", ran.err);
+    assert!(!plain(&ran.out).contains("pic.png"), "{:?}", ran.out);
+}
+
+#[test]
 fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
     let icon = include_bytes!("../../../tests/fixtures/images/icon.png");
     let ran = Sim::new(40, 5)

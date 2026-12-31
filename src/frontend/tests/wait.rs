@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use super::loads::counted;
 use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Raise, Ran, Sim};
@@ -121,6 +122,66 @@ fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
         assert!(!ran.told_before_the_pager_left().contains("file not found"));
         assert_eq!(ran.told_after_the_pager_left(), told, "{files:?}");
     }
+}
+
+#[test]
+fn an_image_that_fails_during_a_completed_wait_is_told_before_the_pager_leaves() {
+    for screen_fails in [false, true] {
+        let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+        let sim = sim.file("a.md", &pictured("a.png")).file("b.md", "Other\n");
+        // The measure finds the file missing, and the reader waits for it.
+        let sim = missing(sim, "a.png", 300).measures("a.png", Duration::from_millis(300));
+        let sim = if screen_fails {
+            sim.screen_fails()
+        } else {
+            sim.keys(3000, "q")
+        };
+        let ran = sim.kiri(&["a.md", "b.md"]);
+        assert_eq!(ran.frames().is_empty(), screen_fails, "{:?}", ran.out);
+        let told = ran.told_before_the_pager_left();
+        assert_eq!(
+            told.matches("kiri: a.md: a.png: file not found\n").count(),
+            1,
+            "screen fails: {screen_fails}: {:?}",
+            ran.err
+        );
+    }
+}
+
+#[test]
+fn space_during_the_wait_opens_the_pager_though_the_picture_counts_for_the_length() {
+    // 13 rows in a window of 12 only with the picture counted at three, as
+    // it still is once the wait is skipped.
+    let sim = on_kitty(12).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &counted(3, "a.png")));
+    let ran = sim.keys(200, " ").keys(3000, "q").kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "printed: {:?}", ran.out);
+    assert!(opened_at(&ran) < Duration::from_millis(AFTER));
+}
+
+#[test]
+fn a_skipped_wait_then_a_screen_that_fails_prints_the_picture_after_all() {
+    let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &pictured("a.png")));
+    let ran = sim.keys(200, " ").screen_fails().kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "no pager: {:?}", ran.out);
+    // Printed after all, the picture the skipped wait still held is sent
+    // once, between the two lines around it.
+    let sent: Vec<usize> = (ran.out.match_indices("\x1b_Ga=T,"))
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(sent.len(), 1, "{:?}", ran.out);
+    let above = ran.out.find("Above").expect("the line above");
+    let below = ran.out.find("Below").expect("the line below");
+    assert!(above < sent[0] && sent[0] < below, "{:?}", ran.out);
+    // The picture came after its second, so the skip did not load it early.
+    assert!(
+        ran.elapsed >= Duration::from_millis(AFTER),
+        "{:?}",
+        ran.elapsed
+    );
 }
 
 #[test]

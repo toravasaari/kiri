@@ -1,0 +1,33 @@
+---
+source: src/frontend/tests/paging.rs
+expression: ran.stream()
+---
+kiri: front.md: front matter, line 4: while parsing a flow sequence, expected ',' or ']'
+kiri: missing.md: No such file or directory (os error 2)
+kiri: no terminal to read keys from, so the document is printed
+[0;34m▌[0m
+[0;34m▌[0m [0;1mfront.md[0m
+[0;34m▌[0m
+
+  [0;48;2;43;48;59m                               [0;38;2;118;123;133;48;2;43;48;59myaml[0;48;2;43;48;59m [0m
+  [0;48;2;43;48;59m [0;38;2;205;130;137;48;2;43;48;59mtitle[0;38;2;192;197;206;48;2;43;48;59m: [0;38;2;163;190;140;48;2;43;48;59mA page whose front matter[0;48;2;43;48;59m   [0m
+  [0;48;2;43;48;59m [0;38;2;205;130;137;48;2;43;48;59mtags[0;38;2;192;197;206;48;2;43;48;59m: [[0;38;2;163;190;140;48;2;43;48;59mdoes[0;38;2;192;197;206;48;2;43;48;59m, [0;38;2;163;190;140;48;2;43;48;59mnot[0;38;2;192;197;206;48;2;43;48;59m, [0;38;2;163;190;140;48;2;43;48;59mclose[0;48;2;43;48;59m            [0m
+  [0;48;2;43;48;59m                                    [0m
+
+[0;1;34m]66;s=3:n=5:d=6:v=1:h=1:w=5;Invali\]66;s=3:n=5:d=6:v=1:w=6;d front\[0m
+
+
+[0;1;34m]66;s=3:n=5:d=6:v=1:w=5;matter\[0m
+
+
+
+  The YAML above does not parse, so it
+  shows as a code block, and kiri says
+  why on standard error.
+
+[0;34m▌[0m
+[0;34m▌[0m [0;1mgood.png[0m
+[0;34m▌[0m
+
+_Ga=T,U=1,q=2,f=32,o=z,i=1148817451,s=20,v=20,c=2,r=1,m=0;eF5jYBgFo2AUjIJRMApIBwAGQAAB\[38;2;121;144;43m􎻮̅̅ٞ􎻮̅̍ٞ[39m
+kiri: broken.png: the image data is cut short
