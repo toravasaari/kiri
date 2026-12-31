@@ -1,7 +1,7 @@
 use image::RgbaImage;
 
 use super::*;
-use crate::present::adapter::Sending;
+use crate::present::adapter::{Prepare, Sending, Slices};
 use crate::present::chosen::Chosen;
 use crate::testing::cpu_of;
 use crate::typeset::caps::{BlockGraphics, Depth, Graphics, Group, Set};
@@ -35,6 +35,34 @@ fn on_sixel() -> (Encoder, Capabilities) {
     (Encoder::with(Sending::default(), &caps), caps)
 }
 
+/// The row `row` of image `id` in `placement`, its whole width, as frame
+/// `frame`, with no pixels offered: it is drawn from what the adapter holds.
+fn row_of<'a>(
+    id: Identity,
+    placement: &'a Placement,
+    images: &'a Images,
+    caps: &Capabilities,
+    row: u16,
+    frame: Option<u32>,
+    last: bool,
+) -> Row<'a> {
+    Row {
+        image: id,
+        placement,
+        images,
+        row,
+        columns: 0..placement.size.columns,
+        frame,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last,
+        cell: cell_size(caps),
+        pixels: None,
+    }
+}
+
 /// The identity of the first row of `placement` and the bytes the
 /// encoder's adapter writes for it, as the writer asks for them.
 fn written(
@@ -46,21 +74,7 @@ fn written(
     let mut sends = Vec::new();
     let id = encoder.id(placement, images, caps, &mut sends).unwrap();
     assert!(sends.is_empty(), "{sends:?}");
-    let row = Row {
-        image: id,
-        placement,
-        images,
-        row: 0,
-        columns: 0..2,
-        frame: None,
-        background: None,
-        links: &[],
-        inset: None,
-        whole: false,
-        last: false,
-        cell: cell_size(caps),
-        pixels: None,
-    };
+    let row = row_of(id, placement, images, caps, 0, None, false);
     let mut out = Vec::new();
     encoder.write_row(row, caps, &mut out).unwrap();
     (id, out)
@@ -392,6 +406,14 @@ fn drawn_on(
     (encoder, caps, images, placement)
 }
 
+/// The slices `prepare` makes of `picture`, after the `spent` bytes of the
+/// frames before it, which it adds to.
+fn made_ahead(prepare: &dyn Prepare, picture: &RgbaImage, spent: &mut usize) -> Slices {
+    let made = prepare.prepare(picture, *spent).expect("room");
+    *spent += made.weight();
+    made
+}
+
 /// Builds the frames of `a.gif` as the lane does, and gives them to the
 /// encoder with the slices prepared of them, a piece of `piece` frames
 /// at a time.
@@ -426,12 +448,10 @@ fn built_ahead_selected(
     let all: Vec<RgbaImage> = (0..3).map(|k| frame(job, k)).collect();
     let (mut spent, mut at) = (0, 0);
     for frames in all.chunks(piece) {
-        let mut slices = Vec::new();
-        for picture in frames {
-            let made = prepare.prepare(picture, spent).expect("room");
-            spent += made.weight();
-            slices.push(made);
-        }
+        let slices: Vec<Slices> = frames
+            .iter()
+            .map(|picture| made_ahead(prepare.as_ref(), picture, &mut spent))
+            .collect();
         assert!(encoder.append_frames(
             placement.clone(),
             picture.clone(),
@@ -684,21 +704,8 @@ fn write_rows(
     let id = encoder.id(placement, images, caps, &mut sends).unwrap();
     let (mut total, mut worst) = (0.0, 0.0f64);
     for row in 0..placement.size.rows {
-        let r = Row {
-            image: id,
-            placement,
-            images,
-            row,
-            columns: 0..placement.size.columns,
-            frame: Some(k),
-            background: None,
-            links: &[],
-            inset: None,
-            whole: false,
-            last: row + 1 == placement.size.rows,
-            cell: cell_size(caps),
-            pixels: None,
-        };
+        let last = row + 1 == placement.size.rows;
+        let r = row_of(id, placement, images, caps, row, Some(k), last);
         let t = cpu_of(|| encoder.write_row(r, caps, &mut std::io::sink()).unwrap());
         let t = t.as_secs_f64() * 1000.0;
         total += t;
@@ -778,13 +785,12 @@ fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
         let mut pixels = None;
         let t = cpu_of(|| pixels = Some(frame(job, k)));
         let picture_k = pixels.unwrap();
-        let mut made = None;
         let p = match prepare {
             Some(prepare) => {
-                let t2 = cpu_of(|| made = prepare.prepare(&picture_k, spent));
-                let made = made.expect("room");
-                spent += made.weight();
-                slices.push(made);
+                let mut made = None;
+                let t2 =
+                    cpu_of(|| made = Some(made_ahead(prepare.as_ref(), &picture_k, &mut spent)));
+                slices.push(made.expect("the frame is made"));
                 t2
             }
             None => std::time::Duration::ZERO,
@@ -799,9 +805,8 @@ fn holds_of(cols: u16, rows: u16, set: Set, depth: Depth) -> Holds {
         0,
         built,
     ));
-    if prepare.is_some() {
-        encoder.adopt_slices(&placement, &picture, slices);
-    }
+    // Nothing is adopted where the adapter prepares nothing: no slices.
+    encoder.adopt_slices(&placement, &picture, slices);
     encoder.show_marks([(picture.clone(), State::Playing)].into());
 
     // The first loop, then the second, one frame after another.
