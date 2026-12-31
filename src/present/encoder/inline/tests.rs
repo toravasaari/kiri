@@ -854,8 +854,9 @@ fn print_holds(cols: u16, rows: u16, depth: &str, set: &str, mut times: Holds) {
 /// loop, so they come first, before the frames are given to the encoder;
 /// then the first loop and the second loop of the frames, one frame at a
 /// time, each frame's rows written in turn. Every write is timed with the
-/// processor time of its thread. The blocks adapter prepares no frame ahead
-/// today, so no piece is handed over before the first loop. The longest hold
+/// processor time of its thread. The blocks adapter prepares each frame's
+/// cells on the thread that builds the frames, so the build time includes
+/// them, and the frames are handed over before the first loop. The longest hold
 /// is the longest single write of a row, over the steps and both loops; the
 /// start is the waiting steps and the first loop.
 ///
