@@ -8,11 +8,7 @@ use crate::typeset::contents::Given;
 /// A worker that draws pages, and answers a slice of the outline from entry
 /// `$a` with `outline`.
 fn reading(outline: &str) -> Fake {
-    let rules = Rules {
-        outline: Duration::from_millis(300),
-        ..rules()
-    };
-    reading_by(outline, rules)
+    reading_by(outline, rules())
 }
 
 /// [`reading`] kept to `rules`.
@@ -164,7 +160,11 @@ fn a_page_past_the_end_of_the_document_is_no_page() {
 
 #[test]
 fn a_slice_past_its_time_ends_the_worker_and_the_pages_are_drawn_by_another() {
-    let fake = reading("sleep 100");
+    let rules = Rules {
+        outline: Duration::from_millis(300),
+        ..rules()
+    };
+    let fake = reading_by("sleep 100", rules);
     let (pages, outline) = opening(&fake);
     fake.show(&came(&pages));
     let start = Instant::now();

@@ -14,13 +14,24 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Draws page `$a`, `$b` pixels wide and `$a` tall.
 const DRAW: &str = r#"n=$((4*a*b)); printf 'RGBA %d %d %d\n' $n $b $a; head -c $n /dev/zero"#;
 
-/// The rules of a fake worker: short times, and no mark.
+/// The limit of a request that a fake worker answers, and so does not run
+/// out in a passing test. It is below [`WAIT`], so that the owner hears
+/// `Slow` before the test's own wait ends.
+const LIMIT: Duration = Duration::from_secs(8);
+
+/// The limit of a request that a test leaves hanging on purpose, as the
+/// 2 s that [`LIMIT`] replaced: the test takes as long as it did, and a
+/// request that is not answered in time still reads as `Slow`.
+const HUNG: Duration = Duration::from_secs(2);
+
+/// The rules of a fake worker: long limits, so that a slow machine does not
+/// fail a request that kiri handles right, and no mark.
 fn rules() -> Rules {
     Rules {
-        open: Duration::from_secs(2),
-        page: Duration::from_secs(2),
-        outline: Duration::from_secs(2),
-        text: Duration::from_secs(2),
+        open: LIMIT,
+        page: LIMIT,
+        outline: LIMIT,
+        text: LIMIT,
         slow_text: Duration::from_millis(100),
         unwanted: Duration::from_millis(200),
         mark: usize::MAX,
@@ -769,7 +780,11 @@ fn a_document_from_standard_input_is_not_reloaded() {
 
 #[test]
 fn dropping_the_handle_kills_its_worker_at_work_and_tells_the_owner() {
-    let fake = Fake::new("sleep 30 & wait");
+    let rules = Rules {
+        page: HUNG,
+        ..rules()
+    };
+    let fake = Fake::with("sleep 30 & wait", rules, Order::default());
     let at_work = fake.ask(1, &Arc::default());
     let waiting = fake.ask(2, &Arc::default());
     fake.until_sent(2);
