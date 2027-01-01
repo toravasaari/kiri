@@ -2285,8 +2285,9 @@ fn through_tmux_a_replaced_still_kitty_never_answers_for_goes_with_a_new_layout_
     // The pane comes back after both were sent, before kitty confirmed
     // them.
     let lost_away: Then = |encoder, _, _| {
-        let sent = encoder.take_sent();
-        encoder.awaiting(&sent);
+        encoder
+            .ask_waiting(Instant::now(), &mut Vec::new())
+            .unwrap();
         assert!(encoder.lost_away());
     };
     for (name, then) in [("keep", keep), ("lost", lost), ("lost_away", lost_away)] {

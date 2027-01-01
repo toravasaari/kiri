@@ -405,12 +405,15 @@ fn a_late_answer_about_an_image_is_read_before_the_terminal_is_lent() {
     };
     let first = run(&[]);
     let id = sent_ids(&String::from_utf8(first.out).unwrap())[0];
-    let terminal = run(&[STOP, &super::images::answer(id, true)]);
+    let terminal = run(&super::images::rested(&[
+        STOP,
+        &super::images::answer(id, true),
+    ]));
     let out = String::from_utf8(terminal.out.clone()).unwrap();
     let lent = out.find(LENT).expect("lent");
-    // The key that lends, and then the answer.
+    // The rest, the key that lends, and then the answer.
     let reads = terminal.marks.iter().filter(|(at, _)| *at <= lent).count();
-    assert_eq!(reads, 2, "{out:?}");
+    assert_eq!(reads, 5, "{out:?}");
 }
 
 /// `texts` shown as several text files, `f0.txt` and so on, in a window of

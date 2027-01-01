@@ -130,9 +130,6 @@ impl<'a, 'b> Pager<'a, 'b> {
 struct Pending {
     /// Whether the frame is drawn again even if it has not changed.
     again: bool,
-    /// Whether images were sent again, which goes out with a check of
-    /// what was sent.
-    written: bool,
     /// Whether a key scrolled a band or selected another.
     bands: bool,
 }
@@ -275,12 +272,15 @@ pub(crate) enum Effect {
     /// Look at the window's size, which comes back as [`Msg::Window`].
     PollWindow,
     /// Draw the frame, at this time since the start unless that is not
-    /// asked, then check the images sent and flush.
+    /// asked, and flush. Images it sends through tmux start the rest, after
+    /// which the terminal is asked about them.
     Draw(Rc<Frame>, Option<Duration>),
-    /// Check the images sent, and flush.
-    Check,
-    /// The reader has stopped: ask the terminal whether it still holds the
-    /// images of the frame last drawn, and flush.
+    /// The reader has stopped since images were sent through tmux: ask the
+    /// terminal whether it holds them, and flush.
+    CheckSent,
+    /// The reader has stopped after a move: ask the terminal whether it still
+    /// holds the images of the frame last drawn, as well as those of
+    /// [`Effect::CheckSent`], and flush.
     CheckView(Rc<Frame>),
     /// kitty answered the check of this image, which it holds or not: tmux
     /// has drawn the cells of the frame that sent it, so the images it
@@ -396,7 +396,7 @@ impl Effect {
             Effect::PollLoads => "poll loads",
             Effect::PollWindow => "poll window",
             Effect::Draw(..) => "draw",
-            Effect::Check => "check",
+            Effect::CheckSent => "check sent",
             Effect::CheckView(_) => "check view",
             Effect::Answered(..) => "answered",
             Effect::Resend(_) => "resend",
@@ -513,7 +513,7 @@ fn follow_search(pager: &mut Pager) -> Option<Lines> {
     pager.state.document_mut().moved(pager.layout.view);
     pager.state.settle_bar(pager.layout);
     if pager.layout.view.top() != top {
-        pager.state.rest_from(pager.now);
+        pager.state.rest.moved(pager.now);
     }
     pager.pending.again = true;
     // The same lines, with the band of the match shown anew.
@@ -531,7 +531,7 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     // A layout made anew starts the rest time; a piece of its idle work
     // that shows it again does not move it.
     if std::mem::take(&mut pager.state.anew) {
-        pager.state.rest_from(now);
+        pager.state.rest.moved(now);
         // A terminal that lets go of its images on a resize draws the
         // placements of the frame that sends them again, whole, only
         // after a write that comes later: a nudge is due after the frame.
@@ -639,8 +639,8 @@ impl Pager<'_, '_> {
             wait = shorter(wait, texts);
         }
         // The wait ends when the reader has rested long enough to check.
-        if let Some(rest) = self.state.rest {
-            wait = shorter(wait, rest.saturating_duration_since(self.now));
+        if let Some(left) = self.state.rest.left(self.now) {
+            wait = shorter(wait, left);
         }
         // So does the end of the hold on the pages' new widths.
         if let Some(end) = self.state.settling {
@@ -772,9 +772,12 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     // Keys that moved the view start the rest again; with none, the check
     // is due when the time has come.
     if view_stamp(pager) != stamp {
-        pager.state.rest_from(now);
-    } else if quiet && pager.state.rested(now) {
-        effects.extend(pager.shown.clone().map(Effect::CheckView));
+        pager.state.rest.moved(now);
+    } else if quiet && let Some(view) = pager.state.rest.take(now) {
+        effects.push(match pager.shown.clone().filter(|_| view) {
+            Some(frame) => Effect::CheckView(frame),
+            None => Effect::CheckSent,
+        });
     }
     effects.extend(animate(pager, now));
     if let Some(new) = pager.state.cell.take()
@@ -939,8 +942,6 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         let frame = Rc::new(frame);
         pager.shown = Some(Rc::clone(&frame));
         effects.push(Effect::Draw(frame, Some(at)));
-    } else if pager.pending.written {
-        effects.push(Effect::Check);
     }
     effects.push(Effect::Read);
     effects
@@ -1100,7 +1101,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
     // The focus coming back starts the rest, with tmux or without, whether
     // or not the arms below find anything lost.
     if matches!(key, Key::FocusIn) {
-        pager.state.rest_from(pager.now);
+        pager.state.rest.moved(pager.now);
     }
     match key {
         // xterm keeps only some of the sixels it drew when it redraws its
@@ -1160,7 +1161,6 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         Key::Checked(id, false) => {
             effects.push(Effect::Answered(id, false));
             effects.push(Effect::Resend(id));
-            pager.pending.written = true;
             pager.state.nudge = Some(pager.now + NUDGE);
         }
         _ => return false,

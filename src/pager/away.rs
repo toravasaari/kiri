@@ -14,7 +14,10 @@ use std::io::{self, Write};
 use crate::present::adapter::Identity;
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
+use crate::session::frame::Frame;
 use crate::session::step::Pager;
+
+use super::Terminal;
 
 /// Carries out [`Effect::LoseAway`](crate::session::step::Effect::LoseAway)
 /// for `pager` through `writer` and `presenter`: the frame that `window()`
@@ -38,5 +41,39 @@ pub(super) fn resend(
     if writer.send_again(id, out)? {
         pager.draw_again();
     }
+    sent(pager, writer);
     out.flush()
+}
+
+/// After a draw or a send: the images it sent through tmux, if any, are
+/// asked about when the reader has rested.
+pub(super) fn sent(pager: &mut Pager, writer: &mut Writer) {
+    if writer.take_sent_lately() {
+        pager.state.rest.start(pager.now());
+    }
+}
+
+/// Carries out [`Effect::CheckView`](crate::session::step::Effect::CheckView)
+/// of the frame `view`, or
+/// [`Effect::CheckSent`](crate::session::step::Effect::CheckSent) without one:
+/// asks the terminal about the images it may have lost.
+pub(super) fn ask(
+    view: Option<&Frame>,
+    writer: &mut Writer,
+    terminal: &mut impl Terminal,
+) -> io::Result<()> {
+    let now = terminal.now();
+    // The lines as drawn: a part with a highlight is another image.
+    let lines = view.map(|frame| &*frame.lines);
+    if !writer.through_tmux() {
+        if let Some(lines) = lines {
+            writer.check_view(lines, now, terminal)?;
+        }
+        return terminal.flush();
+    }
+    if let Some(lines) = lines {
+        writer.ask_about_view(lines);
+    }
+    writer.ask_waiting(now, terminal)?;
+    terminal.flush()
 }

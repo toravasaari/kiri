@@ -1108,17 +1108,30 @@ impl Writer<'_> {
         self.encoder.lost_away()
     }
 
-    /// Asks kitty whether it holds the images sent through tmux since the
-    /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each as the adapter's `read_answer` reads, and the
-    /// encoder waits for the answers, asked for at `now`. None without tmux.
-    pub fn check(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
-        let sent = self.encoder.take_sent();
-        for &(id, cells) in &sent {
-            self.encoder.check(id, cells, now, out)?;
+    /// Whether an image was sent through tmux since this was last asked:
+    /// kitty is then asked about it once the reader rests.
+    pub fn take_sent_lately(&mut self) -> bool {
+        self.encoder.take_sent_lately()
+    }
+
+    /// Notes that the reader rests with `lines` on the screen, behind tmux:
+    /// kitty is to be asked about their images as well as those sent.
+    pub fn ask_about_view(&mut self, lines: &[Line]) {
+        if self.holds_images() {
+            (self.encoder).ask_about_view(lines, self.images, self.caps);
         }
-        self.encoder.awaiting(&sent);
-        Ok(())
+    }
+
+    /// Whether there is an image behind tmux to ask kitty about now.
+    pub fn has_to_ask(&self) -> bool {
+        self.encoder.has_to_ask()
+    }
+
+    /// Asks kitty about the images behind tmux that wait for it, as
+    /// [`Encoder::ask_waiting`] says; it answers each as the adapter's
+    /// `read_answer` reads.
+    pub fn ask_waiting(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
+        self.encoder.ask_waiting(now, out)
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are

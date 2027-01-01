@@ -69,7 +69,12 @@ fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     let mut terminal = Fake::new(80, 24, &[b"j"]);
     let done = hooked(&Effect::Read, &small, &mut nothing_came(), &mut terminal);
     assert!(matches!(done, Before::Carry));
-    let other = hooked(&Effect::Check, &large, &mut nothing_came(), &mut terminal);
+    let other = hooked(
+        &Effect::CheckSent,
+        &large,
+        &mut nothing_came(),
+        &mut terminal,
+    );
     assert!(matches!(other, Before::Carry));
     // Neither read the terminal, so the key is still there.
     assert!(terminal.waits.is_empty());
@@ -84,7 +89,7 @@ fn files_that_came_go_before_the_work_of_the_layout_and_after_a_key() {
         let mut terminal = Fake::new(80, 24, &[b"j", b"", b"k"]);
         let key = hooked(&Effect::Read, laid, &mut state, &mut terminal);
         assert!(matches!(key, Before::Keys(_)), "a key comes first");
-        let other = hooked(&Effect::Check, laid, &mut state, &mut terminal);
+        let other = hooked(&Effect::CheckSent, laid, &mut state, &mut terminal);
         assert!(matches!(other, Before::Carry));
         match hooked(&Effect::Read, laid, &mut state, &mut terminal) {
             Before::Files(files) => assert_eq!(files.len(), 1),

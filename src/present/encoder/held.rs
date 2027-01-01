@@ -13,6 +13,7 @@ use crate::present::adapter::{Adapter, Cells, Identity};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
+use crate::typeset::style::Line;
 
 impl Encoder {
     /// Deletes from the terminal the images [`Encoder::keep_views`] let go
@@ -93,10 +94,36 @@ impl Encoder {
         self.ledger.changed();
     }
 
+    /// Whether an image was sent through tmux since this was last asked.
+    pub fn take_sent_lately(&mut self) -> bool {
+        self.ledger.take_sent_lately()
+    }
+
+    /// The reader is at rest with `lines` on the screen, behind tmux: the
+    /// terminal is to be asked about the images they show too.
+    pub fn ask_about_view(&mut self, lines: &[Line], images: &Images, caps: &Capabilities) {
+        let view = self.in_view(lines, images, caps);
+        self.ledger.ask_about_view(&view);
+    }
+
+    /// Whether there is an image behind tmux to ask the terminal about now.
+    pub fn has_to_ask(&self) -> bool {
+        !self.ledger.to_ask().is_empty()
+    }
+
+    /// Asks the terminal at `now` about the images behind tmux that wait for
+    /// it: those sent, as tmux drops output for a client that cannot keep up,
+    /// and those of the view at rest.
+    pub fn ask_waiting(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
+        for (id, cells) in self.ledger.to_ask() {
+            self.check(id, cells, now, out)?;
+        }
+        Ok(())
+    }
+
     /// The images sent through tmux since this was last asked, with the
-    /// cells they were sent for, so that a check can tell whether they
-    /// came: tmux drops output for a client that cannot keep up. Empty
-    /// without tmux.
+    /// cells they were sent for, for a caller that asks about them and waits
+    /// for the answers itself, as print mode does. Empty without tmux.
     pub fn take_sent(&mut self) -> Vec<(Identity, Cells)> {
         self.ledger.take_sent()
     }
@@ -182,19 +209,12 @@ impl Encoder {
         self.waits.lost_all();
     }
 
-    /// Tells the encoder that kitty was asked whether it holds the images
-    /// `sent`, which [`Encoder::take_sent`] gave: until it answers, they
-    /// are among those tmux may drop when it hides the pane.
-    pub fn awaiting(&mut self, sent: &[(Identity, Cells)]) {
-        self.ledger.awaiting(sent.iter().map(|&(id, _)| id));
-    }
-
     /// Tells the encoder that tmux shows the pane again after hiding it: the
     /// images it may have dropped, those not yet confirmed, are sent again
     /// when they are next shown, as [`Encoder::lost`] does for all of them.
     /// Whether there were any.
     pub fn lost_away(&mut self) -> bool {
-        self.waits.lost(self.ledger.unconfirmed());
+        self.waits.lost(&self.ledger.unconfirmed());
         self.ledger.lose_away()
     }
 

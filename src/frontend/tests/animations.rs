@@ -380,8 +380,8 @@ fn every_answer_owed_is_read_before_the_pager_quits() {
 #[test]
 fn an_answer_for_an_image_or_the_cells_is_read_before_the_pager_quits() {
     // kitty answers 500 ms late. Each quit comes after a query and before
-    // its answer: behind tmux the check of the image that was sent, without
-    // it the check of the view once the reader is at rest, and the size of
+    // its answer: once the reader is at rest, behind tmux the check of the
+    // image that was sent and without it that of the view, and the size of
     // the cells, which a window that does not tell its pixels asks for.
     let kitty = |tmux| Capabilities {
         cell_pixels: Some((10, 20)),
@@ -402,7 +402,7 @@ fn an_answer_for_an_image_or_the_cells_is_read_before_the_pager_quits() {
     };
     let rest = u64::try_from(REST.as_millis()).unwrap();
     let cases: [(&str, bool, u64, Script, &str); 3] = [
-        ("sent", true, 100, |sim| sim, "\x1b_Ga=p,U=1,"),
+        ("sent", true, rest + 200, |sim| sim, "\x1b_Ga=p,U=1,"),
         ("at rest", false, rest + 200, |sim| sim, "\x1b_Ga=p,U=1,"),
         (
             "cells",

@@ -44,6 +44,7 @@ pub(crate) mod polls;
 pub mod prompt;
 pub(crate) mod reader_place;
 pub(crate) mod replaced;
+pub(crate) mod rest;
 pub(crate) mod reveal;
 pub mod search;
 pub mod settings;

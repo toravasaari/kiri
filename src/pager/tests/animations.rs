@@ -2392,7 +2392,7 @@ fn behind_tmux_a_picture_that_plays_in_a_part_of_a_page_is_sent_again_at_once() 
 
 #[test]
 fn behind_tmux_an_animation_is_sent_with_its_frames_and_told_to_play() {
-    let reads: [&[u8]; 3] = [b"", CLICK, b"q"];
+    let reads: [&[u8]; 6] = [b"", CLICK, b"", b"", b"", b"q"];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "{out:?}");
     assert_eq!(told(&out), ["c=1,s=3,v=4"], "{out:?}");
@@ -2460,7 +2460,9 @@ fn a_frame_drawn_after_the_send_does_not_keep_the_animation_from_being_stopped()
 #[test]
 fn an_animation_kitty_confirmed_before_the_focus_went_is_not_sent_again() {
     let held = holds(driven_id_of(Plays::Forever));
-    let reads: [&[u8]; 7] = [b"", CLICK, &held, FOCUS_OUT, b"", FOCUS_IN, b"q"];
+    let reads: [&[u8]; 10] = [
+        b"", CLICK, b"", b"", b"", &held, FOCUS_OUT, b"", FOCUS_IN, b"q",
+    ];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "{out:?}");
 }
@@ -2487,7 +2489,8 @@ fn an_animation_that_played_when_the_focus_went_is_stopped_on_its_first_frame_wh
     // kitty confirmed the frames before the pane was hidden, so nothing is
     // sent again; kitty paused the animation meanwhile.
     let held = holds(driven_id_of(Plays::Forever));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(8));
     reads.push(FOCUS_OUT);
     reads.extend(idle(2));
@@ -2514,7 +2517,8 @@ fn an_animation_that_kiris_clock_ended_while_the_focus_was_away_is_stopped_on_it
  {
     // One play takes three seconds.
     let held = holds(driven_id_of(Plays::Times(1)));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(4));
     reads.push(FOCUS_OUT);
     reads.extend(idle(40));
@@ -2532,7 +2536,8 @@ fn an_animation_that_kiris_clock_ended_while_the_focus_was_away_is_stopped_on_it
 #[test]
 fn an_animation_stopped_by_the_focus_coming_back_starts_again_with_its_plays_from_the_start() {
     let held = holds(driven_id_of(Plays::Times(1)));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(4));
     reads.push(FOCUS_OUT);
     reads.push(FOCUS_IN);

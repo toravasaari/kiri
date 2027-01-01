@@ -602,15 +602,29 @@ impl Encoder {
         now: Instant,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let mut asked: Vec<Identity> = Vec::new();
-        for seen in self.walk(lines, 0..lines.len(), images, caps) {
-            let Some(id) = seen.held.filter(|id| !asked.contains(id)) else {
-                continue;
-            };
-            asked.push(id);
-            self.check(id, Cells::of(seen.placement.size), now, out)?;
+        for (id, cells) in self.in_view(lines, images, caps) {
+            self.check(id, cells, now, out)?;
         }
         Ok(())
+    }
+
+    /// The images shown by the `lines`, which are on the screen, that the
+    /// ledger has as sent, each once, with their cells.
+    fn in_view(
+        &self,
+        lines: &[Line],
+        images: &Images,
+        caps: &Capabilities,
+    ) -> Vec<(Identity, Cells)> {
+        let mut view: Vec<(Identity, Cells)> = Vec::new();
+        for seen in self.walk(lines, 0..lines.len(), images, caps) {
+            if let Some(id) = seen.held
+                && !view.iter().any(|&(other, _)| other == id)
+            {
+                view.push((id, Cells::of(seen.placement.size)));
+            }
+        }
+        view
     }
 
     /// Deletes `old`, which `new` replaced in the ledger, unless they are

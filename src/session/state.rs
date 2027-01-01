@@ -33,6 +33,7 @@ use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
+use crate::session::rest::Rest;
 use crate::session::reveal::{Seen, Show, land, reveal};
 use crate::session::search::{InView, Moved, Search};
 use crate::session::settings;
@@ -165,9 +166,8 @@ pub(crate) struct State {
     /// the read are taken (`Effect::AskPlace`): the focus came back, or
     /// the reader pressed Ctrl+L, and the pane may have moved.
     pub(crate) place: bool,
-    /// When the reader has rested for [`REST`], if the view has not been
-    /// checked since: the images in view are then asked about.
-    pub(crate) rest: Option<Instant>,
+    /// When the reader has rested, and what the terminal is then asked about.
+    pub(crate) rest: Rest,
     /// When a cursor move is due, which makes a terminal show what was
     /// placed or sent again: [`NUDGE`] after images were sent again, as
     /// kitty ignores a move that follows them at once, and after a layout
@@ -397,7 +397,7 @@ impl State {
             decoder: Decoder::default(),
             cell: None,
             place: false,
-            rest: None,
+            rest: Rest::default(),
             nudge: None,
             nudge_first: false,
             anew: true,
@@ -638,21 +638,6 @@ impl State {
                 _ => {}
             }
         }
-    }
-
-    /// The reader is at rest from `now` on: the view is checked [`REST`]
-    /// later, unless something moves it before.
-    pub(crate) fn rest_from(&mut self, now: Instant) {
-        self.rest = Some(now + REST);
-    }
-
-    /// Whether the rest time has come at `now`, which it does only once.
-    pub(crate) fn rested(&mut self, now: Instant) -> bool {
-        let due = self.rest.is_some_and(|rest| now >= rest);
-        if due {
-            self.rest = None;
-        }
-        due
     }
 
     /// Does what `key`, pressed at `now`, asks in `layout` of a pager that

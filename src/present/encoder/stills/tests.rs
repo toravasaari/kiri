@@ -1,5 +1,6 @@
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use image::RgbaImage;
 
@@ -626,8 +627,9 @@ fn a_picture_back_after_a_delete_or_a_loss_waits_as_a_first_showing() {
             }
             "lost" => encoder.lost(),
             _ => {
-                let sent = encoder.take_sent();
-                encoder.awaiting(&sent);
+                encoder
+                    .ask_waiting(Instant::now(), &mut Vec::new())
+                    .unwrap();
                 assert!(encoder.lost_away());
             }
         }

@@ -1226,10 +1226,11 @@ ledger, and after printing, `src/term/check.rs` asks the terminal about them
 with a virtual placement each, which kitty and Ghostty answer with
 `ENOENT` for an image they do not hold; the encoder sends those again, a
 few times at most, as its ledger counts. The pager writes the same
-checks after each frame that sent images, and the terminal's answers
-come among the keys. tmux also drops what goes to a pane it does not show,
-so the ledger keeps which of the images checked kitty has not answered
-for: those cut when the pane went, and those sent while it was gone.
+checks once the reader has rested for 300 ms after a frame that sent images,
+and the terminal's answers come among the keys. tmux also drops what goes to
+a pane it does not show, so the ledger keeps which of the images sent kitty
+has not answered for: those cut when the pane went, and those sent while it
+was gone.
 When focus reporting shows that the pane is back, those are sent again as they
 are next shown, and the frame is drawn whole; when kitty answered for all,
 nothing is written (`src/pager/away.rs`). The state engine decides only when

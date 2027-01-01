@@ -978,7 +978,7 @@ impl Answers<'_> {
                 None
             }
             // What changes only what the terminal holds.
-            Effect::Check
+            Effect::CheckSent
             | Effect::CheckView(_)
             | Effect::Answered(..)
             | Effect::Resend(_)

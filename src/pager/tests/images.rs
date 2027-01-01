@@ -916,6 +916,15 @@ pub(super) fn answer(id: u32, held: bool) -> Vec<u8> {
     format!("\x1b_Gi={id},p=1263096393;{message}\x1b\\").into_bytes()
 }
 
+/// Reads without a key for as long as the reader rests: behind tmux, kitty
+/// is asked about the images sent before the read that follows them.
+pub(super) const RESTED: [&[u8]; 3] = [b""; 3];
+
+/// [`RESTED`], and then `keys`.
+pub(super) fn rested<'a>(keys: &[&'a [u8]]) -> Vec<&'a [u8]> {
+    [&RESTED, keys].concat()
+}
+
 /// The start of a check of an image, up to its id.
 pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 
@@ -999,13 +1008,15 @@ fn under_tmux_a_changed_image_is_deleted_once_kitty_answers_for_the_new_one() {
     // Whether kitty holds the blue one or not: either way tmux has drawn
     // its cells, and a blue one it lacks is sent again.
     for held in [true, false] {
-        let (out, terminal, [red, _]) = recoloured(true, &[&answer(blue, held)], &[]);
-        // Read after the `r`, then the answer, then the end of the keys, and
-        // then for the answer about the red one, which never comes.
+        let answer = answer(blue, held);
+        let (out, terminal, [red, _]) = recoloured(true, &rested(&[&answer]), &[]);
+        // Read after the `r`, then the rest, then the answer, then the end of
+        // the keys, and then for the answer about the red one, which never
+        // comes.
         let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-        assert_eq!(marks.len(), 4, "{out:?}");
-        assert!(deleted_ids(&out[..marks[1]]).is_empty(), "{out:?}");
-        let answered = &out[marks[1]..marks[2]];
+        assert_eq!(marks.len(), 7, "{out:?}");
+        assert!(deleted_ids(&out[..marks[4]]).is_empty(), "{out:?}");
+        let answered = &out[marks[4]..marks[5]];
         assert_eq!(deleted_ids(answered), [red], "{held}: {answered:?}");
         // Not in a frame of its own: the cells are not drawn again for it.
         assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");
@@ -1045,9 +1056,10 @@ fn under_tmux_a_changed_image_kitty_never_answers_for_goes_when_the_screen_is_dr
 #[test]
 fn under_tmux_an_image_kitty_lost_is_sent_again_without_a_frame() {
     let lost = checked(false);
-    let (out, frames) = pictured_with(true, &[&lost]);
-    // Checked after the frame that sent it, and again after it was sent
-    // again.
+    let keys = [&rested(&[&lost]), &RESTED[..]].concat();
+    let (out, frames) = pictured_with(true, &keys);
+    // Checked once the reader has rested after the frame that sent it, and
+    // again after it was sent again.
     assert_eq!(frames.len(), 1, "{out:?}");
     let sent = sent_ids(&out);
     let id = picture_id();
@@ -1076,11 +1088,10 @@ fn an_answer_behind_a_key_that_ends_the_layout_in_the_same_read_is_not_waited_fo
     let held = checked(true);
     let behind = |key: &[u8]| [key, &held].concat();
     let (quit, relaid) = (behind(b"q"), behind(b"W"));
-    let cases: [&[&[u8]]; 2] = [&[&quit], &[&relaid, b"q"]];
-    for keys in cases {
+    for keys in [rested(&[&quit]), rested(&[&relaid, b"q"])] {
         let (document, mut inputs) = pictured([255, 0, 0, 255]);
         inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
-        let mut terminal = Fake::new(60, 6, keys);
+        let mut terminal = Fake::new(60, 6, &keys);
         let out = written(&document, inputs, &mut terminal, None);
         assert!(out.contains(CHECK), "{out:?}");
         // No read after the quit, for an answer that has come.
@@ -1103,7 +1114,7 @@ fn an_answer_that_kitty_holds_the_image_starts_its_tries_anew() {
 #[test]
 fn an_image_kitty_holds_is_not_sent_again() {
     let held = checked(true);
-    let (out, _) = pictured_with(true, &[&held]);
+    let (out, _) = pictured_with(true, &rested(&[&held]));
     assert_eq!(transmits(&out), 1, "{out:?}");
     assert_eq!(ids_after(&out, CHECK), [picture_id()], "{out:?}");
 }
@@ -1126,7 +1137,8 @@ fn kittys_answers_leave_the_help_open() {
 fn the_pane_coming_back_sends_nothing_when_nothing_was_sent_meanwhile() {
     // kitty confirmed the image, and kept it when the pane was hidden.
     let held = checked(true);
-    let (out, frames) = pictured_with(true, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let keys = rested(&[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let (out, frames) = pictured_with(true, &keys);
     assert_eq!(frames.len(), 1, "{out:?}");
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
@@ -1138,11 +1150,15 @@ fn the_pane_coming_back_writes_nothing_when_nothing_was_sent_while_it_was_away()
     let held = checked(true);
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
-    let mut terminal = Fake::new(60, 6, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let keys = rested(&[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let mut terminal = Fake::new(60, 6, &keys);
     let out = written(&document, inputs, &mut terminal, None);
     let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-    // The fourth read gave the focus-in; the fifth is the quit.
-    assert_eq!(out[marks[3]..marks[4]], *"", "{out:?}");
+    // The last read but one gave the focus-in; the last is the quit.
+    let [.., back, quit] = marks[..] else {
+        panic!("{marks:?}")
+    };
+    assert_eq!(out[back..quit], *"", "{out:?}");
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
 
@@ -1162,7 +1178,7 @@ fn an_image_kitty_confirmed_after_the_focus_went_is_not_sent_again() {
     // image was not cut.
     let held = checked(true);
     let keys = [b"\x1b[O".as_slice(), &held].concat();
-    let (out, _) = pictured_with(true, &[&keys, b"", b"\x1b[I"]);
+    let (out, _) = pictured_with(true, &rested(&[&keys, b"", b"\x1b[I"]));
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
 
@@ -1190,7 +1206,9 @@ fn an_id_kitty_never_answers_does_not_make_every_later_focus_change_redraw() {
     let (first, sent) = repainted_with(&[b"\x1b[O", b"r", b"\x1b[I"]);
     // kitty holds all but that first one.
     let held: Vec<u8> = sent[1..].iter().flat_map(|&id| answer(id, true)).collect();
-    let (out, _) = repainted_with(&[b"\x1b[O", b"r", b"\x1b[I", &held, b"\x1b[O", b"", b"\x1b[I"]);
+    let away: [&[u8]; 3] = [b"\x1b[O", b"r", b"\x1b[I"];
+    let keys = [&away[..], &rested(&[&held, b"\x1b[O", b"", b"\x1b[I"])].concat();
+    let (out, _) = repainted_with(&keys);
     let clears = |text: &str| text.matches("\x1b[2J").count();
     assert_eq!(clears(&out), clears(&first), "{out:?}");
 }
@@ -1203,10 +1221,7 @@ fn repainted_while_away(keys: &[&[u8]]) -> (String, Vec<u32>) {
     // goes: only what is sent after is for tmux to have dropped.
     let (_, first) = repainted_with(&[b""]);
     let held: Vec<u8> = first.iter().flat_map(|&id| answer(id, true)).collect();
-    let keys: Vec<&[u8]> = std::iter::once(held.as_slice())
-        .chain(keys.iter().copied())
-        .collect();
-    repainted_with(&keys)
+    repainted_with(&rested(&[&[&held[..]], keys].concat()))
 }
 
 /// [`repainted_while_away`] with the keys exactly as given.
@@ -1529,4 +1544,16 @@ fn on_sixel_nothing_is_checked_at_rest() {
     let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b""]);
     let out = written(&document, inputs, &mut terminal, None);
     assert!(!out.contains(CHECK), "{out:?}");
+}
+
+#[test]
+fn under_tmux_the_images_sent_and_those_in_view_are_asked_about_once_at_rest() {
+    // Both pictures were sent and only the blue one is in view: one question
+    // about each, and none before the reader has rested.
+    let keys = [&[b"G".as_slice(), b"", b"", b""], &RESTED[..]].concat();
+    let out = two_pictures_with(true, &keys);
+    let sent = sent_ids(&out);
+    assert_eq!(sent.len(), 2, "{out:?}");
+    assert_eq!(ids_after(&out, CHECK), sent, "{out:?}");
+    assert!(!two_pictures_with(true, &[b"G", b"", b""]).contains(CHECK));
 }
