@@ -445,7 +445,9 @@ fn open_pager(
             });
             SettingsCheck { check, themes }
         }),
-        place: Some(Box::new(|| context.platform.pane_place())),
+        // A popup has no pane to ask about.
+        place: (platform.environment().tmux_pane.is_some())
+            .then(|| Box::new(|| context.platform.pane_place()) as crate::pager::PaneAsk),
         missing_fonts: (pdfs.waits() || !pdfs.workers().is_empty()).then(|| {
             Box::new(move || pdf::missing_fonts(&pdfs.workers(), &name_of))
                 as crate::pager::MissingFonts

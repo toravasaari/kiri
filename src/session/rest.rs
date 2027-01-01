@@ -1,11 +1,13 @@
 //! When the reader has rested, and what the terminal is then asked about:
 //! the images of the view after a move, and behind tmux those sent since.
 //!
-//! It keeps times only. Which images there are to ask about is the ledger's
-//! (`src/present/ledger.rs`), and the loop asks (`src/pager/away.rs`).
+//! It keeps times, and whether the reader is at the pane. Which images there
+//! are to ask about is the ledger's (`src/present/ledger.rs`), and the loop
+//! asks (`src/pager/away.rs`).
 
 use std::time::{Duration, Instant};
 
+use crate::present::keys::Unanswered;
 use crate::session::state::REST;
 
 /// The rest of the reader.
@@ -16,6 +18,15 @@ pub(crate) struct Rest {
     due: Option<Instant>,
     /// Whether the view moved since it was last asked about.
     moved: bool,
+    /// What the terminal had not answered when it was last asked, behind
+    /// tmux: a key typed starts the rest for what waits, and time does for
+    /// what is lost.
+    unanswered: Unanswered,
+    /// Whether a key was typed or the focus came back since
+    /// [`Rest::take_at_pane`] last asked.
+    at_pane: bool,
+    /// Whether the focus went, and neither it nor a key came since.
+    away: bool,
 }
 
 impl Rest {
@@ -31,6 +42,55 @@ impl Rest {
     /// its frames would put it off for as long as it does.
     pub(crate) fn start(&mut self, now: Instant) {
         self.due.get_or_insert(now + REST);
+    }
+
+    /// The focus came back at `now`, or went.
+    pub(crate) fn focus(&mut self, back: bool, now: Instant) {
+        self.away = !back;
+        if back {
+            self.at_pane = true;
+            self.moved(now);
+        }
+    }
+
+    /// A key was typed in the pane at `now`: it has the focus, whatever was
+    /// reported. Without `focus-events` tmux reports only what its overlays
+    /// do, and a popup that picks another pane leaves no focus coming back.
+    pub(crate) fn typed(&mut self, now: Instant) {
+        self.away = false;
+        self.at_pane = true;
+        if self.unanswered.waits {
+            self.start(now);
+        }
+    }
+
+    /// Where the focus is is not known any more, as after the terminal was
+    /// given away.
+    pub(crate) fn forget_focus(&mut self) {
+        self.away = false;
+    }
+
+    /// Whether the focus is known to be elsewhere.
+    pub(crate) fn is_away(&self) -> bool {
+        self.away
+    }
+
+    /// Whether a key was typed or the focus came back since this was last
+    /// asked.
+    pub(crate) fn take_at_pane(&mut self) -> bool {
+        std::mem::take(&mut self.at_pane)
+    }
+
+    /// The terminal was asked, or could not be, and this is `unanswered`.
+    pub(crate) fn asked(&mut self, unanswered: Unanswered) {
+        self.unanswered = unanswered;
+    }
+
+    /// The time is `now`: an answer that is lost by then starts the rest.
+    pub(crate) fn tick(&mut self, now: Instant) {
+        if self.unanswered.lapse.take_if(|at| now > *at).is_some() {
+            self.start(now);
+        }
     }
 
     /// Whether the rest time has come at `now`, which it does only once, and

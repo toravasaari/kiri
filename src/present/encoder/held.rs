@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use super::{Encoder, Scaled, frame_of, held_of};
 use crate::present::adapter::{Adapter, Cells, Identity};
+use crate::present::keys::Unanswered;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
@@ -106,16 +107,29 @@ impl Encoder {
         self.ledger.ask_about_view(&view);
     }
 
-    /// Whether there is an image behind tmux to ask the terminal about now.
-    pub fn has_to_ask(&self) -> bool {
-        !self.ledger.to_ask().is_empty()
+    /// The reader is at the pane: the images left alone, as the terminal
+    /// did not answer about them, are asked about again.
+    pub fn ask_anew(&mut self) {
+        self.ledger.ask_anew();
+    }
+
+    /// Whether there is an image behind tmux to ask the terminal about at
+    /// `now`.
+    pub fn has_to_ask(&self, now: Instant) -> bool {
+        !self.ledger.to_ask(now).is_empty()
+    }
+
+    /// What the terminal has not answered at `now` about the images behind
+    /// tmux.
+    pub(crate) fn unanswered(&self, now: Instant) -> Unanswered {
+        self.ledger.unanswered(now)
     }
 
     /// Asks the terminal at `now` about the images behind tmux that wait for
     /// it: those sent, as tmux drops output for a client that cannot keep up,
     /// and those of the view at rest.
     pub fn ask_waiting(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
-        for (id, cells) in self.ledger.to_ask() {
+        for (id, cells) in self.ledger.to_ask(now) {
             self.check(id, cells, now, out)?;
         }
         Ok(())

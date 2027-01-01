@@ -730,6 +730,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         false => pager.state.decoder.keys(bytes),
     };
     pager.state.tick(now);
+    pager.state.rest.tick(now);
     pager.pending = Pending::default();
     // A nudge is due after images were sent again, or after a layout on a
     // terminal that draws placements late: a cursor move that makes kitty
@@ -979,6 +980,7 @@ fn returned(pager: &mut Pager, done: Done, now: Instant) -> Vec<Effect> {
     let state = &mut *pager.state;
     state.told = word.map(Told::new);
     state.focus = Focus::Unknown;
+    state.rest.forget_focus();
     state.place |= pager.run.wants_place();
     state.document_mut().animation.reset();
     let mut effects = Vec::new();
@@ -1037,6 +1039,9 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
     while let Some(key) = keys.next() {
         let reported = report(pager, key, &mut effects);
         if !reported {
+            if key.is_typed() {
+                pager.state.rest.typed(now);
+            }
             let waited = pager.state.place_of_wait(pager.layout);
             let pressed = (pager.state).press(key, now, pager.layout, &pager.run);
             // A move that waits is not made once the reader has gone elsewhere.
@@ -1100,8 +1105,8 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
 fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
     // The focus coming back starts the rest, with tmux or without, whether
     // or not the arms below find anything lost.
-    if matches!(key, Key::FocusIn) {
-        pager.state.rest.moved(pager.now);
+    if matches!(key, Key::FocusIn | Key::FocusOut) {
+        pager.state.rest.focus(key == Key::FocusIn, pager.now);
     }
     match key {
         // xterm keeps only some of the sixels it drew when it redraws its

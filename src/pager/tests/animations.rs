@@ -245,6 +245,11 @@ fn ghostty(document_inputs: (Document, Inputs)) -> (Document, Inputs) {
     (document, inputs)
 }
 
+/// `animated` on Ghostty, which has kiri play it.
+pub(super) fn ghostty_animated() -> (Document, Inputs) {
+    ghostty(animated(0, Plays::Forever))
+}
+
 /// The id of the image that `frame` shows in its placeholders, from the
 /// foreground colour that carries it.
 fn image_id_of(frame: &str) -> Option<u32> {
@@ -2560,7 +2565,9 @@ fn an_animation_stopped_by_the_focus_coming_back_starts_again_with_its_plays_fro
 fn an_animation_that_was_stopped_or_ended_before_the_focus_went_is_not_started_by_it_coming_back() {
     let held = holds(driven_id_of(Plays::Forever));
     // Started, and stopped by a second click.
-    let reads: [&[u8]; 8] = [b"", CLICK, &held, CLICK, FOCUS_OUT, b"", FOCUS_IN, b"q"];
+    let reads: [&[u8]; 11] = [
+        b"", CLICK, b"", b"", b"", &held, CLICK, FOCUS_OUT, b"", FOCUS_IN, b"q",
+    ];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(told(&out), ["c=1,s=3,v=4", "s=1", "c=1"], "{out:?}");
     // Never started.

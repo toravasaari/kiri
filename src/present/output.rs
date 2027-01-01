@@ -22,6 +22,7 @@ use crate::present::adapter::{
 use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
 use crate::present::encoder::{Encoder, Near, ReadyStill};
+use crate::present::keys::Unanswered;
 use crate::present::kitty;
 use crate::present::sgr;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
@@ -1122,9 +1123,19 @@ impl Writer<'_> {
         }
     }
 
-    /// Whether there is an image behind tmux to ask kitty about now.
-    pub fn has_to_ask(&self) -> bool {
-        self.encoder.has_to_ask()
+    /// The reader is at the pane ([`Encoder::ask_anew`]).
+    pub fn ask_anew(&mut self) {
+        self.encoder.ask_anew();
+    }
+
+    /// Whether there is an image behind tmux to ask kitty about at `now`.
+    pub fn has_to_ask(&self, now: Instant) -> bool {
+        self.encoder.has_to_ask(now)
+    }
+
+    /// What kitty has not answered at `now` about the images behind tmux.
+    pub(crate) fn unanswered(&self, now: Instant) -> Unanswered {
+        self.encoder.unanswered(now)
     }
 
     /// Asks kitty about the images behind tmux that wait for it, as

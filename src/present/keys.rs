@@ -12,6 +12,7 @@ use crate::present::adapter::Identity;
 use crate::present::answers;
 use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
+use crate::present::ledger::AGAIN;
 
 /// A key as the terminal sends it without kitty's keyboard protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +115,30 @@ pub enum Key {
     Other,
 }
 
+impl Key {
+    /// Whether it was typed or clicked in the pane, which is then the active
+    /// one in tmux. The wheel and the moves of the mouse reach a pane that is
+    /// not, and what kiri does not know may be an answer.
+    pub fn is_typed(&self) -> bool {
+        !matches!(
+            self,
+            Self::FocusIn
+                | Self::FocusOut
+                | Self::Checked(..)
+                | Self::CellSize(..)
+                | Self::CursorReport { .. }
+                | Self::WheelUp
+                | Self::WheelDown
+                | Self::Wheel { .. }
+                | Self::Sideways { .. }
+                | Self::Drag { .. }
+                | Self::Release { .. }
+                | Self::Mouse
+                | Self::Other
+        )
+    }
+}
+
 /// The keys in `input`, all of it, with no report owed: see
 /// [`Decoder::all`].
 #[cfg(test)]
@@ -161,6 +186,89 @@ pub const LOST: Duration = Duration::from_secs(5);
 /// `now`: the one place that defines when an answer is lost.
 pub(crate) fn may_arrive(asked: Instant, now: Instant) -> bool {
     now.saturating_duration_since(asked) <= LOST
+}
+
+/// A question to the terminal behind tmux, which may have to wait until it
+/// can be asked, and whose answer may never come: tmux swallows a question in
+/// copy mode and under its command prompt, and the answer under a menu. It
+/// then waits again, up to [`AGAIN`] times.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Question {
+    /// When it was last asked.
+    asked: Option<Instant>,
+    /// Whether it is to be asked anew though an answer may still arrive.
+    anew: bool,
+    /// How many times it was asked since something last told that the reader
+    /// is at the pane.
+    times: u8,
+}
+
+impl Question {
+    /// Whether it was ever asked: an answer that comes is then its own.
+    pub(crate) fn was_asked(&self) -> bool {
+        self.asked.is_some()
+    }
+
+    /// Whether it waits at `now`: it was not asked yet, or is to be asked
+    /// anew, or its answer is lost.
+    pub(crate) fn waits(&self, now: Instant) -> bool {
+        self.anew || (self.asked).is_none_or(|asked| !may_arrive(asked, now))
+    }
+
+    /// Whether it is to be asked at `now`, and not left alone for the
+    /// answers that never came.
+    pub(crate) fn is_due(&self, now: Instant) -> bool {
+        self.waits(now) && self.times < AGAIN
+    }
+
+    /// It is to be asked again, as the answer may be another one by now.
+    pub(crate) fn renew(&mut self) {
+        self.anew = true;
+    }
+
+    /// The reader is at the pane: it may be asked as many times as at first.
+    pub(crate) fn forget_times(&mut self) {
+        self.times = 0;
+    }
+
+    /// It was asked at `now`.
+    pub(crate) fn ask(&mut self, now: Instant) {
+        self.asked = Some(now);
+        self.anew = false;
+        self.times = self.times.saturating_add(1);
+    }
+
+    /// When its answer is lost, unless it waits at `now` already.
+    fn lapses(&self, now: Instant) -> Option<Instant> {
+        self.asked
+            .filter(|_| !self.waits(now))
+            .map(|asked| asked + LOST)
+    }
+}
+
+/// What the terminal has not answered of some questions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Unanswered {
+    /// Whether one waits to be asked, or was left alone.
+    pub(crate) waits: bool,
+    /// When the first of the answers on their way is lost.
+    pub(crate) lapse: Option<Instant>,
+}
+
+impl Unanswered {
+    /// What of `questions` is not answered at `now`.
+    pub(crate) fn of<'a>(questions: impl Iterator<Item = &'a Question>, now: Instant) -> Self {
+        let mut all = Self::default();
+        for question in questions {
+            all.waits |= question.waits(now);
+            let lapses = question.lapses(now);
+            all.lapse = match (all.lapse, lapses) {
+                (Some(one), Some(other)) => Some(one.min(other)),
+                (one, other) => one.or(other),
+            };
+        }
+        all
+    }
 }
 
 impl Decoder {

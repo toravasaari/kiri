@@ -8,6 +8,11 @@
 //! this is where the loop asks it. When kitty confirmed everything sent,
 //! nothing is lost and the frame is not drawn again, so that the pane
 //! coming back writes nothing.
+//!
+//! Behind tmux an answer is typed into the pane that is active when it comes,
+//! whichever pane asked. So `ask` is the gate that every such question goes
+//! through: it asks tmux about the pane first, and what may not be asked now
+//! waits in the ledger for a later rest (`src/session/rest.rs`).
 
 use std::io::{self, Write};
 
@@ -15,9 +20,10 @@ use crate::present::adapter::Identity;
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
 use crate::session::frame::Frame;
+use crate::session::rest::Rest;
 use crate::session::step::Pager;
 
-use super::Terminal;
+use super::{PaneAsk, Terminal};
 
 /// Carries out [`Effect::LoseAway`](crate::session::step::Effect::LoseAway)
 /// for `pager` through `writer` and `presenter`: the frame that `window()`
@@ -56,10 +62,13 @@ pub(super) fn sent(pager: &mut Pager, writer: &mut Writer) {
 /// Carries out [`Effect::CheckView`](crate::session::step::Effect::CheckView)
 /// of the frame `view`, or
 /// [`Effect::CheckSent`](crate::session::step::Effect::CheckSent) without one:
-/// asks the terminal about the images it may have lost.
+/// asks the terminal about the images it may have lost, behind tmux when
+/// `place` lets it.
 pub(super) fn ask(
     view: Option<&Frame>,
+    pager: &mut Pager,
     writer: &mut Writer,
+    place: Option<&PaneAsk<'_>>,
     terminal: &mut impl Terminal,
 ) -> io::Result<()> {
     let now = terminal.now();
@@ -74,6 +83,22 @@ pub(super) fn ask(
     if let Some(lines) = lines {
         writer.ask_about_view(lines);
     }
-    writer.ask_waiting(now, terminal)?;
+    let rest = &mut pager.state.rest;
+    if rest.take_at_pane() {
+        writer.ask_anew();
+    }
+    if writer.has_to_ask(now) && answers_come(rest, place) {
+        writer.ask_waiting(now, terminal)?;
+    }
+    rest.asked(writer.unanswered(now));
     terminal.flush()
+}
+
+/// Whether what the terminal answers now comes to kiri, as tmux says when
+/// `place` asks it. With the focus known to be elsewhere it is not asked: it
+/// calls the pane under a popup or a menu the active one. No answer in time
+/// means no, and where there is no pane to ask about, as in a popup, the
+/// focus alone decides.
+fn answers_come(rest: &Rest, place: Option<&PaneAsk<'_>>) -> bool {
+    !rest.is_away() && place.is_none_or(|ask| ask().is_some_and(|view| view.active))
 }

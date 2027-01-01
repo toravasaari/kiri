@@ -1230,7 +1230,10 @@ checks once the reader has rested for 300 ms after a frame that sent images,
 and the terminal's answers come among the keys. tmux also drops what goes to
 a pane it does not show, so the ledger keeps which of the images sent kitty
 has not answered for: those cut when the pane went, and those sent while it
-was gone.
+was gone. And it types an answer into the pane that is active when the answer
+comes, so kiri asks tmux first whether that is its own pane
+(`src/pager/away.rs`). What may not be asked, and what is not answered within
+5 s, waits for a later rest.
 When focus reporting shows that the pane is back, those are sent again as they
 are next shown, and the frame is drawn whole; when kitty answered for all,
 nothing is written (`src/pager/away.rs`). The state engine decides only when

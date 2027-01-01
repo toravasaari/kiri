@@ -762,8 +762,10 @@ fn carry(
             let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
             source.moved(writer.images(), lines, visible);
         }
-        Effect::CheckSent => away::ask(None, writer, terminal)?,
-        Effect::CheckView(frame) => away::ask(Some(&frame), writer, terminal)?,
+        Effect::CheckSent => away::ask(None, pager, writer, source.place.as_ref(), terminal)?,
+        Effect::CheckView(frame) => {
+            away::ask(Some(&frame), pager, writer, source.place.as_ref(), terminal)?;
+        }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
         Effect::Answered(id, held) => {
             writer.answered(id, held, terminal)?;

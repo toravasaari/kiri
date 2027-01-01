@@ -23,11 +23,12 @@ use std::time::Instant;
 
 use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
-use crate::present::keys::may_arrive;
+use crate::present::keys::{Question, Unanswered, may_arrive};
 use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, PlacedKey};
 
-/// How many times an image is sent again at most for being lost.
+/// How many times an image is sent again at most for being lost, and how many
+/// times the terminal is asked a question that it does not answer.
 pub const AGAIN: u8 = 3;
 
 /// A megabyte of images, as the budget counts them: 1 000 000 bytes.
@@ -128,7 +129,7 @@ pub(crate) struct Ledger {
     /// about and has not answered for, each id once: those sent, as the focus
     /// may go while they are being written, and tmux then drops the rest of
     /// them without a word, and those of the view at rest.
-    questions: Vec<Question>,
+    doubts: Vec<Doubt>,
     /// Whether an image was sent through tmux since
     /// [`Ledger::take_sent_lately`] last asked.
     sent_lately: bool,
@@ -157,15 +158,14 @@ pub(crate) struct Kept {
 
 /// An image that kitty is asked about behind tmux, until it answers.
 #[derive(Debug, Clone, Copy)]
-struct Question {
+struct Doubt {
     id: Identity,
     cells: Cells,
     /// Whether it was sent and kitty has not said since that it holds it:
     /// then the pane coming back takes it for lost. One that is only in the
     /// view of a reader at rest was confirmed before.
     sent: bool,
-    /// When kitty was asked, if it was.
-    at: Option<Instant>,
+    question: Question,
 }
 
 /// The size of an image the terminal holds and its age, by its id.
@@ -259,7 +259,7 @@ impl Ledger {
     /// to be deleted or is replaced through tmux, in which case the terminal
     /// still has it.
     pub(crate) fn forget(&mut self, id: Identity) {
-        self.questions.retain(|question| question.id != id);
+        self.doubts.retain(|doubt| doubt.id != id);
         let waiting = self.unused.contains(&id) || self.replaced.iter().any(|&(old, _)| old == id);
         if !waiting && !self.holds(id) {
             self.images.remove(&id);
@@ -317,7 +317,7 @@ impl Ledger {
     /// send again: one it does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
         // An image sent again since it was asked about is still to be asked.
-        (self.questions).retain(|question| question.id != id || question.at.is_none());
+        (self.doubts).retain(|doubt| doubt.id != id || !doubt.question.was_asked());
         // One answer to a query: another check of `id` still has its own to
         // come. The oldest, as the terminal answers in order.
         if let Some(at) = self.owed.iter().position(|&(asked, _)| asked == id) {
@@ -519,7 +519,7 @@ impl Ledger {
     /// each id once.
     pub(crate) fn drain(&mut self) -> Vec<Identity> {
         self.idle.clear();
-        self.questions.clear();
+        self.doubts.clear();
         self.release();
         self.unused.extend(self.bands.drain().map(|(_, id)| id));
         self.images.clear();
@@ -550,7 +550,7 @@ impl Ledger {
         }
         self.idle.clear();
         self.again.clear();
-        self.questions.clear();
+        self.doubts.clear();
         self.release();
     }
 
@@ -581,12 +581,12 @@ impl Ledger {
         if !through_tmux {
             return;
         }
-        self.questions.retain(|question| question.id != id);
-        self.questions.push(Question {
+        self.doubts.retain(|doubt| doubt.id != id);
+        self.doubts.push(Doubt {
             id,
             cells,
             sent: true,
-            at: None,
+            question: Question::default(),
         });
         self.sent_lately = true;
     }
@@ -599,8 +599,8 @@ impl Ledger {
     /// Takes the images sent through tmux, for a caller that asks about them
     /// and waits for the answers itself, as print mode does.
     pub(crate) fn take_sent(&mut self) -> Vec<(Identity, Cells)> {
-        (self.questions.drain(..))
-            .map(|question| (question.id, question.cells))
+        (self.doubts.drain(..))
+            .map(|doubt| (doubt.id, doubt.cells))
             .collect()
     }
 
@@ -608,27 +608,38 @@ impl Ledger {
     /// about these images too, and no longer about those of an earlier view
     /// that nothing was sent of.
     pub(crate) fn ask_about_view(&mut self, view: &[(Identity, Cells)]) {
-        (self.questions)
-            .retain(|question| question.sent || view.iter().any(|&(id, _)| id == question.id));
+        (self.doubts).retain(|doubt| doubt.sent || view.iter().any(|&(id, _)| id == doubt.id));
         for &(id, cells) in view {
-            match (self.questions.iter_mut()).find(|question| question.id == id) {
-                Some(question) => question.at = None,
-                None => self.questions.push(Question {
+            match (self.doubts.iter_mut()).find(|doubt| doubt.id == id) {
+                Some(doubt) => doubt.question.renew(),
+                None => self.doubts.push(Doubt {
                     id,
                     cells,
                     sent: false,
-                    at: None,
+                    question: Question::default(),
                 }),
             }
         }
     }
 
-    /// The images kitty is to be asked about now, with their cells.
-    pub(crate) fn to_ask(&self) -> Vec<(Identity, Cells)> {
-        (self.questions.iter())
-            .filter(|question| question.at.is_none())
-            .map(|question| (question.id, question.cells))
+    /// The images kitty is to be asked about at `now`, with their cells.
+    pub(crate) fn to_ask(&self, now: Instant) -> Vec<(Identity, Cells)> {
+        (self.doubts.iter())
+            .filter(|doubt| doubt.question.is_due(now))
+            .map(|doubt| (doubt.id, doubt.cells))
             .collect()
+    }
+
+    /// The reader is at the pane: an image left alone is asked about again.
+    pub(crate) fn ask_anew(&mut self) {
+        for doubt in &mut self.doubts {
+            doubt.question.forget_times();
+        }
+    }
+
+    /// What kitty has not answered at `now`.
+    pub(crate) fn unanswered(&self, now: Instant) -> Unanswered {
+        Unanswered::of(self.doubts.iter().map(|doubt| &doubt.question), now)
     }
 
     /// Notes that tmux shows the pane again after hiding it: the images
@@ -639,7 +650,7 @@ impl Ledger {
     /// changes when none was.
     pub(crate) fn lose_away(&mut self) -> bool {
         let lost = self.unconfirmed();
-        self.questions.clear();
+        self.doubts.clear();
         if lost.is_empty() {
             return false;
         }
@@ -650,17 +661,17 @@ impl Ledger {
     /// The images sent through tmux that kitty has not yet answered for,
     /// which [`Ledger::lose_away`] would take for lost.
     pub(crate) fn unconfirmed(&self) -> Vec<Identity> {
-        (self.questions.iter())
-            .filter(|question| question.sent)
-            .map(|question| question.id)
+        (self.doubts.iter())
+            .filter(|doubt| doubt.sent)
+            .map(|doubt| doubt.id)
             .collect()
     }
 
     /// Notes that a query whether the terminal holds `id` was written at
     /// `now`: its answer is owed.
     pub(crate) fn asked(&mut self, id: Identity, now: Instant) {
-        for question in (self.questions.iter_mut()).filter(|question| question.id == id) {
-            question.at = Some(now);
+        for doubt in (self.doubts.iter_mut()).filter(|doubt| doubt.id == id) {
+            doubt.question.ask(now);
         }
         self.owed.retain(|&(_, asked)| may_arrive(asked, now));
         self.owed.push((id, now));
