@@ -238,8 +238,8 @@ fn a_prepared_image_in_chunks_ends_as_it_is_placed() {
         keys_after_the_first(&placed),
         keys_after_the_first(&unplaced),
     );
-    // Sent with cells, the last chunk names the placement and no other
-    // does; sent without cells, none does.
+    // Sent with cells, the last chunk has `U=1` and no other does; sent
+    // without cells, none does.
     let (last, rest) = placed.split_last().unwrap();
     assert_eq!(last, "U=1,q=2,m=0");
     assert!(!rest.is_empty() && rest.iter().all(|keys| keys == "q=2,m=1"));

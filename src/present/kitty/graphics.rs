@@ -189,6 +189,8 @@ fn announce(
     // kitty draws the placeholders on the screen anew only after a command
     // with `U=1`, and the image is there only with its last chunk. Not in
     // every chunk, as kitty goes through all the placeholders for each.
+    // The protocol lists only `m` and `q` for a later chunk; kitty reads
+    // `U` from it all the same, and Ghostty ignores it.
     write_chunks_as(out, &keys, ("", "U=1,"), payload)
 }
 
@@ -374,9 +376,9 @@ fn compressed(pixels: &Pixels, rgb: bool, effort: Effort) -> io::Result<Vec<u8>>
 }
 
 /// A cursor move that changes nothing: save the cursor, restore it.
-/// kitty 0.48.2 shows an image sent again under placeholders that are on
-/// the screen already only once it gets more output, although the last
-/// chunk has `U=1` (`announce`). So the move is written in a write of its
+/// kitty 0.48.2, with the cursor hidden as the pager has it, shows an image
+/// sent again under placeholders that are on the screen already only once
+/// it gets more output, although the last chunk has `U=1` (`announce`). So the move is written in a write of its
 /// own after the images a check sent again. The move alone is not enough:
 /// without that `U=1`, an image in chunks stays blank after it too.
 pub const NUDGE: &str = "\x1b7\x1b8";
