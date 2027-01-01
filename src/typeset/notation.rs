@@ -1,5 +1,6 @@
 //! The text notation of a style in tests: its colours and marks as text, so
-//! that a snapshot shows what a line is drawn in.
+//! that a snapshot shows what a line is drawn in. Also the dark page those
+//! snapshots are drawn on.
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
@@ -47,8 +48,8 @@ pub(crate) fn runs<'a>(pieces: impl IntoIterator<Item = (&'a Style, &'a str)>) -
 }
 
 /// A kitty terminal `width` cells wide on a dark page, with the palette's
-/// greys that the contents bar's looks use: the page the snapshots of the
-/// bar and of the status line are drawn on.
+/// yellow and grey set: the page of the coloured snapshots of the contents
+/// bar and of the status line.
 pub(crate) fn dark_kitty(width: u16) -> Capabilities {
     let mut caps = Capabilities::kitty(width);
     caps.background = Some(Color::Rgb(0x1e, 0x1e, 0x2e));

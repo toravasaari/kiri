@@ -43,8 +43,8 @@ fn spans_named<'a>(
 }
 
 /// A fade `millis` in, where the page's colours are not known: a flash
-/// shows the match number in the styles' `inverse`, and a fade does not
-/// fade.
+/// shows its number in the styles' `inverse` for `FLASH` and then in the
+/// bar's style, and a message does not fade.
 fn unknown_fade(millis: u64) -> Fade<'static> {
     Fade {
         elapsed: Duration::from_millis(millis),

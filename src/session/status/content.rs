@@ -96,7 +96,8 @@ pub struct Warned<'a> {
     /// How many there are.
     pub count: usize,
     /// The fade that shows the number apart for a moment, after it
-    /// changed.
+    /// changed. `Some` does not mean the number is drawn apart:
+    /// [`Styles::number`](super::Styles::number) decides that.
     pub flash: Option<Fade<'a>>,
 }
 
@@ -106,6 +107,7 @@ pub enum Found<'a> {
     /// The reader is at match `current`, counted from 1, of the `total`
     /// matches of `term`; `flash` is the fade that shows `current` apart
     /// for a moment, after the search went around an end of the document.
+    /// As for [`Warned::flash`], `Some` does not mean it is drawn apart.
     /// `current` is `None` while the reader is at none of them. There may be
     /// `more` than were found: pages of a PDF are not read yet.
     At {
