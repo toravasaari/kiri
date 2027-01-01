@@ -374,9 +374,11 @@ fn compressed(pixels: &Pixels, rgb: bool, effort: Effort) -> io::Result<Vec<u8>>
 }
 
 /// A cursor move that changes nothing: save the cursor, restore it.
-/// kitty shows an image sent under placeholders that are on the screen
-/// already only once it gets more output, so it is written in a write of
-/// its own after the images a check sent again.
+/// kitty 0.48.2 shows an image sent again under placeholders that are on
+/// the screen already only once it gets more output, although the last
+/// chunk has `U=1` (`announce`). So the move is written in a write of its
+/// own after the images a check sent again. The move alone is not enough:
+/// without that `U=1`, an image in chunks stays blank after it too.
 pub const NUDGE: &str = "\x1b7\x1b8";
 
 /// Writes [`NUDGE`].
