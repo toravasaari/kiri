@@ -922,8 +922,9 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         }
         // A new font size changes the cells, which the window does not
         // always tell: it tells none, or inside tmux it may tell tmux's
-        // guess. The terminal's answer comes among the keys; until then
-        // the cells known are used.
+        // guess. tmux is asked first, and the terminal when tmux does not
+        // know: its answer comes among the keys, and until then the cells
+        // known are used.
         if resized.known && (pager.run.carrier.guesses_cells || !resized.tells_cells) {
             effects.push(Effect::AskCells);
         }

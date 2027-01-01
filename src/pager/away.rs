@@ -6,8 +6,8 @@
 //! dropped, those kitty had not confirmed when the pane went and those sent
 //! while it was away, is the ledger's record (`src/present/ledger.rs`), and
 //! this is where the loop asks it. When kitty confirmed everything sent,
-//! nothing is lost and the frame is not drawn again, so that the pane
-//! coming back writes nothing.
+//! nothing is lost and the frame is not drawn again: the pane coming back
+//! only has the images in view asked about.
 //!
 //! Behind tmux an answer is typed into the pane that is active when it comes,
 //! whichever pane asked. So `ask` is the gate that every such question goes

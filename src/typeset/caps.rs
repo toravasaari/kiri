@@ -442,7 +442,8 @@ pub struct Carrier {
     pub drops_while_hidden: bool,
     /// Whether the size in pixels that the window tells of its cells may be
     /// the carrier's own guess rather than the terminal's, as tmux's may:
-    /// a new font size is then asked of the terminal itself.
+    /// a new font size is then asked of the carrier and, when that does not
+    /// know it, of the terminal.
     pub guesses_cells: bool,
     /// Where the pane kiri runs in starts on the client's screen; `None`
     /// when there is no carrier, or it is not known: tmux was not asked,

@@ -587,6 +587,29 @@ fn without_a_pane_to_ask_about_the_focus_alone_decides() {
 }
 
 #[test]
+fn answers_that_went_to_another_pane_are_asked_for_again() {
+    // The pane changes between the questions and their answers.
+    let setup = Setup {
+        knows_cells: false,
+        ..Setup::default()
+    };
+    let events = [
+        (0, Event::Delays(true)),
+        (1, Event::Font((12, 24))),
+        (8, Event::Strays),
+        (8, Event::Delays(false)),
+    ];
+    let (tmux, _) = run_with(setup, 90, &events);
+    // The picture, and then the one for the cells that were answered.
+    let [first, again, other] = asked(&tmux)[..] else {
+        panic!("three questions: {:?}", tmux.asked)
+    };
+    assert!(first == again && first != other, "{:?}", tmux.asked);
+    assert_eq!(tmux.asked_cells, [true, true]);
+    assert_eq!(tmux.used, Some((12, 24)));
+}
+
+#[test]
 fn a_gif_that_sends_at_each_frame_does_not_put_off_the_question_or_repeat_it_for_the_stills() {
     let (tmux, terminal) = run_in_tmux(true, true, 90, &[(0, Event::Key(b"\tp"))]);
     let stills = sent(&terminal);
