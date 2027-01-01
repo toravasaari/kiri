@@ -25,7 +25,7 @@ pub use content::{Found, Pill, Selected, Tags, Warned};
 use line::laid_named;
 #[cfg(test)]
 use line::{laid, times};
-pub(crate) use look::Styles;
+pub use look::Styles;
 
 /// Whether the pill is the last piece of the status line, at its right
 /// edge, with the position and the other words to the left of it
