@@ -26,10 +26,15 @@ pub(crate) struct Rest {
     /// Whether a key was typed or the focus came back since
     /// [`Rest::take_at_pane`] last asked.
     at_pane: bool,
-    /// Whether the focus went, and neither it nor a key came since.
+    /// Whether the focus went, and neither it nor a key came since. It is
+    /// kept apart from `State::focus` (`src/session/state.rs`) on purpose: a
+    /// key typed ends this, but must not make that one "in", or the next
+    /// focus coming back would not look for the images lost meanwhile.
     away: bool,
     /// The question to the terminal about the size of its cells behind tmux,
-    /// until it is answered.
+    /// until it is answered: it is what may have to be asked again. The
+    /// decoder's `cells` (`src/present/keys.rs`) counts the answers on their
+    /// way instead, also those to earlier questions.
     cells: Option<Question>,
 }
 

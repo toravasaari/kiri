@@ -415,7 +415,10 @@ struct Origin<'r, 'l> {
     replaced: Vec<Replaced>,
     /// The size the window was found to be of, when it changed.
     window: Option<Option<WindowSize>>,
-    /// The size of the cells as tmux told it, for the next layout.
+    /// The size of the cells as tmux told it, for the next layout. It does
+    /// not go by `State::cell`, which a step has set only once the layout is
+    /// on: the next layout must have the size before it compares the cells of
+    /// the window, or one frame would be drawn for the size tmux guesses.
     told: Option<(u16, u16)>,
     /// When each watch of the session was last looked at.
     watcher: Watcher,
