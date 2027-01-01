@@ -3,11 +3,12 @@
 //! The wrapping of graphics sequences for tmux is in `src/present/tmux.rs`,
 //! with the `Pane` type.
 //!
-//! `run` runs `tmux`, `run_soon` with a limit on its time, `in_tmux` tells whether kiri runs inside it, and
+//! `run` runs `tmux`, `in_tmux` tells whether kiri runs inside it, and
 //! `run_id` reads the process id, the clock and the OS's random seed.
 //! `prepare` reads the environment, asks tmux about the pane and turns its
-//! answer into a `Pane`; `place` asks for the pane's place alone. `Hooks`
-//! are the tmux hooks that signal kiri when the pane may have moved.
+//! answer into a `Pane`; `place` asks a running pager's questions about the
+//! pane, and `ask_place` may limit the time that takes. `Hooks` are the tmux
+//! hooks that signal kiri when the pane may have moved.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -28,7 +29,7 @@ const ANSWER: Duration = Duration::from_millis(300);
 
 /// [`run`] for a pager that is on: waits at most [`ANSWER`] for a tmux that
 /// hangs.
-pub fn run_soon(args: &[&str]) -> Option<String> {
+fn run_soon(args: &[&str]) -> Option<String> {
     answer_within(Command::new("tmux").args(args), ANSWER)
 }
 
@@ -135,6 +136,12 @@ pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
             && clients.is_some_and(|clients| clients > 0)
             && field(7) == Some("0"),
     })
+}
+
+/// [`place`] of the tmux kiri runs in, which with `soon` is waited for as
+/// [`run_soon`] says.
+pub fn ask_place(env: &Environment, soon: bool) -> Option<PaneView> {
+    place(env, if soon { &run_soon } else { &run })
 }
 
 /// Asks tmux through `run` for the outer terminal, the pane's

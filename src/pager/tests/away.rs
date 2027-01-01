@@ -15,6 +15,8 @@ use crate::typeset::caps::{Carrier, PanePlace, PaneView};
 pub(super) enum Event {
     /// The reader types in kiri's pane, when it gets keys.
     Key(&'static [u8]),
+    /// The reader turns the wheel over kiri's pane, active or not.
+    Wheel,
     /// A pane beside kiri's is made the active one, as a split does.
     Beside,
     /// Kiri's pane is the active one again.
@@ -91,7 +93,10 @@ impl Tmux {
     pub(super) fn happens(&mut self, event: Event) {
         match event {
             Event::Key(key) if self.reaches() => self.coming.extend_from_slice(key),
-            Event::Key(_) => {}
+            Event::Wheel if !self.popup && !self.copy => {
+                self.coming.extend_from_slice(b"\x1b[<65;5;5M");
+            }
+            Event::Key(_) | Event::Wheel => {}
             Event::Beside | Event::Back => {
                 let back = event == Event::Back;
                 // No focus leaves a pane that does not have it.
@@ -203,6 +208,17 @@ pub(super) fn run_in_tmux(
     reads: usize,
     events: &[(usize, Event)],
 ) -> (Tmux, Fake) {
+    run_with(focus_events, gif, true, reads, events)
+}
+
+/// [`run_in_tmux`], which has a pane to ask tmux about when `pane`.
+fn run_with(
+    focus_events: bool,
+    gif: bool,
+    pane: bool,
+    reads: usize,
+    events: &[(usize, Event)],
+) -> (Tmux, Fake) {
     let source = match gif {
         true => "![an animation](anim.gif)\n\n![a](square.png)\n",
         false => "Above\n\n![a](square.png)\n\nBelow\n",
@@ -252,7 +268,12 @@ pub(super) fn run_in_tmux(
             ..PagerSettings::new(SearchCase::Smart)
         },
         files: Some(&mut files),
-        place: Some(Box::new(|| tmux.borrow_mut().view())),
+        place: pane.then(|| {
+            Box::new(|soon| {
+                assert!(soon, "the pager does not stand still for it");
+                tmux.borrow_mut().view()
+            }) as PaneAsk
+        }),
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -376,6 +397,45 @@ fn a_question_nobody_answers_is_asked_three_times_and_again_after_a_key() {
     ];
     let (tmux, _) = run_in_tmux(true, false, 400, &typed);
     assert_eq!(tmux.asked.len(), 4);
+}
+
+#[test]
+fn a_focus_that_comes_back_gives_three_more_questions() {
+    let events = [
+        (0, Event::Swallows(true)),
+        (200, Event::Beside),
+        (210, Event::Back),
+    ];
+    let (tmux, _) = run_in_tmux(true, false, 199, &events);
+    assert_eq!(tmux.asked.len(), 3);
+    let (tmux, _) = run_in_tmux(true, false, 400, &events);
+    assert_eq!(tmux.asked.len(), 6);
+}
+
+#[test]
+fn a_focus_that_goes_in_the_read_of_a_key_that_ends_the_layout_is_known() {
+    // A popup, which tmux does not tell about when asked of the pane.
+    let events = [(1, Event::Key(b"W")), (1, Event::Popup(true))];
+    let (tmux, _) = run_in_tmux(true, false, 60, &events);
+    assert_eq!((asked(&tmux).len(), tmux.beside), (0, 0));
+}
+
+#[test]
+fn the_wheel_does_not_tell_that_the_reader_is_back() {
+    // It reaches a pane that is not the active one.
+    let events = [(1, Event::Beside), (20, Event::Wheel)];
+    let (tmux, _) = run_in_tmux(true, false, 60, &events);
+    assert_eq!((asked(&tmux).len(), tmux.calls), (0, 0));
+}
+
+#[test]
+fn without_a_pane_to_ask_about_the_focus_alone_decides() {
+    // As kiri in a popup of its own.
+    let (tmux, _) = run_with(false, false, false, 60, &[]);
+    assert_eq!((tmux.asked.len(), tmux.calls), (1, 0));
+    let away = [(1, Event::Popup(true))];
+    let (tmux, _) = run_with(false, false, false, 60, &away);
+    assert_eq!(tmux.asked.len(), 0);
 }
 
 #[test]

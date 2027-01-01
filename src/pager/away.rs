@@ -100,5 +100,5 @@ pub(super) fn ask(
 /// means no, and where there is no pane to ask about, as in a popup, the
 /// focus alone decides.
 fn answers_come(rest: &Rest, place: Option<&PaneAsk<'_>>) -> bool {
-    !rest.is_away() && place.is_none_or(|ask| ask().is_some_and(|view| view.active))
+    !rest.is_away() && place.is_none_or(|ask| ask(true).is_some_and(|view| view.active))
 }

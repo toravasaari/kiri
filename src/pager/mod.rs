@@ -382,7 +382,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             // The place is kept when tmux does not tell: only a run that has
             // one asks, and it has none to lose at run time.
             Effect::AskPlace => {
-                let found = self.source.place.as_ref().and_then(|ask| ask());
+                let found = self.source.place.as_ref().and_then(|ask| ask(false));
                 if let Some(view) = found.filter(|view| view.place.is_some()) {
                     inputs.caps.carrier.place = view.place;
                     self.source.hidden = view.hidden;

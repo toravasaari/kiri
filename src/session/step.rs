@@ -1079,9 +1079,18 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             // come, and is not waited for; the pager that quits sends none
             // again.
             let mut answers = Vec::new();
-            for key in keys.filter(|key| matches!(key, Key::Checked(..) | Key::CursorReport { .. }))
-            {
-                report(pager, key, &mut answers);
+            for key in keys {
+                match key {
+                    Key::Checked(..) | Key::CursorReport { .. } => {
+                        report(pager, key, &mut answers);
+                    }
+                    // Where the focus is decides what may be asked later.
+                    Key::FocusIn | Key::FocusOut => {
+                        pager.state.rest.focus(key == Key::FocusIn, now);
+                    }
+                    _ if key.is_typed() => pager.state.rest.typed(now),
+                    _ => {}
+                }
             }
             answers.retain(|answer| !quit || !matches!(answer, Effect::Resend(_)));
             // Before the first effect that ends the layout, as several may.

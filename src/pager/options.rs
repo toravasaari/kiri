@@ -67,8 +67,10 @@ pub struct Options<'a> {
 }
 
 /// What asks tmux about kiri's pane: `term::tmux::place`, which
-/// the frontend gives the environment.
-pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
+/// the frontend gives the environment. With `true` it waits only a moment for
+/// the answer: a question that is asked again later can do without one, but a
+/// pane whose place is not known would be drawn wrong.
+pub type PaneAsk<'a> = Box<dyn Fn(bool) -> Option<PaneView> + 'a>;
 
 /// What asks the PDFs' workers for the warnings of fonts their pages lack,
 /// without waiting for the page at work.

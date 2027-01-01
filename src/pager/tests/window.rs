@@ -91,7 +91,8 @@ fn place_after(
         ..Capabilities::sixel(80)
     });
     let options = Options {
-        place: Some(Box::new(|| {
+        place: Some(Box::new(|soon| {
+            assert!(!soon, "the place is waited for");
             calls.set(calls.get() + 1);
             asked.map(Into::into)
         })),
@@ -141,7 +142,8 @@ fn frames_after_a_signal(
     let signalled = std::rc::Rc::clone(&terminal.signalled);
     let calls = std::cell::Cell::new(0);
     let options = Options {
-        place: Some(Box::new(|| {
+        place: Some(Box::new(|soon| {
+            assert!(!soon, "the place is waited for");
             calls.set(calls.get() + 1);
             Some(if signalled.get() { now } else { before }.into())
         })),
@@ -204,7 +206,8 @@ fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
     let mut terminal = Fake::new(40, 10, &[b"", b"j"]).signalling_after(&[0]);
     let signalled = std::rc::Rc::clone(&terminal.signalled);
     let options = Options {
-        place: Some(Box::new(|| {
+        place: Some(Box::new(|soon| {
+            assert!(!soon, "the place is waited for");
             Some(if signalled.get() { moved } else { before }.into())
         })),
         ..Options::new(SearchCase::Smart)
@@ -248,7 +251,8 @@ fn a_signal_from_tmux_asks_the_place_once_and_keeps_it_for_the_next_layout() {
     let signalled = std::rc::Rc::clone(&terminal.signalled);
     let calls = std::cell::Cell::new(0);
     let options = Options {
-        place: Some(Box::new(|| {
+        place: Some(Box::new(|soon| {
+            assert!(!soon, "the place is waited for");
             calls.set(calls.get() + 1);
             Some(if signalled.get() { moved } else { before }.into())
         })),
@@ -275,7 +279,8 @@ fn behind_a_zoomed_pane_nothing_is_drawn_until_the_next_signal_finds_it_shown() 
     let mut terminal = Fake::new(40, 10, &[b"", b"", b""]).signalling_after(&[0, 1]);
     let calls = std::cell::Cell::new(0);
     let options = Options {
-        place: Some(Box::new(|| {
+        place: Some(Box::new(|soon| {
+            assert!(!soon, "the place is waited for");
             calls.set(calls.get() + 1);
             Some(PaneView {
                 hidden: calls.get() == 1,

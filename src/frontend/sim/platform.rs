@@ -275,7 +275,7 @@ impl Platform for SimPlatform {
     }
 
     /// The place the hand-made capabilities have: tmux would tell it again.
-    fn pane_place(&self) -> Option<crate::typeset::caps::PaneView> {
+    fn pane_place(&self, _: bool) -> Option<crate::typeset::caps::PaneView> {
         self.caps.carrier.place.map(Into::into)
     }
 
