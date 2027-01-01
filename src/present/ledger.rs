@@ -7,10 +7,10 @@
 //! and sent, the ids to delete, the images behind tmux that kitty is asked
 //! about or is to be asked about, of which those just sent are lost when tmux
 //! shows the pane again after hiding it, the answers to checks that may
-//! still arrive, the stills replaced through tmux that wait for the check of the
-//! image that replaced them, the tries to send a lost image again, the bytes
-//! each image counts and when it was last asked for, which the budget reads,
-//! and the bands that tell an image is loading.
+//! still arrive, the stills replaced through tmux that wait until tmux has
+//! taken in the cells that replaced them, the tries to send a lost image
+//! again, the bytes each image counts and when it was last asked for, which
+//! the budget reads, and the bands that tell an image is loading.
 //!
 //! This is kitty's bookkeeping: ids, placements and the cell sizes they
 //! were scaled for, which another image protocol may not share. It holds
@@ -112,12 +112,12 @@ pub(crate) struct Ledger {
     /// with the states their pixels were drawn with: a frame that shows one
     /// again takes it back ([`Ledger::take_back`]) instead of sending it.
     idle: HashMap<Identity, u64>,
-    /// Images replaced through tmux, each with the image that replaced
-    /// it. tmux passes a delete on at once, but draws the cells of the
-    /// frame after it, so each waits until kitty has answered the check
-    /// of the image after it ([`Ledger::answered`]), or until the screen
-    /// is drawn anew, as by a new layout or after a loss.
-    replaced: Vec<(Identity, Identity)>,
+    /// Images replaced through tmux, each with whether tmux was asked where
+    /// the cursor is since. tmux passes a delete on at once, but draws the
+    /// cells of the frame after it, so each waits until tmux has answered
+    /// that ([`Ledger::cells_taken`]), or until the screen is drawn anew, as
+    /// by a new layout or after a loss.
+    replaced: Vec<(Identity, bool)>,
     /// The bands that tell an image is loading, by their columns and the
     /// pixels of their cells: one image for all the bands of a width
     /// drawn since the screen was last cleared.
@@ -303,19 +303,42 @@ impl Ledger {
         self.replaced.retain(|&(old, _)| old != id);
     }
 
-    /// Notes the image `old` replaced by `by` through tmux, to be deleted
-    /// once the cells that show `by` are on the screen.
-    pub(crate) fn replace(&mut self, old: Identity, by: Identity) {
-        if !self.replaced.contains(&(old, by)) {
-            self.replaced.push((old, by));
-        }
+    /// Notes the image `old` replaced through tmux, to be deleted once the
+    /// cells written over it are on the screen.
+    pub(crate) fn replace(&mut self, old: Identity) {
+        self.shown_again(old);
+        self.replaced.push((old, false));
     }
 
-    /// kitty answered the check of `id`, so tmux has drawn its cells: the
-    /// images it replaced, which nothing shows, to delete now. Whether it
-    /// holds `id` or not, `id` is no longer for the pane coming back to
-    /// send again: one it does not hold is sent again at once.
-    pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
+    /// Whether an image was replaced since tmux was last asked where the
+    /// cursor is: it is about to be asked, after the cells of the frame.
+    pub(crate) fn ask_about_cells(&mut self) -> bool {
+        let mut asks = false;
+        for (_, asked) in &mut self.replaced {
+            asks |= !std::mem::replace(asked, true);
+        }
+        asks
+    }
+
+    /// tmux has answered every question where the cursor is, so it has taken
+    /// in the cells written before the last of them: the images replaced by
+    /// then, which nothing shows, to delete now. One replaced since stays.
+    pub(crate) fn cells_taken(&mut self) -> Vec<Identity> {
+        let mut due = Vec::new();
+        self.replaced.retain(|&(old, asked)| {
+            if asked {
+                due.push(old);
+            }
+            !asked
+        });
+        due.retain(|&old| !self.holds(old) && !self.unused.contains(&old));
+        due
+    }
+
+    /// kitty answered the check of `id`. Whether it holds `id` or not, `id`
+    /// is no longer for the pane coming back to send again: one it does not
+    /// hold is sent again at once.
+    pub(crate) fn answered(&mut self, id: Identity) {
         // An image sent again since it was asked about is still to be asked.
         (self.doubts).retain(|doubt| doubt.id != id || !doubt.question.was_asked());
         // One answer to a query: another check of `id` still has its own to
@@ -323,15 +346,6 @@ impl Ledger {
         if let Some(at) = self.owed.iter().position(|&(asked, _)| asked == id) {
             self.owed.remove(at);
         }
-        let mut due = Vec::new();
-        self.replaced.retain(|&(old, by)| {
-            if by == id && !due.contains(&old) {
-                due.push(old);
-            }
-            by != id
-        });
-        due.retain(|&old| !self.holds(old) && !self.unused.contains(&old));
-        due
     }
 
     /// The screen is drawn anew: every image replaced goes to the unused.

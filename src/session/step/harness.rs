@@ -981,6 +981,7 @@ impl Answers<'_> {
             Effect::CheckSent
             | Effect::CheckView(_)
             | Effect::Answered(..)
+            | Effect::CellsTaken
             | Effect::Resend(_)
             | Effect::Nudge
             | Effect::Lose

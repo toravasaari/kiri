@@ -34,7 +34,7 @@ use crate::images::Loads;
 use crate::load::{Delivery, Fresh, Still};
 use crate::present::encoder::{Command, Encoder, Near};
 use crate::present::keys::Key;
-use crate::present::output::Writer;
+use crate::present::output::{AfterFrame, Writer};
 use crate::present::presenter::Presenter;
 use crate::session::animation::{self, ANSWER_WAIT, Pacing};
 use crate::session::eviction;
@@ -291,8 +291,11 @@ pub(super) fn draw(
     presenter.present(&scene, writer, out)?;
     // The answer to the query after a frame is read among the keys; the
     // next frame waits for it.
-    if writer.ask_after_frame(out)? {
+    let asked = writer.ask_after_frame(out)?;
+    if asked != AfterFrame::Nothing {
         pager.state.decoder.owe_report(now);
+    }
+    if asked == AfterFrame::Frame {
         pager.state.document_mut().animation.asked(now);
     }
     for key in writer.take_fresh() {
@@ -336,10 +339,10 @@ pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut
         let keys = pager.state.decoder.keys(&bytes);
         pager.state.keep_answer(&keys);
         for key in keys {
-            if let Key::Checked(id, _) = key
-                && encoder.answered(id, terminal).is_err()
-            {
-                return;
+            match key {
+                Key::Checked(id, _) => encoder.answered(id),
+                Key::CursorReport { owed: 0 } if encoder.cells_taken(terminal).is_err() => return,
+                _ => {}
             }
         }
     }

@@ -1069,6 +1069,17 @@ struct Placed {
     column: usize,
 }
 
+/// What [`Writer::ask_after_frame`] asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterFrame {
+    /// It did not ask.
+    Nothing,
+    /// The cells written over images replaced.
+    Cells,
+    /// A frame of an animation, and the cells with it.
+    Frame,
+}
+
 /// A writer that counts the bytes that go through it.
 struct Counted<'w, W: Write + ?Sized> {
     out: &'w mut W,
@@ -1177,16 +1188,18 @@ impl Writer<'_> {
 
     /// Takes kitty's answer to the check of image `id`, that it holds it
     /// if `held`: one it holds starts its tries to send it again for being
-    /// lost anew, so that three failures in a row are the cap, and the
-    /// images that `id` replaced are deleted.
-    pub fn answered(&mut self, id: Identity, held: bool, out: &mut impl Write) -> io::Result<()> {
+    /// lost anew, so that three failures in a row are the cap.
+    pub fn answered(&mut self, id: Identity, held: bool) {
         if held {
             self.encoder.held_by_terminal(id);
         }
-        if !self.holds_images() {
-            return Ok(());
-        }
-        self.encoder.answered(id, out)
+        self.encoder.answered(id);
+    }
+
+    /// Takes the answer to the last query for the cursor's position: the
+    /// images replaced before it are deleted ([`Encoder::cells_taken`]).
+    pub fn cells_taken(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.encoder.cells_taken(out)
     }
 
     /// Tells the encoder which images the next frame shows and which are
@@ -1255,15 +1268,22 @@ impl Writer<'_> {
     /// Asks the terminal for the cursor's position after a frame that
     /// wrote out rows of an animation's frame, where the adapter knows a
     /// frame by that answer ([`FrameSignal::CursorQuery`]): the terminal
-    /// answers once it has handled the frame. Whether it asked, which
+    /// answers once it has handled the frame. It is asked too after a frame
+    /// that replaced images through tmux, which answers itself once it has
+    /// taken in the cells; one query serves both. What it asked about, which
     /// makes the answer owed. Called once a frame is written.
-    pub fn ask_after_frame(&mut self, out: &mut impl Write) -> io::Result<bool> {
+    pub fn ask_after_frame(&mut self, out: &mut impl Write) -> io::Result<AfterFrame> {
         let written = std::mem::take(&mut self.frame_written);
-        let asks = written && self.facts().signal == FrameSignal::CursorQuery;
-        if asks {
-            out.write_all(CURSOR_POSITION.as_bytes())?;
+        let frame = written && self.facts().signal == FrameSignal::CursorQuery;
+        let cells = self.encoder.ask_about_cells();
+        if !frame && !cells {
+            return Ok(AfterFrame::Nothing);
         }
-        Ok(asks)
+        out.write_all(CURSOR_POSITION.as_bytes())?;
+        Ok(match frame {
+            true => AfterFrame::Frame,
+            false => AfterFrame::Cells,
+        })
     }
 
     /// The held part of the adapter of the terminal, which places the

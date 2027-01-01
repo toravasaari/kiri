@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
-use super::images::{CHECK, answer};
+use super::images::{CHECK, answer, before_quitting};
 use super::*;
 use crate::typeset::caps::{Carrier, PanePlace, PaneView};
 
@@ -117,6 +117,10 @@ impl Tmux {
     fn takes(&mut self, written: &[u8], now: Instant) {
         let at = now.duration_since(*self.start.get_or_insert(now));
         let written = String::from_utf8_lossy(written);
+        // tmux itself answers where the cursor is, to the pane that asked.
+        for _ in written.matches("\x1b[6n") {
+            self.coming.extend_from_slice(b"\x1b[1;1R");
+        }
         // tmux passes nothing of a pane in copy mode to the terminal.
         let passes = !self.copy && !self.swallows;
         for command in written.split("\x1b_G").skip(1) {
@@ -294,6 +298,23 @@ fn nothing_is_asked_after_a_split_or_a_save_until_the_pane_is_active_again() {
         assert!((tmux.asked.iter()).all(|asked| asked.reaches && !asked.deleted));
         assert!(tmux.holds.contains(&shown) || tmux.deleted.contains(&shown));
     }
+}
+
+#[test]
+fn a_picture_replaced_while_the_pane_beside_is_active_goes_without_a_question_to_kitty() {
+    let away = [(1, Event::Beside), (10, Event::Save)];
+    let (tmux, terminal) = run_in_tmux(false, false, 40, &away);
+    let [old, new] = sent(&terminal)[..] else {
+        panic!("two pictures: {:?}", sent(&terminal))
+    };
+    let out = before_quitting(&terminal);
+    assert_eq!(deleted_ids(&out), [old]);
+    assert_eq!(asked(&tmux), [0; 0]);
+    // Not in the update that shows the new one: tmux passes the delete on at
+    // once and draws the cells of the update only after it.
+    let shown = out.find(&format!("i={new},")).unwrap();
+    let ended = shown + out[shown..].find("\x1b[?2026l").unwrap();
+    assert!(out.find("\x1b_Ga=d,d=I,").unwrap() > ended, "{out:?}");
 }
 
 #[test]

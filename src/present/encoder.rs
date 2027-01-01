@@ -335,8 +335,8 @@ impl Encoder {
     /// The id of the image `placement` shows, from `images`, on a terminal
     /// with `caps`: sent to `out` first unless the terminal holds it. An
     /// image sent for `placement` before, which the pixels no longer
-    /// give, is deleted: at once, but inside tmux later, when kitty has
-    /// answered the check of the new one. For a part of a page with a
+    /// give, is deleted: at once, but inside tmux later, when tmux has taken
+    /// in the cells of the new one. For a part of a page with a
     /// picture that plays, the part under the picture's inset, which
     /// [`Encoder::part_id`] gives too. A terminal that holds no images is
     /// sent nothing: its adapter draws the pixels of each row itself.
@@ -629,7 +629,7 @@ impl Encoder {
 
     /// Deletes `old`, which `new` replaced in the ledger, unless they are
     /// one or something else holds `old`: at once, or through tmux once
-    /// kitty has answered the check of `new`.
+    /// tmux has taken in the cells that show `new`.
     fn let_go(
         &mut self,
         old: Identity,
@@ -645,9 +645,9 @@ impl Encoder {
         if caps.carrier.wraps_graphics {
             // tmux passes a delete on at once but draws the cells of this
             // frame only after it: until then they would show the image
-            // deleted, which is nothing. It goes once kitty has answered
-            // the check of the new one.
-            self.ledger.replace(old, new);
+            // deleted, which is nothing. It goes once tmux has taken in
+            // this frame's cells.
+            self.ledger.replace(old);
         } else if let Err(error) = held_of(&mut self.adapter)?.delete(old, out) {
             // At once, not queued as `keep` does. The old id is out of the
             // ledger by now: a delete that fails is put back to be tried

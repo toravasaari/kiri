@@ -968,7 +968,7 @@ fn update_sending(terminal: &Fake, id: u32) -> String {
 
 /// What `terminal` was given to write before it was last read, when the
 /// keys had run out and the pager quit.
-fn before_quitting(terminal: &Fake) -> String {
+pub(super) fn before_quitting(terminal: &Fake) -> String {
     let (written, _) = terminal.marks.last().unwrap();
     String::from_utf8(terminal.out[..*written].to_vec()).unwrap()
 }
@@ -983,7 +983,7 @@ fn under_tmux_a_changed_image_is_not_deleted_in_the_update_that_shows_the_new_on
         deleted_ids(&update_sending(&terminal, blue)).is_empty(),
         "{out:?}"
     );
-    // Nor before the pager quits, as kitty never answered for the blue one.
+    // Nor before the pager quits, as tmux never answered.
     assert!(
         deleted_ids(&before_quitting(&terminal)).is_empty(),
         "{out:?}"
@@ -1003,28 +1003,33 @@ fn under_tmux_a_changed_image_is_not_deleted_in_the_update_that_shows_the_new_on
 }
 
 #[test]
-fn under_tmux_a_changed_image_is_deleted_once_kitty_answers_for_the_new_one() {
-    let (_, _, [_, blue]) = recoloured(true, &[], &[]);
-    // Whether kitty holds the blue one or not: either way tmux has drawn
-    // its cells, and a blue one it lacks is sent again.
-    for held in [true, false] {
-        let answer = answer(blue, held);
-        let (out, terminal, [red, _]) = recoloured(true, &rested(&[&answer]), &[]);
-        // Read after the `r`, then the rest, then the answer, then the end of
-        // the keys, and then for the answer about the red one, which never
-        // comes.
+fn under_tmux_a_changed_image_is_deleted_once_tmux_has_taken_in_the_new_cells() {
+    // tmux answers where the cursor is, whichever pane is active; kitty is
+    // not waited for. The answer may come with a key that ends the layout.
+    let report = b"\x1b[6;1R".as_slice();
+    for key in [b"".as_slice(), b"W", b"q"] {
+        let keys = [key, report].concat();
+        let (out, terminal, [red, blue]) = recoloured(true, &[&keys], &[]);
+        // Read after the `r`, then the answer, and then the end of the keys.
         let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-        assert_eq!(marks.len(), 7, "{out:?}");
-        assert!(deleted_ids(&out[..marks[4]]).is_empty(), "{out:?}");
-        let answered = &out[marks[4]..marks[5]];
-        assert_eq!(deleted_ids(answered), [red], "{held}: {answered:?}");
+        assert!(!out[..marks[1]].contains("\x1b_Ga=d,d=I"), "{out:?}");
+        assert!(!out.contains(CHECK), "{out:?}");
+        if key == b"q" {
+            assert_eq!(marks.len(), 2, "the answer is not waited for");
+            assert_eq!(sorted(deleted_ids(&out)), sorted(vec![red, blue]));
+            continue;
+        }
+        let answered = &out[marks[1]..marks[2]];
+        assert_eq!(deleted_ids(answered), [red], "{key:?}: {answered:?}");
         // Not in a frame of its own: the cells are not drawn again for it.
-        assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");
+        if key.is_empty() {
+            assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");
+        }
     }
 }
 
 #[test]
-fn under_tmux_a_changed_image_kitty_never_answers_for_goes_when_the_screen_is_drawn_anew() {
+fn under_tmux_a_changed_image_without_an_answer_goes_when_the_screen_is_drawn_anew() {
     const FOCUS_OUT: &[u8] = b"\x1b[O";
     const FOCUS_IN: &[u8] = b"\x1b[I";
     /// What happens, the keys, and the window sizes after each read.

@@ -207,10 +207,13 @@ fn an_id_replaced_through_tmux_counts_until_it_is_deleted() {
     ledger.weigh(id(1), 400);
     ledger.put_still(a, held(2));
     ledger.weigh(id(2), 100);
-    ledger.replace(id(1), id(2));
+    ledger.replace(id(1));
     assert_eq!(ledger.bytes(), 500);
-    let due = ledger.answered(id(2));
-    assert_eq!(due, vec![id(1)]);
+    // An answer to an earlier question says nothing of its cells.
+    assert_eq!(ledger.cells_taken(), vec![]);
+    assert!(ledger.ask_about_cells());
+    assert!(!ledger.ask_about_cells(), "once");
+    assert_eq!(ledger.cells_taken(), vec![id(1)]);
     assert_eq!(ledger.bytes(), 500);
     ledger.forget(id(1));
     assert_eq!(ledger.bytes(), 100);
@@ -497,7 +500,7 @@ proptest! {
 fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     let mut ledger = Ledger::default();
     ledger.put_still(placement("a"), held(1));
-    ledger.replace(id(9), id(1));
+    ledger.replace(id(9));
     for _ in 0..AGAIN {
         ledger.try_again(id(1));
     }

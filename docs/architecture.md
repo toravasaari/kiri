@@ -1252,10 +1252,12 @@ synchronized update only once the update has ended. An image that replaces
 another, such as each step of the turning mark while an animation's frames
 are made, would leave its cells blank for that while if the old image were
 deleted in the same frame, as it is outside tmux. Through tmux, for every
-terminal behind it, Ghostty included, the old image is therefore deleted when
-the terminal answers the check of the new one, or, should no answer come, with
-the next frame after a new layout, a redraw or the pane coming back, and at
-the latest when the pager quits.
+terminal behind it, Ghostty included, the old image is therefore deleted later:
+after the update kiri asks tmux where the cursor is, which tmux answers itself,
+to the pane that asked, whichever pane is active. Its answer means that it has
+taken in the new cells. Should none come, the old image goes with the next
+frame after a new layout, a redraw or the pane coming back, and at the latest
+when the pager quits.
 
 `kiri --doctor` reports what detection found, the profile's adapter and
 carrier, and where each setting came from. `src/term/` and `src/config/` hand it the detection, the

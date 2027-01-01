@@ -767,8 +767,9 @@ fn carry(
             away::ask(Some(&frame), pager, writer, source.place.as_ref(), terminal)?;
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
-        Effect::Answered(id, held) => {
-            writer.answered(id, held, terminal)?;
+        Effect::Answered(id, held) => writer.answered(id, held),
+        Effect::CellsTaken => {
+            writer.cells_taken(terminal)?;
             terminal.flush()?;
         }
         Effect::Resend(id) => away::resend(id, pager, writer, terminal)?,

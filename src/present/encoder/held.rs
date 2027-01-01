@@ -49,11 +49,23 @@ impl Encoder {
         Ok(())
     }
 
-    /// Tells the encoder that kitty answered the check of image `id`, which
-    /// it does after tmux has drawn the cells that show it: the images it
-    /// replaced through tmux are deleted now.
-    pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
-        let ids = self.ledger.answered(id);
+    /// Tells the encoder that kitty answered the check of image `id`.
+    pub fn answered(&mut self, id: Identity) {
+        self.ledger.answered(id);
+    }
+
+    /// Whether tmux is to be asked where the cursor is after the frame just
+    /// written, as images were replaced: its answer lets them go
+    /// ([`Encoder::cells_taken`]).
+    pub fn ask_about_cells(&mut self) -> bool {
+        self.ledger.ask_about_cells()
+    }
+
+    /// Tells the encoder that tmux answered where the cursor is, and owes no
+    /// later answer: it has taken in the cells of the frames before, and the
+    /// images they replaced are deleted now.
+    pub fn cells_taken(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let ids = self.ledger.cells_taken();
         self.delete(&ids, out)
     }
 

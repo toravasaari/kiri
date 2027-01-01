@@ -347,9 +347,10 @@ fn through_tmux_a_part_held_on_the_page_laid_out_again_is_checked_and_sent_again
         let part = first_part(encoder, &after);
         assert_eq!(encoder.id(&part, &images, &caps, out).unwrap(), id);
     });
-    // Nothing new to check, and the answer for it deletes nothing.
+    // Nothing new to check, and nothing was replaced.
     assert!(encoder.take_sent().is_empty());
-    encoder.answered(id, &mut out).unwrap();
+    assert!(!encoder.ask_about_cells());
+    encoder.answered(id);
     assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
     // Lost, it is sent again from the page it is on now.
     encoder.send_again(id, &images, &caps, &mut out).unwrap();
@@ -2071,18 +2072,19 @@ const GREEN: [u8; 4] = [0, 255, 0, 255];
 const RED: [u8; 4] = [255, 0, 0, 255];
 
 #[test]
-fn through_tmux_a_replaced_still_counts_until_the_check_is_answered() {
+fn through_tmux_a_replaced_still_counts_until_tmux_has_taken_in_the_cells() {
     let (mut images, placement) = red();
     let caps = through_tmux();
     let mut encoder = Encoder::new();
     let mut out = Vec::new();
-    let red = encoder.id(&placement, &images, &caps, &mut out).unwrap();
-    let (blue, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
     // The terminal holds both until the delete of the old one is sent.
     assert_eq!(encoder.image_bytes(), 2 * 20 * 20 * 3);
-    encoder.answered(red, &mut out).unwrap();
-    assert_eq!(encoder.image_bytes(), 2 * 20 * 20 * 3);
-    encoder.answered(blue, &mut out).unwrap();
+    encoder.cells_taken(&mut out).unwrap();
+    assert_eq!(encoder.image_bytes(), 2 * 20 * 20 * 3, "not asked yet");
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(encoder.image_bytes(), 20 * 20 * 3);
 }
 
@@ -2215,7 +2217,7 @@ fn what_sixel_discards_is_forgotten_with_its_weight() {
 }
 
 #[test]
-fn through_tmux_a_replaced_still_goes_once_kitty_answers_for_the_image_after_it() {
+fn through_tmux_a_replaced_still_goes_once_tmux_has_taken_in_the_cells_after_it() {
     // tmux passes the delete on at once, but draws the cells that show
     // the new image only after the update: until then they would show
     // the deleted image, which is nothing.
@@ -2227,23 +2229,26 @@ fn through_tmux_a_replaced_still_goes_once_kitty_answers_for_the_image_after_it(
     let (blue, sent) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
     assert!(!sent.contains("a=d"), "{sent:?}");
     assert!(sent.contains("\x1b_Ga=T,"), "{sent:?}");
-    // An answer for another image deletes nothing.
+    // An answer to a question before the new cells deletes nothing.
     out.clear();
-    encoder.answered(red, &mut out).unwrap();
+    encoder.cells_taken(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
-    encoder.answered(blue, &mut out).unwrap();
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[red]));
     // And only once.
     out.clear();
-    encoder.answered(blue, &mut out).unwrap();
+    encoder.cells_taken(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
     // Each in turn, as the steps of a turning mark replace each other.
     let (green, _) = shown_in(&mut encoder, &mut images, &placement, GREEN, &caps);
-    let (red, _) = shown_in(&mut encoder, &mut images, &placement, RED, &caps);
-    encoder.answered(green, &mut out).unwrap();
+    assert!(encoder.ask_about_cells());
+    shown_in(&mut encoder, &mut images, &placement, RED, &caps);
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[blue]));
     out.clear();
-    encoder.answered(red, &mut out).unwrap();
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[green]));
 }
 
@@ -2255,19 +2260,19 @@ fn through_tmux_an_image_shown_again_before_the_answer_is_not_deleted() {
     let mut out = Vec::new();
     let red = encoder.id(&placement, &images, &caps, &mut out).unwrap();
     let (blue, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
-    // Red again before kitty answered for blue: the cells show red.
+    assert!(encoder.ask_about_cells());
+    // Red again before tmux answered: the cells show red.
     let (again, _) = shown_in(&mut encoder, &mut images, &placement, RED, &caps);
     assert_eq!(again, red);
-    out.clear();
+    assert!(encoder.ask_about_cells());
     // Green after that, still with no answer: red is replaced again.
     let (green, _) = shown_in(&mut encoder, &mut images, &placement, GREEN, &caps);
     out.clear();
-    encoder.answered(blue, &mut out).unwrap();
-    assert!(out.is_empty(), "{out:?}");
-    encoder.answered(red, &mut out).unwrap();
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[blue]));
     out.clear();
-    encoder.answered(green, &mut out).unwrap();
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[red]));
     // Nothing else waits: quitting deletes only green.
     out.clear();
@@ -2276,8 +2281,7 @@ fn through_tmux_an_image_shown_again_before_the_answer_is_not_deleted() {
 }
 
 #[test]
-fn through_tmux_a_replaced_still_kitty_never_answers_for_goes_with_a_new_layout_a_loss_or_the_quit()
-{
+fn through_tmux_a_replaced_still_without_an_answer_goes_with_a_new_layout_a_loss_or_the_quit() {
     type Then = fn(&mut Encoder, &Placement, &Capabilities);
     // A new layout that still shows the image.
     let keep: Then = |encoder, placement, caps| encoder.keep(&[embedding(placement)], caps);

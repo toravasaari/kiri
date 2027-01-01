@@ -282,10 +282,12 @@ pub(crate) enum Effect {
     /// holds the images of the frame last drawn, as well as those of
     /// [`Effect::CheckSent`], and flush.
     CheckView(Rc<Frame>),
-    /// kitty answered the check of this image, which it holds or not: tmux
-    /// has drawn the cells of the frame that sent it, so the images it
-    /// replaced can go. An image it holds starts its tries anew.
+    /// kitty answered the check of this image, which it holds or not. An
+    /// image it holds starts its tries anew.
     Answered(Identity, bool),
+    /// Every query for the cursor's position is answered: tmux has taken in
+    /// the cells of the frames before, so the images they replaced can go.
+    CellsTaken,
     /// The terminal dropped this image, whose placeholders are on the
     /// screen: send it again.
     Resend(Identity),
@@ -399,6 +401,7 @@ impl Effect {
             Effect::CheckSent => "check sent",
             Effect::CheckView(_) => "check view",
             Effect::Answered(..) => "answered",
+            Effect::CellsTaken => "cells taken",
             Effect::Resend(_) => "resend",
             Effect::Nudge => "nudge",
             Effect::Lose => "lose",
@@ -1068,20 +1071,19 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             }
             // The keys after it in the same read are dropped.
             pager.state.keep_answer(keys.as_slice());
-            if keys.as_slice().contains(&Key::CursorReport { owed: 0 }) {
-                pager.state.document_mut().animation.answered();
-            }
             pager
                 .state
                 .keep_drag(keys.as_slice(), pager.layout.status.width);
             let quit = matches!(effects.last(), Some(Effect::Quit));
-            // What the terminal answered about its images has come, and is
-            // not waited for; the pager that quits sends none again.
+            // What the terminal answered about its images and its cursor has
+            // come, and is not waited for; the pager that quits sends none
+            // again.
             let mut answers = Vec::new();
-            for key in keys.filter(|key| matches!(key, Key::Checked(..))) {
+            for key in keys.filter(|key| matches!(key, Key::Checked(..) | Key::CursorReport { .. }))
+            {
                 report(pager, key, &mut answers);
             }
-            answers.retain(|answer| !quit || matches!(answer, Effect::Answered(..)));
+            answers.retain(|answer| !quit || !matches!(answer, Effect::Resend(_)));
             // Before the first effect that ends the layout, as several may.
             let ends = effects.iter().position(Effect::ends);
             let at = ends.unwrap_or(effects.len());
@@ -1160,7 +1162,10 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // The answer for the frame in flight, the last asked: the newest
         // frame due is drawn. An answer that was owed before it is late,
         // as the wait for it ended, and says nothing of this frame.
-        Key::CursorReport { owed: 0 } => pager.state.document_mut().animation.answered(),
+        Key::CursorReport { owed: 0 } => {
+            pager.state.document_mut().animation.answered();
+            effects.push(Effect::CellsTaken);
+        }
         Key::CursorReport { .. } => {}
         // tmux dropped it: its placeholders are on the screen.
         Key::Checked(id, false) => {

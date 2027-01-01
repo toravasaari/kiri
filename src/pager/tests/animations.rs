@@ -2874,7 +2874,7 @@ fn in_ghostty_the_frames_a_replay_replaces_are_deleted() {
 }
 
 #[test]
-fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_one() {
+fn behind_tmux_the_image_a_replay_replaces_goes_once_tmux_has_taken_in_the_new_cells() {
     // tmux draws the cells of the new image only after the update that sends
     // it: a delete before then would leave them showing nothing.
     let behind_tmux = || {
@@ -2890,8 +2890,8 @@ fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_o
     let (running, _) = until_quit(&out);
     assert!(!deleted_ids(running).contains(&first), "{out:?}");
     assert_eq!(sorted(deleted_ids(&out)), sorted(sent_ids(&out)), "{out:?}");
-    // With kitty's answer for the new one, it goes after the answer.
-    let answer = holds(again);
+    // With tmux's answers, it goes after the one that follows the new one.
+    let answer = b"\x1b[6;1R".repeat(8);
     let mut reads: Vec<&[u8]> = replayed_with(CLICK_CLOSE_B);
     let at = reads.iter().rposition(|read| *read == CLICK_A).unwrap();
     reads.insert(at + 3, &answer);
