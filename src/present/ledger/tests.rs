@@ -395,6 +395,105 @@ fn a_late_answer_does_not_confirm_an_image_sent_and_asked_about_again() {
 }
 
 #[test]
+fn an_answer_that_was_lost_does_not_hold_back_the_next_ones() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    // tmux swallowed the first question after the send.
+    sent(&mut ledger, &[1]);
+    ledger.asked(id(1), Instant::now());
+    ledger.answered(id(1));
+    assert_eq!(ledger.unconfirmed(), []);
+}
+
+/// What happens to an image sent through tmux and the questions about it, for
+/// the property below.
+#[derive(Debug, Clone, Copy)]
+enum Doubted {
+    Send,
+    /// The reader moves and rests: what is in view is asked about anew.
+    Moves,
+    /// The reader rests on: what waits is asked about.
+    Rests,
+    /// The reader is at the pane, and asking starts over.
+    Key,
+    /// The answer to the oldest question on its way comes, or tmux drops it.
+    Answer,
+    Drop,
+    Later(Duration),
+}
+
+fn doubted() -> impl Strategy<Value = Doubted> {
+    prop_oneof![
+        1 => Just(Doubted::Send),
+        3 => Just(Doubted::Moves),
+        2 => Just(Doubted::Rests),
+        1 => Just(Doubted::Key),
+        4 => Just(Doubted::Answer),
+        1 => Just(Doubted::Drop),
+        2 => (0u64..3000).prop_map(|millis| Doubted::Later(Duration::from_millis(millis))),
+    ]
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// The rule: the first answer to a question asked after the last send
+    /// confirms the image, and an answer to one asked before it never does.
+    /// As answers do not tell their question, one that is lost may cost one
+    /// more question, and no more.
+    #[test]
+    fn props_an_answer_confirms_what_was_sent_before_its_question(
+        events in proptest::collection::vec(doubted(), 1..60),
+    ) {
+        let mut ledger = Ledger::default();
+        ledger.put_still(placement("a"), held(1));
+        let mut now = Instant::now();
+        // The questions on their way, each with the send it came after.
+        let mut coming: VecDeque<(usize, Instant)> = VecDeque::new();
+        let (mut sends, mut missed, mut lost) = (0, 0, 0);
+        for event in events {
+            match event {
+                Doubted::Send => {
+                    ledger.sending(id(1), cells(), true);
+                    (sends, missed) = (sends + 1, 0);
+                }
+                Doubted::Moves | Doubted::Rests | Doubted::Key => {
+                    match event {
+                        Doubted::Moves => ledger.ask_about_view(&[(id(1), cells())]),
+                        Doubted::Key => ledger.ask_anew(),
+                        _ => {}
+                    }
+                    for (image, _) in ledger.to_ask(now) {
+                        ledger.asked(image, now);
+                        coming.push_back((sends, now));
+                    }
+                }
+                Doubted::Answer => {
+                    let Some((after, _)) = coming.pop_front() else { continue };
+                    let doubted = !ledger.unconfirmed().is_empty();
+                    ledger.answered(id(1));
+                    let confirmed = doubted && ledger.unconfirmed().is_empty();
+                    if after < sends {
+                        prop_assert!(!confirmed, "by an answer to an earlier send");
+                    } else if doubted && !confirmed {
+                        missed += 1;
+                        prop_assert!(missed <= lost, "{missed} answers missed, {lost} lost");
+                    }
+                }
+                Doubted::Drop => lost += usize::from(coming.pop_front().is_some()),
+                Doubted::Later(time) => {
+                    now += time;
+                    // One that takes longer than `LOST` never comes.
+                    let before = coming.len();
+                    coming.retain(|&(_, asked)| now - asked <= LOST);
+                    lost += before - coming.len();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn two_checks_of_an_image_owe_two_answers_also_after_the_pane_was_away() {
     let now = Instant::now();
     let losses: [fn(&mut Ledger); 3] = [

@@ -167,6 +167,9 @@ struct Doubt {
     /// then the pane coming back takes it for lost. One that is only in the
     /// view of a reader at rest was confirmed before.
     sent: bool,
+    /// How many answers may still come to questions asked before it was sent,
+    /// which tell nothing of the send.
+    stale: usize,
     question: Question,
 }
 
@@ -345,20 +348,26 @@ impl Ledger {
         std::mem::take(&mut self.deleted)
     }
 
-    /// kitty answered the check of `id`. Whether it holds `id` or not, `id`
-    /// is no longer for the pane coming back to send again once the last
-    /// check of it is answered: one kitty does not hold is sent again at once.
+    /// kitty answered a check of `id`. Whether it holds `id` or not, `id` is
+    /// then no longer for the pane coming back to send again: one it does not
+    /// hold is sent again at once. The rule: the first answer to a check
+    /// asked after the last send settles it, and one to a check before the
+    /// send does not. An answer does not tell its check, so one that was lost
+    /// may cost one more check.
     pub(crate) fn answered(&mut self, id: Identity) {
         // One answer to a query: another check of `id` still has its own to
         // come. The oldest, as the terminal answers in order.
         if let Some(at) = self.owed.iter().position(|&(asked, _)| asked == id) {
             self.owed.remove(at);
         }
-        // An image sent again since it was asked about is still to be asked,
-        // or its own answer is still to come: this one is to a question
-        // before it.
-        if !self.owed.iter().any(|&(owed, _)| owed == id) {
-            (self.doubts).retain(|doubt| doubt.id != id || !doubt.question.was_asked());
+        let Some(at) = self.doubts.iter().position(|doubt| doubt.id == id) else {
+            return;
+        };
+        let doubt = &mut self.doubts[at];
+        if doubt.stale > 0 {
+            doubt.stale -= 1;
+        } else if doubt.question.was_asked() {
+            self.doubts.remove(at);
         }
     }
 
@@ -615,6 +624,7 @@ impl Ledger {
             id,
             cells,
             sent: true,
+            stale: self.owed_for(id),
             question: Question::default(),
         });
         self.sent_lately = true;
@@ -645,6 +655,7 @@ impl Ledger {
                     id,
                     cells,
                     sent: false,
+                    stale: 0,
                     question: Question::default(),
                 }),
             }
@@ -699,11 +710,18 @@ impl Ledger {
     /// Notes that a query whether the terminal holds `id` was written at
     /// `now`: its answer is owed.
     pub(crate) fn asked(&mut self, id: Identity, now: Instant) {
+        self.owed.retain(|&(_, asked)| may_arrive(asked, now));
+        let owed = self.owed_for(id);
         for doubt in (self.doubts.iter_mut()).filter(|doubt| doubt.id == id) {
+            doubt.stale = doubt.stale.min(owed);
             doubt.question.ask(now);
         }
-        self.owed.retain(|&(_, asked)| may_arrive(asked, now));
         self.owed.push((id, now));
+    }
+
+    /// How many answers about `id` are owed.
+    fn owed_for(&self, id: Identity) -> usize {
+        self.owed.iter().filter(|&&(owed, _)| owed == id).count()
     }
 
     /// Whether an answer to a check may still arrive at `now`. The rule: an
