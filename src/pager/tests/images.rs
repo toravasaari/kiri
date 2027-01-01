@@ -100,19 +100,28 @@ fn in_blocks_a_picture_is_two_rows_of_characters_and_nothing_else_is_written() {
 pub(super) struct Repaint {
     document: Document,
     rgba: Rc<Cell<[u8; 4]>>,
+    /// The colour at the start, with which the file is as it was [`READ`].
+    first: [u8; 4],
 }
 
 impl Repaint {
     pub(super) fn new(document: &Document, rgba: Rc<Cell<[u8; 4]>>) -> Self {
         let document = document.clone();
-        Self { document, rgba }
+        let first = rgba.get();
+        Self {
+            document,
+            rgba,
+            first,
+        }
     }
 
-    /// The file as it is now: another colour is another length.
+    /// The file as it is now: another colour than the first is another
+    /// length.
     fn looks(&self) -> Look {
+        let changed = u32::from_le_bytes(self.rgba.get()) ^ u32::from_le_bytes(self.first);
         Look {
-            modified: None,
-            length: u32::from_le_bytes(self.rgba.get()).into(),
+            length: changed.into(),
+            ..READ
         }
     }
 }

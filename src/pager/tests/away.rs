@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use super::images::{CHECK, Repaint, answer, before_quitting};
 use super::*;
+use crate::session::state::REST;
 use crate::typeset::caps::{Carrier, PanePlace, PaneView};
 
 /// What happens before a read.
@@ -397,6 +398,9 @@ fn an_image_is_asked_about_once_at_rest_when_the_pane_is_active() {
     let (tmux, terminal) = run_in_tmux(true, false, 90, &[]);
     assert_eq!(asked(&tmux), sent(&terminal));
     assert_eq!(asked(&tmux).len(), 1);
+    // The rest starts with the first frame: the file, as it was read, is not
+    // read again.
+    assert_eq!(tmux.asked[0].at, REST.as_millis());
     // One look at the pane for it, and none once nothing waits.
     assert_eq!(tmux.calls, 1);
 }
