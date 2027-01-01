@@ -381,6 +381,20 @@ fn a_late_answer_does_not_confirm_an_image_sent_again_since_it_was_asked_about()
 }
 
 #[test]
+fn a_late_answer_does_not_confirm_an_image_sent_and_asked_about_again() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    sent(&mut ledger, &[1]);
+    sent(&mut ledger, &[1]);
+    // The answer to the first question: the second may never have arrived.
+    ledger.answered(id(1));
+    assert_eq!(ledger.unconfirmed(), [id(1)]);
+    // And now the one to the second.
+    ledger.answered(id(1));
+    assert!(!ledger.lose_away());
+}
+
+#[test]
 fn two_checks_of_an_image_owe_two_answers_also_after_the_pane_was_away() {
     let now = Instant::now();
     let losses: [fn(&mut Ledger); 3] = [

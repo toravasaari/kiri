@@ -346,15 +346,19 @@ impl Ledger {
     }
 
     /// kitty answered the check of `id`. Whether it holds `id` or not, `id`
-    /// is no longer for the pane coming back to send again: one it does not
-    /// hold is sent again at once.
+    /// is no longer for the pane coming back to send again once the last
+    /// check of it is answered: one kitty does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) {
-        // An image sent again since it was asked about is still to be asked.
-        (self.doubts).retain(|doubt| doubt.id != id || !doubt.question.was_asked());
         // One answer to a query: another check of `id` still has its own to
         // come. The oldest, as the terminal answers in order.
         if let Some(at) = self.owed.iter().position(|&(asked, _)| asked == id) {
             self.owed.remove(at);
+        }
+        // An image sent again since it was asked about is still to be asked,
+        // or its own answer is still to come: this one is to a question
+        // before it.
+        if !self.owed.iter().any(|&(owed, _)| owed == id) {
+            (self.doubts).retain(|doubt| doubt.id != id || !doubt.question.was_asked());
         }
     }
 
