@@ -45,13 +45,26 @@ fn notation(spans: &[Span]) -> String {
     out
 }
 
+fn told(fading: Option<Fade>) -> Option<Found> {
+    Some(Found::Told {
+        message: "reloaded",
+        fading,
+    })
+}
+
+fn warning(flash: Option<Fade>) -> Tags {
+    Tags {
+        warnings: Some(Warned { count: 12, flash }),
+        ..Tags::default()
+    }
+}
+
 /// Every situation of the sheet, in order, with the line it draws `width`
 /// cells wide in `styles`. `rgb` is the page's colours, for the fades.
 ///
 /// This is the one place where the situations' inputs are written: a change
 /// of what the status line takes changes the calls here and nothing else.
-/// The selected pieces are built as the frame builds them: a link in the
-/// link style, a picture in its frame's colour over the bar's.
+/// The selected pieces are built as the frame builds them.
 #[expect(clippy::too_many_lines, reason = "one entry per situation, as a list")]
 fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static str, Vec<Span>)> {
     let fade = |millis| Fade {
@@ -70,30 +83,19 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         selected: Some(selected),
         ..Tags::default()
     };
-    let picture = |name: &str| Selected {
+    let picture = |name: &str| Selected::Picture {
         name: name.to_owned(),
-        style: Style {
-            fg: Some(Color::Palette(5)),
-            ..styles.bar.clone()
-        },
-        url: false,
+        frame: Color::Palette(5),
     };
-    let link_to = |name: &str, url: bool| Selected {
-        name: name.to_owned(),
-        style: styles.link.clone(),
-        url,
+    let link_to = |url: &str| Selected::Link {
+        url: url.to_owned(),
+        title: None,
     };
-    let flashed = |millis| Some(styles.number(fade(millis)));
-    let told = |fading: Option<Style>| {
-        Some(Found::Told {
-            message: "reloaded",
-            fading,
-        })
+    let titled = |title: &str| Selected::Link {
+        url: "https://example.com/".to_owned(),
+        title: Some(title.to_owned()),
     };
-    let warning = |flash: Option<Style>| Tags {
-        warnings: Some(Warned { count: 12, flash }),
-        ..Tags::default()
-    };
+    let flashed = |millis| Some(fade(millis));
     let found_at = |current, more, flash| {
         Some(Found::At {
             term: "needle",
@@ -185,21 +187,11 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ),
         (
             "message",
-            line(
-                "notes.md",
-                None,
-                Tags::default(),
-                told(styles.fading(fade(1500))),
-            ),
+            line("notes.md", None, Tags::default(), told(Some(fade(1500)))),
         ),
         (
             "message, no page colours",
-            line(
-                "notes.md",
-                None,
-                Tags::default(),
-                told(styles.fading(unknown(1500))),
-            ),
+            line("notes.md", None, Tags::default(), told(Some(unknown(1500)))),
         ),
         (
             "message, not fading",
@@ -212,21 +204,11 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ),
         (
             "warnings, flash without page colours",
-            line(
-                "notes.md",
-                None,
-                warning(Some(styles.number(unknown(300)))),
-                None,
-            ),
+            line("notes.md", None, warning(Some(unknown(300))), None),
         ),
         (
             "warnings, flash over without page colours",
-            line(
-                "notes.md",
-                None,
-                warning(Some(styles.number(unknown(600)))),
-                None,
-            ),
+            line("notes.md", None, warning(Some(unknown(600))), None),
         ),
         (
             "playing",
@@ -257,7 +239,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
             line(
                 "notes.md",
                 None,
-                selected(link_to("https://example.com/notes/a-long-address", true)),
+                selected(link_to("https://example.com/notes/a-long-address")),
                 None,
             ),
         ),
@@ -266,10 +248,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
             line(
                 "notes.md",
                 None,
-                selected(link_to(
-                    "a link with a long title that is cut at its end",
-                    false,
-                )),
+                selected(titled("a link with a long title that is cut at its end")),
                 None,
             ),
         ),
@@ -296,7 +275,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
                 "third.md",
                 None,
                 Tags {
-                    selected: Some(link_to("https://example.com/notes/a-long-address", true)),
+                    selected: Some(link_to("https://example.com/notes/a-long-address")),
                     ..trailed(&["start.md", "other.md"])
                 },
                 None,
@@ -334,7 +313,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ("contents bar", contents(at(42), None, width, styles)),
         (
             "contents bar, message fading",
-            contents(at(42), told(styles.fading(fade(1500))), width, styles),
+            contents(at(42), told(Some(fade(1500))), width, styles),
         ),
         (
             "contents bar, search flash",

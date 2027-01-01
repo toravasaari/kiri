@@ -419,6 +419,7 @@ A panel as a document: its look, its frame and its scroll.
 
 | File | What it does |
 |---|---|
+| [`content.rs`](../src/session/status/content.rs) | What the document's status line is made from: its name, place, position, search and tags, without any styles. |
 | [`line.rs`](../src/session/status/line.rs) | The layout of the status line: what fits a window of a given width, which pieces give way first as it narrows, and the drawing of the pill. |
 | [`path.rs`](../src/session/status/path.rs) | The path of the views on the status line: the names of the views on the deck, `start.md › other.md › third.md`, with the last one in bold. |
 

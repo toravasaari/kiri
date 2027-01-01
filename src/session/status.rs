@@ -4,20 +4,20 @@
 
 use crate::typeset::controls::{Special, shown};
 use crate::typeset::hidden::disarmed;
-use std::time::Duration;
-
 use unicode_width::UnicodeWidthStr;
 
 use crate::session::fade::{FADE_OUT, FLASH, Fade};
+#[cfg(test)]
 use crate::session::settings::Follow;
 use crate::session::view::Position;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
-use crate::typeset::images::marks::State;
 use crate::typeset::style::{self, Span, Style};
 use crate::typeset::theme::{BarColor, Theme};
 use crate::typeset::wrap;
 
+pub(crate) use content::Content;
+pub use content::{Found, Pill, Selected, Tags, Warned};
 use line::laid_named;
 #[cfg(test)]
 use line::{laid, times};
@@ -136,97 +136,6 @@ fn bar_and_badge(theme: &Theme, caps: &Capabilities) -> (Style, Style) {
     )
 }
 
-/// What the status line tells besides the document's name and position.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Tags {
-    /// How the pager follows the document.
-    pub follow: Follow,
-    /// Whether the document is shown in reading mode.
-    pub reading: bool,
-    /// The warnings about the document shown, when there are any.
-    pub warnings: Option<Warned>,
-    /// The animation that plays or played last, once one has started.
-    pub pill: Option<Pill>,
-    /// The animation, link or block of code that is selected, also while the
-    /// animation is the one in the pill.
-    pub selected: Option<Selected>,
-    /// The names of the views below the one the line is of, from the first,
-    /// when the deck holds more than one: the line tells them as a path
-    /// that ends in the name of the view.
-    pub trail: Vec<String>,
-}
-
-/// The animation that is selected: its name, and the style that tells it,
-/// in the colour of the frame round the picture.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selected {
-    pub name: String,
-    pub style: Style,
-    /// Whether it is a link, whose address is cut in the middle when it
-    /// does not fit, and not an animation or a block of code, whose name or
-    /// line is cut at the end.
-    pub url: bool,
-}
-
-impl From<Follow> for Tags {
-    fn from(follow: Follow) -> Self {
-        Self {
-            follow,
-            ..Self::default()
-        }
-    }
-}
-
-/// The animation that plays or played last, as the status line tells it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pill {
-    /// Its alt text, or its file's name without the extension.
-    pub name: String,
-    pub state: State,
-    /// How far into one round of it, and how long a round takes.
-    pub elapsed: Duration,
-    pub total: Duration,
-}
-
-/// The mark that tells the document has warnings.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Warned {
-    /// How many there are.
-    pub count: usize,
-    /// A style that shows the number apart for a moment, after it
-    /// changed.
-    pub flash: Option<Style>,
-}
-
-/// What the status line tells about the last search, or in its place.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Found<'a> {
-    /// The reader is at match `current`, counted from 1, of the `total`
-    /// matches of `term`; `flash` is a style that shows `current` apart
-    /// for a moment, after the search went around an end of the document.
-    /// `current` is `None` while the reader is at none of them. There may be
-    /// `more` than were found: pages of a PDF are not read yet.
-    At {
-        term: &'a str,
-        current: Option<usize>,
-        total: usize,
-        more: bool,
-        flash: Option<Style>,
-    },
-    /// The match that the reader waits for may be on pages of a PDF that are
-    /// not read yet: `read` of the `pages` are.
-    Searching { read: usize, pages: usize },
-    /// `term` is nowhere in the document.
-    Nowhere(&'a str),
-    /// Not about a search: a message about the last key, such as that
-    /// there is no next file, told where the search would be; `fading`
-    /// is its style while it fades out.
-    Told {
-        message: &'a str,
-        fading: Option<Style>,
-    },
-}
-
 /// Whether the pill is the last piece of the status line, at its right
 /// edge, with the position and the other words to the left of it
 /// (`kiri file selected | tags pill`), or comes before them
@@ -254,12 +163,12 @@ pub const PILL_AT_EDGE: bool = true;
 /// that is left, after the key hints give up theirs, and is cut with `…`
 /// to it, or left out when the room has no [`SELECTED_LEAST`] cells.
 #[cfg(test)]
-pub fn spans(
-    name: &str,
+pub fn spans<'a>(
+    name: &'a str,
     place: Option<(usize, usize)>,
     position: Position,
-    tags: impl Into<Tags>,
-    found: Option<Found>,
+    tags: impl Into<Tags<'a>>,
+    found: Option<Found<'a>>,
     width: usize,
     styles: &Styles,
 ) -> Vec<Span> {
@@ -275,25 +184,14 @@ pub fn spans(
     )
 }
 
-/// `spans`, and where the names of the path of views are on the line.
+/// The document's line made from `content`, as `spans` tells it, and where
+/// the names of the path of views are on the line.
 pub(crate) fn spans_named(
-    name: &str,
-    place: Option<(usize, usize)>,
-    position: Position,
-    tags: impl Into<Tags>,
-    found: Option<Found>,
+    content: Content,
     width: usize,
     styles: &Styles,
 ) -> (Vec<Span>, Vec<path::Named>) {
-    laid_named(
-        (name, place),
-        position,
-        tags,
-        found,
-        width,
-        styles,
-        PILL_AT_EDGE,
-    )
+    laid_named(content, width, styles, PILL_AT_EDGE)
 }
 
 /// The start of `text` in at most `max` cells, before `…` when its end is
@@ -326,7 +224,7 @@ fn search(found: Found, styles: &Styles) -> Vec<Span> {
             vec![
                 span(&format!("/{} ", printable(term))),
                 match flash {
-                    Some(style) => Span::new(&current, style),
+                    Some(fade) => Span::new(&current, styles.number(fade)),
                     None => span(&current),
                 },
                 span(&format!("/{total}{more}")),
@@ -336,10 +234,12 @@ fn search(found: Found, styles: &Styles) -> Vec<Span> {
         Found::Searching { pages: 0, .. } => vec![span("searching…")],
         Found::Searching { read, pages } => vec![span(&format!("searching… {read}/{pages}"))],
         Found::Nowhere(term) => vec![span(&format!("not found: {}", printable(term)))],
-        Found::Told { message, fading } => vec![match fading {
-            Some(style) => Span::new(message, style),
-            None => span(message),
-        }],
+        Found::Told { message, fading } => {
+            vec![match fading.and_then(|fade| styles.fading(fade)) {
+                Some(style) => Span::new(message, style),
+                None => span(message),
+            }]
+        }
     }
 }
 
@@ -506,6 +406,7 @@ fn printable(text: &str) -> String {
     disarmed(&shown(text, Special::Replacement, Special::Replacement)).into_owned()
 }
 
+mod content;
 mod line;
 pub(crate) mod path;
 

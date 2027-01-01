@@ -183,11 +183,9 @@ impl Status<'_> {
                 (spans, Vec::new())
             }
             StatusLine::Document => {
-                let flash = fade
-                    .filter(|_| state.document().jumped.is_some_and(|jump| jump.around))
-                    .map(|fade| self.chrome.styles.number(fade));
-                let fading = out.and_then(|out| self.chrome.styles.fading(out));
-                let found = state.found(flash, fading);
+                let flash =
+                    fade.filter(|_| state.document().jumped.is_some_and(|jump| jump.around));
+                let found = state.found(flash, out);
                 let count = state.document().warnings.len() + state.document().notes.len();
                 let file = state.document().file(&self.files, view.top());
                 let name = file.map_or(self.name, |file| self.files.name(file));
@@ -206,9 +204,9 @@ impl Status<'_> {
                     trail,
                     follow: state.follow.mode,
                     reading: self.reading,
-                    warnings: (count > 0).then(|| status::Warned {
+                    warnings: (count > 0).then_some(status::Warned {
                         count,
-                        flash: counted.map(|fade| self.chrome.styles.number(fade)),
+                        flash: counted,
                     }),
                     pill: state.document().animation.pill_drawn(now),
                     // The picture Tab selected, also when it is the one the
@@ -216,36 +214,27 @@ impl Status<'_> {
                     selected: match selected.map(|stop| &stop.kind) {
                         // The animation Tab selected, in the colour of its
                         // frame.
-                        Some(Kind::Picture { name, .. }) => Some(status::Selected {
+                        Some(Kind::Picture { name, .. }) => Some(status::Selected::Picture {
                             name: name.clone(),
-                            style: Style {
-                                fg: Some(frame),
-                                ..self.chrome.styles.bar.clone()
-                            },
-                            url: false,
+                            frame,
                         }),
-                        // The link that is selected, where it goes, in the
-                        // colour of the links.
-                        // Its title when it has one, which the writer meant
-                        // to say what it is; else its address.
-                        Some(Kind::Link { url, title, .. }) => Some(status::Selected {
-                            name: title.as_ref().unwrap_or(url).clone(),
-                            style: self.chrome.styles.link.clone(),
-                            url: title.is_none(),
+                        // The link that is selected, where it goes.
+                        Some(Kind::Link { url, title, .. }) => Some(status::Selected::Link {
+                            url: url.clone(),
+                            title: title.clone(),
                         }),
                         // A selected block of code has its highlight alone.
                         Some(Kind::Code) | None => None,
                     },
                 };
-                status::spans_named(
+                let content = status::Content {
                     name,
                     place,
                     position,
-                    tags,
                     found,
-                    width,
-                    &self.chrome.styles,
-                )
+                    tags,
+                };
+                status::spans_named(content, width, &self.chrome.styles)
             }
         }
     }

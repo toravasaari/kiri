@@ -13,36 +13,46 @@ use crate::typeset::style::{self, Span, Style};
 use crate::typeset::wrap;
 
 use super::{
-    BADGE, Found, Pill, Selected, Styles, Tags, badge_only, head, path, printable, search,
+    BADGE, Content, Found, Pill, Selected, Styles, Tags, badge_only, head, path, printable, search,
 };
 
 /// [`spans`], with the pill at the edge or not, as `edge` says.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
-pub(super) fn laid(
-    name: &str,
+pub(super) fn laid<'a>(
+    name: &'a str,
     place: Option<(usize, usize)>,
     position: Position,
-    tags: impl Into<Tags>,
-    found: Option<Found>,
+    tags: impl Into<Tags<'a>>,
+    found: Option<Found<'a>>,
     width: usize,
     styles: &Styles,
     edge: bool,
 ) -> Vec<Span> {
-    laid_named((name, place), position, tags, found, width, styles, edge).0
+    let content = Content {
+        name,
+        place,
+        position,
+        found,
+        tags: tags.into(),
+    };
+    laid_named(content, width, styles, edge).0
 }
 
 /// `laid`, and where the names of the path of views are on the line.
 pub(super) fn laid_named(
-    (name, place): (&str, Option<(usize, usize)>),
-    position: Position,
-    tags: impl Into<Tags>,
-    found: Option<Found>,
+    content: Content,
     width: usize,
     styles: &Styles,
     edge: bool,
 ) -> (Vec<Span>, Vec<path::Named>) {
-    let tags = tags.into();
+    let Content {
+        name,
+        place,
+        position,
+        found,
+        tags,
+    } = content;
     let trail: Vec<String> = tags.trail.iter().map(|name| printable(name)).collect();
     let spans = laid_whole(
         (name, place),
@@ -174,8 +184,8 @@ fn laid_pieces(
     }
     // The selected piece whole: it is cut only for a line with no room.
     let selected = selected.map(|selected| {
-        let text = printable(&selected.name);
-        (text, selected.style, selected.url)
+        let text = printable(selected.name());
+        (text, style_of(&selected, styles), selected.is_address())
     });
     // What the line shows with nothing added, and the pieces that stay while
     // the pill gives up its times and half its bar: all but the name, which
@@ -302,7 +312,7 @@ fn path_and_selected(
 
 /// The selected piece as the line tells it when it fits whole.
 fn told_whole(selected: &Selected) -> String {
-    format!(" {} ", printable(&selected.name))
+    format!(" {} ", printable(selected.name()))
 }
 
 /// `spans`, a line laid out with no selected piece, with `selected` put
@@ -317,14 +327,26 @@ fn beside_the_path(mut spans: Vec<Span>, selected: Option<Selected>, styles: &St
         return spans;
     }
     let gap = wrap::width(&spans[2..3]);
-    let text = printable(&selected.name);
-    let Some(told) = told_in(&text, selected.url, gap, true) else {
+    let text = printable(selected.name());
+    let Some(told) = told_in(&text, selected.is_address(), gap, true) else {
         return spans;
     };
     let rest = gap.saturating_sub(told.width());
     spans[2] = Span::new(&" ".repeat(rest), styles.bar.clone());
-    spans.insert(2, Span::new(&told, selected.style));
+    spans.insert(2, Span::new(&told, style_of(&selected, styles)));
     spans
+}
+
+/// The style that tells the selected piece: a link in the link style, an
+/// animation in the colour of its frame over the bar's.
+fn style_of(selected: &Selected, styles: &Styles) -> Style {
+    match selected {
+        Selected::Link { .. } => styles.link.clone(),
+        Selected::Picture { frame, .. } => Style {
+            fg: Some(*frame),
+            ..styles.bar.clone()
+        },
+    }
 }
 
 /// The text of the search `found` tells on the line, if it tells one.
@@ -604,11 +626,11 @@ struct Layout {
 /// `layout.hints_hidden`, as with a pill, there are no keys, and the name
 /// has their room.
 #[expect(clippy::too_many_lines)]
-fn line(
+fn line<'a>(
     name: &str,
     place: Option<(usize, usize)>,
     position: Position,
-    tags: impl Into<Tags>,
+    tags: impl Into<Tags<'a>>,
     found: Option<Found>,
     layout: Layout,
     styles: &Styles,
@@ -726,12 +748,12 @@ fn line(
         right.push(Span::new("   ", styles.bar.clone()));
     }
     if let Some(warned) = warned.filter(|_| with_warned) {
-        let flash = warnings.and_then(|warned| warned.flash.clone());
+        let flash = warnings.and_then(|warned| warned.flash);
         right.push(Span::new("\u{26a0} ", styles.bar.clone()));
         let number = warned.trim_start_matches("\u{26a0} ");
         right.push(Span::new(
             number,
-            flash.unwrap_or_else(|| styles.bar.clone()),
+            flash.map_or_else(|| styles.bar.clone(), |fade| styles.number(fade)),
         ));
         right.push(Span::new("   ", styles.bar.clone()));
     }

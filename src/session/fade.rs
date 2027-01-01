@@ -39,7 +39,7 @@ pub const HIGHLIGHT_FADE: Duration = Duration::from_secs(2);
 pub const HIGHLIGHT_SHARE: f32 = 0.15;
 
 /// A fade under way: how long ago it began, and the colours it mixes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fade<'a> {
     pub elapsed: Duration,
     pub rgb: Option<&'a Rgb>,
