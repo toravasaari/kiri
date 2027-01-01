@@ -1,0 +1,250 @@
+---
+source: src/session/status/tests/sheet.rs
+assertion_line: 190
+expression: sheet_text()
+---
+width 140
+reading
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                           42%   ‹- on #424357 b›M‹- on #424357 › reading   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+search
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                        /needle 3/12   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                   not found: needle   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf                                                                                searching… 120/1000   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+message
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                            ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                                ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+playing
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                  42% ‹- on - br› ▶ horse          ━━━───── 3.0 / 8.0 s 
+ended
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                  42% ‹- on - br› ■ horse          ━━━━━━━━ 8.0 / 8.0 s 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]                                                                                                 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+link
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p4 on - › https://example.com/notes/a-long-address ‹- on #424357 ›                                                             42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+picture
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p5 on - › other ‹- on #424357 ›                                                                                                42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › start.md › other.md › ‹- on #424357 b›third.md‹- on #424357 ›                                                                                 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+following
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                                            42%   ‹- on #424357 b›F‹- on #424357 › follow   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › ファイルの名前がとても長いノート.md                                                                            42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›Up Down‹- on #424357 › move   ‹- on #424357 b›PgUp PgDn‹- on #424357 › page   ‹- on #424357 b›Left Right‹- on #424357 › close, open   ‹- on #424357 b›Enter‹- on #424357 › jump   ‹- on #424357 b›0 Esc‹- on #424357 › back                                             42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                                                                                                                              
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                                                                                                                               
+width 110
+reading
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                             42%   ‹- on #424357 b›M‹- on #424357 › reading   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+search
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                          /needle 3/12   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                     not found: needle   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf                                                  searching… 120/1000   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+message
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                              ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                                  ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+playing
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                    42% ‹- on - br› ▶ horse          ━━━───── 3.0 / 8.0 s 
+ended
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                    42% ‹- on - br› ■ horse          ━━━━━━━━ 8.0 / 8.0 s 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]                                                                   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+link
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p4 on - › https://example.com/notes/a-long-address ‹- on #424357 ›                               42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+picture
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p5 on - › other ‹- on #424357 ›                                                                  42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › start.md › other.md › ‹- on #424357 b›third.md‹- on #424357 ›                                                   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+following
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                                              42%   ‹- on #424357 b›F‹- on #424357 › follow   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › ファイルの名前がとても長いノート.md                                              42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›Up Down‹- on #424357 › move   ‹- on #424357 b›PgUp PgDn‹- on #424357 › page   ‹- on #424357 b›Left Right‹- on #424357 › close, open   ‹- on #424357 b›Enter‹- on #424357 › jump   ‹- on #424357 b›0 Esc‹- on #424357 › back               42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                                                                                                
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                                                                                                 
+width 80
+reading
+  ‹- on - br› kiri ‹- on #424357 › notes.md                               42%   ‹- on #424357 b›M‹- on #424357 › reading   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+search
+  ‹- on - br› kiri ‹- on #424357 › notes.md                            /needle 3/12   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md                       not found: needle   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf                    searching… 120/1000   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+message
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                    ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+playing
+  ‹- on - br› kiri ‹- on #424357 › notes.md                      42% ‹- on - br› ▶ horse          ━━━───── 3.0 / 8.0 s 
+ended
+  ‹- on - br› kiri ‹- on #424357 › notes.md                      42% ‹- on - br› ■ horse          ━━━━━━━━ 8.0 / 8.0 s 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]                                     42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+link
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p4 on - › https://example.com/notes/a-long-address ‹- on #424357 › 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+picture
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p5 on - › other ‹- on #424357 ›                                    42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › start.md › other.md › ‹- on #424357 b›third.md‹- on #424357 ›                     42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+following
+  ‹- on - br› kiri ‹- on #424357 › notes.md                                42%   ‹- on #424357 b›F‹- on #424357 › follow   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › ファイルの名前がとても長いノート.md                42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›Up Down‹- on #424357 › move   ‹- on #424357 b›Left Right‹- on #424357 › close, open   ‹- on #424357 b›Enter‹- on #424357 › jump   ‹- on #424357 b›0 Esc‹- on #424357 › back  42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                                                                  
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                                                                   
+width 60
+reading
+  ‹- on - br› kiri ‹- on #424357 › notes.md           42%   ‹- on #424357 b›M‹- on #424357 › reading   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+search
+  ‹- on - br› kiri ‹- on #424357 › notes.md        /needle 3/12   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md   not found: needle   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf                  searching… 120/1000   42% 
+message
+  ‹- on - br› kiri ‹- on #424357 › notes.md            ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md                ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+playing
+  ‹- on - br› kiri ‹- on #424357 › notes.md  42% ‹- on - br› ▶ horse          ━━━───── 3.0 / 8.0 s 
+ended
+  ‹- on - br› kiri ‹- on #424357 › notes.md  42% ‹- on - br› ■ horse          ━━━━━━━━ 8.0 / 8.0 s 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]                 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+link
+  ‹- on - br› kiri ‹- on #424357 › ‹p4 on - › https://example.com/notes/a-long-address ‹- on #424357 ›       42% 
+picture
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p5 on - › other ‹- on #424357 ›                42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › start.md › other.md › ‹- on #424357 b›third.md‹- on #424357 › 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+following
+  ‹- on - br› kiri ‹- on #424357 › notes.md            42%   ‹- on #424357 b›F‹- on #424357 › follow   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › ファイルの名前がとても長いノート.md              42% 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›Up Down‹- on #424357 › move   ‹- on #424357 b›Enter‹- on #424357 › jump   ‹- on #424357 b›0 Esc‹- on #424357 › back       42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                                              
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                                               
+width 45
+reading
+  ‹- on - br› kiri ‹- on #424357 › notes.md              42%   ‹- on #424357 b›M‹- on #424357 › reading 
+search
+  ‹- on - br› kiri ‹- on #424357 › notes.md           /needle 3/12   42% 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md      not found: needle   42% 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf   searching… 120/1000   42% 
+message
+  ‹- on - br› kiri ‹- on #424357 › notes.md               ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42% 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+playing
+  ‹- on - br› kiri ‹- on #424357 ›        42% ‹- on - br› ▶ horse          ━━━───── 
+ended
+  ‹- on - br› kiri ‹- on #424357 ›        42% ‹- on - br› ■ horse          ━━━━━━━━ 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]  42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+link
+  ‹- on - br› kiri ‹p4 on - › https://example.co…tes/a-long-address ‹- on #424357 ›
+picture
+  ‹- on - br› kiri ‹- on #424357 › notes.md‹p5 on - › other ‹- on #424357 › 42%   ‹- on #424357 b›?‹- on #424357 › help   ‹- on #424357 b›q‹- on #424357 › quit 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › … › ‹- on #424357 b›third.md‹- on #424357 ›                      42% 
+following
+  ‹- on - br› kiri ‹- on #424357 › notes.md               42%   ‹- on #424357 b›F‹- on #424357 › follow 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › …イルの名前がとても長いノート.md  42% 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›Enter‹- on #424357 › jump   ‹- on #424357 b›0 Esc‹- on #424357 › back       42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                               
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                                
+width 30
+reading
+  ‹- on - br› kiri ‹- on #424357 › …es.md 42%   ‹- on #424357 b›M‹- on #424357 › reading 
+search
+  ‹- on - br› kiri ‹- on #424357 › …md /needle 3/12   42% 
+no match
+  ‹- on - br› kiri ‹- on #424357 › notes.md           42% 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › paper.pdf          42% 
+message
+  ‹- on - br› kiri ‹- on #424357 › …tes.md ‹#888da6 on #424357 ›reloaded‹- on #424357 ›   42% 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › notes.md    ⚠ ‹#424357 on #cdd6f4 ›12‹- on #424357 ›   42% 
+playing
+  ‹- on - br› kiri ‹- on #424357 › ‹- on - br› ▶ horse          ━━── 
+ended
+  ‹- on - br› kiri ‹- on #424357 › ‹- on - br› ■ horse          ━━━━ 
+several files
+  ‹- on - br› kiri ‹- on #424357 › notes.md [2/3]     42% 
+link
+  ‹- on - br› kiri ‹p4 on - › https://exa…ng-address ‹- on #424357 ›
+picture
+  ‹- on - br› kiri ‹- on #424357 › ‹p5 on - › other ‹- on #424357 ›            42% 
+path of views
+  ‹- on - br› kiri ‹- on #424357 › … › ‹- on #424357 b›third.md‹- on #424357 ›       42% 
+following
+  ‹- on - br› kiri ‹- on #424357 › …tes.md 42%   ‹- on #424357 b›F‹- on #424357 › follow 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › …ても長いノート.md 42% 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › ‹- on #424357 b›0 Esc‹- on #424357 › back     42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏                
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏                 
+width 15
+reading
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+search
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+no match
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+searching a PDF
+  ‹- on - br› kiri ‹- on #424357 › …df 42% 
+message
+  ‹- on - br› kiri ‹- on #424357 › ‹#888da6 on #424357 ›…‹- on #424357 ›   42% 
+warnings
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+playing
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+ended
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+several files
+  ‹- on - br› kiri ‹- on #424357 › …3] 42% 
+link
+  ‹- on - br› kiri ‹p4 on - › htt…ess ‹- on #424357 ›
+picture
+  ‹- on - br› kiri ‹p5 on - › other ‹- on #424357 ›  
+path of views
+  ‹- on - br› kiri ‹- on #424357 › ‹- on #424357 b›…md‹- on #424357 › 42% 
+following
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+a long name with wide characters
+  ‹- on - br› kiri ‹- on #424357 › …md 42% 
+contents bar
+  ‹- on - br› contents ‹- on #424357 › 42% 
+search prompt
+  ‹- on - br› kiri ‹- on #424357 › /Setup▏ 
+command prompt
+  ‹- on - br› kiri ‹- on #424357 › :next▏
