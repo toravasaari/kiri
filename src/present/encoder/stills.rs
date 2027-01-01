@@ -276,7 +276,7 @@ impl Encoder {
     }
 
     /// Whether a placement in view waited for its still in the frame drawn
-    /// last, so that the loop looks for the still within a frame.
+    /// last, so that the loop looks for the still often.
     pub fn waited(&self) -> bool {
         self.waits.waited
     }

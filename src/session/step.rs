@@ -36,7 +36,7 @@ use crate::session::search::Search;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
-use crate::session::state::{FRAME, Focus, MIN_GAP, NUDGE, POLL, State, Told};
+use crate::session::state::{FRAME, Focus, LOAD, MIN_GAP, NUDGE, POLL, State, Told};
 use crate::typeset::caps::Carrier;
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
@@ -99,6 +99,8 @@ pub(crate) struct Pager<'a, 'b> {
     now: Instant,
     /// The frame last drawn.
     shown: Option<Rc<Frame>>,
+    /// When it was drawn: the bands move on a [`FRAME`] later.
+    drawn: Option<Instant>,
     /// What the keys of the last read asked, until the turn is over.
     pending: Pending,
 }
@@ -120,6 +122,7 @@ impl<'a, 'b> Pager<'a, 'b> {
             cells,
             now,
             shown: None,
+            drawn: None,
             pending: Pending::default(),
         }
     }
@@ -557,10 +560,8 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
         return effects;
     }
     pager.state.settle_bar(pager.layout);
-    let frame = Rc::new(pager.layout.frame(pager.state, now));
-    pager.shown = Some(Rc::clone(&frame));
-    let at = now.saturating_duration_since(pager.run.started);
-    let mut effects = vec![Effect::Draw(frame, Some(at))];
+    let frame = pager.layout.frame(pager.state, now);
+    let mut effects = vec![pager.draw(frame)];
     effects.extend(animate(pager, now));
     effects.push(Effect::Read);
     effects
@@ -625,18 +626,30 @@ impl Pager<'_, '_> {
         self.pending.again = true;
     }
 
+    /// The effect that draws `frame`, which is then the one shown.
+    fn draw(&mut self, frame: Frame) -> Effect {
+        let at = self.now.saturating_duration_since(self.run.started);
+        let frame = Rc::new(frame);
+        self.shown = Some(Rc::clone(&frame));
+        self.drawn = Some(self.now);
+        Effect::Draw(frame, Some(at))
+    }
+
     /// How long the pager waits for keys from now, which is when it next
-    /// has something to do without any: a [`FRAME`] while something fades
-    /// or `bands` move, as each frame draws a step of it, or while a picture
-    /// in view is `waiting` for its still, which is drawn as soon as it comes;
-    /// otherwise a [`POLL`]. The loop waits this long, and a simulated one
-    /// moves its clock on by it.
-    pub(crate) fn wait(&self, bands: bool, waiting: bool) -> Duration {
-        let moving = bands || waiting || self.layout.fades(self.state, self.now);
-        let mut wait = match moving {
-            true => FRAME,
-            false => POLL,
+    /// has something to do without any: a [`LOAD`] while the view waits for a
+    /// picture that is `loading`, which is drawn as soon as it comes; a
+    /// [`FRAME`] while something fades or `bands` move, as each frame draws a
+    /// step of it; otherwise a [`POLL`]. The loop waits this long, and a
+    /// simulated one moves its clock on by it.
+    pub(crate) fn wait(&self, bands: bool, loading: bool) -> Duration {
+        let mut wait = match (loading, self.layout.fades(self.state, self.now)) {
+            (true, _) => LOAD,
+            (false, true) => FRAME,
+            (false, false) => POLL,
         };
+        if bands {
+            wait = shorter(wait, self.bands_rest());
+        }
         // Texts of pages that come are not left waiting for a poll.
         if let Some(texts) = self.state.texts_wait() {
             wait = shorter(wait, texts);
@@ -664,6 +677,15 @@ impl Pager<'_, '_> {
             Some(due) => shorter(wait, due),
             None => wait,
         }
+    }
+
+    /// How long is left until the bands on the screen move on. The loop may
+    /// look for a picture more often than that, and drawing them anew each
+    /// time would send their images as often.
+    fn bands_rest(&self) -> Duration {
+        self.drawn.map_or(Duration::ZERO, |drawn| {
+            (drawn + FRAME).saturating_duration_since(self.now)
+        })
     }
 }
 
@@ -911,7 +933,7 @@ fn lay_far_pages(pager: &mut Pager) -> Option<Vec<Effect>> {
 
 /// The last turn: if the window changed size the layout ends, and
 /// otherwise the frame is drawn, if it differs from the one shown or has
-/// bands.
+/// bands that are due to move on.
 fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effect> {
     if let Some(resized) = resized {
         let mut effects = Vec::new();
@@ -942,11 +964,9 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
     let frame = pager.layout.frame(pager.state, now);
     let mut effects = Vec::new();
     // A band on the screen moves on with each frame drawn.
-    if pager.shown.as_deref() != Some(&frame) || bands || pager.pending.again {
-        let at = now.saturating_duration_since(pager.run.started);
-        let frame = Rc::new(frame);
-        pager.shown = Some(Rc::clone(&frame));
-        effects.push(Effect::Draw(frame, Some(at)));
+    let moves = bands && pager.bands_rest().is_zero();
+    if pager.shown.as_deref() != Some(&frame) || moves || pager.pending.again {
+        effects.push(pager.draw(frame));
     }
     effects.push(Effect::Read);
     effects

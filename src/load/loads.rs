@@ -324,6 +324,11 @@ impl Loads {
         self.running.is_empty()
     }
 
+    /// Whether the size of a picture is being read.
+    pub fn measuring(&self) -> bool {
+        self.tallies[Kind::Measure.at()].total > 0
+    }
+
     /// How many loads have come, of how many, the measures with the rest,
     /// counted since nothing was loading; `None` once nothing is. The wait before the pager ends with it.
     pub fn progress(&self) -> Option<(usize, usize)> {

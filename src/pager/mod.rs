@@ -711,6 +711,15 @@ fn show(
     }
 }
 
+/// Whether the view waits for a picture that is on its way: one in view loads
+/// or waits for its still, or the size of one is being read, which has no place
+/// in the lines until it is known.
+fn awaits_picture(pager: &Pager, writer: &Writer, loads: &Loads) -> bool {
+    let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
+    let in_view = || loading::in_view(lines, visible).any(|key| loads.loading(key));
+    writer.waiting() || loads.measuring() || !loads.is_empty() && in_view()
+}
+
 /// Carries out `effect` for `pager` on `terminal`, where the window is of
 /// `size`, and gives the message it asks for, if it does.
 fn carry(
@@ -722,7 +731,8 @@ fn carry(
 ) -> io::Result<Option<Msg>> {
     match effect {
         Effect::Read => {
-            let bytes = terminal.read(pager.wait(writer.has_bands(), writer.waiting()))?;
+            let loading = awaits_picture(pager, writer, source.loads);
+            let bytes = terminal.read(pager.wait(writer.has_bands(), loading))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),

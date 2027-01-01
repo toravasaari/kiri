@@ -1,6 +1,6 @@
 //! A picture's first showing waits for its still, prepared off the loop: its
 //! cells are empty until the still comes, the keys typed meanwhile are read,
-//! and the picture is drawn within a frame of the still, or on the loop when
+//! and the picture is drawn soon after the still comes, or on the loop when
 //! the still fails. A picture the terminal holds, resized or selected, is
 //! drawn at once.
 
@@ -9,7 +9,7 @@ use super::*;
 use crate::load::runner::Held;
 use crate::load::testing::Expecting;
 use crate::present::encoder::tests::caps;
-use crate::session::state::{FRAME, POLL};
+use crate::session::state::{LOAD, POLL};
 
 /// A photo of 600 × 200 pixels as `p.png`, which a window of 80 columns
 /// shows at its size and a narrower one scales down.
@@ -51,7 +51,7 @@ fn run_held(document: &Document, terminal: &mut Fake, at: impl Fn(usize, &Held) 
 }
 
 #[test]
-fn a_picture_in_view_at_the_open_waits_empty_and_shows_within_a_frame_of_its_still() {
+fn a_picture_in_view_at_the_open_waits_empty_and_shows_soon_after_its_still() {
     let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"q"]);
     run_held(&with_photo(3), &mut terminal, |read, held| {
         if read == 1 {
@@ -62,10 +62,7 @@ fn a_picture_in_view_at_the_open_waits_empty_and_shows_within_a_frame_of_its_sti
     assert_eq!(sends(first), 0, "the first frame builds nothing");
     let placeholder = crate::present::kitty::graphics::PLACEHOLDER;
     assert!(!String::from_utf8_lossy(first).contains(placeholder));
-    assert_eq!(
-        terminal.waits[0], FRAME,
-        "it looks for the still each frame"
-    );
+    assert_eq!(terminal.waits[0], LOAD, "it looks for the still often");
     assert_eq!(sends(between(&terminal, 0, 1)), 0, "still under way");
     // The still is done at read 1, and drawn in answer to it.
     assert_eq!(sends(between(&terminal, 1, 2)), 1);
@@ -189,8 +186,46 @@ fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
     // It came at read 0 and was laid out; nothing is built on the loop.
     assert_eq!(sends(&terminal.out[..terminal.marks[2].0]), 0);
     assert!(held.len() == 0, "the lane ran the still");
-    assert_eq!(terminal.waits[1], FRAME, "waiting");
+    assert_eq!(terminal.waits[1], LOAD, "waiting");
     assert_eq!(sends(between(&terminal, 2, 3)), 1);
+}
+
+#[test]
+fn a_picture_in_view_is_looked_for_often_from_its_measure_to_its_still() {
+    // Behind tmux no band moves, which would have the loop look by itself.
+    let (started, held) = Expecting::holding_lane();
+    let bringer = started.clone();
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"", b"", b"q"]);
+    terminal.hook = Some(Box::new(move |read| {
+        if let 0 | 1 = read {
+            let (_, arrival) = bringer.take();
+            assert_eq!(arrival.measures(), read == 0);
+            arrival.come(Ok(photo()));
+        }
+        if read == 3 {
+            held.release();
+        }
+    }));
+    let planner: crate::pager::Planner =
+        Box::new(|_, _, _, _| vec![crate::images::Job::file("p.png")]);
+    let options = Options {
+        planner: Some(planner),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut inputs = Inputs::new(caps());
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+    let mut loads = Loads::with(Box::new(started));
+    run_document_in(
+        &with_photo(3),
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    loads.halt();
+    // Its size, its pixels, and twice its still; then nothing is loading.
+    assert_eq!(terminal.waits[..4], [LOAD; 4], "{:?}", terminal.waits);
+    assert_eq!(terminal.waits[4], POLL, "{:?}", terminal.waits);
 }
 
 /// How many stills are under way off the loop at the reads of a run with a

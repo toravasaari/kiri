@@ -30,6 +30,8 @@ The picture, just below the window, is ready at 30 ms, and nothing happens: the
 loop hears only the terminal. At 70 ms you press the down arrow, and the same
 turn that scrolls finds the picture. Without a key the loop looks around by
 itself every 100 ms, or sooner when something on the screen is due to change.
+While a picture that you would see is loading, or the size of any picture is
+being read, it looks every 20 ms.
 
 ### The order of a turn
 

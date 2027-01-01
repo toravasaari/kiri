@@ -233,7 +233,7 @@ fn same_window() -> Msg {
 }
 
 #[test]
-fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades_or_a_picture_waits() {
+fn the_pager_waits_a_poll_when_idle_and_less_while_something_fades_or_a_picture_loads() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let source: String = (0..30).map(|n| format!("Line {n}\n\n")).collect();
@@ -243,8 +243,26 @@ fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades_or_a_pictu
         assert_eq!(pager.wait(false, false), POLL);
         // The bands of an image that loads move with each frame.
         assert_eq!(pager.wait(true, false), FRAME);
-        // A picture in view that waits for its still is drawn when it comes.
-        assert_eq!(pager.wait(false, true), FRAME);
+        // A picture that the view waits for is drawn when it comes.
+        assert_eq!(pager.wait(false, true), LOAD);
+        // That does not hurry the bands: they move on a frame's time after
+        // the frame drawn last.
+        let after = |millis| now + Duration::from_millis(millis);
+        let drawn = |pager: &mut Pager, at| {
+            step(pager, Msg::Input(Vec::new(), at));
+            let bands = Msg::Window {
+                resized: None,
+                bands: true,
+            };
+            let effects = step(pager, bands);
+            (effects.iter()).any(|effect| matches!(effect, Effect::Draw(..)))
+        };
+        assert!(!drawn(pager, after(20)));
+        assert_eq!(pager.wait(true, true), LOAD);
+        assert!(!drawn(pager, after(40)));
+        assert_eq!(pager.wait(true, true), FRAME - 2 * LOAD);
+        assert!(drawn(pager, after(50)));
+        assert_eq!(pager.wait(true, false), FRAME);
         // The match of a search fades after the jump to it.
         typed(pager, "/Line 12\r", now);
         assert_eq!(pager.wait(false, false), FRAME);

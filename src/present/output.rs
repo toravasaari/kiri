@@ -1330,7 +1330,7 @@ impl Writer<'_> {
     }
 
     /// Whether a placement in view waited for its still in the frame drawn
-    /// last: the loop then looks for it within a frame, as it moves bands.
+    /// last: the loop then looks for it often.
     pub fn waiting(&self) -> bool {
         self.encoder.waited()
     }

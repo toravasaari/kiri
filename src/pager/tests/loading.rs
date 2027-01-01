@@ -250,8 +250,8 @@ fn a_reload_shows_the_new_text_at_once_and_the_image_when_it_comes() {
             &around(2, "a.png"),
             vec![("a.png", red)],
             &mut reload,
-            &[b"r", b"", b"", b""],
-            &[3],
+            &[b"r", b"", b"", b"", b"", b"", b"", b""],
+            &[7],
             settings::Follow::Off,
         );
         let frames = terminal.frames();
@@ -304,16 +304,19 @@ fn the_band_moves_on_at_each_frame_while_an_image_loads() {
         &around(2, "a.png"),
         vec![("a.png", red)],
         &mut reload,
-        &[b"r", b"", b"", b"", b"", b""],
-        &[5],
+        &[&[b"r".as_slice()][..], &[b"".as_slice(); 13]].concat(),
+        &[13],
         settings::Follow::Off,
     );
-    // Waits a frame's time while the image loads, and a poll's after.
-    assert_eq!(terminal.waits[1..6], [FRAME; 5], "{:?}", terminal.waits);
-    assert_eq!(terminal.waits[6], POLL, "{:?}", terminal.waits);
+    // Looks for the image often while it loads, and for the band's next step
+    // when a frame's time has passed; waits a poll's time after.
+    let waits = &terminal.waits;
+    let step = [LOAD, LOAD, FRAME - 2 * LOAD];
+    assert_eq!(waits[1..13], step.repeat(4), "{waits:?}");
+    assert_eq!(waits[13..15], [LOAD, POLL], "{waits:?}");
     let out = String::from_utf8(terminal.out.clone()).unwrap();
     // Sent with the frame that shows it, then with a frame drawn anew
-    // after each of the four reads before the image came, as it is
+    // after each of the four steps before the image came, as it is
     // then.
     let bands = band_ids(&out);
     assert_eq!(bands.len(), 5, "{out:?}");
@@ -333,8 +336,8 @@ fn on_the_placed_path_the_band_is_placed_under_a_number_of_its_own_each_frame() 
         &around(2, "a.png"),
         vec![("a.png", red)],
         &mut reload,
-        &[b"r", b"", b"", b"", b"", b""],
-        &[5],
+        &[&[b"r".as_slice()][..], &[b"".as_slice(); 13]].concat(),
+        &[13],
         settings::Follow::Off,
     );
     // After every frame the pieces are those of the scene, none stuck: the
@@ -634,7 +637,7 @@ fn a_reload_that_fails_while_images_load_keeps_their_placeholders() {
             &around(2, "a.png"),
             vec![("a.png", red)],
             &mut reload,
-            &[b"r", b"r", b""],
+            &[b"r", b"r", b"", b"", b""],
             &[],
             settings::Follow::Off,
         );
@@ -715,15 +718,16 @@ fn a_band_scrolled_out_of_view_does_not_move_on() {
         vec![("a.png", red)],
         &mut reload,
         // The band on the second row, then below the view, past it.
-        &[b"jjj", b"r", b"", b"jjjj", b"", b""],
+        &[b"jjj", b"r", b"", b"", b"", b"jjjj", b"", b""],
         &[],
         settings::Follow::Off,
     );
     let waits = &terminal.waits;
-    assert_eq!(waits[2], FRAME, "{waits:?}");
-    assert_eq!(waits[4..6], [POLL, POLL], "{waits:?}");
-    // Placed in the frame that showed it and the one after the read
-    // below; not once it is out of view.
+    assert_eq!(waits[2..5], [LOAD, LOAD, FRAME - 2 * LOAD], "{waits:?}");
+    // Nor is the image looked for often once it is out of view.
+    assert_eq!(waits[6..8], [POLL, POLL], "{waits:?}");
+    // Placed in the frame that showed it and the one a step later; not once
+    // it is out of view.
     let out = String::from_utf8(terminal.out.clone()).unwrap();
     let (_, after) = out.rsplit_once("\x1b[?2026h").unwrap();
     assert_eq!(band_ids(&out).len(), 2, "{out:?}");
@@ -824,9 +828,10 @@ fn no_band_is_placed_under_the_help_panel() {
         let band_placements = last.matches("\x1b_Ga=p,").count() - last.matches(&shade).count();
         assert_eq!(band_placements, 0, "{last:?}");
         assert!(!last_seen.text().contains("⟦loading⟧"), "{last_seen:?}");
-        // Nothing moves on under the panel, so the pager waits a poll.
+        // Nothing moves on under the panel, but the image beside it is
+        // looked for.
         let waits = &terminal.waits;
-        assert_eq!(waits[waits.len() - 2..], [POLL, POLL], "{waits:?}");
+        assert_eq!(waits[waits.len() - 2..], [LOAD, LOAD], "{waits:?}");
     });
 }
 

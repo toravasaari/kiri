@@ -6,7 +6,8 @@
 //! images nearest to the view load first.
 //!
 //! For the loop the module also says which of the images a version wants load:
-//! `wanted` (kept or missing, nearest the view first), `starting` (those with
+//! `wanted` (kept or missing, nearest the view first), `in_view` (those
+//! loading that the view shows), `starting` (those with
 //! nothing to stand in for them yet), `images_wanted` (the `--no-images`
 //! rule) and `on_move` (whether a move of the view tells the loads again).
 
@@ -53,26 +54,41 @@ fn key_of(block: &Block, looks: &Looks) -> Option<ImageKey> {
 /// many lines away they are, one below the view before one above it at
 /// the same distance.
 pub fn nearest(lines: &[Line], visible: Range<usize>) -> Vec<ImageKey> {
-    let mut found: Vec<_> = (lines.iter().enumerate())
-        .filter_map(|(at, line)| {
-            let loading = line.loading.as_ref()?;
-            let shown = at.saturating_sub(loading.above)..at + 1;
-            let away = if shown.end <= visible.start {
-                (visible.start - shown.end + 1, true)
-            } else if shown.start >= visible.end {
-                (shown.start - visible.end + 1, false)
-            } else {
-                (0, false)
-            };
-            Some((away, at, &loading.key))
-        })
-        .collect();
+    let mut found: Vec<_> = by_line(lines, visible).collect();
     found.sort_by_key(|&(away, at, _)| (away, at));
     let mut seen = HashSet::new();
     (found.into_iter())
         .filter(|&(_, _, key)| seen.insert(key))
         .map(|(_, _, key)| key.clone())
         .collect()
+}
+
+/// The images loading that the lines `visible` of `lines` show.
+pub fn in_view(lines: &[Line], visible: Range<usize>) -> impl Iterator<Item = &ImageKey> {
+    by_line(lines, visible)
+        .filter(|&((lines_away, _), _, _)| lines_away == 0)
+        .map(|(_, _, key)| key)
+}
+
+/// The image loading that each of `lines` tells of: how many lines away from
+/// the lines `visible` it is shown and whether above them, the line, and its
+/// key.
+fn by_line(
+    lines: &[Line],
+    visible: Range<usize>,
+) -> impl Iterator<Item = ((usize, bool), usize, &ImageKey)> {
+    (lines.iter().enumerate()).filter_map(move |(at, line)| {
+        let loading = line.loading.as_ref()?;
+        let shown = at.saturating_sub(loading.above)..at + 1;
+        let away = if shown.end <= visible.start {
+            (visible.start - shown.end + 1, true)
+        } else if shown.start >= visible.end {
+            (shown.start - visible.end + 1, false)
+        } else {
+            (0, false)
+        };
+        Some((away, at, &loading.key))
+    })
 }
 
 /// The pages of a PDF that `lines` show, of which `visible` is on the screen,
@@ -631,6 +647,8 @@ mod tests {
         let keys = nearest(&lines, 4..6);
         let urls: Vec<String> = keys.iter().map(ImageKey::to_string).collect();
         assert_eq!(urls, ["in.png", "below.png", "above.png", "far.png"]);
+        let seen: Vec<String> = in_view(&lines, 4..6).map(ImageKey::to_string).collect();
+        assert_eq!(seen, ["in.png"]);
     }
 
     /// Lines of pages of 3 lines each, page 1 first, keyed by number.

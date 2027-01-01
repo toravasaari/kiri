@@ -13,7 +13,7 @@ use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, FollowJump, PagerSettings, SearchCase};
 use crate::session::sources::{FileKind, Session, SourceFile};
-use crate::session::state::{FRAME, POLL, Told};
+use crate::session::state::{FRAME, LOAD, POLL, Told};
 use crate::session::step::{Done, Work};
 use crate::typeset::caps::Depth;
 use crate::typeset::color::Color;

@@ -78,8 +78,13 @@ pub const NUDGE: Duration = Duration::from_millis(100);
 /// the one that makes it draw.
 pub const MIN_GAP: Duration = Duration::from_millis(20);
 
-/// How long the pager waits for a key while a fade is under way, so that
-/// it draws a step of it each time.
+/// How long the pager waits for a key while a picture is loading that the view
+/// waits for. Nothing wakes the loop when it comes, and a reload takes up to
+/// three looks: for its size, for its pixels and for the still made of them.
+pub const LOAD: Duration = Duration::from_millis(20);
+
+/// How long the pager waits for a key while a fade is under way or a band
+/// moves, so that it draws a step of it each time.
 pub const FRAME: Duration = Duration::from_millis(50);
 
 /// What the status line says when there is no file to follow.
