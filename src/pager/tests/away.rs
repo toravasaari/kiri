@@ -770,3 +770,16 @@ fn a_tmux_that_knows_the_cells_later_is_taken_at_its_word() {
     assert_eq!(tmux.asked_cells, [false; 0]);
     assert_eq!(tmux.used, Some((12, 24)));
 }
+
+#[test]
+fn a_move_has_an_image_asked_about_again_before_the_answer_is_given_up() {
+    let events = [
+        (0, Event::Swallows(true)),
+        (10, Event::Swallows(false)),
+        (11, Event::Columns(50)),
+    ];
+    let (tmux, _) = run_in_tmux(true, false, 25, &events);
+    let first = tmux.asked[0].image;
+    assert_eq!(asked(&tmux), [first, first]);
+    assert!(tmux.asked[1].at < 5000, "{:?}", tmux.asked);
+}
