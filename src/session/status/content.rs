@@ -122,7 +122,11 @@ pub enum Found<'a> {
     Nowhere(&'a str),
     /// Not about a search: a message about the last key, such as that
     /// there is no next file, told where the search would be; `fading`
-    /// is its fade out, while it is under way.
+    /// is its fade out, while it is under way. It is `Some` during the fade
+    /// also where the page's colours are not known, and then the fade's
+    /// `rgb` is `None`: a layout must not read `Some` as "the message is
+    /// drawn faded". `Styles::fading` in `look.rs` gives `None` there, and
+    /// the message is drawn plainly.
     Told {
         message: &'a str,
         fading: Option<Fade<'a>>,
