@@ -139,8 +139,12 @@ impl Encoder {
 
     /// Asks the terminal at `now` about the images behind tmux that wait for
     /// it: those sent, as tmux drops output for a client that cannot keep up,
-    /// and those of the view at rest.
+    /// and those of the view at rest. tmux passes on what is written now, so
+    /// the images replaced whose delete it may have dropped go first.
     pub fn ask_waiting(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
+        for id in self.ledger.take_deleted() {
+            held_of(&mut self.adapter)?.delete(id, out)?;
+        }
         for (id, cells) in self.ledger.to_ask(now) {
             self.check(id, cells, now, out)?;
         }

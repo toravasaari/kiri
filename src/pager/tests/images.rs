@@ -1021,6 +1021,9 @@ fn under_tmux_a_changed_image_is_deleted_once_tmux_has_taken_in_the_new_cells() 
         }
         let answered = &out[marks[1]..marks[2]];
         assert_eq!(deleted_ids(answered), [red], "{key:?}: {answered:?}");
+        // Before the new layout that the `W` starts, which would delete it too.
+        let drawn = answered.find("\x1b[?2026h").unwrap_or(answered.len());
+        assert_eq!(deleted_ids(&answered[..drawn]), [red], "{key:?}");
         // Not in a frame of its own: the cells are not drawn again for it.
         if key.is_empty() {
             assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");

@@ -2274,10 +2274,11 @@ fn through_tmux_an_image_shown_again_before_the_answer_is_not_deleted() {
     assert!(encoder.ask_about_cells());
     encoder.cells_taken(&mut out).unwrap();
     assert_eq!(out, deletes(&[red]));
-    // Nothing else waits: quitting deletes only green.
+    // Nothing else waits: quitting deletes green, and again the two that
+    // tmux may have dropped the delete of.
     out.clear();
     encoder.delete_all(&mut out).unwrap();
-    assert_eq!(out, deletes(&[green]));
+    assert_eq!(out, deletes(&[blue, red, green]));
 }
 
 #[test]

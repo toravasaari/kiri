@@ -115,6 +115,11 @@ pub(crate) struct Ledger {
     /// that ([`Ledger::cells_taken`]), or until the screen is drawn anew, as
     /// by a new layout or after a loss.
     replaced: Vec<(Identity, bool)>,
+    /// The images replaced that were deleted since tmux last said that kiri's
+    /// pane is the active one: it may have passed nothing on, as in copy mode
+    /// or to a window not shown, so they are deleted once more when it does
+    /// ([`Ledger::take_deleted`]).
+    deleted: Vec<Identity>,
     /// The bands that tell an image is loading, by their columns and the
     /// pixels of their cells: one image for all the bands of a width
     /// drawn since the screen was last cleared.
@@ -298,6 +303,7 @@ impl Ledger {
     /// `id` is shown again: it is no longer one replaced.
     fn shown_again(&mut self, id: Identity) {
         self.replaced.retain(|&(old, _)| old != id);
+        self.deleted.retain(|&old| old != id);
     }
 
     /// Notes the image `old` replaced through tmux, to be deleted once the
@@ -329,7 +335,14 @@ impl Ledger {
             !asked
         });
         due.retain(|&old| !self.holds(old) && !self.unused.contains(&old));
+        self.deleted.extend(&due);
         due
+    }
+
+    /// The images to delete once more, now that tmux passes on what is
+    /// written.
+    pub(crate) fn take_deleted(&mut self) -> Vec<Identity> {
+        std::mem::take(&mut self.deleted)
     }
 
     /// kitty answered the check of `id`. Whether it holds `id` or not, `id`
@@ -532,6 +545,7 @@ impl Ledger {
         self.idle.clear();
         self.doubts.clear();
         self.release();
+        self.unused.append(&mut self.deleted);
         self.unused.extend(self.bands.drain().map(|(_, id)| id));
         self.images.clear();
         let frames = self.frames.drain().map(|(_, held)| held);

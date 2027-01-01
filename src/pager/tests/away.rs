@@ -339,6 +339,25 @@ fn a_picture_replaced_while_the_pane_beside_is_active_goes_without_a_question_to
 }
 
 #[test]
+fn a_picture_replaced_while_tmux_passes_nothing_on_is_deleted_again_once_it_does() {
+    // tmux answers where the cursor is in copy mode too, and drops the delete.
+    let copy = [(8, Event::Copy(true)), (10, Event::Save)];
+    let (tmux, terminal) = run_in_tmux(true, false, 15, &copy);
+    let old = sent(&terminal)[0];
+    assert!(tmux.holds.contains(&old), "the delete was dropped");
+    let back = [
+        &copy[..],
+        &[(20, Event::Copy(false)), (21, Event::Key(b"x"))],
+    ]
+    .concat();
+    let (tmux, terminal) = run_in_tmux(true, false, 60, &back);
+    let out = before_quitting(&terminal);
+    assert_eq!(deleted_ids(&out), [old, old]);
+    assert!(!tmux.holds.contains(&old));
+    assert!(tmux.holds.contains(sent(&terminal).last().unwrap()));
+}
+
+#[test]
 fn nothing_is_asked_in_copy_mode() {
     // No focus is reported as it starts and ends.
     let copy = [(1, Event::Copy(true)), (10, Event::Copy(false))];

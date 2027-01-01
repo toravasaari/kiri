@@ -22,8 +22,9 @@
 //! in the warnings (`State::note`).
 //!
 //! Where the terminal is asked after each frame of an animation whether it
-//! has handled it (sixel), the loop counts each answer as owed, makes the
-//! next frame wait for it. Before the pager quits it reads the answers still
+//! has handled it (sixel), the loop counts each answer as owed and makes the
+//! next frame wait for it. Behind tmux the same question follows a frame that
+//! replaced images, and nothing waits for the answer. Before the pager quits it reads the answers still
 //! owed, those for images and for the size of the cells too (`read_owed`).
 
 use std::io::{self, Write};
@@ -320,11 +321,10 @@ pub(super) fn draw(
 /// program as keys typed: `^[[12;1R` at the shell's prompt. They are the
 /// answers to the queries after frames, for the size of the cells and for
 /// the images `encoder` checked, which are waited for as long as one is
-/// owed, for [`ANSWER_WAIT`] at most. Images that an answer lets go of are
-/// deleted, which the caller flushes.
+/// owed, for [`ANSWER_WAIT`] at most. The caller then deletes every image.
 ///
 /// The size of the cells is kept in `pager` for the next layout. Keys typed
-/// meanwhile go unheeded. A read or a write that fails, as when a signal
+/// meanwhile go unheeded. A read that fails, as when a signal
 /// came, ends the wait: the caller meets it again.
 pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut impl Terminal) {
     let end = terminal.now() + ANSWER_WAIT;
@@ -339,10 +339,8 @@ pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut
         let keys = pager.state.decoder.keys(&bytes);
         pager.state.keep_answer(&keys);
         for key in keys {
-            match key {
-                Key::Checked(id, _) => encoder.answered(id),
-                Key::CursorReport { owed: 0 } if encoder.cells_taken(terminal).is_err() => return,
-                _ => {}
+            if let Key::Checked(id, _) = key {
+                encoder.answered(id);
             }
         }
     }

@@ -60,7 +60,8 @@ pub enum Key {
     /// width and height in pixels. Not a key either.
     CellSize(u16, u16),
     /// The terminal's answer to a query for the cursor's position, which
-    /// kiri asks after a frame of an animation that it paces: a report
+    /// kiri asks after a frame of an animation that it paces, and tmux's
+    /// after a frame that replaced images: a report
     /// that was owed, with how many are still owed after it. Not a key
     /// either.
     CursorReport {
