@@ -142,9 +142,10 @@ fn bar_and_badge(theme: &Theme, caps: &Capabilities) -> (Style, Style) {
 /// (`kiri file selected | pill tags`).
 pub const PILL_AT_EDGE: bool = true;
 
-/// The status line for the document `name` at `position`: [`line`], with the
-/// animation or link that is selected after the name, and the pill of the
-/// animation that plays or played last at the right, as `tags` hold them.
+/// The status line for the document `name` at `position`, made by
+/// `line::line`, with the animation or link that is selected after the name,
+/// and the pill of the animation that plays or played last at the right, as
+/// `tags` hold them.
 /// On a line with a pill or a selected piece, pieces drop out as the window
 /// narrows in this order: the file's name, the pill's times, half its bar, the
 /// words and the position, the selected picture or link, and last the pill.
@@ -161,7 +162,7 @@ pub const PILL_AT_EDGE: bool = true;
 /// line is laid out without the selected piece, so that the path is the same
 /// whichever piece is selected. The piece goes after the path, into the room
 /// that is left, after the key hints give up theirs, and is cut with `…`
-/// to it, or left out when the room has no [`SELECTED_LEAST`] cells.
+/// to it, or left out when the room has no `line::SELECTED_LEAST` cells.
 #[cfg(test)]
 pub fn spans<'a>(
     name: &'a str,

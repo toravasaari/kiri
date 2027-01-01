@@ -16,7 +16,7 @@ use super::{
     BADGE, Content, Found, Pill, Selected, Styles, Tags, badge_only, head, path, printable, search,
 };
 
-/// [`spans`], with the pill at the edge or not, as `edge` says.
+/// `spans`, with the pill at the edge or not, as `edge` says.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(super) fn laid<'a>(
@@ -131,7 +131,7 @@ fn laid_whole(
 }
 
 /// Whether `spans`, a line that [`laid_pieces`] made, has the shape of
-/// [`line`]: the badge, the name, the gap, and the pieces on the right, the
+/// [`line()`]: the badge, the name, the gap, and the pieces on the right, the
 /// position among them. A line of the badge and a pill has no gap.
 fn has_gap(spans: &[Span], position: Position) -> bool {
     let percent = position.word();
@@ -381,7 +381,7 @@ fn widen_gap(spans: &mut [Span], extra: usize, styles: &Styles) {
     }
 }
 
-/// The spans of the line `spans` that [`line`] made, with `selected` after
+/// The spans of the line `spans` that [`line()`] made, with `selected` after
 /// the name and `pill` at the right edge or before the right pieces.
 fn assemble(
     mut spans: Vec<Span>,
@@ -593,7 +593,7 @@ fn pill_spans(pill: &Pill, form: Form, styles: &Styles, edge: bool) -> Vec<Span>
     spans
 }
 
-/// How much room [`line`] has, and what a pill on the line takes from it.
+/// How much room [`line()`] has, and what a pill on the line takes from it.
 struct Layout {
     width: usize,
     /// Whether the key hints are left out: they are while the pill is on the
