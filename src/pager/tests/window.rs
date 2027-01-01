@@ -278,8 +278,8 @@ fn behind_a_zoomed_pane_nothing_is_drawn_until_the_next_signal_finds_it_shown() 
         place: Some(Box::new(|| {
             calls.set(calls.get() + 1);
             Some(PaneView {
-                place: at,
                 hidden: calls.get() == 1,
+                ..at.into()
             })
         })),
         ..Options::new(SearchCase::Smart)

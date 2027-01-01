@@ -160,12 +160,35 @@ pub fn wait(
     grace: Duration,
     stop: &dyn Fn() -> bool,
 ) -> Result<Ended, Waited> {
+    let mut pipes = Pipes::of(&mut child, false);
+    wait_with(child, &mut pipes, limit, grace, stop)
+}
+
+/// [`wait`] for a program that answers briefly on standard output: how it
+/// ended, and all it wrote there.
+pub fn output(
+    mut child: process::Child,
+    limit: Duration,
+    grace: Duration,
+) -> Result<(Ended, Vec<u8>), Waited> {
+    let mut pipes = Pipes::of(&mut child, true);
+    let ended = wait_with(child, &mut pipes, limit, grace, &|| false)?;
+    Ok((ended, pipes.heard))
+}
+
+/// [`wait`], reading into `pipes`, those of `child`.
+fn wait_with(
+    mut child: process::Child,
+    pipes: &mut Pipes,
+    limit: Duration,
+    grace: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<Ended, Waited> {
     #[cfg(test)]
     use std::os::unix::process::ExitStatusExt;
 
     let deadline = Instant::now().checked_add(limit);
     let passed = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
-    let mut pipes = Pipes::of(&mut child, false);
     let mut pause = Duration::from_millis(1);
     loop {
         match child.try_wait() {
@@ -176,7 +199,7 @@ pub fn wait(
                     #[cfg(test)]
                     signal: status.signal(),
                     #[cfg(test)]
-                    said: pipes.said,
+                    said: std::mem::take(&mut pipes.said),
                 });
             }
             Ok(None) if stop() || passed() => {

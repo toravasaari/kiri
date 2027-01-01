@@ -194,7 +194,8 @@ fn a_tmux_that_fails_answers_nothing() {
 }
 
 const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
-                         |#{window_zoomed_flag}|#{pane_active}";
+                         |#{window_zoomed_flag}|#{pane_active}\
+                         |#{window_active_clients}|#{pane_in_mode}";
 
 /// The answer to `prepare`'s question with the place's four fields.
 fn answer_with(place: &str) -> String {
@@ -270,7 +271,7 @@ fn the_place_can_be_asked_again_alone() {
         calls
             .borrow_mut()
             .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        Some("4|20|on|top|0|1".to_owned())
+        Some("4|20|on|top|0|1|1|0".to_owned())
     };
     assert_eq!(
         place(&pane_three(), &run),
@@ -301,6 +302,45 @@ fn a_pane_is_hidden_when_the_window_is_zoomed_and_it_is_not_the_active_one() {
     assert_eq!(hidden("4|20|on|top|0|0"), Some(false));
     // An answer without the flags, which tmux always gives, hides nothing.
     assert_eq!(hidden("4|20|on|top"), Some(false));
+}
+
+#[test]
+fn an_answer_reaches_kiri_when_its_pane_is_active_in_a_window_shown_and_in_no_mode() {
+    let active = |answer: &'static str| {
+        place(&pane_three(), &|_| Some(answer.to_owned())).map(|view| view.active)
+    };
+    assert_eq!(active("4|20|on|top|0|1|1|0"), Some(true));
+    // Zoomed, and with two clients that show the window.
+    assert_eq!(active("4|20|on|top|1|1|2|0"), Some(true));
+    for (why, answer) in [
+        ("another pane is active", "4|20|on|top|0|0|1|0"),
+        ("no client shows the window", "4|20|on|top|0|1|0|0"),
+        ("copy mode", "4|20|on|top|0|1|1|1"),
+        ("an answer cut short", "4|20|on|top|0|1"),
+    ] {
+        assert_eq!(active(answer), Some(false), "{why}");
+    }
+    // A place that is not understood takes nothing from the rest.
+    let answer = |_: &[&str]| Some("4|20|maybe|top|0|1|1|0".to_owned());
+    let view = place(&pane_three(), &answer).unwrap();
+    assert_eq!((view.place, view.active), (None, true));
+}
+
+#[test]
+fn a_tmux_that_hangs_is_no_answer_once_the_time_is_up() {
+    let sh = |script: &str, limit| {
+        let mut command = Command::new("sh");
+        answer_within(command.args(["-c", script]), limit)
+    };
+    let long = Duration::from_secs(10);
+    assert_eq!(sh("echo ' 1|0 '", long).as_deref(), Some("1|0"));
+    assert_eq!(sh("echo 1; exit 1", long), None);
+    let start = std::time::Instant::now();
+    assert_eq!(sh("echo 1; sleep 60", Duration::from_millis(50)), None);
+    assert!(
+        start.elapsed() < Duration::from_secs(30),
+        "it was not waited for"
+    );
 }
 
 /// What a fake tmux does with the calls it gets.

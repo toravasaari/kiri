@@ -383,9 +383,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             // one asks, and it has none to lose at run time.
             Effect::AskPlace => {
                 let found = self.source.place.as_ref().and_then(|ask| ask());
-                inputs.caps.carrier.place =
-                    found.map(|view| view.place).or(inputs.caps.carrier.place);
-                self.source.hidden = found.map_or(self.source.hidden, |view| view.hidden);
+                if let Some(view) = found.filter(|view| view.place.is_some()) {
+                    inputs.caps.carrier.place = view.place;
+                    self.source.hidden = view.hidden;
+                }
             }
             _ => unreachable!("an effect that is not one of those that end a layout"),
         }

@@ -384,19 +384,27 @@ pub struct PanePlace {
     pub column: u16,
 }
 
-/// What tmux says of kiri's pane when asked again: where it is, and whether
-/// it is hidden, as it is behind a zoomed pane, where nothing is to be drawn.
+/// What tmux says of kiri's pane when asked again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneView {
-    pub place: PanePlace,
+    /// Where it is; `None` when the answer was not understood.
+    pub place: Option<PanePlace>,
+    /// Whether it is hidden, as it is behind a zoomed pane, where nothing is
+    /// to be drawn.
     pub hidden: bool,
+    /// Whether what the terminal answers now reaches kiri: its pane is the
+    /// active one of a window that a client shows, and is in no mode of
+    /// tmux's own, such as copy mode. An answer goes to the active pane,
+    /// whichever pane asked.
+    pub active: bool,
 }
 
 impl From<PanePlace> for PaneView {
     fn from(place: PanePlace) -> Self {
         Self {
-            place,
+            place: Some(place),
             hidden: false,
+            active: true,
         }
     }
 }
