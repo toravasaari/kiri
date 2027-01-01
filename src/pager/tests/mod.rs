@@ -40,6 +40,7 @@ fn numbers_source(count: usize) -> String {
 mod animations;
 mod arrivals;
 mod away;
+mod away_props;
 mod bar_place;
 mod budget;
 mod click_selection;
