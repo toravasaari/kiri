@@ -195,7 +195,8 @@ fn a_tmux_that_fails_answers_nothing() {
 
 const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
                          |#{window_zoomed_flag}|#{pane_active}\
-                         |#{window_active_clients}|#{pane_in_mode}";
+                         |#{window_active_clients}|#{pane_in_mode}\
+                         |#{client_cell_width}|#{client_cell_height}";
 
 /// The answer to `prepare`'s question with the place's four fields.
 fn answer_with(place: &str) -> String {
@@ -271,7 +272,7 @@ fn the_place_can_be_asked_again_alone() {
         calls
             .borrow_mut()
             .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        Some("4|20|on|top|0|1|1|0".to_owned())
+        Some("4|20|on|top|0|1|1|0||".to_owned())
     };
     assert_eq!(
         place(&pane_three(), &run),
@@ -324,6 +325,24 @@ fn an_answer_reaches_kiri_when_its_pane_is_active_in_a_window_shown_and_in_no_mo
     let answer = |_: &[&str]| Some("4|20|maybe|top|0|1|1|0".to_owned());
     let view = place(&pane_three(), &answer).unwrap();
     assert_eq!((view.place, view.active), (None, true));
+}
+
+#[test]
+fn the_cells_are_those_of_the_client_when_tmux_knows_both_sides() {
+    let cells = |answer: &'static str| {
+        place(&pane_three(), &|_| Some(answer.to_owned())).and_then(|view| view.cells)
+    };
+    assert_eq!(cells("4|20|on|top|0|1|1|0|9|18"), Some((9, 18)));
+    // Whichever pane is active.
+    assert_eq!(cells("4|20|on|top|0|0|1|0|9|18"), Some((9, 18)));
+    for (why, answer) in [
+        ("the terminal did not tell tmux", "4|20|on|top|0|1|1|0|0|0"),
+        ("one side", "4|20|on|top|0|1|1|0|9|0"),
+        ("no client", "4|20|on|top|0|1|0|0||"),
+        ("an answer cut short", "4|20|on|top|0|1|1|0"),
+    ] {
+        assert_eq!(cells(answer), None, "{why}");
+    }
 }
 
 #[test]

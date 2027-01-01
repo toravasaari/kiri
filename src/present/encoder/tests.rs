@@ -2282,6 +2282,27 @@ fn through_tmux_an_image_shown_again_before_the_answer_is_not_deleted() {
 }
 
 #[test]
+fn through_tmux_an_image_deleted_and_shown_again_is_not_deleted_once_more() {
+    let (mut images, placement) = red();
+    let caps = through_tmux();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    let (blue, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
+    // Red is sent again before kitty is asked about anything.
+    shown_in(&mut encoder, &mut images, &placement, RED, &caps);
+    assert!(encoder.ask_about_cells());
+    encoder.cells_taken(&mut out).unwrap();
+    out.clear();
+    encoder.ask_waiting(Instant::now(), &mut out).unwrap();
+    assert!(out.starts_with(&deletes(&[blue])));
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out.matches("a=d,d=I").count(), 1, "not red: {out:?}");
+}
+
+#[test]
 fn through_tmux_a_replaced_still_without_an_answer_goes_with_a_new_layout_a_loss_or_the_quit() {
     type Then = fn(&mut Encoder, &Placement, &Capabilities);
     // A new layout that still shows the image.

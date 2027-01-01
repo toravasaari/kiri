@@ -21,6 +21,11 @@ pub(super) enum Event {
     Beside,
     /// Kiri's pane is the active one again.
     Back,
+    /// The window of kiri's pane gets so many columns, as with a split.
+    Columns(u16),
+    /// kitty's font changes, which gives the pane other columns too, but
+    /// tells kiri nothing of the cells.
+    Font((u16, u16)),
     /// Copy mode starts or ends in kiri's pane.
     Copy(bool),
     /// A popup opens over the window, or closes.
@@ -46,11 +51,35 @@ pub(super) struct Asked {
     pub(super) deleted: bool,
 }
 
-/// tmux with kiri's pane in it, and kitty behind it.
-pub(super) struct Tmux {
+/// How kiri runs in tmux.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Setup {
     /// Whether tmux reports the focus of panes, `focus-events`. It reports
     /// that of a popup with it off too.
-    focus_events: bool,
+    pub(super) focus_events: bool,
+    /// Whether a GIF that kiri plays itself is beside the picture.
+    pub(super) gif: bool,
+    /// Whether kiri has a pane to ask tmux about, which it has not in a
+    /// popup.
+    pub(super) pane: bool,
+    /// Whether tmux knows the pixels of kitty's cells.
+    pub(super) knows_cells: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            focus_events: true,
+            gif: false,
+            pane: true,
+            knows_cells: true,
+        }
+    }
+}
+
+/// tmux with kiri's pane in it, and kitty behind it.
+pub(super) struct Tmux {
+    setup: Setup,
     active: bool,
     copy: bool,
     popup: bool,
@@ -60,6 +89,13 @@ pub(super) struct Tmux {
     pub(super) holds: HashSet<u32>,
     deleted: HashSet<u32>,
     pub(super) asked: Vec<Asked>,
+    /// The pixels of kitty's cells.
+    pub(super) font: (u16, u16),
+    /// The questions to kitty about its cells: whether each answer would
+    /// reach kiri's pane.
+    pub(super) asked_cells: Vec<bool>,
+    /// The pixels of the cells kiri had in use as it quit.
+    pub(super) used: Option<(u16, u16)>,
     /// How many answers were typed into the pane beside kiri's or the popup.
     pub(super) beside: usize,
     /// How many times tmux was asked about the pane.
@@ -67,6 +103,7 @@ pub(super) struct Tmux {
     /// What the next read gives.
     coming: Vec<u8>,
     start: Option<Instant>,
+    resized: Rc<Cell<Option<WindowSize>>>,
     /// The colour of the picture in the file.
     saved: Rc<Cell<u8>>,
 }
@@ -82,6 +119,7 @@ impl Tmux {
         self.calls += 1;
         (!self.hangs).then(|| PaneView {
             active: self.active && !self.copy,
+            cells: self.setup.knows_cells.then_some(self.font),
             ..PanePlace { row: 1, column: 1 }.into()
         })
     }
@@ -100,10 +138,15 @@ impl Tmux {
             Event::Beside | Event::Back => {
                 let back = event == Event::Back;
                 // No focus leaves a pane that does not have it.
-                if self.active != back && self.focus_events && !self.popup {
+                if self.active != back && self.setup.focus_events && !self.popup {
                     self.report(back);
                 }
                 self.active = back;
+            }
+            Event::Columns(columns) => self.resized.set(Some(guessed(columns))),
+            Event::Font(cell) => {
+                self.font = cell;
+                self.resized.set(Some(guessed(600 / cell.0)));
             }
             Event::Copy(on) => self.copy = on,
             Event::Popup(on) => {
@@ -128,6 +171,16 @@ impl Tmux {
         }
         // tmux passes nothing of a pane in copy mode to the terminal.
         let passes = !self.copy && !self.swallows;
+        for _ in written.matches("\x1b[16t") {
+            let reaches = self.reaches();
+            self.asked_cells.push(reaches);
+            if passes && reaches {
+                let (width, height) = self.font;
+                (self.coming).extend_from_slice(format!("\x1b[6;{height};{width}t").as_bytes());
+            } else if passes {
+                self.beside += 1;
+            }
+        }
         for command in written.split("\x1b_G").skip(1) {
             let keys = command.split([';', '\x1b']).next().unwrap();
             let id = (keys.split(',').find_map(|key| key.strip_prefix("i=")))
@@ -162,6 +215,17 @@ impl Tmux {
                 }
             }
         }
+    }
+}
+
+/// The window of kiri's pane with so many `columns`, in pixels as tmux guesses
+/// them for a terminal that does not tell.
+fn guessed(columns: u16) -> WindowSize {
+    WindowSize {
+        columns,
+        rows: 12,
+        width: columns * 16,
+        height: 12 * 32,
     }
 }
 
@@ -208,17 +272,17 @@ pub(super) fn run_in_tmux(
     reads: usize,
     events: &[(usize, Event)],
 ) -> (Tmux, Fake) {
-    run_with(focus_events, gif, true, reads, events)
+    let setup = Setup {
+        focus_events,
+        gif,
+        ..Setup::default()
+    };
+    run_with(setup, reads, events)
 }
 
-/// [`run_in_tmux`], which has a pane to ask tmux about when `pane`.
-fn run_with(
-    focus_events: bool,
-    gif: bool,
-    pane: bool,
-    reads: usize,
-    events: &[(usize, Event)],
-) -> (Tmux, Fake) {
+/// [`run_in_tmux`] with `setup`.
+pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) -> (Tmux, Fake) {
+    let Setup { gif, pane, .. } = setup;
     let source = match gif {
         true => "![an animation](anim.gif)\n\n![a](square.png)\n",
         false => "Above\n\n![a](square.png)\n\nBelow\n",
@@ -230,9 +294,12 @@ fn run_with(
     };
     inputs.images.insert("square.png", Ok(square(colour(0))));
     inputs.caps.carrier = Carrier::tmux();
+    inputs.caps.cell_pixels = Some((10, 20));
+    let mut terminal = Fake::new(60, 12, &[]);
+    terminal.size = guessed(60);
     let saved = Rc::new(Cell::new(0));
     let tmux = Rc::new(RefCell::new(Tmux {
-        focus_events,
+        setup,
         active: true,
         copy: false,
         popup: false,
@@ -241,13 +308,16 @@ fn run_with(
         holds: HashSet::new(),
         deleted: HashSet::new(),
         asked: Vec::new(),
+        font: (10, 20),
+        asked_cells: Vec::new(),
+        used: None,
+        resized: Rc::clone(&terminal.resized),
         beside: 0,
         calls: 0,
         coming: Vec::new(),
         start: None,
         saved: Rc::clone(&saved),
     }));
-    let mut terminal = Fake::new(60, 12, &[]);
     let mut events: VecDeque<(usize, Event)> = events.iter().copied().collect();
     let world = Rc::clone(&tmux);
     terminal.answers = Some(Box::new(move |read, written, now| {
@@ -279,7 +349,9 @@ fn run_with(
     run_document(&document, &mut inputs, options, &mut terminal);
     terminal.answers = None;
     let tmux = Rc::into_inner(tmux).expect("the pager is done");
-    (tmux.into_inner(), terminal)
+    let mut tmux = tmux.into_inner();
+    tmux.used = inputs.caps.cell_pixels;
+    (tmux, terminal)
 }
 
 /// The images asked about, in order.
@@ -450,10 +522,14 @@ fn the_wheel_does_not_tell_that_the_reader_is_back() {
 #[test]
 fn without_a_pane_to_ask_about_the_focus_alone_decides() {
     // As kiri in a popup of its own.
-    let (tmux, _) = run_with(false, false, false, 60, &[]);
+    let setup = Setup {
+        pane: false,
+        ..Setup::default()
+    };
+    let (tmux, _) = run_with(setup, 60, &[]);
     assert_eq!((tmux.asked.len(), tmux.calls), (1, 0));
     let away = [(1, Event::Popup(true))];
-    let (tmux, _) = run_with(false, false, false, 60, &away);
+    let (tmux, _) = run_with(setup, 60, &away);
     assert_eq!(tmux.asked.len(), 0);
 }
 
@@ -476,4 +552,75 @@ fn a_tmux_that_hangs_is_asked_again_only_when_something_happens() {
     let typed = [hangs[0], (20, Event::Hangs(false)), (21, Event::Key(b"x"))];
     let (tmux, _) = run_in_tmux(true, false, 90, &typed);
     assert_eq!((tmux.asked.len(), tmux.calls), (1, 2));
+}
+
+/// A split beside kiri's pane, which is then not the active one.
+const SPLIT: [(usize, Event); 2] = [(5, Event::Beside), (5, Event::Columns(30))];
+
+#[test]
+fn the_cells_come_from_tmux_whichever_pane_is_active() {
+    for beside in [true, false] {
+        let font = [(5, Event::Beside), (8, Event::Font((12, 24)))];
+        let (tmux, _) = run_in_tmux(true, false, 40, &font[usize::from(!beside)..]);
+        assert_eq!(tmux.asked_cells, [false; 0], "{beside}");
+        assert_eq!(tmux.used, Some((12, 24)), "{beside}");
+    }
+}
+
+#[test]
+fn cells_tmux_does_not_know_are_asked_of_kitty_once_the_answer_arrives() {
+    for focus_events in [true, false] {
+        let setup = Setup {
+            focus_events,
+            knows_cells: false,
+            ..Setup::default()
+        };
+        // At once when kiri's pane is the active one.
+        let font = [(8, Event::Font((12, 24)))];
+        let (tmux, _) = run_with(setup, 12, &font);
+        assert_eq!(tmux.asked_cells, [true], "{focus_events}");
+        let (tmux, _) = run_with(setup, 90, &font);
+        assert_eq!(tmux.asked_cells, [true], "once: {focus_events}");
+        assert_eq!(tmux.used, Some((12, 24)), "{focus_events}");
+        // Not after a split, until the pane is the active one again.
+        let split = [&SPLIT[..], &font].concat();
+        let (tmux, _) = run_with(setup, 60, &split);
+        assert_eq!(tmux.asked_cells, [false; 0], "{focus_events}");
+        let back = [&split[..], &[(20, Event::Back), (21, Event::Key(b"x"))]].concat();
+        let (tmux, _) = run_with(setup, 60, &back);
+        assert_eq!(tmux.asked_cells, [true], "{focus_events}");
+        assert_eq!((tmux.used, tmux.beside), (Some((12, 24)), 0));
+    }
+}
+
+#[test]
+fn a_question_about_the_cells_that_nobody_answers_is_asked_three_times() {
+    let setup = Setup {
+        knows_cells: false,
+        ..Setup::default()
+    };
+    let events = [(6, Event::Swallows(true)), (8, Event::Font((12, 24)))];
+    let (tmux, _) = run_with(setup, 400, &events);
+    assert_eq!(tmux.asked_cells.len(), 3);
+    let typed = [
+        &events[..],
+        &[(250, Event::Swallows(false)), (300, Event::Key(b"x"))],
+    ]
+    .concat();
+    let (tmux, _) = run_with(setup, 400, &typed);
+    assert_eq!(tmux.asked_cells.len(), 4);
+    assert_eq!(tmux.used, Some((12, 24)));
+}
+
+#[test]
+fn a_tmux_that_knows_the_cells_later_is_taken_at_its_word() {
+    // It hangs as the font changes: asked again when the reader has rested.
+    let events = [
+        (7, Event::Hangs(true)),
+        (8, Event::Font((12, 24))),
+        (9, Event::Hangs(false)),
+    ];
+    let (tmux, _) = run_in_tmux(true, false, 60, &events);
+    assert_eq!(tmux.asked_cells, [false; 0]);
+    assert_eq!(tmux.used, Some((12, 24)));
 }

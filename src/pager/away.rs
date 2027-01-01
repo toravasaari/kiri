@@ -12,16 +12,19 @@
 //! Behind tmux an answer is typed into the pane that is active when it comes,
 //! whichever pane asked. So `ask` is the gate that every such question goes
 //! through: it asks tmux about the pane first, and what may not be asked now
-//! waits in the ledger for a later rest (`src/session/rest.rs`).
+//! waits in the ledger for a later rest (`src/session/rest.rs`). The size of
+//! the cells goes through it too (`ask_cells`), when tmux does not know it.
 
 use std::io::{self, Write};
 
 use crate::present::adapter::Identity;
+use crate::present::cell_query;
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
 use crate::session::frame::Frame;
 use crate::session::rest::Rest;
 use crate::session::step::Pager;
+use crate::typeset::caps::Carrier;
 
 use super::{PaneAsk, Terminal};
 
@@ -87,18 +90,77 @@ pub(super) fn ask(
     if rest.take_at_pane() {
         writer.ask_anew();
     }
-    if writer.has_to_ask(now) && answers_come(rest, place) {
-        writer.ask_waiting(now, terminal)?;
+    let cells = rest.wants_cells(now);
+    // With the focus known to be elsewhere tmux is not asked about images: it
+    // calls the pane under a popup or a menu the active one.
+    if cells || writer.has_to_ask(now) && !rest.is_away() {
+        let (told, comes) = look(rest, place);
+        if cells && let Some(cell) = told {
+            rest.told_cells();
+            pager.state.cell = Some(cell);
+        } else if cells && comes {
+            query_cells(pager, true, terminal)?;
+        }
+        if comes {
+            writer.ask_waiting(now, terminal)?;
+        }
     }
-    rest.asked(writer.unanswered(now));
+    pager.state.rest.asked(writer.unanswered(now), now);
     terminal.flush()
 }
 
-/// Whether what the terminal answers now comes to kiri, as tmux says when
-/// `place` asks it. With the focus known to be elsewhere it is not asked: it
-/// calls the pane under a popup or a menu the active one. No answer in time
-/// means no, and where there is no pane to ask about, as in a popup, the
-/// focus alone decides.
-fn answers_come(rest: &Rest, place: Option<&PaneAsk<'_>>) -> bool {
-    !rest.is_away() && place.is_none_or(|ask| ask(true).is_some_and(|view| view.active))
+/// Carries out [`Effect::AskCells`](crate::session::step::Effect::AskCells)
+/// on a terminal behind `carrier`: gives the size of the cells when tmux
+/// knows it, as `place` asks. Otherwise the terminal is asked, whose answer
+/// comes among the keys; behind tmux at once only when that answer arrives,
+/// and else at a later rest.
+pub(super) fn ask_cells(
+    pager: &mut Pager,
+    carrier: &Carrier,
+    place: Option<&PaneAsk<'_>>,
+    terminal: &mut impl Terminal,
+) -> io::Result<Option<(u16, u16)>> {
+    if carrier.guesses_cells {
+        let rest = &mut pager.state.rest;
+        let (told, comes) = look(rest, place);
+        if told.is_some() {
+            rest.told_cells();
+            return Ok(told);
+        }
+        // Without the passthrough tmux answers itself, to kiri's pane.
+        if carrier.wraps_graphics {
+            rest.want_cells(terminal.now());
+            if !comes {
+                return Ok(None);
+            }
+        }
+    }
+    query_cells(pager, carrier.wraps_graphics, terminal)?;
+    terminal.flush()?;
+    Ok(None)
+}
+
+/// Writes the question for the size of the cells, `wrapped` for tmux to pass
+/// on, whose answer is owed.
+fn query_cells(pager: &mut Pager, wrapped: bool, terminal: &mut impl Terminal) -> io::Result<()> {
+    cell_query::ask(wrapped, terminal)?;
+    let now = terminal.now();
+    pager.state.decoder.owe_cells(now);
+    pager.state.rest.asked_cells(now);
+    Ok(())
+}
+
+/// What tmux says now when `place` asks it: the size of the cells, if it
+/// knows that, and whether what the terminal answers comes to kiri. No answer
+/// in time means no, and where there is no pane to ask about, as in a popup,
+/// the focus alone decides.
+fn look(rest: &Rest, place: Option<&PaneAsk<'_>>) -> (Option<(u16, u16)>, bool) {
+    let here = !rest.is_away();
+    match place.map(|ask| ask(true)) {
+        None => (None, here),
+        Some(view) => (
+            view.and_then(|view| view.cells),
+            here && view.is_some_and(|view| view.active),
+        ),
+    }
 }

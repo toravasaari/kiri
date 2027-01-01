@@ -57,10 +57,10 @@ use self::ready::Ready;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{SourceFiles, Watcher};
 use crate::present::adapter::Facts;
+use crate::present::clipboard;
 use crate::present::encoder::Encoder;
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
-use crate::present::{cell_query, clipboard};
 use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
 use crate::session::replaced::Replaced;
@@ -375,9 +375,8 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
-                cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
-                self.terminal.flush()?;
-                pager.state.decoder.owe_cells(self.terminal.now());
+                let (carrier, place) = (&inputs.caps.carrier, self.source.place.as_ref());
+                self.source.told = away::ask_cells(pager, carrier, place, self.terminal)?;
             }
             // The place is kept when tmux does not tell: only a run that has
             // one asks, and it has none to lose at run time.
@@ -416,6 +415,8 @@ struct Origin<'r, 'l> {
     replaced: Vec<Replaced>,
     /// The size the window was found to be of, when it changed.
     window: Option<Option<WindowSize>>,
+    /// The size of the cells as tmux told it, for the next layout.
+    told: Option<(u16, u16)>,
     /// When each watch of the session was last looked at.
     watcher: Watcher,
     /// What gives the jobs of the images the shown content wants.

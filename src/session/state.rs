@@ -617,6 +617,9 @@ impl State {
             Key::CellSize(width, height) => Some((*width, *height)),
             _ => None,
         });
+        if last.is_some() {
+            self.rest.told_cells();
+        }
         self.cell = last.or(self.cell);
     }
 

@@ -85,11 +85,14 @@ pub fn in_tmux(env: &Environment) -> bool {
 /// What tmux is asked of the pane in a running pager: the pane's top and left
 /// on the window and the status line, which tmux draws above the panes when
 /// `status-position` is `top`; whether the window is zoomed and whether the
-/// pane is the active one; how many clients show the window; and how many
-/// modes, such as copy mode, are on top of the pane.
+/// pane is the active one; how many clients show the window; how many
+/// modes, such as copy mode, are on top of the pane; and the pixels of a cell
+/// of the client's terminal, which are 0 when tmux does not know them and
+/// empty without a client.
 const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
                      |#{window_zoomed_flag}|#{pane_active}\
-                     |#{window_active_clients}|#{pane_in_mode}";
+                     |#{window_active_clients}|#{pane_in_mode}\
+                     |#{client_cell_width}|#{client_cell_height}";
 
 /// The pane's place from the first four fields of [`PLACE`]: its row is
 /// `pane_top` plus the status lines above it, plus 1, and its column
@@ -127,6 +130,7 @@ pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
     // A flag in a format is 1 or 0.
     let (zoomed, active) = (field(4) == Some("1"), field(5));
     let clients = field(6).and_then(|count| count.parse::<u32>().ok());
+    let pixels = |at| field(at)?.parse::<u16>().ok().filter(|&pixels| pixels > 0);
     Some(PaneView {
         place: parse_place(fields.iter().copied()),
         // Behind a zoomed pane: the window is zoomed and kiri's pane is not
@@ -135,6 +139,7 @@ pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
         active: active == Some("1")
             && clients.is_some_and(|clients| clients > 0)
             && field(7) == Some("0"),
+        cells: pixels(8).zip(pixels(9)),
     })
 }
 

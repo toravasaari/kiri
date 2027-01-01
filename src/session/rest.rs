@@ -1,13 +1,14 @@
-//! When the reader has rested, and what the terminal is then asked about:
-//! the images of the view after a move, and behind tmux those sent since.
+//! When the reader has rested, and what the terminal is then asked about.
 //!
-//! It keeps times, and whether the reader is at the pane. Which images there
-//! are to ask about is the ledger's (`src/present/ledger.rs`), and the loop
-//! asks (`src/pager/away.rs`).
+//! That is the images of the view after a move, and behind tmux those sent
+//! since and the size of the cells when tmux does not know it. This file keeps
+//! times, and whether the reader is at the pane. Which images there are to ask
+//! about is the ledger's (`src/present/ledger.rs`), and the loop asks
+//! (`src/pager/away.rs`).
 
 use std::time::{Duration, Instant};
 
-use crate::present::question::Unanswered;
+use crate::present::question::{Question, Unanswered};
 use crate::session::state::REST;
 
 /// The rest of the reader.
@@ -27,6 +28,9 @@ pub(crate) struct Rest {
     at_pane: bool,
     /// Whether the focus went, and neither it nor a key came since.
     away: bool,
+    /// The question to the terminal about the size of its cells behind tmux,
+    /// until it is answered.
+    cells: Option<Question>,
 }
 
 impl Rest {
@@ -76,14 +80,43 @@ impl Rest {
     }
 
     /// Whether a key was typed or the focus came back since this was last
-    /// asked.
+    /// asked: what was left alone is then asked again.
     pub(crate) fn take_at_pane(&mut self) -> bool {
-        std::mem::take(&mut self.at_pane)
+        let at_pane = std::mem::take(&mut self.at_pane);
+        if at_pane && let Some(cells) = &mut self.cells {
+            cells.forget_times();
+        }
+        at_pane
     }
 
-    /// The terminal was asked, or could not be, and this is `unanswered`.
-    pub(crate) fn asked(&mut self, unanswered: Unanswered) {
-        self.unanswered = unanswered;
+    /// The size of the cells may have changed at `now`: the terminal is to be
+    /// asked, at the next rest unless it is before.
+    pub(crate) fn want_cells(&mut self, now: Instant) {
+        self.cells = Some(Question::default());
+        self.start(now);
+    }
+
+    /// Whether the size of the cells is to be asked at `now`.
+    pub(crate) fn wants_cells(&self, now: Instant) -> bool {
+        self.cells.is_some_and(|cells| cells.is_due(now))
+    }
+
+    /// The terminal was asked for the size of its cells at `now`.
+    pub(crate) fn asked_cells(&mut self, now: Instant) {
+        if let Some(cells) = &mut self.cells {
+            cells.ask(now);
+        }
+    }
+
+    /// The size of the cells is known.
+    pub(crate) fn told_cells(&mut self) {
+        self.cells = None;
+    }
+
+    /// The terminal was asked at `now`, or could not be, and `images` is what
+    /// it has not answered about those.
+    pub(crate) fn asked(&mut self, images: Unanswered, now: Instant) {
+        self.unanswered = images.and(Unanswered::of(self.cells.iter(), now));
     }
 
     /// The time is `now`: an answer that is lost by then starts the rest.

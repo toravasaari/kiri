@@ -82,15 +82,22 @@ pub(crate) struct Unanswered {
 impl Unanswered {
     /// What of `questions` is not answered at `now`.
     pub(crate) fn of<'a>(questions: impl Iterator<Item = &'a Question>, now: Instant) -> Self {
-        let mut all = Self::default();
-        for question in questions {
-            all.waits |= question.waits(now);
-            let lapses = question.lapses(now);
-            all.lapse = match (all.lapse, lapses) {
+        questions.fold(Self::default(), |all, question| {
+            all.and(Self {
+                waits: question.waits(now),
+                lapse: question.lapses(now),
+            })
+        })
+    }
+
+    /// What of these questions and `others` is not answered.
+    pub(crate) fn and(self, others: Self) -> Self {
+        Self {
+            waits: self.waits || others.waits,
+            lapse: match (self.lapse, others.lapse) {
                 (Some(one), Some(other)) => Some(one.min(other)),
                 (one, other) => one.or(other),
-            };
+            },
         }
-        all
     }
 }

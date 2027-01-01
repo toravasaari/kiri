@@ -1167,7 +1167,10 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         Key::Checked(id, true) => effects.push(Effect::Answered(id, true)),
         // The last answer of the read is the cells now; the keys after it
         // still count.
-        Key::CellSize(width, height) => pager.state.cell = Some((width, height)),
+        Key::CellSize(width, height) => {
+            pager.state.cell = Some((width, height));
+            pager.state.rest.told_cells();
+        }
         // The answer for the frame in flight, the last asked: the newest
         // frame due is drawn. An answer that was owed before it is late,
         // as the wait for it ended, and says nothing of this frame.

@@ -589,6 +589,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     arrived: Vec::new(),
                     replaced: Vec::new(),
                     window: None,
+                    told: None,
                     planner,
                     settings,
                     place,
@@ -652,6 +653,12 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
         let (size, width) = (self.size, self.width);
+        if let Some(cell) = self.tools.source.told.take() {
+            // tmux knows the cells better than the window, whose pixels may
+            // be a guess.
+            self.window_cell = size.and_then(|size| size.cell_pixels());
+            self.tools.inputs.caps.cell_pixels = Some(cell);
+        }
         let caps = (&mut self.tools.inputs.caps, &mut self.window_cell);
         self.bar = ready::window_fitted(
             (&mut self.state, &self.session),

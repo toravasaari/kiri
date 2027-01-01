@@ -245,6 +245,8 @@ struct Fake {
     /// counting from 0, what was written since the last one and the time, it
     /// gives the bytes to read, or `None` when the reader quits.
     answers: Option<Answers>,
+    /// The size the window gets with the next read, when `answers` sets one.
+    resized: std::rc::Rc<std::cell::Cell<Option<WindowSize>>>,
     /// Called on each flush.
     flushed: Option<Box<dyn FnMut()>>,
     /// Takes, for each frame, how many reads there had been before it.
@@ -283,6 +285,7 @@ impl Fake {
             typing: None,
             hook: None,
             answers: None,
+            resized: Default::default(),
             flushed: None,
             reads: None,
             seen: Vec::new(),
@@ -442,7 +445,7 @@ impl Terminal for Fake {
         }
         self.waits.push(timeout);
         self.marks.push((self.out.len(), self.clock));
-        if let Some(size) = self.sizes.pop_front() {
+        if let Some(size) = self.sizes.pop_front().or(self.resized.take()) {
             self.size = size;
         }
         // Out of keys, the reader quits, with Ctrl+C, which also

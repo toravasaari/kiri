@@ -465,6 +465,7 @@ mod tests {
             arrived: Vec::new(),
             replaced: Vec::new(),
             window: None,
+            told: None,
             planner: None,
             settings: None,
             place: None,

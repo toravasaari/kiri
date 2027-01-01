@@ -397,6 +397,9 @@ pub struct PaneView {
     /// tmux's own, such as copy mode. An answer goes to the active pane,
     /// whichever pane asked.
     pub active: bool,
+    /// The pixels of a cell of the client's terminal, its width and height;
+    /// `None` when tmux does not know them.
+    pub cells: Option<(u16, u16)>,
 }
 
 impl From<PanePlace> for PaneView {
@@ -405,6 +408,7 @@ impl From<PanePlace> for PaneView {
             place: Some(place),
             hidden: false,
             active: true,
+            cells: None,
         }
     }
 }
