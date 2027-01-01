@@ -368,6 +368,16 @@ fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_che
 }
 
 #[test]
+fn a_late_answer_does_not_confirm_an_image_sent_again_since_it_was_asked_about() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    sent(&mut ledger, &[1]);
+    ledger.sending(id(1), cells(), true);
+    ledger.answered(id(1));
+    assert!(ledger.lose_away(), "tmux may have cut the second send");
+}
+
+#[test]
 fn two_checks_of_an_image_owe_two_answers_also_after_the_pane_was_away() {
     let now = Instant::now();
     let losses: [fn(&mut Ledger); 3] = [
