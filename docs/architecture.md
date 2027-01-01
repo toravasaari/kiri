@@ -1237,7 +1237,7 @@ comes, so kiri asks tmux first whether that is its own pane
 does not know it.
 When focus reporting shows that the pane is back, those are sent again as they
 are next shown, and the frame is drawn whole; when kitty answered for all,
-nothing is written (`src/pager/away.rs`). The state engine decides only when
+nothing is sent again (`src/pager/away.rs`). The state engine decides only when
 to ask, and names no image.
 
 Terminals also drop images on their own when they hold too many, with or

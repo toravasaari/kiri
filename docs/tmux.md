@@ -69,7 +69,8 @@ comes, whichever pane asked. An answer about kiri's pictures would then be on
 the command line of the shell beside kiri, or in the text of an editor. So the
 pager asks kitty or Ghostty only when the answer comes to kiri:
 
-- It asks tmux first. kiri's pane must be the active one of a window that a
+- It asks tmux first, except in a popup of its own, which is no pane that tmux
+  could be asked about: there the focus alone decides. kiri's pane must be the active one of a window that a
   client shows, and in no mode, such as copy mode. tmux takes 3 to 5 ms to
   answer, and after 300 ms without an answer kiri takes it for a no.
 - A popup or a menu takes the keys, but tmux still calls the pane under it the
@@ -79,17 +80,20 @@ pager asks kitty or Ghostty only when the answer comes to kiri:
 - What could not be asked waits. kiri asks when you are back in its pane: when
   the focus comes back, or at the first key when `focus-events` is off.
 - tmux drops a question while its command prompt is open, and nobody answers.
-  kiri asks again after 5 s, three times at most, and starts over when you type a
-  key or come back.
+  kiri waits 5 s for an answer and asks three times in all. It starts over when
+  you type a key or come back.
 
 The size of a cell in pixels, which a split or a new font may change, comes from
 tmux (`client_cell_width` and `client_cell_height`), whichever pane is active.
-kitty is asked only when tmux does not know it, by the same rule.
+kitty is asked only when tmux does not know it, by the same rule. tmux does not
+for about 50 ms after a new font when the window tells it no pixels, as in the
+shell of a container.
 
-Two cases are left:
+Three cases are left:
 
-- The pane may change in the few milliseconds between the question and the
-  answer.
+- The pane may change between the question and the answer: a few milliseconds,
+  or longer when the terminal is slow.
+- A printed document (`-P`) asks without asking tmux about the pane.
 - With `focus-events` off, a popup opens while another pane is active, and a
   command then makes kiri's pane the active one under it. tmux reports nothing
   of that.
@@ -178,7 +182,8 @@ what `less` does for a screen that went wrong.
 - **tmux 3.6 with kitty 0.47.1 and Ghostty 1.3.0-dev** on a virtual display,
   with `focus-events` on and off: what is typed into the pane beside kiri on a
   split, a new font and a save of the document that kiri follows; copy mode and
-  a popup; the two formats for the size of a cell; and that kitty gets the
+  a popup; the two formats for the size of a cell, also where the window tells
+  tmux no pixels; and that kitty gets the
   delete of a replaced picture after the cells of the new one, also through a
   relay of 2 MB a second.
 - **xterm and foot under tmux 3.6, and xterm under 3.8**: sixel drawn at the
