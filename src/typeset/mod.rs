@@ -35,6 +35,8 @@ mod measured;
 pub mod model;
 pub(crate) mod near;
 #[cfg(test)]
+pub(crate) mod notation;
+#[cfg(test)]
 mod parity;
 pub mod parse;
 pub mod placements;

@@ -55,7 +55,7 @@ use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::model::PdfPage;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
-use crate::typeset::style::{Line, Style};
+use crate::typeset::style::Line;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -2215,13 +2215,13 @@ impl State {
         Some(Fade { elapsed, rgb })
     }
 
-    /// What the status line tells about the last key, in `fading` when
-    /// it is given, or else about the last search, with the match number
-    /// in `flash` when it is given.
+    /// What the status line tells about the last key, with its fade out
+    /// `fading` when it is given, or else about the last search, with the
+    /// fade `flash` of the match number when it is given.
     pub(crate) fn found<'a>(
         &'a self,
-        flash: Option<Style>,
-        fading: Option<Style>,
+        flash: Option<Fade<'a>>,
+        fading: Option<Fade<'a>>,
     ) -> Option<status::Found<'a>> {
         if let Some(told) = &self.told {
             return Some(status::Found::Told {
