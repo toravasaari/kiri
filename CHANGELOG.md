@@ -11,6 +11,7 @@ kiri stays at 0.x until its command line settles.
 
 - Playing an animation in block characters no longer slows the pager's keys.
 - In kitty, an image that had to be sent again no longer stays blank.
+- In tmux, kiri no longer causes stray characters in the pane next to it.
 
 ## [0.5.1] - 2026-12-30
 
