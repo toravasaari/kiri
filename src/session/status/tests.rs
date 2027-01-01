@@ -1872,5 +1872,4 @@ fn a_search_whose_pages_are_not_all_read_shows_that_there_may_be_more() {
     assert_eq!(searching(0, 0), "searching…");
 }
 
-#[cfg(test)]
 mod sheet;
