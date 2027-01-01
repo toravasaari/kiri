@@ -6,7 +6,7 @@ use super::sidebar::Screens;
 use super::*;
 use crate::session::step::harness::Harness;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::style::Style;
+use crate::typeset::notation::describe;
 use crate::typeset::theme::Theme;
 
 const SOURCE: &str = "# Notes\n\nIntro text.\n\n## Setup\n\nSetup text.\n\n### Details\n\nMore.\n\n## Usage\n\nUsage text.\n";
@@ -29,31 +29,6 @@ fn ran_in(caps: Capabilities, theme: Theme, keys: &[&[u8]]) -> Screens {
         harness.keys(keys);
     }
     Screens(harness.seen().to_vec())
-}
-
-/// A colour as `#rrggbb`, or the palette's number.
-fn colour(color: Option<Color>) -> String {
-    match color {
-        None => "-".to_owned(),
-        Some(Color::Rgb(r, g, b)) => format!("#{r:02x}{g:02x}{b:02x}"),
-        Some(Color::Palette(n)) => format!("p{n}"),
-    }
-}
-
-/// What a style does to its cells: the colours, `-` for the terminal's own,
-/// and the letters of bold (b), dim (d), italic (i) and reverse (r).
-fn describe(style: &Style) -> String {
-    let marks: String = [
-        (style.bold, 'b'),
-        (style.dim, 'd'),
-        (style.italic, 'i'),
-        (style.reverse, 'r'),
-    ]
-    .iter()
-    .filter(|(on, _)| *on)
-    .map(|(_, mark)| *mark)
-    .collect();
-    format!("{} on {} {marks}", colour(style.fg), colour(style.bg))
 }
 
 /// The first 30 columns of each row of the bar of `seen` that is not the

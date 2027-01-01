@@ -17,7 +17,7 @@ Pieces of code about nothing of kiri's own, which every part may use: they use n
 
 ### [`src/typeset/`](../src/typeset/mod.rs)
 
-The typesetting engine: the document model, parsing, themes, the look, both layout engines and the images and diagrams drawn from given data. Tests: `measured.rs`, `measured/`, `parity.rs`, `parity/`.
+The typesetting engine: the document model, parsing, themes, the look, both layout engines and the images and diagrams drawn from given data. Tests: `measured.rs`, `measured/`, `notation.rs`, `parity.rs`, `parity/`.
 
 | File | What it does |
 |---|---|
