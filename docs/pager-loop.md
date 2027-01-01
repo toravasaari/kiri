@@ -101,6 +101,17 @@ This is a picture in kitty. Scrolling away deletes nothing, so coming back is
 instant. The picture goes when others need the room, the ones shown longest ago
 first.
 
+### Did the picture arrive?
+
+tmux may drop a picture on its way, and a terminal drops old ones when it holds
+too many. So when you have rested for 0.3 s, kiri asks the terminal whether it
+holds the pictures, and sends again those it does not. Behind tmux an answer is
+typed into whichever pane is active when it comes. kiri therefore asks tmux
+first, and when the answer would go elsewhere, the question waits until you are
+back ([tmux.md](tmux.md#what-kiri-asks-kitty)).
+
+*In the code:* `src/session/rest.rs`, `src/pager/away.rs`.
+
 ### Results that come too late
 
 Say you jump to the end of the document while a picture near the start is being

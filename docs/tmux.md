@@ -15,7 +15,8 @@ is `kiri --doctor` ([doctor.md](doctor.md)). How the code does it is in
   off again.
 - **`set -g focus-events on`** in tmux.conf. kiri does not set it, as it is an
   option for every pane. With it, a window switch or a popup that closes
-  redraws the pictures by itself. Without it, Ctrl+L brings them back.
+  redraws the pictures by itself. Without it, kiri looks for lost pictures at
+  the next key you type, and Ctrl+L brings them back at once.
 - tmux. 3.6 and 3.8 are the versions that were measured (see "What was
   measured"); others may work. `TMUX` and `TMUX_PANE` must be
   set, as they are in a pane. A popup has `TMUX` but no `TMUX_PANE`.
@@ -26,12 +27,17 @@ is `kiri --doctor` ([doctor.md](doctor.md)). How the code does it is in
 sends again the ones tmux dropped while the pane was hidden. Headings stay one
 row high, as tmux cannot pass kitty's text sizing, and a picture that loads in
 the background has no moving band below it. tmux also drops output when the
-terminal cannot keep up, so after printing a document, and in the pager after
-drawing pictures, kiri asks kitty whether it holds them and sends again those
-it does not. If kitty does not answer a printed document's check, as when the
+terminal cannot keep up, so after printing a document, and in the pager once
+you have rested for 0.3 s, kiri asks kitty whether it holds the pictures and
+sends again those it does not ("What kiri asks kitty", below). If kitty does not answer a printed document's check, as when the
 pane is not shown, kiri waits half a second and goes on, and asks no more for
 the other files it prints, so that `kiri *.md` does not wait for each of
 them.
+
+A picture that another one replaces is deleted once tmux has answered where the
+cursor is. tmux answers that itself, to the pane that asked, after it has taken
+in the new cells. If tmux may have dropped the delete, as in copy mode, it is
+written again when kiri's pane is next asked about.
 
 **Sixel (xterm, foot and others).** kiri does not rely on tmux's own sixel
 support. It wraps each picture in a passthrough and moves the cursor to its
@@ -55,6 +61,38 @@ screen. That works in the pager only:
 
 With a tmux built with sixel support kiri still wraps, and accepts tmux's own
 sixel answer.
+
+## What kiri asks kitty
+
+tmux types an answer of the terminal into the pane that is active when it
+comes, whichever pane asked. An answer about kiri's pictures would then be on
+the command line of the shell beside kiri, or in the text of an editor. So the
+pager asks kitty or Ghostty only when the answer comes to kiri:
+
+- It asks tmux first. kiri's pane must be the active one of a window that a
+  client shows, and in no mode, such as copy mode. tmux takes 3 to 5 ms to
+  answer, and after 300 ms without an answer kiri takes it for a no.
+- A popup or a menu takes the keys, but tmux still calls the pane under it the
+  active one. It does report that the pane lost the focus, with `focus-events`
+  off too, and kiri then asks nothing until the focus comes back or you type a
+  key.
+- What could not be asked waits. kiri asks when you are back in its pane: when
+  the focus comes back, or at the first key when `focus-events` is off.
+- tmux drops a question while its command prompt is open, and nobody answers.
+  kiri asks again after 5 s, three times at most, and starts over when you type a
+  key or come back.
+
+The size of a cell in pixels, which a split or a new font may change, comes from
+tmux (`client_cell_width` and `client_cell_height`), whichever pane is active.
+kitty is asked only when tmux does not know it, by the same rule.
+
+Two cases are left:
+
+- The pane may change in the few milliseconds between the question and the
+  answer.
+- With `focus-events` off, a popup opens while another pane is active, and a
+  command then makes kiri's pane the active one under it. tmux reports nothing
+  of that.
 
 ## How kiri notices that the pane moved
 
@@ -137,6 +175,12 @@ what `less` does for a screen that went wrong.
   table above), and that `window-layout-changed` fires for `swap-pane`,
   `move-pane`, `join-pane`, `break-pane` and `window-pane-changed` alone for
   `rotate-window`.
+- **tmux 3.6 with kitty 0.47.1 and Ghostty 1.3.0-dev** on a virtual display,
+  with `focus-events` on and off: what is typed into the pane beside kiri on a
+  split, a new font and a save of the document that kiri follows; copy mode and
+  a popup; the two formats for the size of a cell; and that kitty gets the
+  delete of a replaced picture after the cells of the new one, also through a
+  relay of 2 MB a second.
 - **xterm and foot under tmux 3.6, and xterm under 3.8**: sixel drawn at the
   pane's place, in a split pane and with the status line at the top, in a
   spike before the code was written. The pictures were erased by
@@ -147,6 +191,7 @@ what `less` does for a screen that went wrong.
 - **A real xterm or foot** with the hooks, and whether foot or xterm erase the
   pictures when tmux 3.8 repaints on `select-pane`.
 - **tmux 3.7**, and tmux built with sixel support.
+- **tmux 3.8** for what kiri asks kitty, and for the size of a cell.
 - **`display-message`**: whether it repaints a pane, and whether a hook fires.
 - **macOS**: the name `ps` gives, and so whether the hooks signal.
 - **Several clients on one session** of different sizes, and a window bigger

@@ -1233,7 +1233,8 @@ has not answered for: those cut when the pane went, and those sent while it
 was gone. And it types an answer into the pane that is active when the answer
 comes, so kiri asks tmux first whether that is its own pane
 (`src/pager/away.rs`). What may not be asked, and what is not answered within
-5 s, waits for a later rest.
+5 s, waits for a later rest. The size of the cells goes the same way when tmux
+does not know it.
 When focus reporting shows that the pane is back, those are sent again as they
 are next shown, and the frame is drawn whole; when kitty answered for all,
 nothing is written (`src/pager/away.rs`). The state engine decides only when
@@ -1249,15 +1250,17 @@ so the pager then writes a cursor move in a write of its own, a turn later.
 
 tmux passes kitty's graphics on as they come, but draws the cells of a
 synchronized update only once the update has ended. An image that replaces
-another, such as each step of the turning mark while an animation's frames
-are made, would leave its cells blank for that while if the old image were
-deleted in the same frame, as it is outside tmux. Through tmux, for every
-terminal behind it, Ghostty included, the old image is therefore deleted later:
-after the update kiri asks tmux where the cursor is, which tmux answers itself,
-to the pane that asked, whichever pane is active. Its answer means that it has
-taken in the new cells. Should none come, the old image goes with the next
-frame after a new layout, a redraw or the pane coming back, and at the latest
-when the pager quits.
+another, such as each step of the turning mark while an animation's frames are
+made, would leave its cells blank for that while if the old image were deleted
+in the same frame, as it is outside tmux. Through tmux, for every terminal
+behind it, Ghostty included, the old image is therefore deleted later: after
+the update kiri asks tmux where the cursor is, which tmux answers itself, to
+the pane that asked, whichever pane is active. Its answer means that it has
+taken in the new cells. In copy mode, or with its window not shown, tmux
+answers but drops the delete, so the delete is written once more when tmux next
+says that kiri's pane is the active one. Should no answer come, the old image
+goes with the next frame after a new layout, a redraw or the pane coming back,
+and at the latest when the pager quits.
 
 `kiri --doctor` reports what detection found, the profile's adapter and
 carrier, and where each setting came from. `src/term/` and `src/config/` hand it the detection, the
@@ -1285,7 +1288,7 @@ writes as it is into a pipe.
 | Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Notifying the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it or copying the code block; in reading mode, a click selecting a band and the sideways wheel scrolling it |
 | Synchronized output | CSI ?2026h/l; CSI r (behind tmux, the reset that makes tmux 3.6 send the cells it collected, before a wrapped end of the update or the placed sixel tiles; in zellij it also ends the region set for a picture row near the bottom); CSI 1;2 r (in zellij, a region of the first two rows, set above a picture row near the bottom, so that the two-row move after it does not scroll) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
-| Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
+| Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size. The pager behind tmux asks tmux first (`client_cell_width`), and the terminal only when tmux does not know and the answer reaches kiri's pane |
 | Cursor position report | CSI 6n; CSI row;col R | `src/present/answers.rs` (the query), `src/present/output.rs` (after a frame), `src/present/keys.rs`, `src/term/probe.rs` | The probe's tests, and pacing a sixel animation: the query goes after each frame, and the next frame waits for the report |
 | Generic queries | OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |
 | tmux passthrough | DCS `tmux;` … ST, with each ESC doubled; inside it, CSI H before a sixel tile | `src/present/tmux.rs` | kitty's graphics, sixel tiles at their cells of the client's screen, the probe's graphics query, and the probe's and the pager's cell size queries, through tmux to the terminal outside |
