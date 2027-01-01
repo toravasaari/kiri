@@ -1360,7 +1360,9 @@ fn sent_pixels(out: &str, action: &str) -> Vec<Vec<u8>> {
             mine = keys.starts_with(action);
             data.clear();
         }
-        if !mine || !(keys.starts_with(action) || keys.starts_with("q=2,m=")) {
+        // The last chunk of an image sent with cells has `U=1` too.
+        let later = keys.strip_prefix("U=1,").unwrap_or(keys);
+        if !mine || !(keys.starts_with(action) || later.starts_with("q=2,m=")) {
             continue;
         }
         data.push_str(rest.split_once("\x1b\\").map_or(rest, |(data, _)| data));

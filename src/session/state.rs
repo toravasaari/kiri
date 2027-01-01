@@ -67,9 +67,10 @@ pub const POLL: Duration = Duration::from_millis(100);
 /// pager asks the terminal whether it still holds the images in view.
 pub const REST: Duration = Duration::from_millis(300);
 
-/// How long after a frame the cursor move comes that makes kitty draw what
-/// the frame placed: it draws a new placement only on a write 20 ms or more
-/// after it.
+/// How long after a frame, or after images sent again, the cursor move
+/// comes that makes kitty draw them: it draws a new placement only on a
+/// write 20 ms or more after it, and an image sent again only on a later
+/// write.
 pub const NUDGE: Duration = Duration::from_millis(100);
 
 /// The least time kitty needs between a write that places an image and
