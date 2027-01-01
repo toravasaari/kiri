@@ -202,7 +202,9 @@ fn sends_compressed_rgba_in_chunks() {
         assert_eq!(data.len(), CHUNK);
     }
     assert_eq!(rest[0].1.len(), CHUNK);
-    assert_eq!(last.0, "q=2,m=0");
+    // kitty draws the placeholders on the screen anew only after a command
+    // with `U=1`, and the image is there only with its last chunk.
+    assert_eq!(last.0, "U=1,q=2,m=0");
 
     let data: String = sequences.iter().map(|(_, data)| data.as_str()).collect();
     let compressed = base64::engine::general_purpose::STANDARD
@@ -213,6 +215,37 @@ fn sends_compressed_rgba_in_chunks() {
         .read_to_end(&mut decoded)
         .unwrap();
     assert_eq!(decoded, rgba);
+}
+
+#[test]
+fn a_prepared_image_in_chunks_ends_as_it_is_placed() {
+    let rgba = noise(64 * 64 * 4);
+    let pixels = Pixels {
+        width: 64,
+        height: 64,
+        rgba: &rgba,
+    };
+    let (opaque, payload) = prepared(&pixels, Effort::DEFAULT).unwrap();
+    let keys_after_the_first = |out: &[u8]| -> Vec<String> {
+        let sent = sequences(out).into_iter().skip(1);
+        sent.map(|(keys, _)| keys).collect()
+    };
+    let (mut placed, mut unplaced) = (Vec::new(), Vec::new());
+    let shape = (cells(8, 4), opaque);
+    transmit_prepared(&mut placed, ID, (64, 64), shape, &payload).unwrap();
+    transmit_unplaced_prepared(&mut unplaced, ID, (64, 64), opaque, &payload).unwrap();
+    let (placed, unplaced) = (
+        keys_after_the_first(&placed),
+        keys_after_the_first(&unplaced),
+    );
+    // Sent with cells, the last chunk names the placement and no other
+    // does; sent without cells, none does.
+    let (last, rest) = placed.split_last().unwrap();
+    assert_eq!(last, "U=1,q=2,m=0");
+    assert!(!rest.is_empty() && rest.iter().all(|keys| keys == "q=2,m=1"));
+    let (last, rest) = unplaced.split_last().unwrap();
+    assert_eq!(last, "q=2,m=0");
+    assert!(!rest.is_empty() && rest.iter().all(|keys| keys == "q=2,m=1"));
 }
 
 #[test]

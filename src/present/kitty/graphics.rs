@@ -186,7 +186,10 @@ fn announce(
         cells.columns,
         cells.rows
     );
-    write_chunks(out, &keys, payload)
+    // kitty draws the placeholders on the screen anew only after a command
+    // with `U=1`, and the image is there only with its last chunk. Not in
+    // every chunk, as kitty goes through all the placeholders for each.
+    write_chunks_as(out, &keys, ("", "U=1,"), payload)
 }
 
 /// What [`transmit`] and [`transmit_unplaced`] send of `pixels`, made ahead:
@@ -287,7 +290,8 @@ pub fn transmit_frame(
     );
     // The chunks after the first name the action too: kitty shows a frame
     // that comes in chunks only when they do.
-    write_chunks_as(out, &keys, "a=f,", &compressed(pixels, false, effort)?)
+    let payload = compressed(pixels, false, effort)?;
+    write_chunks_as(out, &keys, ("a=f,", "a=f,"), &payload)
 }
 
 /// Sets how long the first frame of image `id` stays: the protocol gives
@@ -536,12 +540,18 @@ pub fn checked(answer: &[u8]) -> Option<(Identity, bool)> {
 /// Writes `payload` in chunks of at most [`CHUNK`] bytes. The first sequence
 /// carries `keys`; `m=1` marks every chunk but the last.
 fn write_chunks(out: &mut impl Write, keys: &str, payload: &[u8]) -> io::Result<()> {
-    write_chunks_as(out, keys, "", payload)
+    write_chunks_as(out, keys, ("", ""), payload)
 }
 
-/// `write_chunks`, with `lead` before the keys of each chunk after the
-/// first.
-fn write_chunks_as(out: &mut impl Write, keys: &str, lead: &str, payload: &[u8]) -> io::Result<()> {
+/// `write_chunks`, with `lead` before the keys of each chunk between the
+/// first and the last, and `last` before those of the last, when it is not
+/// the first too.
+fn write_chunks_as(
+    out: &mut impl Write,
+    keys: &str,
+    (lead, last): (&str, &str),
+    payload: &[u8],
+) -> io::Result<()> {
     let mut chunks = payload.chunks(CHUNK).peekable();
     let mut first = true;
     while let Some(chunk) = chunks.next() {
@@ -550,6 +560,7 @@ fn write_chunks_as(out: &mut impl Write, keys: &str, lead: &str, payload: &[u8])
             write!(out, "{START}{keys},m={more};")?;
             first = false;
         } else {
+            let lead = if more == 1 { lead } else { last };
             write!(out, "{START}{lead}q=2,m={more};")?;
         }
         out.write_all(chunk)?;
