@@ -10,7 +10,7 @@
 //! pane, and `ask_place` may limit the time that takes. `Hooks` are the tmux
 //! hooks that signal kiri when the pane may have moved.
 
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use crate::child;
@@ -45,8 +45,14 @@ fn answer_within(command: &mut Command, limit: Duration) -> Option<String> {
         .spawn()
         .ok()?;
     let (ended, out) = child::output(child, limit, Duration::ZERO).ok()?;
+    answer_of(ended.status, out)
+}
+
+/// What a program that ended with `status` wrote, `out`, trimmed, when it
+/// succeeded.
+fn answer_of(status: ExitStatus, out: Vec<u8>) -> Option<String> {
     let text = String::from_utf8(out).ok()?;
-    ended.status.success().then(|| text.trim().to_owned())
+    status.success().then(|| text.trim().to_owned())
 }
 
 /// Runs the `tmux` on `PATH`, as [`Run`] says.
@@ -57,8 +63,7 @@ pub fn run(args: &[&str]) -> Option<String> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    out.status.success().then(|| text.trim().to_owned())
+    answer_of(out.status, out.stdout)
 }
 
 /// Something unique to this run of kiri, to mix into its image ids: every
