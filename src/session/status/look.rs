@@ -4,6 +4,8 @@
 use crate::session::fade::{FADE_OUT, FLASH, Fade};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
+#[cfg(test)]
+use crate::typeset::color::Rgb;
 use crate::typeset::style::Style;
 use crate::typeset::theme::{BarColor, Theme};
 
@@ -119,4 +121,98 @@ fn bar_and_badge(theme: &Theme, caps: &Capabilities) -> (Style, Style) {
             ..badge
         },
     )
+}
+
+/// The greys of the new status line, from the page's colour towards the
+/// text's, so that a light page gets the light version.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Shares {
+    pub hints_row: Color,
+    pub status_row: Color,
+    pub number_box: Color,
+    pub faint: Color,
+    pub key: Color,
+    pub name_box: Color,
+    pub normal: Color,
+    pub strong: Color,
+}
+
+#[cfg(test)]
+impl Shares {
+    /// The greys for `theme` on a terminal with `caps`; `None` where the
+    /// page's or the text's colour is not known, or without colours. The
+    /// new line is then to take the styles of [`bar_and_badge`].
+    pub fn new(theme: &Theme, caps: &Capabilities) -> Option<Self> {
+        let (text, page) = Rgb::new(theme, caps)?.page()?;
+        let grey = |share| page.mix(text, share);
+        Some(Self {
+            hints_row: grey(0.00)?,
+            status_row: grey(0.04)?,
+            number_box: grey(0.15)?,
+            faint: grey(0.22)?,
+            key: grey(0.28)?,
+            name_box: grey(0.36)?,
+            normal: grey(0.46)?,
+            strong: grey(0.97)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_greys_go_from_the_page_towards_the_text_where_both_are_known() {
+        let grey = |level| Color::Rgb(level, level, level);
+        let page = |text, page| Theme {
+            foreground: Some(grey(text)),
+            background: Some(grey(page)),
+            ..Theme::default()
+        };
+        let caps = Capabilities::ansi(80);
+        let dark = Shares::new(&page(200, 0), &caps);
+        assert_eq!(
+            dark,
+            Some(Shares {
+                hints_row: grey(0),
+                status_row: grey(8),
+                number_box: grey(30),
+                faint: grey(44),
+                key: grey(56),
+                name_box: grey(72),
+                normal: grey(92),
+                strong: grey(194),
+            })
+        );
+        // On a light page the same moves the other way.
+        let light = Shares::new(&page(0, 200), &caps);
+        assert_eq!(
+            light,
+            Some(Shares {
+                hints_row: grey(200),
+                status_row: grey(192),
+                number_box: grey(170),
+                faint: grey(156),
+                key: grey(144),
+                name_box: grey(128),
+                normal: grey(108),
+                strong: grey(6),
+            })
+        );
+        // With no colours of its own or from the terminal, and with no
+        // colours at all, there are none.
+        let none = Theme {
+            foreground: None,
+            background: None,
+            ..Theme::default()
+        };
+        assert_eq!(Shares::new(&none, &caps), None);
+        let plain = Capabilities {
+            color: false,
+            ..caps
+        };
+        assert_eq!(Shares::new(&page(200, 0), &plain), None);
+    }
 }
