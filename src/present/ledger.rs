@@ -23,13 +23,10 @@ use std::time::Instant;
 
 use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
-use crate::present::keys::{Question, Unanswered, may_arrive};
+use crate::present::keys::may_arrive;
+use crate::present::question::{AGAIN, Question, Unanswered};
 use crate::typeset::images::size::Placement;
 use crate::typeset::images::{ImageKey, PlacedKey};
-
-/// How many times an image is sent again at most for being lost, and how many
-/// times the terminal is asked a question that it does not answer.
-pub const AGAIN: u8 = 3;
 
 /// A megabyte of images, as the budget counts them: 1 000 000 bytes.
 pub const MEGABYTE: usize = 1_000_000;

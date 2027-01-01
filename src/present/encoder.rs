@@ -745,7 +745,7 @@ fn held_of(adapter: &mut Chosen) -> io::Result<&mut dyn adapter::Held> {
 }
 
 /// How many times an image is sent again at most for being lost.
-pub use crate::present::ledger::AGAIN;
+pub use crate::present::question::AGAIN;
 
 /// What a band's id is made from besides its size: it is the same image
 /// whatever step of its light part it shows.
