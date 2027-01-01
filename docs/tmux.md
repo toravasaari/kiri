@@ -186,9 +186,10 @@ what `less` does for a screen that went wrong.
   tmux no pixels; and that kitty gets the
   delete of a replaced picture after the cells of the new one, also through a
   relay of 2 MB a second.
-- **tmux 3.8 with kitty 0.48.2 and Ghostty 1.4.0** on a virtual display: the
-  same, except the formats where the window tells tmux no pixels. The bytes
-  were read in kitty only, as Ghostty does not record them.
+- **tmux 3.8 with kitty 0.48.2 and Ghostty 1.4.0** on a virtual display: what
+  is typed into the pane beside kiri on a split and a save, in copy mode and
+  under a popup, with `focus-events` on and off; and the two formats for the
+  size of a cell after a new font, with `focus-events` on.
 - **xterm and foot under tmux 3.6, and xterm under 3.8**: sixel drawn at the
   pane's place, in a split pane and with the status line at the top, in a
   spike before the code was written. The pictures were erased by
