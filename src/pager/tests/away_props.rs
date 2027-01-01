@@ -65,21 +65,27 @@ fn check(setup: Setup, mut events: Vec<(usize, Event)>, swallowed: bool) {
     );
     assert_eq!(tmux.beside, 0, "{}", case());
 
-    let typed = terminal.marks[EVENTS + 1].1 - terminal.marks[0].1;
+    let typed = (terminal.marks[EVENTS + 1].1 - terminal.marks[0].1).as_millis();
+    let gave_up = |asks: usize| swallowed && asks >= usize::from(AGAIN);
     let shown = Shown::of(&terminal, (10, 20));
-    let last = *shown.with_images().last().expect("a picture is shown");
-    for id in shown.ids(last) {
-        let asks = |asked: &&Asked| asked.image == id && asked.at >= typed.as_millis();
+    let ids = shown.ids(shown.updates() - 1);
+    assert!(!ids.is_empty(), "a picture is in view: {}", case());
+    for id in ids {
+        let asks = |asked: &&Asked| asked.image == id && asked.at >= typed;
         assert!(
-            tmux.holds.contains(&id)
-                || swallowed && tmux.asked.iter().filter(asks).count() >= usize::from(AGAIN),
+            tmux.holds.contains(&id) || gave_up(tmux.asked.iter().filter(asks).count()),
             "{id}: {}",
             case()
         );
     }
-    if !swallowed {
-        assert_eq!(tmux.used, Some(tmux.font), "{}", case());
-    }
+    let asks = (tmux.asked_cells_at.iter()).filter(|at| **at >= typed);
+    assert!(
+        tmux.used == Some(tmux.font) || !setup.knows_cells && gave_up(asks.count()),
+        "{:?} for {:?}: {}",
+        tmux.used,
+        tmux.font,
+        case()
+    );
 }
 
 /// Takes out of `events` what makes kiri's pane the active one under a popup.
@@ -99,7 +105,7 @@ fn unseen(events: &mut Vec<(usize, Event)>) {
 fn an_event() -> impl Strategy<Value = Event> {
     let on = any::<bool>();
     prop_oneof![
-        3 => prop::sample::select(vec![b"x".as_slice(), b"j", b"k", b"W", b"\tp"]).prop_map(Event::Key),
+        3 => prop::sample::select(vec![b"x".as_slice(), b"j", b"k", b"W", b"\x0c", b"\tp"]).prop_map(Event::Key),
         1 => Just(Event::KeyFirst(b"W")),
         1 => Just(Event::Wheel),
         2 => Just(Event::Beside),
@@ -112,6 +118,7 @@ fn an_event() -> impl Strategy<Value = Event> {
         2 => on.prop_map(Event::Swallows),
         1 => on.prop_map(Event::Hangs),
         1 => Just(Event::Delays(true)),
+        1 => Just(Event::Strays),
         3 => Just(Event::Save),
     ]
 }

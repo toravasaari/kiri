@@ -41,6 +41,9 @@ pub(super) enum Event {
     Hangs(bool),
     /// What kitty answers kiri is read only once this ends.
     Delays(bool),
+    /// The answers that are not read yet are typed elsewhere after all, as
+    /// when the pane changes between a question and its answer.
+    Strays,
     /// The file is saved with another picture in it.
     Save,
 }
@@ -104,6 +107,8 @@ pub(super) struct Tmux {
     /// The questions to kitty about its cells: whether each answer would
     /// reach kiri's pane.
     pub(super) asked_cells: Vec<bool>,
+    /// When each was asked, in milliseconds from the start.
+    pub(super) asked_cells_at: Vec<u128>,
     /// The pixels of the cells kiri had in use as it quit.
     pub(super) used: Option<(u16, u16)>,
     /// How many answers were typed into the pane beside kiri's or the popup.
@@ -198,6 +203,7 @@ impl Tmux {
                     self.answers(&delayed);
                 }
             }
+            Event::Strays => self.delayed.clear(),
             Event::Save => self.saved.set(self.saved.get() + 1),
         }
     }
@@ -216,6 +222,7 @@ impl Tmux {
         for _ in written.matches("\x1b[16t") {
             let reaches = self.reaches();
             self.asked_cells.push(reaches);
+            self.asked_cells_at.push(at.as_millis());
             if passes && reaches {
                 let (width, height) = self.font;
                 self.answers(format!("\x1b[6;{height};{width}t").as_bytes());
@@ -355,6 +362,7 @@ pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) ->
         asked: Vec::new(),
         font: (10, 20),
         asked_cells: Vec::new(),
+        asked_cells_at: Vec::new(),
         used: None,
         resized: Rc::clone(&terminal.resized),
         beside: 0,
