@@ -35,8 +35,8 @@ pub struct Tags<'a> {
     pub warnings: Option<Warned<'a>>,
     /// The animation that plays or played last, once one has started.
     pub pill: Option<Pill>,
-    /// The animation, link or block of code that is selected, also while the
-    /// animation is the one in the pill.
+    /// The animation or link that is selected, also while the animation is
+    /// the one in the pill; a selected block of code is not among these.
     pub selected: Option<Selected>,
     /// The names of the views below the one the line is of, from the first,
     /// when the deck holds more than one: the line tells them as a path
