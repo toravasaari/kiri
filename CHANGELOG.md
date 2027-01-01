@@ -10,6 +10,7 @@ kiri stays at 0.x until its command line settles.
 ### Fixed
 
 - Playing an animation in block characters no longer slows the pager's keys.
+- In kitty, an image that had to be sent again no longer stays blank.
 
 ## [0.5.1] - 2026-12-30
 
