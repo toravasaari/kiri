@@ -434,13 +434,28 @@ fn doubted() -> impl Strategy<Value = Doubted> {
     ]
 }
 
+#[test]
+fn a_question_that_has_lapsed_is_no_longer_waited_out() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    let first = Instant::now();
+    ledger.sending(id(1), cells(), true);
+    ledger.asked(id(1), first);
+    // Sent again while the answer was still to come, and asked about once
+    // it no longer can.
+    ledger.sending(id(1), cells(), true);
+    ledger.asked(id(1), first + LOST + Duration::from_millis(1));
+    ledger.answered(id(1));
+    assert!(ledger.unconfirmed().is_empty());
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
     /// The rule: the first answer to a question asked after the last send
     /// confirms the image, and an answer to one asked before it never does.
     /// As answers do not tell their question, one that is lost may cost one
-    /// more question, and no more.
+    /// more question after a send.
     #[test]
     fn props_an_answer_confirms_what_was_sent_before_its_question(
         events in proptest::collection::vec(doubted(), 1..60),

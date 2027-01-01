@@ -352,8 +352,9 @@ impl Ledger {
     /// then no longer for the pane coming back to send again: one it does not
     /// hold is sent again at once. The rule: the first answer to a check
     /// asked after the last send settles it, and one to a check before the
-    /// send does not. An answer does not tell its check, so one that was lost
-    /// may cost one more check.
+    /// send does not. An answer does not tell its check, so after one that
+    /// was lost each later send may cost one more check, until the sends and
+    /// checks of the image have rested [`LOST`](crate::present::keys::LOST).
     pub(crate) fn answered(&mut self, id: Identity) {
         // One answer to a query: another check of `id` still has its own to
         // come. The oldest, as the terminal answers in order.
