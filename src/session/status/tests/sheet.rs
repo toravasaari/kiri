@@ -10,39 +10,23 @@ use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::{Page, Writer};
 use crate::session::fade::Fade;
-use crate::typeset::color::{Color, Rgb};
+use crate::typeset::color::Rgb;
 use crate::typeset::images::Images;
-use crate::typeset::notation::describe;
+use crate::typeset::notation::{dark_kitty, runs};
 use crate::typeset::theme::Theme;
 
 /// The widths of the sheet's lines, the widest first.
 const WIDTHS: [usize; 7] = [140, 110, 80, 60, 45, 30, 15];
 
-/// A kitty terminal on a dark page, with palette greys as the contents
-/// bar's looks use.
+/// A kitty terminal of 140 columns on a dark page.
 fn caps() -> Capabilities {
-    let mut caps = Capabilities::kitty(140);
-    caps.background = Some(Color::Rgb(0x1e, 0x1e, 0x2e));
-    caps.foreground = Some(Color::Rgb(0xcd, 0xd6, 0xf4));
-    caps.palette[3] = Some(Color::Rgb(0xf9, 0xe2, 0xaf));
-    caps.palette[8] = Some(Color::Rgb(0x58, 0x5b, 0x70));
-    caps
+    dark_kitty(140)
 }
 
 /// The spans of a line as text notation: each run of one style as
 /// `‹fg on bg marks›text`.
 fn notation(spans: &[Span]) -> String {
-    let mut out = String::new();
-    let mut last: Option<String> = None;
-    for span in spans {
-        let now = describe(&span.style);
-        if last.as_ref() != Some(&now) {
-            out.push_str(&format!("‹{now}›"));
-            last = Some(now);
-        }
-        out.push_str(&span.text);
-    }
-    out
+    runs(spans.iter().map(|span| (&span.style, span.text.as_str())))
 }
 
 fn told(fading: Option<Fade>) -> Option<Found> {

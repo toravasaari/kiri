@@ -6,19 +6,14 @@ use super::sidebar::Screens;
 use super::*;
 use crate::session::step::harness::Harness;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::notation::describe;
+use crate::typeset::notation::{dark_kitty, runs};
 use crate::typeset::theme::Theme;
 
 const SOURCE: &str = "# Notes\n\nIntro text.\n\n## Setup\n\nSetup text.\n\n### Details\n\nMore.\n\n## Usage\n\nUsage text.\n";
 
-/// A kitty terminal that tells its colours, as kitty does.
+/// A kitty terminal of 120 columns that tells its colours, as kitty does.
 fn colored() -> Capabilities {
-    let mut caps = Capabilities::kitty(120);
-    caps.background = Some(Color::Rgb(0x1e, 0x1e, 0x2e));
-    caps.foreground = Some(Color::Rgb(0xcd, 0xd6, 0xf4));
-    caps.palette[3] = Some(Color::Rgb(0xf9, 0xe2, 0xaf));
-    caps.palette[8] = Some(Color::Rgb(0x58, 0x5b, 0x70));
-    caps
+    dark_kitty(120)
 }
 
 /// The screens of a run of `SOURCE` on the harness in a window of 120
@@ -36,17 +31,12 @@ fn ran_in(caps: Capabilities, theme: Theme, keys: &[&[u8]]) -> Screens {
 fn styled(seen: &Seen) -> String {
     let mut out = Vec::new();
     for row in &seen.rows[..seen.rows.len() - 1] {
-        let mut line = String::new();
-        let mut last: Option<String> = None;
-        for cell in row.cells.iter().take(30) {
-            let now = describe(&cell.style);
-            if last.as_ref() != Some(&now) {
-                line.push_str(&format!("‹{now}›"));
-                last = Some(now);
-            }
-            line.push_str(&cell.text);
-        }
-        out.push(line);
+        let cells = row
+            .cells
+            .iter()
+            .take(30)
+            .map(|cell| (&cell.style, cell.text.as_str()));
+        out.push(runs(cells));
     }
     out.join("\n")
 }
