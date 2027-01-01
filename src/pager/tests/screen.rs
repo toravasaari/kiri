@@ -344,7 +344,8 @@ fn read_cells(row: &str) -> (Vec<Option<Cell>>, Vec<Option<String>>) {
                             links.resize(cells.len(), None);
                             left = None;
                         }
-                        Some('K') => {}
+                        // A clear to the end, and a question to the terminal.
+                        Some('K' | 'n') => {}
                         other => panic!(
                             "a row with a cursor move the screen reader does not know: {other:?} {parameters:?} in {row:?}"
                         ),

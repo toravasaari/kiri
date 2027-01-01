@@ -566,7 +566,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | File | What it does |
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images and of the pictures built off the loop: what the loop does with the animations the state engine decided on. |
-| [`away.rs`](../src/pager/away.rs) | The pager's side of images the terminal lost, as when tmux hid the pane: the loop notifies the encoder's ledger and draws again when something was. |
+| [`away.rs`](../src/pager/away.rs) | What the loop asks the terminal, and the images it lost, as when tmux hid the pane: the encoder's ledger is told, and the frame drawn again. |
 | [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |

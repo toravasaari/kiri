@@ -618,7 +618,7 @@ impl State {
             _ => None,
         });
         if last.is_some() {
-            self.rest.told_cells();
+            self.rest.answered_cells(self.decoder.owes_cells());
         }
         self.cell = last.or(self.cell);
     }

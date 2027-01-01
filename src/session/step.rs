@@ -1169,7 +1169,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // still count.
         Key::CellSize(width, height) => {
             pager.state.cell = Some((width, height));
-            pager.state.rest.told_cells();
+            (pager.state.rest).answered_cells(pager.state.decoder.owes_cells());
         }
         // The answer for the frame in flight, the last asked: the newest
         // frame due is drawn. An answer that was owed before it is late,

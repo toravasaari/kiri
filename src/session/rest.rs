@@ -108,9 +108,16 @@ impl Rest {
         }
     }
 
-    /// The size of the cells is known.
+    /// tmux knows the size of the cells.
     pub(crate) fn told_cells(&mut self) {
         self.cells = None;
+    }
+
+    /// The terminal answered what the size of its cells is, and `owes` another
+    /// such answer or not. A question that was not asked yet, or whose answer
+    /// is still owed, stays: this one is to a question before it.
+    pub(crate) fn answered_cells(&mut self, owes: bool) {
+        self.cells.take_if(|cells| cells.was_asked() && !owes);
     }
 
     /// The terminal was asked at `now`, or could not be, and `images` is what

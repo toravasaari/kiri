@@ -1,5 +1,5 @@
-//! The pager's side of images the terminal lost, as when tmux hid the pane:
-//! the loop notifies the encoder's ledger and draws again when something was.
+//! What the loop asks the terminal, and the images it lost, as when tmux hid
+//! the pane: the encoder's ledger is told, and the frame drawn again.
 //!
 //! The state engine (`src/session/step.rs`) decides from focus reporting
 //! when the pane came back, and names no image. Which images tmux may have
@@ -127,12 +127,9 @@ pub(super) fn ask_cells(
             rest.told_cells();
             return Ok(told);
         }
-        // Without the passthrough tmux answers itself, to kiri's pane.
-        if carrier.wraps_graphics {
-            rest.want_cells(terminal.now());
-            if !comes {
-                return Ok(None);
-            }
+        rest.want_cells(terminal.now());
+        if !comes {
+            return Ok(None);
         }
     }
     query_cells(pager, carrier.wraps_graphics, terminal)?;

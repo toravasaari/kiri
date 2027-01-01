@@ -210,6 +210,11 @@ impl Decoder {
         self.cells.push_back(now);
     }
 
+    /// Whether the size of the cells is owed for another query still.
+    pub(crate) fn owes_cells(&self) -> bool {
+        !self.cells.is_empty()
+    }
+
     /// Takes the answers that can no longer arrive at `now` to be lost.
     fn forget_lost(&mut self, now: Instant) {
         for owed in [&mut self.owed, &mut self.cells] {
