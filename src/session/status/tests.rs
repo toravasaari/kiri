@@ -22,6 +22,36 @@ fn styles() -> Styles {
     }
 }
 
+/// `spans_named` with the parts of the line's content one by one.
+fn spans_named<'a>(
+    name: &'a str,
+    place: Option<(usize, usize)>,
+    position: Position,
+    tags: Tags<'a>,
+    found: Option<Found<'a>>,
+    width: usize,
+    styles: &Styles,
+) -> (Vec<Span>, Vec<path::Named>) {
+    let content = Content {
+        name,
+        place,
+        position,
+        found,
+        tags,
+    };
+    super::spans_named(content, width, styles)
+}
+
+/// A fade `millis` in, where the page's colours are not known: a flash
+/// shows its number in the styles' `inverse` for `FLASH` and then in the
+/// bar's style, and a message does not fade.
+fn unknown_fade(millis: u64) -> Fade<'static> {
+    Fade {
+        elapsed: Duration::from_millis(millis),
+        rgb: None,
+    }
+}
+
 #[test]
 fn shows_the_badge_the_name_the_position_and_the_keys() {
     let spans = spans("notes.md", None, at(42), Follow::Off, None, 60, &styles());
@@ -69,7 +99,7 @@ fn following_is_told_after_the_position_with_its_key() {
 
 /// `Tags` that follow as `follow` says, with a mark for `count`
 /// warnings.
-fn warned(follow: Follow, count: usize) -> Tags {
+fn warned(follow: Follow, count: usize) -> Tags<'static> {
     Tags {
         follow,
         warnings: Some(Warned { count, flash: None }),
@@ -123,11 +153,15 @@ fn the_number_of_the_warning_mark_shows_in_the_flash_style() {
     let tags = Tags {
         warnings: Some(Warned {
             count: 12,
-            flash: Some(flash.clone()),
+            flash: Some(unknown_fade(0)),
         }),
         ..Tags::default()
     };
-    let spans = spans("notes.md", None, at(42), tags, None, 60, &styles());
+    let styles = Styles {
+        inverse: flash.clone(),
+        ..styles()
+    };
+    let spans = spans("notes.md", None, at(42), tags, None, 60, &styles);
     let flashed: Vec<_> = spans.iter().filter(|span| span.style == flash).collect();
     assert_eq!(flashed.len(), 1, "{spans:?}");
     assert_eq!(flashed[0].text, "12");
@@ -623,7 +657,7 @@ fn a_flash_shows_the_current_match_number_apart() {
         current: Some(1),
         total: 12,
         more: false,
-        flash: Some(styles().inverse),
+        flash: Some(unknown_fade(0)),
     });
     let spans = spans("notes.md", None, at(42), Follow::Off, flash, 60, &styles());
     assert_eq!(
@@ -687,12 +721,7 @@ fn a_message_fades_out_into_the_bar_s_background() {
     assert_eq!(colors(at(1500)), Some((grey(125), grey(50))));
     assert_eq!(colors(at(3000)), Some((grey(50), grey(50))));
     // Without colours known as RGB, it does not fade.
-    let rgb = None;
-    let fade = Fade {
-        elapsed: std::time::Duration::from_millis(1500),
-        rgb,
-    };
-    assert_eq!(styles.fading(fade), None);
+    assert_eq!(styles.fading(unknown_fade(1500)), None);
 }
 
 #[test]
@@ -784,7 +813,7 @@ fn a_window_too_narrow_for_more_shows_the_badge() {
 
 /// `Tags` for a document that follows as `follow` says, in reading mode
 /// when `reading` says so.
-fn reading(follow: Follow, reading: bool) -> Tags {
+fn reading(follow: Follow, reading: bool) -> Tags<'static> {
     Tags {
         follow,
         reading,
@@ -875,7 +904,7 @@ fn pill(state: State, elapsed: u64, total: u64) -> Pill {
     }
 }
 
-fn with_pill(pill: Pill) -> Tags {
+fn with_pill(pill: Pill) -> Tags<'static> {
     Tags {
         pill: Some(pill),
         ..Tags::default()
@@ -1391,19 +1420,17 @@ fn the_times_are_tenths_of_a_second_under_a_minute_and_minutes_from_a_minute_on(
 
 /// A selected animation called `name`, in a colour of its own.
 fn chosen(name: &str) -> Selected {
-    Selected {
+    Selected::Picture {
         name: name.to_owned(),
-        style: Style::fg(Some(Color::Palette(5))),
-        url: false,
+        frame: Color::Palette(5),
     }
 }
 
-/// A selected link to `url`, in the colour of links.
+/// A selected link to `url`, with no title.
 fn link(url: &str) -> Selected {
-    Selected {
-        name: url.to_owned(),
-        style: styles().link,
-        url: true,
+    Selected::Link {
+        url: url.to_owned(),
+        title: None,
     }
 }
 
@@ -1457,7 +1484,7 @@ fn the_link_style_is_the_themes_link_colour_or_blue() {
 }
 
 /// `Tags` with the views below the one shown, `trail`.
-fn trailed(trail: &[&str]) -> Tags {
+fn trailed(trail: &[&str]) -> Tags<'static> {
     Tags {
         trail: trail.iter().map(|name| (*name).to_owned()).collect(),
         ..Tags::default()
@@ -1566,11 +1593,7 @@ fn in_a_cut_path_the_dots_are_the_topmost_view_that_is_left_out() {
 fn a_line_with_no_path_has_no_names_also_with_a_selected_piece() {
     let (_, names) = named_in(&[], "third.md", 70);
     assert!(names.is_empty(), "{names:?}");
-    let selected = Selected {
-        name: "https://one.example/".to_owned(),
-        style: Style::default(),
-        url: true,
-    };
+    let selected = link("https://one.example/");
     let tags = Tags {
         selected: Some(selected),
         ..Tags::default()
@@ -1871,3 +1894,5 @@ fn a_search_whose_pages_are_not_all_read_shows_that_there_may_be_more() {
     assert_eq!(searching(120, 1000), "searching… 120/1000");
     assert_eq!(searching(0, 0), "searching…");
 }
+
+mod sheet;
