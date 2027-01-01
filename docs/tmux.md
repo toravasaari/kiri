@@ -186,6 +186,9 @@ what `less` does for a screen that went wrong.
   tmux no pixels; and that kitty gets the
   delete of a replaced picture after the cells of the new one, also through a
   relay of 2 MB a second.
+- **tmux 3.8 with kitty 0.48.2 and Ghostty 1.4.0** on a virtual display: the
+  same, except the formats where the window tells tmux no pixels. The bytes
+  were read in kitty only, as Ghostty does not record them.
 - **xterm and foot under tmux 3.6, and xterm under 3.8**: sixel drawn at the
   pane's place, in a split pane and with the status line at the top, in a
   spike before the code was written. The pictures were erased by
@@ -196,7 +199,6 @@ what `less` does for a screen that went wrong.
 - **A real xterm or foot** with the hooks, and whether foot or xterm erase the
   pictures when tmux 3.8 repaints on `select-pane`.
 - **tmux 3.7**, and tmux built with sixel support.
-- **tmux 3.8** for what kiri asks kitty, and for the size of a cell.
 - **`display-message`**: whether it repaints a pane, and whether a hook fires.
 - **macOS**: the name `ps` gives, and so whether the hooks signal.
 - **Several clients on one session** of different sizes, and a window bigger
