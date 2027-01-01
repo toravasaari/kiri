@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use super::*;
 
 /// All the pager writes for `document` with `inputs` on `terminal`,
@@ -92,10 +95,26 @@ fn in_blocks_a_picture_is_two_rows_of_characters_and_nothing_else_is_written() {
     insta::assert_snapshot!(pieces.join("\n"));
 }
 
-/// Reloads `document` with the image `square.png` in `rgba`.
-struct Repaint {
+/// The file of `document`, whose image `square.png` is in `rgba` when it is
+/// read, which a test may change meanwhile.
+pub(super) struct Repaint {
     document: Document,
-    rgba: [u8; 4],
+    rgba: Rc<Cell<[u8; 4]>>,
+}
+
+impl Repaint {
+    pub(super) fn new(document: &Document, rgba: Rc<Cell<[u8; 4]>>) -> Self {
+        let document = document.clone();
+        Self { document, rgba }
+    }
+
+    /// The file as it is now: another colour is another length.
+    fn looks(&self) -> Look {
+        Look {
+            modified: None,
+            length: u32::from_le_bytes(self.rgba.get()).into(),
+        }
+    }
 }
 
 impl SourceFiles for Repaint {
@@ -107,12 +126,13 @@ impl SourceFiles for Repaint {
         _: &mut Loads,
         _: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
-        images.insert("square.png", Ok(square(self.rgba)));
-        (Some(READ), Reloaded::Document(self.document.clone()))
+        images.insert("square.png", Ok(square(self.rgba.get())));
+        let document = Reloaded::Document(self.document.clone());
+        (Some(self.looks()), document)
     }
 
     fn look(&mut self, _: &Path) -> Result<Look, String> {
-        Ok(READ)
+        Ok(self.looks())
     }
 }
 
@@ -121,10 +141,7 @@ impl SourceFiles for Repaint {
 fn repainted(document: &Document, before: [u8; 4], after: [u8; 4]) -> String {
     let (_, mut inputs) = pictured(before);
     let mut terminal = Fake::new(60, 6, &[b"r"]);
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: after,
-    };
+    let mut repaint = Repaint::new(document, Rc::new(Cell::new(after)));
     let reload: &mut dyn SourceFiles = &mut repaint;
     run_document(
         document,
@@ -237,10 +254,10 @@ fn twins_reloaded(after: &str, rgba: [u8; 4]) -> String {
     let document = crate::typeset::parse::parse("![a](square.png)\n\n![b](twin.png)\n");
     let (_, mut inputs) = pictured(red);
     inputs.images.insert("twin.png", Ok(square(red)));
-    let mut repaint = Repaint {
-        document: crate::typeset::parse::parse(after),
-        rgba,
-    };
+    let mut repaint = Repaint::new(
+        &crate::typeset::parse::parse(after),
+        Rc::new(Cell::new(rgba)),
+    );
     let reload: &mut dyn SourceFiles = &mut repaint;
     let mut terminal = Fake::new(60, 6, &[b"r"]);
     run_document(
@@ -935,10 +952,7 @@ pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 fn recoloured(tmux: bool, keys: &[&[u8]], sizes: &[WindowSize]) -> (String, Fake, [u32; 2]) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: [0, 0, 255, 255],
-    };
+    let mut repaint = Repaint::new(&document, Rc::new(Cell::new([0, 0, 255, 255])));
     let reload: &mut dyn SourceFiles = &mut repaint;
     let reads: Vec<&[u8]> = std::iter::once(b"r".as_slice())
         .chain(keys.iter().copied())
@@ -1242,10 +1256,7 @@ fn repainted_with(keys: &[&[u8]]) -> (String, Vec<u32>) {
         .images
         .insert("other.png", Ok(square([0, 255, 0, 255])));
     // `r` while away shows `square.png` anew, in blue.
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: [0, 0, 255, 255],
-    };
+    let mut repaint = Repaint::new(&document, Rc::new(Cell::new([0, 0, 255, 255])));
     let reload: &mut dyn SourceFiles = &mut repaint;
     let mut terminal = Fake::new(60, 6, keys);
     run_document(

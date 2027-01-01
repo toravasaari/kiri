@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
-use super::images::{CHECK, answer, before_quitting};
+use super::images::{CHECK, Repaint, answer, before_quitting};
 use super::*;
 use crate::typeset::caps::{Carrier, PanePlace, PaneView};
 
@@ -119,8 +119,10 @@ pub(super) struct Tmux {
     coming: Vec<u8>,
     start: Option<Instant>,
     resized: Rc<Cell<Option<WindowSize>>>,
+    /// How many times the file was saved.
+    saves: u8,
     /// The colour of the picture in the file.
-    saved: Rc<Cell<u8>>,
+    saved: Rc<Cell<[u8; 4]>>,
 }
 
 impl Tmux {
@@ -204,7 +206,10 @@ impl Tmux {
                 }
             }
             Event::Strays => self.delayed.clear(),
-            Event::Save => self.saved.set(self.saved.get() + 1),
+            Event::Save => {
+                self.saves += 1;
+                self.saved.set(colour(self.saves));
+            }
         }
     }
 
@@ -278,37 +283,9 @@ fn guessed(columns: u16) -> WindowSize {
     }
 }
 
-/// The file `notes.md`, whose picture is of the colour saved last.
-struct Saved {
-    document: Document,
-    colour: Rc<Cell<u8>>,
-}
-
+/// The colour of the picture after `n` saves.
 fn colour(n: u8) -> [u8; 4] {
     [n.wrapping_mul(40), 255 - n, 90, 255]
-}
-
-impl SourceFiles for Saved {
-    fn reread(
-        &mut self,
-        _: &Reread,
-        _: Option<&crate::typeset::model::Document>,
-        images: &mut Images,
-        _: &mut Loads,
-        _: &Capabilities,
-    ) -> (Option<Look>, Reloaded) {
-        let colour = colour(self.colour.get());
-        images.insert("square.png", Ok(square(colour)));
-        let look = self.look(Path::new("notes.md")).ok();
-        (look, Reloaded::Document(self.document.clone()))
-    }
-
-    fn look(&mut self, _: &Path) -> Result<Look, String> {
-        Ok(Look {
-            modified: None,
-            length: u64::from(self.colour.get()),
-        })
-    }
 }
 
 /// kiri following a file with a picture, `square.png`, in a pane of tmux with
@@ -346,7 +323,7 @@ pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) ->
     inputs.caps.cell_pixels = Some((10, 20));
     let mut terminal = Fake::new(60, 12, &[]);
     terminal.size = guessed(60);
-    let saved = Rc::new(Cell::new(0));
+    let saved = Rc::new(Cell::new(colour(0)));
     let tmux = Rc::new(RefCell::new(Tmux {
         setup,
         active: true,
@@ -369,6 +346,7 @@ pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) ->
         calls: 0,
         coming: Vec::new(),
         start: None,
+        saves: 0,
         saved: Rc::clone(&saved),
     }));
     let mut events: VecDeque<(usize, Event)> = events.iter().copied().collect();
@@ -381,10 +359,7 @@ pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) ->
         }
         (read < reads).then(|| std::mem::take(&mut tmux.coming))
     }));
-    let mut files = Saved {
-        document: document.clone(),
-        colour: saved,
-    };
+    let mut files = Repaint::new(&document, saved);
     let options = Options {
         pager: PagerSettings {
             follow: settings::Follow::On,

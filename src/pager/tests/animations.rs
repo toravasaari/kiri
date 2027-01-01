@@ -274,7 +274,7 @@ fn shown_ids(terminal: &Fake) -> Vec<u32> {
 fn in_ghostty_nothing_is_redrawn_until_the_reader_starts_it() {
     let mut reads = idle(30);
     reads.push(b"q");
-    let (out, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (out, terminal) = played(ghostty_animated(), &reads);
     assert_eq!(out.matches("\x1b_Ga=T,").count(), 1, "{out:?}");
     assert_eq!(shown_ids(&terminal).len(), 1);
 }
@@ -284,7 +284,7 @@ fn in_ghostty_kiri_redraws_the_image_with_each_frame_at_its_gap() {
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
     reads.push(b"q");
-    let (out, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (out, terminal) = played(ghostty_animated(), &reads);
     // Every frame is a still image of its own, sent when it is first shown,
     // and the terminal is told nothing else.
     assert_eq!(out.matches("\x1b_Ga=T,").count(), 3, "{out:?}");
@@ -314,7 +314,7 @@ fn in_ghostty_behind_tmux_3_6_each_redrawn_frame_is_bracketed_through_tmux_too()
         passes_synchronized_output: Some(false),
         ..Carrier::tmux()
     };
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.carrier = carrier;
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
@@ -344,7 +344,7 @@ fn in_ghostty_behind_a_tmux_that_buffers_the_update_no_frame_is_bracketed_twice(
     use crate::typeset::caps::Carrier;
     // tmux 3.7 and later buffer an application's synchronized update
     // themselves, so the frames play by redraw with no second bracket.
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.carrier = Carrier::tmux();
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
@@ -382,7 +382,7 @@ fn in_ghostty_a_click_stops_it_and_it_is_back_on_its_first_frame() {
     reads.push(CLICK);
     reads.extend(idle(10));
     reads.push(b"q");
-    let (_, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (_, terminal) = played(ghostty_animated(), &reads);
     let ids = shown_ids(&terminal);
     let first = ids[0];
     assert_eq!(*ids.last().unwrap(), first, "it ends on its first frame");
@@ -807,7 +807,7 @@ fn in_reading_mode_a_click_starts_the_picture_and_not_the_text_of_its_part() {
 
 #[test]
 fn in_ghostty_reading_mode_redraws_the_part_with_each_frame() {
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.cell_pixels = Some((10, 20));
     inputs.reading = Some(super::reading::reading());
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
@@ -961,7 +961,7 @@ fn p_acts_on_the_selected_animation_only() {
 
 #[test]
 fn in_ghostty_the_redraws_come_at_the_gaps_when_a_gap_is_not_a_poll() {
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     let slow = clip(Duration::from_millis(130), Plays::Forever);
     inputs.images.insert("anim.gif", Ok(slow));
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
