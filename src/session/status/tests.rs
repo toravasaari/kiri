@@ -42,11 +42,12 @@ fn spans_named<'a>(
     super::spans_named(content, width, styles)
 }
 
-/// A fade that has just begun, where the page's colours are not known: the
-/// match number is in the styles' `inverse`.
-fn begun() -> Fade<'static> {
+/// A fade `millis` in, where the page's colours are not known: a flash
+/// shows the match number in the styles' `inverse`, and a fade does not
+/// fade.
+fn unknown_fade(millis: u64) -> Fade<'static> {
     Fade {
-        elapsed: Duration::ZERO,
+        elapsed: Duration::from_millis(millis),
         rgb: None,
     }
 }
@@ -152,7 +153,7 @@ fn the_number_of_the_warning_mark_shows_in_the_flash_style() {
     let tags = Tags {
         warnings: Some(Warned {
             count: 12,
-            flash: Some(begun()),
+            flash: Some(unknown_fade(0)),
         }),
         ..Tags::default()
     };
@@ -656,7 +657,7 @@ fn a_flash_shows_the_current_match_number_apart() {
         current: Some(1),
         total: 12,
         more: false,
-        flash: Some(begun()),
+        flash: Some(unknown_fade(0)),
     });
     let spans = spans("notes.md", None, at(42), Follow::Off, flash, 60, &styles());
     assert_eq!(
@@ -720,12 +721,7 @@ fn a_message_fades_out_into_the_bar_s_background() {
     assert_eq!(colors(at(1500)), Some((grey(125), grey(50))));
     assert_eq!(colors(at(3000)), Some((grey(50), grey(50))));
     // Without colours known as RGB, it does not fade.
-    let rgb = None;
-    let fade = Fade {
-        elapsed: std::time::Duration::from_millis(1500),
-        rgb,
-    };
-    assert_eq!(styles.fading(fade), None);
+    assert_eq!(styles.fading(unknown_fade(1500)), None);
 }
 
 #[test]

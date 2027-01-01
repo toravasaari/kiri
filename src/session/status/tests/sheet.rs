@@ -14,6 +14,7 @@ use crate::typeset::color::Rgb;
 use crate::typeset::images::Images;
 use crate::typeset::notation::{dark_kitty, runs};
 use crate::typeset::theme::Theme;
+use crate::typeset::wrap;
 
 /// The widths of the sheet's lines, the widest first.
 const WIDTHS: [usize; 7] = [140, 110, 80, 60, 45, 30, 15];
@@ -55,25 +56,12 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         elapsed: Duration::from_millis(millis),
         rgb,
     };
-    // A fade on a terminal whose page colours are not known.
-    let unknown = |millis| Fade {
-        elapsed: Duration::from_millis(millis),
-        rgb: None,
-    };
     let line = |name: &str, place, tags: Tags, found: Option<Found>| {
         spans(name, place, at(42), tags, found, width, styles)
     };
     let selected = |selected: Selected| Tags {
         selected: Some(selected),
         ..Tags::default()
-    };
-    let picture = |name: &str| Selected::Picture {
-        name: name.to_owned(),
-        frame: Color::Palette(5),
-    };
-    let link_to = |url: &str| Selected::Link {
-        url: url.to_owned(),
-        title: None,
     };
     let titled = |title: &str| Selected::Link {
         url: "https://example.com/".to_owned(),
@@ -175,7 +163,12 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ),
         (
             "message, no page colours",
-            line("notes.md", None, Tags::default(), told(Some(unknown(1500)))),
+            line(
+                "notes.md",
+                None,
+                Tags::default(),
+                told(Some(unknown_fade(1500))),
+            ),
         ),
         (
             "message, not fading",
@@ -188,11 +181,11 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ),
         (
             "warnings, flash without page colours",
-            line("notes.md", None, warning(Some(unknown(300))), None),
+            line("notes.md", None, warning(Some(unknown_fade(300))), None),
         ),
         (
             "warnings, flash over without page colours",
-            line("notes.md", None, warning(Some(unknown(600))), None),
+            line("notes.md", None, warning(Some(unknown_fade(600))), None),
         ),
         (
             "playing",
@@ -223,7 +216,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
             line(
                 "notes.md",
                 None,
-                selected(link_to("https://example.com/notes/a-long-address")),
+                selected(link("https://example.com/notes/a-long-address")),
                 None,
             ),
         ),
@@ -238,14 +231,14 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
         ),
         (
             "picture",
-            line("notes.md", None, selected(picture("other")), None),
+            line("notes.md", None, selected(chosen("other")), None),
         ),
         (
             "picture with a long name",
             line(
                 "notes.md",
                 None,
-                selected(picture("an animation with a long alt text")),
+                selected(chosen("an animation with a long alt text")),
                 None,
             ),
         ),
@@ -259,7 +252,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
                 "third.md",
                 None,
                 Tags {
-                    selected: Some(link_to("https://example.com/notes/a-long-address")),
+                    selected: Some(link("https://example.com/notes/a-long-address")),
                     ..trailed(&["start.md", "other.md"])
                 },
                 None,
@@ -271,7 +264,7 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
                 "notes.md",
                 None,
                 Tags {
-                    selected: Some(picture("other")),
+                    selected: Some(chosen("other")),
                     ..with_pill(pill(State::Playing, 3, 8))
                 },
                 search_for_needle(),
@@ -313,11 +306,6 @@ fn situations(width: usize, styles: &Styles, rgb: Option<&Rgb>) -> Vec<(&'static
     ]
 }
 
-/// The cells a line takes.
-fn text_width(spans: &[Span]) -> usize {
-    crate::typeset::wrap::width(spans)
-}
-
 /// The sheet as text: for each width, each situation's name and its line in
 /// the notation of [`notation`].
 fn sheet_text() -> String {
@@ -329,7 +317,7 @@ fn sheet_text() -> String {
     for width in WIDTHS {
         out.push_str(&format!("width {width}\n"));
         for (name, spans) in situations(width, &styles, rgb.as_ref()) {
-            assert_eq!(text_width(&spans), width, "{name}");
+            assert_eq!(wrap::width(&spans), width, "{name}");
             out.push_str(&format!("{name}\n  {}\n", notation(&spans)));
         }
     }
