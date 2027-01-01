@@ -392,7 +392,7 @@ pub(super) fn run_with(setup: Setup, reads: usize, events: &[(usize, Event)]) ->
         },
         files: Some(&mut files),
         place: pane.then(|| {
-            Box::new(|soon| {
+            Box::new(|soon: bool| {
                 assert!(soon, "the pager does not stand still for it");
                 tmux.borrow_mut().view()
             }) as PaneAsk
