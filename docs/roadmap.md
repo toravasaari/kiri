@@ -479,6 +479,11 @@ Its open items need G7.3.1.
 
 - Beside the plain text search.
 
+#### 4.6.20 Stepping through changes
+
+- Changed places stay marked after a reload, and keys move between them.
+  Needs design and a try in use.
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
