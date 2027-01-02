@@ -89,8 +89,11 @@ kitty is asked only when tmux does not know it, by the same rule. tmux does not
 for about 50 ms after a new font when the window tells it no pixels, as in the
 shell of a container.
 
-Three cases are left:
+Four cases are left:
 
+- The questions of kiri's start, by which it knows the terminal, are asked without
+  asking tmux about the pane: started in a pane that is not active, their answers
+  are typed into the active one.
 - The pane may change between the question and the answer: a few milliseconds,
   or longer when the terminal is slow.
 - A printed document (`-P`) asks without asking tmux about the pane.
