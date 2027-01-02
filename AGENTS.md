@@ -13,6 +13,12 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 - Direction and phases: [docs/roadmap.md](docs/roadmap.md)
 - Design and module boundaries: [docs/architecture.md](docs/architecture.md)
 
+## Code that lasts
+
+kiri's code is made to stand the test of time. When fixing a problem or a bug,
+prefer the solution that fixes the problem more widely and is more useful in
+the long run.
+
 ## Language
 
 - Everything committed is in English: code, comments, docs, commit messages.
