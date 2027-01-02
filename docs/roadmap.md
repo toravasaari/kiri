@@ -1309,8 +1309,8 @@ so large headings come with 5.3.
   events, which need `set -g focus-events on` in tmux.conf (`--doctor`
   shows it), and sends again the images it drew meanwhile. Ctrl+L
   redraws the screen and sends all its images again. After printing,
-  and after each pager frame, kiri asks kitty whether it holds the
-  images and sends again those tmux dropped (B7).
+  and in the pager once the reader rests, kiri asks kitty whether it
+  holds the images and sends again those tmux dropped (B7).
 
 #### 5.2.3 The mouse (done)
 
@@ -2300,11 +2300,12 @@ ids in the placeholders' 24-bit colour depend on. A row on the edge of two
 
 #### B13 Wrong cell size after a font change in a container's tmux (fixed)
 
-Fixed: when the window changes size, the pager asks the terminal for its
-cell size with `CSI 16 t`, through passthrough inside tmux, and lays the
-page out again if kitty's answer differs from the cells it has. Where the
-window reports its size in pixels outside tmux, as kitty on the host does, it
-asks nothing.
+Fixed: when the window changes size, the pager asks for the cell size and
+lays the page out again if the answer differs from the cells it has. It asks
+the terminal with `CSI 16 t`; inside tmux it asks tmux first, and the
+terminal through passthrough only when tmux does not know. Where the window
+reports its size in pixels outside tmux, as kitty on the host does, it asks
+nothing.
 
 Right after kitty's font size changed, tmux often still answered its own
 guess of 16 × 32 pixels a cell, when the pager asked tmux for its
