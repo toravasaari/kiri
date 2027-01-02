@@ -197,7 +197,7 @@ fn an_image_a_reload_brings_comes_when_the_script_says() {
         .keys(2000, "q")
         .run();
     assert_eq!(ran.reloads, 1);
-    assert!(ran.waits.contains(&FRAME), "{:?}", ran.waits);
+    assert!(ran.waits.contains(&LOAD), "{:?}", ran.waits);
     assert!(ran.elapsed >= Duration::from_millis(310));
     // The picture is sent once it has come, and not before: the frames
     // before it have the band that stands for it, which is another kind

@@ -186,8 +186,8 @@ impl Platform for Real {
         kiri::term::ready_copy(mode, &self.env, passthrough)
     }
 
-    fn pane_place(&self) -> Option<kiri::typeset::caps::PaneView> {
-        kiri::term::tmux::place(&self.env, &kiri::term::tmux::run)
+    fn pane_place(&self, soon: bool) -> Option<kiri::typeset::caps::PaneView> {
+        kiri::term::tmux::ask_place(&self.env, soon)
     }
 
     fn lost_images(&self, sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {

@@ -279,6 +279,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`output.rs`](../src/present/output.rs) | Styled lines to bytes: SGR attributes, OSC 8 hyperlinks, cursor movement, scaled text and images. Tests: `tests.rs`. |
 | [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `pieces_tests.rs`, `pieces_tests/`, `placed_tests.rs`, `sixel_tests.rs`, `tests.rs`. |
 | [`profile.rs`](../src/present/profile.rs) | The profile of a run: what the terminal answered and what carries it, put together in one place, as the pair that layout and the encoder are given. Tests: `tests.rs`. |
+| [`question.rs`](../src/present/question.rs) | When a question to the terminal behind tmux is asked, and asked again: its answer may never come, and it may have to wait until it can be asked. |
 | [`render.rs`](../src/present/render.rs) | The entry points that lay a document out and write it, one for each kind of thing shown. |
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
 | [`sgr.rs`](../src/present/sgr.rs) | The SGR code of a colour and the 256-colour palette it is written in, for text and for block pictures alike. Tests: `tests.rs`. |
@@ -381,6 +382,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt and the number after a colon: the term as the reader types it on the status line. |
 | [`reader_place.rs`](../src/session/reader_place.rs) | The reader's place in a document: where the reader is, kept from one layout to the next for as long as they do not move. |
 | [`replaced.rs`](../src/session/replaced.rs) | Files of a stream that get other documents while the reader looks at it, as a PDF that opened late gets its pages in the place of the note that stood for it. Tests: `tests.rs`. |
+| [`rest.rs`](../src/session/rest.rs) | When the reader has rested, and what the terminal is then asked about. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
@@ -567,7 +569,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | File | What it does |
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images and of the pictures built off the loop: what the loop does with the animations the state engine decided on. |
-| [`away.rs`](../src/pager/away.rs) | The pager's side of images the terminal lost, as when tmux hid the pane: the loop notifies the encoder's ledger and draws again when something was. |
+| [`away.rs`](../src/pager/away.rs) | What the loop asks the terminal, and the images it lost, as when tmux hid the pane: the encoder's ledger is told, and the frame drawn again. |
 | [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |

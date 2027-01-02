@@ -207,10 +207,13 @@ fn an_id_replaced_through_tmux_counts_until_it_is_deleted() {
     ledger.weigh(id(1), 400);
     ledger.put_still(a, held(2));
     ledger.weigh(id(2), 100);
-    ledger.replace(id(1), id(2));
+    ledger.replace(id(1));
     assert_eq!(ledger.bytes(), 500);
-    let due = ledger.answered(id(2));
-    assert_eq!(due, vec![id(1)]);
+    // An answer to an earlier question says nothing of its cells.
+    assert_eq!(ledger.cells_taken(), vec![]);
+    assert!(ledger.ask_about_cells());
+    assert!(!ledger.ask_about_cells(), "once");
+    assert_eq!(ledger.cells_taken(), vec![id(1)]);
     assert_eq!(ledger.bytes(), 500);
     ledger.forget(id(1));
     assert_eq!(ledger.bytes(), 100);
@@ -329,13 +332,21 @@ fn letting_go_of_a_shared_id_drops_every_placement_that_holds_it() {
     assert_eq!(ledger.take_unused(), vec![id(1)]);
 }
 
+/// The images `images` go through tmux, and kitty is asked about them.
+fn sent(ledger: &mut Ledger, images: &[u8]) {
+    for &image in images {
+        ledger.sending(id(image), cells(), true);
+        ledger.asked(id(image), Instant::now());
+    }
+}
+
 #[test]
 fn the_pane_coming_back_twice_loses_what_waited_once() {
     // The pane goes and comes back: what waits is lost, once.
     let mut ledger = Ledger::default();
     ledger.put_still(placement("a"), held(1));
     ledger.put_still(placement("b"), held(2));
-    ledger.awaiting([id(1), id(2)]);
+    sent(&mut ledger, &[1, 2]);
     ledger.answered(id(2));
     assert!(ledger.lose_away());
     assert!(!ledger.holds_sent(id(1)));
@@ -351,12 +362,150 @@ fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_che
         ledger.put_still(placement(&n.to_string()), held(n));
     }
     assert!(!ledger.lose_away());
-    ledger.awaiting([id(1), id(2)]);
+    sent(&mut ledger, &[1, 2]);
     ledger.answered(id(2));
-    ledger.awaiting([id(3)]);
+    sent(&mut ledger, &[3]);
     assert!(ledger.lose_away());
     let sent: Vec<bool> = (1..=4).map(|n| ledger.holds_sent(id(n))).collect();
     assert_eq!(sent, [false, true, false, true]);
+}
+
+#[test]
+fn a_late_answer_does_not_confirm_an_image_sent_again_since_it_was_asked_about() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    sent(&mut ledger, &[1]);
+    ledger.sending(id(1), cells(), true);
+    ledger.answered(id(1));
+    assert!(ledger.lose_away(), "tmux may have cut the second send");
+}
+
+#[test]
+fn a_late_answer_does_not_confirm_an_image_sent_and_asked_about_again() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    sent(&mut ledger, &[1]);
+    sent(&mut ledger, &[1]);
+    // The answer to the first question: the second may never have arrived.
+    ledger.answered(id(1));
+    assert_eq!(ledger.unconfirmed(), [id(1)]);
+    // And now the one to the second.
+    ledger.answered(id(1));
+    assert!(!ledger.lose_away());
+}
+
+#[test]
+fn an_answer_that_was_lost_does_not_hold_back_the_next_ones() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    // tmux swallowed the first question after the send.
+    sent(&mut ledger, &[1]);
+    ledger.asked(id(1), Instant::now());
+    ledger.answered(id(1));
+    assert_eq!(ledger.unconfirmed(), []);
+}
+
+/// What happens to an image sent through tmux and the questions about it, for
+/// the property below.
+#[derive(Debug, Clone, Copy)]
+enum Doubted {
+    Send,
+    /// The reader moves and rests: what is in view is asked about anew.
+    Moves,
+    /// The reader rests on: what waits is asked about.
+    Rests,
+    /// The reader is at the pane, and asking starts over.
+    Key,
+    /// The answer to the oldest question on its way comes, or tmux drops it.
+    Answer,
+    Drop,
+    Later(Duration),
+}
+
+fn doubted() -> impl Strategy<Value = Doubted> {
+    prop_oneof![
+        1 => Just(Doubted::Send),
+        3 => Just(Doubted::Moves),
+        2 => Just(Doubted::Rests),
+        1 => Just(Doubted::Key),
+        4 => Just(Doubted::Answer),
+        1 => Just(Doubted::Drop),
+        2 => (0u64..3000).prop_map(|millis| Doubted::Later(Duration::from_millis(millis))),
+    ]
+}
+
+#[test]
+fn a_question_that_has_lapsed_is_no_longer_waited_out() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    let first = Instant::now();
+    ledger.sending(id(1), cells(), true);
+    ledger.asked(id(1), first);
+    // Sent again while the answer was still to come, and asked about once
+    // it no longer can.
+    ledger.sending(id(1), cells(), true);
+    ledger.asked(id(1), first + LOST + Duration::from_millis(1));
+    ledger.answered(id(1));
+    assert!(ledger.unconfirmed().is_empty());
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// The rule: the first answer to a question asked after the last send
+    /// confirms the image, and an answer to one asked before it never does.
+    /// As answers do not tell their question, one that is lost may cost one
+    /// more question after a send.
+    #[test]
+    fn props_an_answer_confirms_what_was_sent_before_its_question(
+        events in proptest::collection::vec(doubted(), 1..60),
+    ) {
+        let mut ledger = Ledger::default();
+        ledger.put_still(placement("a"), held(1));
+        let mut now = Instant::now();
+        // The questions on their way, each with the send it came after.
+        let mut coming: VecDeque<(usize, Instant)> = VecDeque::new();
+        let (mut sends, mut missed, mut lost) = (0, 0, 0);
+        for event in events {
+            match event {
+                Doubted::Send => {
+                    ledger.sending(id(1), cells(), true);
+                    (sends, missed) = (sends + 1, 0);
+                }
+                Doubted::Moves | Doubted::Rests | Doubted::Key => {
+                    match event {
+                        Doubted::Moves => ledger.ask_about_view(&[(id(1), cells())]),
+                        Doubted::Key => ledger.ask_anew(),
+                        _ => {}
+                    }
+                    for (image, _) in ledger.to_ask(now) {
+                        ledger.asked(image, now);
+                        coming.push_back((sends, now));
+                    }
+                }
+                Doubted::Answer => {
+                    let Some((after, _)) = coming.pop_front() else { continue };
+                    let doubted = !ledger.unconfirmed().is_empty();
+                    ledger.answered(id(1));
+                    let confirmed = doubted && ledger.unconfirmed().is_empty();
+                    if after < sends {
+                        prop_assert!(!confirmed, "by an answer to an earlier send");
+                    } else if doubted && !confirmed {
+                        missed += 1;
+                        prop_assert!(missed <= lost, "{missed} answers missed, {lost} lost");
+                    }
+                }
+                Doubted::Drop => lost += usize::from(coming.pop_front().is_some()),
+                Doubted::Later(time) => {
+                    now += time;
+                    // One that takes longer than `LOST` never comes.
+                    let before = coming.len();
+                    coming.retain(|&(_, asked)| now - asked <= LOST);
+                    lost += before - coming.len();
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -372,7 +521,7 @@ fn two_checks_of_an_image_owe_two_answers_also_after_the_pane_was_away() {
         let mut ledger = Ledger::default();
         ledger.put_still(placement("a"), held(1));
         assert!(!ledger.owes_answers(now));
-        ledger.awaiting([id(1)]);
+        ledger.sending(id(1), cells(), true);
         ledger.asked(id(1), now);
         ledger.asked(id(1), now);
         lose(&mut ledger);
@@ -441,7 +590,7 @@ proptest! {
             match event {
                 Event::Check { image, sent } => {
                     if sent {
-                        ledger.awaiting([id(image)]);
+                        ledger.sending(id(image), cells(), true);
                     }
                     ledger.asked(id(image), now);
                     coming.push_back((image, now));
@@ -479,13 +628,13 @@ proptest! {
 fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     let mut ledger = Ledger::default();
     ledger.put_still(placement("a"), held(1));
-    ledger.replace(id(9), id(1));
+    ledger.replace(id(9));
     for _ in 0..AGAIN {
         ledger.try_again(id(1));
     }
     assert!(!ledger.lose_away());
     // One checked and confirmed before the pane went.
-    ledger.awaiting([id(2)]);
+    sent(&mut ledger, &[2]);
     ledger.answered(id(2));
     assert!(!ledger.lose_away());
     // Sent, its tries spent, and the image it replaced still waiting.
@@ -513,7 +662,7 @@ fn an_id_let_go_of_and_lost_since_is_not_taken_back() {
         Ledger::lost,
         |ledger| ledger.unsent(id(1)),
         |ledger| {
-            ledger.awaiting([id(1)]);
+            sent(ledger, &[1]);
             ledger.lose_away();
         },
     ];

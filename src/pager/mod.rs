@@ -57,10 +57,10 @@ use self::ready::Ready;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{SourceFiles, Watcher};
 use crate::present::adapter::Facts;
+use crate::present::clipboard;
 use crate::present::encoder::Encoder;
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
-use crate::present::{cell_query, clipboard};
 use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
 use crate::session::replaced::Replaced;
@@ -375,17 +375,17 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
-                cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
-                self.terminal.flush()?;
-                pager.state.decoder.owe_cells(self.terminal.now());
+                let (carrier, place) = (&inputs.caps.carrier, self.source.place.as_ref());
+                self.source.told = away::ask_cells(pager, carrier, place, self.terminal)?;
             }
             // The place is kept when tmux does not tell: only a run that has
             // one asks, and it has none to lose at run time.
             Effect::AskPlace => {
-                let found = self.source.place.as_ref().and_then(|ask| ask());
-                inputs.caps.carrier.place =
-                    found.map(|view| view.place).or(inputs.caps.carrier.place);
-                self.source.hidden = found.map_or(self.source.hidden, |view| view.hidden);
+                let found = self.source.place.as_ref().and_then(|ask| ask(false));
+                if let Some(view) = found.filter(|view| view.place.is_some()) {
+                    inputs.caps.carrier.place = view.place;
+                    self.source.hidden = view.hidden;
+                }
             }
             _ => unreachable!("an effect that is not one of those that end a layout"),
         }
@@ -415,6 +415,11 @@ struct Origin<'r, 'l> {
     replaced: Vec<Replaced>,
     /// The size the window was found to be of, when it changed.
     window: Option<Option<WindowSize>>,
+    /// The size of the cells as tmux told it, for the next layout. It does
+    /// not go by `State::cell`, which a step has set only once the layout is
+    /// on: the next layout must have the size before it compares the cells of
+    /// the window, or one frame would be drawn for the size tmux guesses.
+    told: Option<(u16, u16)>,
     /// When each watch of the session was last looked at.
     watcher: Watcher,
     /// What gives the jobs of the images the shown content wants.
@@ -706,6 +711,15 @@ fn show(
     }
 }
 
+/// Whether the view waits for a picture that is on its way: one in view loads
+/// or waits for its still, or the size of one is being read, which has no place
+/// in the lines until it is known.
+fn awaits_picture(pager: &Pager, writer: &Writer, loads: &Loads) -> bool {
+    let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
+    let in_view = || loading::in_view(lines, visible).any(|key| loads.loading(key));
+    writer.waiting() || loads.measuring() || !loads.is_empty() && in_view()
+}
+
 /// Carries out `effect` for `pager` on `terminal`, where the window is of
 /// `size`, and gives the message it asks for, if it does.
 fn carry(
@@ -717,7 +731,8 @@ fn carry(
 ) -> io::Result<Option<Msg>> {
     match effect {
         Effect::Read => {
-            let bytes = terminal.read(pager.wait(writer.has_bands(), writer.waiting()))?;
+            let loading = awaits_picture(pager, writer, source.loads);
+            let bytes = terminal.read(pager.wait(writer.has_bands(), loading))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
@@ -756,23 +771,19 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            writer.check(terminal.now(), terminal)?;
             terminal.flush()?;
+            away::sent(pager, writer);
             let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
             source.moved(writer.images(), lines, visible);
         }
-        Effect::Check => {
-            writer.check(terminal.now(), terminal)?;
-            terminal.flush()?;
-        }
+        Effect::CheckSent => away::ask(None, pager, writer, source.place.as_ref(), terminal)?,
         Effect::CheckView(frame) => {
-            // The lines as drawn: a part with a highlight is another image.
-            writer.check_view(&frame.lines, terminal.now(), terminal)?;
-            terminal.flush()?;
+            away::ask(Some(&frame), pager, writer, source.place.as_ref(), terminal)?;
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
-        Effect::Answered(id, held) => {
-            writer.answered(id, held, terminal)?;
+        Effect::Answered(id, held) => writer.answered(id, held),
+        Effect::CellsTaken => {
+            writer.cells_taken(terminal)?;
             terminal.flush()?;
         }
         Effect::Resend(id) => away::resend(id, pager, writer, terminal)?,

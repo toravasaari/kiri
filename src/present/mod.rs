@@ -19,6 +19,7 @@ pub mod kitty;
 pub(crate) mod ledger;
 pub mod output;
 pub mod presenter;
+pub(crate) mod question;
 pub mod render;
 pub mod scene;
 #[cfg(test)]

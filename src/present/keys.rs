@@ -60,7 +60,8 @@ pub enum Key {
     /// width and height in pixels. Not a key either.
     CellSize(u16, u16),
     /// The terminal's answer to a query for the cursor's position, which
-    /// kiri asks after a frame of an animation that it paces: a report
+    /// kiri asks after a frame of an animation that it paces, and tmux's
+    /// after a frame that replaced images: a report
     /// that was owed, with how many are still owed after it. Not a key
     /// either.
     CursorReport {
@@ -112,6 +113,30 @@ pub enum Key {
     Mouse,
     /// A sequence the pager does not use.
     Other,
+}
+
+impl Key {
+    /// Whether it was typed or clicked in the pane, which is then the active
+    /// one in tmux. The wheel and the moves of the mouse reach a pane that is
+    /// not, and what kiri does not know may be an answer.
+    pub fn is_typed(&self) -> bool {
+        !matches!(
+            self,
+            Self::FocusIn
+                | Self::FocusOut
+                | Self::Checked(..)
+                | Self::CellSize(..)
+                | Self::CursorReport { .. }
+                | Self::WheelUp
+                | Self::WheelDown
+                | Self::Wheel { .. }
+                | Self::Sideways { .. }
+                | Self::Drag { .. }
+                | Self::Release { .. }
+                | Self::Mouse
+                | Self::Other
+        )
+    }
 }
 
 /// The keys in `input`, all of it, with no report owed: see
@@ -183,6 +208,11 @@ impl Decoder {
     pub fn owe_cells(&mut self, now: Instant) {
         self.forget_lost(now);
         self.cells.push_back(now);
+    }
+
+    /// Whether the size of the cells is owed for another query still.
+    pub(crate) fn owes_cells(&self) -> bool {
+        !self.cells.is_empty()
     }
 
     /// Takes the answers that can no longer arrive at `now` to be lost.

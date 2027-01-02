@@ -13,7 +13,7 @@ use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, FollowJump, PagerSettings, SearchCase};
 use crate::session::sources::{FileKind, Session, SourceFile};
-use crate::session::state::{FRAME, POLL, Told};
+use crate::session::state::{FRAME, LOAD, POLL, Told};
 use crate::session::step::{Done, Work};
 use crate::typeset::caps::Depth;
 use crate::typeset::color::Color;
@@ -39,6 +39,8 @@ fn numbers_source(count: usize) -> String {
 
 mod animations;
 mod arrivals;
+mod away;
+mod away_props;
 mod bar_place;
 mod budget;
 mod click_selection;
@@ -240,6 +242,12 @@ struct Fake {
     /// Called with the number of each read, counting from 0, before
     /// it gives its keys.
     hook: Option<Box<dyn FnMut(usize)>>,
+    /// A terminal that answers: called at each read with its number,
+    /// counting from 0, what was written since the last one and the time, it
+    /// gives the bytes to read, or `None` when the reader quits.
+    answers: Option<Answers>,
+    /// The size the window gets with the next read, when `answers` sets one.
+    resized: std::rc::Rc<std::cell::Cell<Option<WindowSize>>>,
     /// Called on each flush.
     flushed: Option<Box<dyn FnMut()>>,
     /// Takes, for each frame, how many reads there had been before it.
@@ -262,6 +270,9 @@ struct Fake {
     done: Option<Done>,
 }
 
+/// What [`Fake::answers`] holds.
+type Answers = Box<dyn FnMut(usize, &[u8], Instant) -> Option<Vec<u8>>>;
+
 impl Fake {
     fn new(columns: u16, rows: u16, keys: &[&[u8]]) -> Self {
         Self {
@@ -274,6 +285,8 @@ impl Fake {
             marks: Vec::new(),
             typing: None,
             hook: None,
+            answers: None,
+            resized: Default::default(),
             flushed: None,
             reads: None,
             seen: Vec::new(),
@@ -425,9 +438,15 @@ impl Terminal for Fake {
         if let Some(hook) = &mut self.hook {
             hook(self.waits.len());
         }
+        if let Some(answers) = &mut self.answers {
+            let from = self.marks.last().map_or(0, |(at, _)| *at);
+            self.keys.clear();
+            self.keys
+                .extend(answers(self.waits.len(), &self.out[from..], self.clock));
+        }
         self.waits.push(timeout);
         self.marks.push((self.out.len(), self.clock));
-        if let Some(size) = self.sizes.pop_front() {
+        if let Some(size) = self.sizes.pop_front().or(self.resized.take()) {
             self.size = size;
         }
         // Out of keys, the reader quits, with Ctrl+C, which also

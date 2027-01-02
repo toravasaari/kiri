@@ -53,9 +53,10 @@ pub struct Options<'a> {
     /// Resolves the settings again; `None` when the settings are not
     /// watched.
     pub settings: Option<SettingsCheck<'a>>,
-    /// Asks tmux for the place of the pane again (`Effect::AskPlace`); `None`
-    /// when there is nothing to ask. The answer is `None` when tmux does not
-    /// tell, and the place known stays.
+    /// Asks tmux about the pane: for its place again (`Effect::AskPlace`), and
+    /// whether an answer of the terminal reaches it. `None` when there is no
+    /// pane to ask about. The answer is `None` when tmux does not answer: the
+    /// place known stays, and nothing is asked of the terminal.
     pub place: Option<PaneAsk<'a>>,
     /// The warnings of the fonts that the pages of the PDFs shown lack,
     /// which leaves their text out; `None` when no PDF is.
@@ -65,9 +66,11 @@ pub struct Options<'a> {
     pub editor: Option<OsString>,
 }
 
-/// What asks for the place of kiri's pane again: `term::tmux::place`, which
-/// the frontend gives the environment.
-pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
+/// What asks tmux about kiri's pane: `term::tmux::place`, which
+/// the frontend gives the environment. With `true` it waits only a moment for
+/// the answer: a question that is asked again later can do without one, but a
+/// pane whose place is not known would be drawn wrong.
+pub type PaneAsk<'a> = Box<dyn Fn(bool) -> Option<PaneView> + 'a>;
 
 /// What asks the PDFs' workers for the warnings of fonts their pages lack,
 /// without waiting for the page at work.

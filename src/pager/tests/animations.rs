@@ -245,6 +245,11 @@ fn ghostty(document_inputs: (Document, Inputs)) -> (Document, Inputs) {
     (document, inputs)
 }
 
+/// `animated` on Ghostty, which has kiri play it.
+pub(super) fn ghostty_animated() -> (Document, Inputs) {
+    ghostty(animated(0, Plays::Forever))
+}
+
 /// The id of the image that `frame` shows in its placeholders, from the
 /// foreground colour that carries it.
 fn image_id_of(frame: &str) -> Option<u32> {
@@ -269,7 +274,7 @@ fn shown_ids(terminal: &Fake) -> Vec<u32> {
 fn in_ghostty_nothing_is_redrawn_until_the_reader_starts_it() {
     let mut reads = idle(30);
     reads.push(b"q");
-    let (out, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (out, terminal) = played(ghostty_animated(), &reads);
     assert_eq!(out.matches("\x1b_Ga=T,").count(), 1, "{out:?}");
     assert_eq!(shown_ids(&terminal).len(), 1);
 }
@@ -279,7 +284,7 @@ fn in_ghostty_kiri_redraws_the_image_with_each_frame_at_its_gap() {
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
     reads.push(b"q");
-    let (out, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (out, terminal) = played(ghostty_animated(), &reads);
     // Every frame is a still image of its own, sent when it is first shown,
     // and the terminal is told nothing else.
     assert_eq!(out.matches("\x1b_Ga=T,").count(), 3, "{out:?}");
@@ -309,7 +314,7 @@ fn in_ghostty_behind_tmux_3_6_each_redrawn_frame_is_bracketed_through_tmux_too()
         passes_synchronized_output: Some(false),
         ..Carrier::tmux()
     };
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.carrier = carrier;
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
@@ -339,7 +344,7 @@ fn in_ghostty_behind_a_tmux_that_buffers_the_update_no_frame_is_bracketed_twice(
     use crate::typeset::caps::Carrier;
     // tmux 3.7 and later buffer an application's synchronized update
     // themselves, so the frames play by redraw with no second bracket.
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.carrier = Carrier::tmux();
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(60));
@@ -377,7 +382,7 @@ fn in_ghostty_a_click_stops_it_and_it_is_back_on_its_first_frame() {
     reads.push(CLICK);
     reads.extend(idle(10));
     reads.push(b"q");
-    let (_, terminal) = played(ghostty(animated(0, Plays::Forever)), &reads);
+    let (_, terminal) = played(ghostty_animated(), &reads);
     let ids = shown_ids(&terminal);
     let first = ids[0];
     assert_eq!(*ids.last().unwrap(), first, "it ends on its first frame");
@@ -802,7 +807,7 @@ fn in_reading_mode_a_click_starts_the_picture_and_not_the_text_of_its_part() {
 
 #[test]
 fn in_ghostty_reading_mode_redraws_the_part_with_each_frame() {
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     inputs.caps.cell_pixels = Some((10, 20));
     inputs.reading = Some(super::reading::reading());
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
@@ -956,7 +961,7 @@ fn p_acts_on_the_selected_animation_only() {
 
 #[test]
 fn in_ghostty_the_redraws_come_at_the_gaps_when_a_gap_is_not_a_poll() {
-    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    let (document, mut inputs) = ghostty_animated();
     let slow = clip(Duration::from_millis(130), Plays::Forever);
     inputs.images.insert("anim.gif", Ok(slow));
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
@@ -2392,7 +2397,7 @@ fn behind_tmux_a_picture_that_plays_in_a_part_of_a_page_is_sent_again_at_once() 
 
 #[test]
 fn behind_tmux_an_animation_is_sent_with_its_frames_and_told_to_play() {
-    let reads: [&[u8]; 3] = [b"", CLICK, b"q"];
+    let reads: [&[u8]; 6] = [b"", CLICK, b"", b"", b"", b"q"];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "{out:?}");
     assert_eq!(told(&out), ["c=1,s=3,v=4"], "{out:?}");
@@ -2460,7 +2465,9 @@ fn a_frame_drawn_after_the_send_does_not_keep_the_animation_from_being_stopped()
 #[test]
 fn an_animation_kitty_confirmed_before_the_focus_went_is_not_sent_again() {
     let held = holds(driven_id_of(Plays::Forever));
-    let reads: [&[u8]; 7] = [b"", CLICK, &held, FOCUS_OUT, b"", FOCUS_IN, b"q"];
+    let reads: [&[u8]; 10] = [
+        b"", CLICK, b"", b"", b"", &held, FOCUS_OUT, b"", FOCUS_IN, b"q",
+    ];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "{out:?}");
 }
@@ -2487,7 +2494,8 @@ fn an_animation_that_played_when_the_focus_went_is_stopped_on_its_first_frame_wh
     // kitty confirmed the frames before the pane was hidden, so nothing is
     // sent again; kitty paused the animation meanwhile.
     let held = holds(driven_id_of(Plays::Forever));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(8));
     reads.push(FOCUS_OUT);
     reads.extend(idle(2));
@@ -2514,7 +2522,8 @@ fn an_animation_that_kiris_clock_ended_while_the_focus_was_away_is_stopped_on_it
  {
     // One play takes three seconds.
     let held = holds(driven_id_of(Plays::Times(1)));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(4));
     reads.push(FOCUS_OUT);
     reads.extend(idle(40));
@@ -2532,7 +2541,8 @@ fn an_animation_that_kiris_clock_ended_while_the_focus_was_away_is_stopped_on_it
 #[test]
 fn an_animation_stopped_by_the_focus_coming_back_starts_again_with_its_plays_from_the_start() {
     let held = holds(driven_id_of(Plays::Times(1)));
-    let mut reads: Vec<&[u8]> = vec![b"", CLICK, &held];
+    // kitty is asked once the reader has rested.
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK, b"", b"", b"", &held];
     reads.extend(idle(4));
     reads.push(FOCUS_OUT);
     reads.push(FOCUS_IN);
@@ -2555,7 +2565,9 @@ fn an_animation_stopped_by_the_focus_coming_back_starts_again_with_its_plays_fro
 fn an_animation_that_was_stopped_or_ended_before_the_focus_went_is_not_started_by_it_coming_back() {
     let held = holds(driven_id_of(Plays::Forever));
     // Started, and stopped by a second click.
-    let reads: [&[u8]; 8] = [b"", CLICK, &held, CLICK, FOCUS_OUT, b"", FOCUS_IN, b"q"];
+    let reads: [&[u8]; 11] = [
+        b"", CLICK, b"", b"", b"", &held, CLICK, FOCUS_OUT, b"", FOCUS_IN, b"q",
+    ];
     let (out, _) = played(behind_tmux(Plays::Forever), &reads);
     assert_eq!(told(&out), ["c=1,s=3,v=4", "s=1", "c=1"], "{out:?}");
     // Never started.
@@ -2862,7 +2874,7 @@ fn in_ghostty_the_frames_a_replay_replaces_are_deleted() {
 }
 
 #[test]
-fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_one() {
+fn behind_tmux_the_image_a_replay_replaces_goes_once_tmux_has_taken_in_the_new_cells() {
     // tmux draws the cells of the new image only after the update that sends
     // it: a delete before then would leave them showing nothing.
     let behind_tmux = || {
@@ -2878,8 +2890,8 @@ fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_o
     let (running, _) = until_quit(&out);
     assert!(!deleted_ids(running).contains(&first), "{out:?}");
     assert_eq!(sorted(deleted_ids(&out)), sorted(sent_ids(&out)), "{out:?}");
-    // With kitty's answer for the new one, it goes after the answer.
-    let answer = holds(again);
+    // With tmux's answers, it goes after the one that follows the new one.
+    let answer = b"\x1b[6;1R".repeat(8);
     let mut reads: Vec<&[u8]> = replayed_with(CLICK_CLOSE_B);
     let at = reads.iter().rposition(|read| *read == CLICK_A).unwrap();
     reads.insert(at + 3, &answer);

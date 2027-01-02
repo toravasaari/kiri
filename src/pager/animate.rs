@@ -22,8 +22,9 @@
 //! in the warnings (`State::note`).
 //!
 //! Where the terminal is asked after each frame of an animation whether it
-//! has handled it (sixel), the loop counts each answer as owed, makes the
-//! next frame wait for it. Before the pager quits it reads the answers still
+//! has handled it (sixel), the loop counts each answer as owed and makes the
+//! next frame wait for it. Behind tmux the same question follows a frame that
+//! replaced images, and nothing waits for the answer. Before the pager quits it reads the answers still
 //! owed, those for images and for the size of the cells too (`read_owed`).
 
 use std::io::{self, Write};
@@ -34,7 +35,7 @@ use crate::images::Loads;
 use crate::load::{Delivery, Fresh, Still};
 use crate::present::encoder::{Command, Encoder, Near};
 use crate::present::keys::Key;
-use crate::present::output::Writer;
+use crate::present::output::{AfterFrame, Writer};
 use crate::present::presenter::Presenter;
 use crate::session::animation::{self, ANSWER_WAIT, Pacing};
 use crate::session::eviction;
@@ -291,8 +292,11 @@ pub(super) fn draw(
     presenter.present(&scene, writer, out)?;
     // The answer to the query after a frame is read among the keys; the
     // next frame waits for it.
-    if writer.ask_after_frame(out)? {
+    let asked = writer.ask_after_frame(out)?;
+    if asked != AfterFrame::Nothing {
         pager.state.decoder.owe_report(now);
+    }
+    if asked == AfterFrame::Frame {
         pager.state.document_mut().animation.asked(now);
     }
     for key in writer.take_fresh() {
@@ -317,11 +321,10 @@ pub(super) fn draw(
 /// program as keys typed: `^[[12;1R` at the shell's prompt. They are the
 /// answers to the queries after frames, for the size of the cells and for
 /// the images `encoder` checked, which are waited for as long as one is
-/// owed, for [`ANSWER_WAIT`] at most. Images that an answer lets go of are
-/// deleted, which the caller flushes.
+/// owed, for [`ANSWER_WAIT`] at most. The caller then deletes every image.
 ///
 /// The size of the cells is kept in `pager` for the next layout. Keys typed
-/// meanwhile go unheeded. A read or a write that fails, as when a signal
+/// meanwhile go unheeded. A read that fails, as when a signal
 /// came, ends the wait: the caller meets it again.
 pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut impl Terminal) {
     let end = terminal.now() + ANSWER_WAIT;
@@ -336,10 +339,8 @@ pub(super) fn read_owed(pager: &mut Pager, encoder: &mut Encoder, terminal: &mut
         let keys = pager.state.decoder.keys(&bytes);
         pager.state.keep_answer(&keys);
         for key in keys {
-            if let Key::Checked(id, _) = key
-                && encoder.answered(id, terminal).is_err()
-            {
-                return;
+            if let Key::Checked(id, _) = key {
+                encoder.answered(id);
             }
         }
     }
@@ -464,6 +465,7 @@ mod tests {
             arrived: Vec::new(),
             replaced: Vec::new(),
             window: None,
+            told: None,
             planner: None,
             settings: None,
             place: None,

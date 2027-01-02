@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use super::*;
 
 /// All the pager writes for `document` with `inputs` on `terminal`,
@@ -92,10 +95,35 @@ fn in_blocks_a_picture_is_two_rows_of_characters_and_nothing_else_is_written() {
     insta::assert_snapshot!(pieces.join("\n"));
 }
 
-/// Reloads `document` with the image `square.png` in `rgba`.
-struct Repaint {
+/// The file of `document`, whose image `square.png` is in `rgba` when it is
+/// read, which a test may change meanwhile.
+pub(super) struct Repaint {
     document: Document,
-    rgba: [u8; 4],
+    rgba: Rc<Cell<[u8; 4]>>,
+    /// The colour at the start, with which the file is as it was [`READ`].
+    first: [u8; 4],
+}
+
+impl Repaint {
+    pub(super) fn new(document: &Document, rgba: Rc<Cell<[u8; 4]>>) -> Self {
+        let document = document.clone();
+        let first = rgba.get();
+        Self {
+            document,
+            rgba,
+            first,
+        }
+    }
+
+    /// The file as it is now: another colour than the first is another
+    /// length.
+    fn looks(&self) -> Look {
+        let changed = u32::from_le_bytes(self.rgba.get()) ^ u32::from_le_bytes(self.first);
+        Look {
+            length: changed.into(),
+            ..READ
+        }
+    }
 }
 
 impl SourceFiles for Repaint {
@@ -107,12 +135,13 @@ impl SourceFiles for Repaint {
         _: &mut Loads,
         _: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
-        images.insert("square.png", Ok(square(self.rgba)));
-        (Some(READ), Reloaded::Document(self.document.clone()))
+        images.insert("square.png", Ok(square(self.rgba.get())));
+        let document = Reloaded::Document(self.document.clone());
+        (Some(self.looks()), document)
     }
 
     fn look(&mut self, _: &Path) -> Result<Look, String> {
-        Ok(READ)
+        Ok(self.looks())
     }
 }
 
@@ -121,10 +150,7 @@ impl SourceFiles for Repaint {
 fn repainted(document: &Document, before: [u8; 4], after: [u8; 4]) -> String {
     let (_, mut inputs) = pictured(before);
     let mut terminal = Fake::new(60, 6, &[b"r"]);
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: after,
-    };
+    let mut repaint = Repaint::new(document, Rc::new(Cell::new(after)));
     let reload: &mut dyn SourceFiles = &mut repaint;
     run_document(
         document,
@@ -237,10 +263,10 @@ fn twins_reloaded(after: &str, rgba: [u8; 4]) -> String {
     let document = crate::typeset::parse::parse("![a](square.png)\n\n![b](twin.png)\n");
     let (_, mut inputs) = pictured(red);
     inputs.images.insert("twin.png", Ok(square(red)));
-    let mut repaint = Repaint {
-        document: crate::typeset::parse::parse(after),
-        rgba,
-    };
+    let mut repaint = Repaint::new(
+        &crate::typeset::parse::parse(after),
+        Rc::new(Cell::new(rgba)),
+    );
     let reload: &mut dyn SourceFiles = &mut repaint;
     let mut terminal = Fake::new(60, 6, &[b"r"]);
     run_document(
@@ -916,6 +942,15 @@ pub(super) fn answer(id: u32, held: bool) -> Vec<u8> {
     format!("\x1b_Gi={id},p=1263096393;{message}\x1b\\").into_bytes()
 }
 
+/// Reads without a key for as long as the reader rests: behind tmux, kitty
+/// is asked about the images sent before the read that follows them.
+pub(super) const RESTED: [&[u8]; 3] = [b""; 3];
+
+/// [`RESTED`], and then `keys`.
+pub(super) fn rested<'a>(keys: &[&'a [u8]]) -> Vec<&'a [u8]> {
+    [&RESTED, keys].concat()
+}
+
 /// The start of a check of an image, up to its id.
 pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 
@@ -926,10 +961,7 @@ pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 fn recoloured(tmux: bool, keys: &[&[u8]], sizes: &[WindowSize]) -> (String, Fake, [u32; 2]) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: [0, 0, 255, 255],
-    };
+    let mut repaint = Repaint::new(&document, Rc::new(Cell::new([0, 0, 255, 255])));
     let reload: &mut dyn SourceFiles = &mut repaint;
     let reads: Vec<&[u8]> = std::iter::once(b"r".as_slice())
         .chain(keys.iter().copied())
@@ -959,7 +991,7 @@ fn update_sending(terminal: &Fake, id: u32) -> String {
 
 /// What `terminal` was given to write before it was last read, when the
 /// keys had run out and the pager quit.
-fn before_quitting(terminal: &Fake) -> String {
+pub(super) fn before_quitting(terminal: &Fake) -> String {
     let (written, _) = terminal.marks.last().unwrap();
     String::from_utf8(terminal.out[..*written].to_vec()).unwrap()
 }
@@ -974,7 +1006,7 @@ fn under_tmux_a_changed_image_is_not_deleted_in_the_update_that_shows_the_new_on
         deleted_ids(&update_sending(&terminal, blue)).is_empty(),
         "{out:?}"
     );
-    // Nor before the pager quits, as kitty never answered for the blue one.
+    // Nor before the pager quits, as tmux never answered.
     assert!(
         deleted_ids(&before_quitting(&terminal)).is_empty(),
         "{out:?}"
@@ -994,26 +1026,36 @@ fn under_tmux_a_changed_image_is_not_deleted_in_the_update_that_shows_the_new_on
 }
 
 #[test]
-fn under_tmux_a_changed_image_is_deleted_once_kitty_answers_for_the_new_one() {
-    let (_, _, [_, blue]) = recoloured(true, &[], &[]);
-    // Whether kitty holds the blue one or not: either way tmux has drawn
-    // its cells, and a blue one it lacks is sent again.
-    for held in [true, false] {
-        let (out, terminal, [red, _]) = recoloured(true, &[&answer(blue, held)], &[]);
-        // Read after the `r`, then the answer, then the end of the keys, and
-        // then for the answer about the red one, which never comes.
+fn under_tmux_a_changed_image_is_deleted_once_tmux_has_taken_in_the_new_cells() {
+    // tmux answers where the cursor is, whichever pane is active; kitty is
+    // not waited for. The answer may come with a key that ends the layout.
+    let report = b"\x1b[6;1R".as_slice();
+    for key in [b"".as_slice(), b"W", b"q"] {
+        let keys = [key, report].concat();
+        let (out, terminal, [red, blue]) = recoloured(true, &[&keys], &[]);
+        // Read after the `r`, then the answer, and then the end of the keys.
         let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-        assert_eq!(marks.len(), 4, "{out:?}");
-        assert!(deleted_ids(&out[..marks[1]]).is_empty(), "{out:?}");
+        assert!(!out[..marks[1]].contains("\x1b_Ga=d,d=I"), "{out:?}");
+        assert!(!out.contains(CHECK), "{out:?}");
+        if key == b"q" {
+            assert_eq!(marks.len(), 2, "the answer is not waited for");
+            assert_eq!(sorted(deleted_ids(&out)), sorted(vec![red, blue]));
+            continue;
+        }
         let answered = &out[marks[1]..marks[2]];
-        assert_eq!(deleted_ids(answered), [red], "{held}: {answered:?}");
+        assert_eq!(deleted_ids(answered), [red], "{key:?}: {answered:?}");
+        // Before the new layout that the `W` starts, which would delete it too.
+        let drawn = answered.find("\x1b[?2026h").unwrap_or(answered.len());
+        assert_eq!(deleted_ids(&answered[..drawn]), [red], "{key:?}");
         // Not in a frame of its own: the cells are not drawn again for it.
-        assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");
+        if key.is_empty() {
+            assert!(!answered.contains("\x1b[?2026h"), "{answered:?}");
+        }
     }
 }
 
 #[test]
-fn under_tmux_a_changed_image_kitty_never_answers_for_goes_when_the_screen_is_drawn_anew() {
+fn under_tmux_a_changed_image_without_an_answer_goes_when_the_screen_is_drawn_anew() {
     const FOCUS_OUT: &[u8] = b"\x1b[O";
     const FOCUS_IN: &[u8] = b"\x1b[I";
     /// What happens, the keys, and the window sizes after each read.
@@ -1045,9 +1087,10 @@ fn under_tmux_a_changed_image_kitty_never_answers_for_goes_when_the_screen_is_dr
 #[test]
 fn under_tmux_an_image_kitty_lost_is_sent_again_without_a_frame() {
     let lost = checked(false);
-    let (out, frames) = pictured_with(true, &[&lost]);
-    // Checked after the frame that sent it, and again after it was sent
-    // again.
+    let keys = [&rested(&[&lost]), &RESTED[..]].concat();
+    let (out, frames) = pictured_with(true, &keys);
+    // Checked once the reader has rested after the frame that sent it, and
+    // again after it was sent again.
     assert_eq!(frames.len(), 1, "{out:?}");
     let sent = sent_ids(&out);
     let id = picture_id();
@@ -1076,11 +1119,10 @@ fn an_answer_behind_a_key_that_ends_the_layout_in_the_same_read_is_not_waited_fo
     let held = checked(true);
     let behind = |key: &[u8]| [key, &held].concat();
     let (quit, relaid) = (behind(b"q"), behind(b"W"));
-    let cases: [&[&[u8]]; 2] = [&[&quit], &[&relaid, b"q"]];
-    for keys in cases {
+    for keys in [rested(&[&quit]), rested(&[&relaid, b"q"])] {
         let (document, mut inputs) = pictured([255, 0, 0, 255]);
         inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
-        let mut terminal = Fake::new(60, 6, keys);
+        let mut terminal = Fake::new(60, 6, &keys);
         let out = written(&document, inputs, &mut terminal, None);
         assert!(out.contains(CHECK), "{out:?}");
         // No read after the quit, for an answer that has come.
@@ -1103,7 +1145,7 @@ fn an_answer_that_kitty_holds_the_image_starts_its_tries_anew() {
 #[test]
 fn an_image_kitty_holds_is_not_sent_again() {
     let held = checked(true);
-    let (out, _) = pictured_with(true, &[&held]);
+    let (out, _) = pictured_with(true, &rested(&[&held]));
     assert_eq!(transmits(&out), 1, "{out:?}");
     assert_eq!(ids_after(&out, CHECK), [picture_id()], "{out:?}");
 }
@@ -1126,7 +1168,8 @@ fn kittys_answers_leave_the_help_open() {
 fn the_pane_coming_back_sends_nothing_when_nothing_was_sent_meanwhile() {
     // kitty confirmed the image, and kept it when the pane was hidden.
     let held = checked(true);
-    let (out, frames) = pictured_with(true, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let keys = rested(&[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let (out, frames) = pictured_with(true, &keys);
     assert_eq!(frames.len(), 1, "{out:?}");
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
@@ -1138,11 +1181,15 @@ fn the_pane_coming_back_writes_nothing_when_nothing_was_sent_while_it_was_away()
     let held = checked(true);
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
-    let mut terminal = Fake::new(60, 6, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let keys = rested(&[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let mut terminal = Fake::new(60, 6, &keys);
     let out = written(&document, inputs, &mut terminal, None);
     let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
-    // The fourth read gave the focus-in; the fifth is the quit.
-    assert_eq!(out[marks[3]..marks[4]], *"", "{out:?}");
+    // The last read but one gave the focus-in; the last is the quit.
+    let [.., back, quit] = marks[..] else {
+        panic!("{marks:?}")
+    };
+    assert_eq!(out[back..quit], *"", "{out:?}");
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
 
@@ -1162,7 +1209,7 @@ fn an_image_kitty_confirmed_after_the_focus_went_is_not_sent_again() {
     // image was not cut.
     let held = checked(true);
     let keys = [b"\x1b[O".as_slice(), &held].concat();
-    let (out, _) = pictured_with(true, &[&keys, b"", b"\x1b[I"]);
+    let (out, _) = pictured_with(true, &rested(&[&keys, b"", b"\x1b[I"]));
     assert_eq!(transmits(&out), 1, "{out:?}");
 }
 
@@ -1190,7 +1237,9 @@ fn an_id_kitty_never_answers_does_not_make_every_later_focus_change_redraw() {
     let (first, sent) = repainted_with(&[b"\x1b[O", b"r", b"\x1b[I"]);
     // kitty holds all but that first one.
     let held: Vec<u8> = sent[1..].iter().flat_map(|&id| answer(id, true)).collect();
-    let (out, _) = repainted_with(&[b"\x1b[O", b"r", b"\x1b[I", &held, b"\x1b[O", b"", b"\x1b[I"]);
+    let away: [&[u8]; 3] = [b"\x1b[O", b"r", b"\x1b[I"];
+    let keys = [&away[..], &rested(&[&held, b"\x1b[O", b"", b"\x1b[I"])].concat();
+    let (out, _) = repainted_with(&keys);
     let clears = |text: &str| text.matches("\x1b[2J").count();
     assert_eq!(clears(&out), clears(&first), "{out:?}");
 }
@@ -1203,10 +1252,7 @@ fn repainted_while_away(keys: &[&[u8]]) -> (String, Vec<u32>) {
     // goes: only what is sent after is for tmux to have dropped.
     let (_, first) = repainted_with(&[b""]);
     let held: Vec<u8> = first.iter().flat_map(|&id| answer(id, true)).collect();
-    let keys: Vec<&[u8]> = std::iter::once(held.as_slice())
-        .chain(keys.iter().copied())
-        .collect();
-    repainted_with(&keys)
+    repainted_with(&rested(&[&[&held[..]], keys].concat()))
 }
 
 /// [`repainted_while_away`] with the keys exactly as given.
@@ -1219,10 +1265,7 @@ fn repainted_with(keys: &[&[u8]]) -> (String, Vec<u32>) {
         .images
         .insert("other.png", Ok(square([0, 255, 0, 255])));
     // `r` while away shows `square.png` anew, in blue.
-    let mut repaint = Repaint {
-        document: document.clone(),
-        rgba: [0, 0, 255, 255],
-    };
+    let mut repaint = Repaint::new(&document, Rc::new(Cell::new([0, 0, 255, 255])));
     let reload: &mut dyn SourceFiles = &mut repaint;
     let mut terminal = Fake::new(60, 6, keys);
     run_document(
@@ -1529,4 +1572,16 @@ fn on_sixel_nothing_is_checked_at_rest() {
     let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b""]);
     let out = written(&document, inputs, &mut terminal, None);
     assert!(!out.contains(CHECK), "{out:?}");
+}
+
+#[test]
+fn under_tmux_the_images_sent_and_those_in_view_are_asked_about_once_at_rest() {
+    // Both pictures were sent and only the blue one is in view: one question
+    // about each, and none before the reader has rested.
+    let keys = [&[b"G".as_slice(), b"", b"", b""], &RESTED[..]].concat();
+    let out = two_pictures_with(true, &keys);
+    let sent = sent_ids(&out);
+    assert_eq!(sent.len(), 2, "{out:?}");
+    assert_eq!(ids_after(&out, CHECK), sent, "{out:?}");
+    assert!(!two_pictures_with(true, &[b"G", b"", b""]).contains(CHECK));
 }

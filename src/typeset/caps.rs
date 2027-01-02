@@ -384,19 +384,31 @@ pub struct PanePlace {
     pub column: u16,
 }
 
-/// What tmux says of kiri's pane when asked again: where it is, and whether
-/// it is hidden, as it is behind a zoomed pane, where nothing is to be drawn.
+/// What tmux says of kiri's pane when asked again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneView {
-    pub place: PanePlace,
+    /// Where it is; `None` when the answer was not understood.
+    pub place: Option<PanePlace>,
+    /// Whether it is hidden, as it is behind a zoomed pane, where nothing is
+    /// to be drawn.
     pub hidden: bool,
+    /// Whether what the terminal answers now reaches kiri: its pane is the
+    /// active one of a window that a client shows, and is in no mode of
+    /// tmux's own, such as copy mode. An answer goes to the active pane,
+    /// whichever pane asked.
+    pub active: bool,
+    /// The pixels of a cell of the client's terminal, its width and height;
+    /// `None` when tmux does not know them.
+    pub cells: Option<(u16, u16)>,
 }
 
 impl From<PanePlace> for PaneView {
     fn from(place: PanePlace) -> Self {
         Self {
-            place,
+            place: Some(place),
             hidden: false,
+            active: true,
+            cells: None,
         }
     }
 }
@@ -430,7 +442,8 @@ pub struct Carrier {
     pub drops_while_hidden: bool,
     /// Whether the size in pixels that the window tells of its cells may be
     /// the carrier's own guess rather than the terminal's, as tmux's may:
-    /// a new font size is then asked of the terminal itself.
+    /// a new font size is then asked of the carrier and, when that does not
+    /// know it, of the terminal.
     pub guesses_cells: bool,
     /// Where the pane kiri runs in starts on the client's screen; `None`
     /// when there is no carrier, or it is not known: tmux was not asked,

@@ -30,15 +30,19 @@ use super::pdf_zoom::text;
 use super::*;
 use crate::images::Source;
 use crate::load::testing::{Arrival, Expecting};
+use crate::session::state::REST;
 use crate::testing::props_config;
 use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom_step};
 
 /// The window at the start, in columns and rows.
 pub(super) const START: (u16, u16) = (120, ROWS);
 
-/// The reads without a key that are a rest: longer than the pager's rest
-/// time also when it waits a frame at a time, as while a word fades.
-const REST_READS: usize = 8;
+/// The reads without a key that are a rest: longer than the pager's rest time
+/// also while a picture loads, when the pager looks for it every [`LOAD`] and
+/// moves its band every [`FRAME`].
+const REST_READS: usize = (REST.as_millis().div_ceil(FRAME.as_millis())
+    * FRAME.as_millis().div_ceil(LOAD.as_millis())) as usize
+    + 2;
 
 /// What the reader or the window does.
 #[derive(Clone, Copy, Debug)]
@@ -398,7 +402,7 @@ pub(super) fn reads(event: Event) -> usize {
 
 /// The reads of a rest and those in which what is asked for once it ends
 /// comes.
-pub(super) const SETTLE: usize = 2 * REST_READS;
+pub(super) const SETTLE: usize = REST_READS + 8;
 
 /// [`run_on`] where the pages that `fails` names fail, as soon as they are
 /// asked for and not only when the pictures come, and each event is followed

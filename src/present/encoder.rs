@@ -335,8 +335,8 @@ impl Encoder {
     /// The id of the image `placement` shows, from `images`, on a terminal
     /// with `caps`: sent to `out` first unless the terminal holds it. An
     /// image sent for `placement` before, which the pixels no longer
-    /// give, is deleted: at once, but inside tmux later, when kitty has
-    /// answered the check of the new one. For a part of a page with a
+    /// give, is deleted: at once, but inside tmux later, when tmux has taken
+    /// in the cells of the new one. For a part of a page with a
     /// picture that plays, the part under the picture's inset, which
     /// [`Encoder::part_id`] gives too. A terminal that holds no images is
     /// sent nothing: its adapter draws the pixels of each row itself.
@@ -602,20 +602,34 @@ impl Encoder {
         now: Instant,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let mut asked: Vec<Identity> = Vec::new();
-        for seen in self.walk(lines, 0..lines.len(), images, caps) {
-            let Some(id) = seen.held.filter(|id| !asked.contains(id)) else {
-                continue;
-            };
-            asked.push(id);
-            self.check(id, Cells::of(seen.placement.size), now, out)?;
+        for (id, cells) in self.in_view(lines, images, caps) {
+            self.check(id, cells, now, out)?;
         }
         Ok(())
     }
 
+    /// The images shown by the `lines`, which are on the screen, that the
+    /// ledger has as sent, each once, with their cells.
+    fn in_view(
+        &self,
+        lines: &[Line],
+        images: &Images,
+        caps: &Capabilities,
+    ) -> Vec<(Identity, Cells)> {
+        let mut view: Vec<(Identity, Cells)> = Vec::new();
+        for seen in self.walk(lines, 0..lines.len(), images, caps) {
+            if let Some(id) = seen.held
+                && !view.iter().any(|&(other, _)| other == id)
+            {
+                view.push((id, Cells::of(seen.placement.size)));
+            }
+        }
+        view
+    }
+
     /// Deletes `old`, which `new` replaced in the ledger, unless they are
     /// one or something else holds `old`: at once, or through tmux once
-    /// kitty has answered the check of `new`.
+    /// tmux has taken in the cells that show `new`.
     fn let_go(
         &mut self,
         old: Identity,
@@ -631,9 +645,9 @@ impl Encoder {
         if caps.carrier.wraps_graphics {
             // tmux passes a delete on at once but draws the cells of this
             // frame only after it: until then they would show the image
-            // deleted, which is nothing. It goes once kitty has answered
-            // the check of the new one.
-            self.ledger.replace(old, new);
+            // deleted, which is nothing. It goes once tmux has taken in
+            // this frame's cells.
+            self.ledger.replace(old);
         } else if let Err(error) = held_of(&mut self.adapter)?.delete(old, out) {
             // At once, not queued as `keep` does. The old id is out of the
             // ledger by now: a delete that fails is put back to be tried
@@ -731,7 +745,7 @@ fn held_of(adapter: &mut Chosen) -> io::Result<&mut dyn adapter::Held> {
 }
 
 /// How many times an image is sent again at most for being lost.
-pub use crate::present::ledger::AGAIN;
+pub use crate::present::question::AGAIN;
 
 /// What a band's id is made from besides its size: it is the same image
 /// whatever step of its light part it shows.

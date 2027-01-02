@@ -6,11 +6,14 @@
 //! `run` runs `tmux`, `in_tmux` tells whether kiri runs inside it, and
 //! `run_id` reads the process id, the clock and the OS's random seed.
 //! `prepare` reads the environment, asks tmux about the pane and turns its
-//! answer into a `Pane`; `place` asks for the pane's place alone. `Hooks`
-//! are the tmux hooks that signal kiri when the pane may have moved.
+//! answer into a `Pane`; `place` asks a running pager's questions about the
+//! pane, and `ask_place` may limit the time that takes. `Hooks` are the tmux
+//! hooks that signal kiri when the pane may have moved.
 
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::Duration;
 
+use crate::child;
 use crate::config::Environment;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{PanePlace, PaneView};
@@ -18,6 +21,39 @@ use crate::typeset::caps::{PanePlace, PaneView};
 /// Runs `tmux` with the arguments: its output, trimmed, when it succeeds,
 /// and `None` when it fails or cannot run.
 pub type Run<'a> = &'a dyn Fn(&[&str]) -> Option<String>;
+
+/// How long tmux may take to answer a running pager, which stands still
+/// meanwhile: an answer takes 3 to 5 ms, so this leaves room for a busy
+/// machine, and one that comes later is no answer.
+const ANSWER: Duration = Duration::from_millis(300);
+
+/// [`run`] for a pager that is on: waits at most [`ANSWER`] for a tmux that
+/// hangs.
+fn run_soon(args: &[&str]) -> Option<String> {
+    answer_within(Command::new("tmux").args(args), ANSWER)
+}
+
+/// What `command` writes on standard output, trimmed, when it succeeds
+/// within `limit`; it is ended when it takes longer.
+fn answer_within(command: &mut Command, limit: Duration) -> Option<String> {
+    use std::os::unix::process::CommandExt;
+
+    let child = (command.stdin(Stdio::null()))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let (ended, out) = child::output(child, limit, Duration::ZERO).ok()?;
+    answer_of(ended.status, out)
+}
+
+/// What a program that ended with `status` wrote, `out`, trimmed, when it
+/// succeeded.
+fn answer_of(status: ExitStatus, out: Vec<u8>) -> Option<String> {
+    let text = String::from_utf8(out).ok()?;
+    status.success().then(|| text.trim().to_owned())
+}
 
 /// Runs the `tmux` on `PATH`, as [`Run`] says.
 pub fn run(args: &[&str]) -> Option<String> {
@@ -27,8 +63,7 @@ pub fn run(args: &[&str]) -> Option<String> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    out.status.success().then(|| text.trim().to_owned())
+    answer_of(out.status, out.stdout)
 }
 
 /// Something unique to this run of kiri, to mix into its image ids: every
@@ -52,13 +87,17 @@ pub fn in_tmux(env: &Environment) -> bool {
     env.tmux.as_ref().is_some_and(|value| !value.is_empty())
 }
 
-/// What tmux is asked for the pane's place: the pane's top and left on the
-/// window and the status line, which tmux draws above the panes when
-/// `status-position` is `top`. The last two fields, whether the window is
-/// zoomed and whether the pane is the active one, tell whether the pane is
-/// hidden behind a zoomed one (`place` reads them).
+/// What tmux is asked of the pane in a running pager: the pane's top and left
+/// on the window and the status line, which tmux draws above the panes when
+/// `status-position` is `top`; whether the window is zoomed and whether the
+/// pane is the active one; how many clients show the window; how many
+/// modes, such as copy mode, are on top of the pane; and the pixels of a cell
+/// of the client's terminal, which are 0 when tmux does not know them and
+/// empty without a client.
 const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
-                     |#{window_zoomed_flag}|#{pane_active}";
+                     |#{window_zoomed_flag}|#{pane_active}\
+                     |#{window_active_clients}|#{pane_in_mode}\
+                     |#{client_cell_width}|#{client_cell_height}";
 
 /// The pane's place from the first four fields of [`PLACE`]: its row is
 /// `pane_top` plus the status lines above it, plus 1, and its column
@@ -84,18 +123,35 @@ fn parse_place<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<PanePlac
     })
 }
 
-/// The pane's place asked again alone, `None` without `TMUX_PANE`, as in a
+/// What tmux says of the pane now, `None` without `TMUX_PANE`, as in a
 /// popup (`display-message` would answer for the pane beneath it), or when
-/// tmux does not tell.
+/// tmux does not answer. A place that is not understood leaves the rest of
+/// the answer as it is.
 pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
     let pane = env.tmux_pane.as_deref()?.to_str()?;
     let answer = run(&["display-message", "-p", "-t", pane, PLACE])?;
-    let mut fields = answer.split('|');
-    let place = parse_place(&mut fields)?;
-    // Hidden behind a zoomed pane: the window is zoomed and kiri's pane is
-    // not the one. A flag in a format is 1 or 0.
-    let hidden = fields.next() == Some("1") && fields.next() == Some("0");
-    Some(PaneView { place, hidden })
+    let fields: Vec<&str> = answer.split('|').collect();
+    let field = |at: usize| fields.get(at).copied();
+    // A flag in a format is 1 or 0.
+    let (zoomed, active) = (field(4) == Some("1"), field(5));
+    let clients = field(6).and_then(|count| count.parse::<u32>().ok());
+    let pixels = |at| field(at)?.parse::<u16>().ok().filter(|&pixels| pixels > 0);
+    Some(PaneView {
+        place: parse_place(fields.iter().copied()),
+        // Behind a zoomed pane: the window is zoomed and kiri's pane is not
+        // the one.
+        hidden: zoomed && active == Some("0"),
+        active: active == Some("1")
+            && clients.is_some_and(|clients| clients > 0)
+            && field(7) == Some("0"),
+        cells: pixels(8).zip(pixels(9)),
+    })
+}
+
+/// [`place`] of the tmux kiri runs in, which with `soon` is waited for as
+/// [`run_soon`] says.
+pub fn ask_place(env: &Environment, soon: bool) -> Option<PaneView> {
+    place(env, if soon { &run_soon } else { &run })
 }
 
 /// Asks tmux through `run` for the outer terminal, the pane's

@@ -30,6 +30,10 @@ The picture, just below the window, is ready at 30 ms, and nothing happens: the
 loop hears only the terminal. At 70 ms you press the down arrow, and the same
 turn that scrolls finds the picture. Without a key the loop looks around by
 itself every 100 ms, or sooner when something on the screen is due to change.
+While a picture on a line of its own that you would see is loading, or the size of any picture is
+being read, it looks every 20 ms. A diagram drawn for the first time in reading
+mode is the exception: its source is shown until it comes, and the loop goes on
+looking every 100 ms.
 
 ### The order of a turn
 
@@ -100,6 +104,17 @@ buffer of 4 MB. At 2 MB a second behind 1 MB, the upper `q` took 0.6 s.
 This is a picture in kitty. Scrolling away deletes nothing, so coming back is
 instant. The picture goes when others need the room, the ones shown longest ago
 first.
+
+### Did the picture arrive?
+
+tmux may drop a picture on its way, and a terminal drops old ones when it holds
+too many. So when you have rested for 0.3 s, kiri asks the terminal whether it
+holds the pictures, and sends again those it does not. Behind tmux an answer is
+typed into whichever pane is active when it comes. kiri therefore asks tmux
+first, and when the answer would go elsewhere, the question waits until you are
+back ([tmux.md](tmux.md#what-kiri-asks-kitty)).
+
+*In the code:* `src/session/rest.rs`, `src/pager/away.rs`.
 
 ### Results that come too late
 

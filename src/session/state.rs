@@ -33,6 +33,7 @@ use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
+use crate::session::rest::Rest;
 use crate::session::reveal::{Seen, Show, land, reveal};
 use crate::session::search::{InView, Moved, Search};
 use crate::session::settings;
@@ -77,8 +78,13 @@ pub const NUDGE: Duration = Duration::from_millis(100);
 /// the one that makes it draw.
 pub const MIN_GAP: Duration = Duration::from_millis(20);
 
-/// How long the pager waits for a key while a fade is under way, so that
-/// it draws a step of it each time.
+/// How long the pager waits for a key while a picture is loading that the view
+/// waits for. Nothing wakes the loop when it comes, and a reload takes up to
+/// three looks: for its size, for its pixels and for the still made of them.
+pub const LOAD: Duration = Duration::from_millis(20);
+
+/// How long the pager waits for a key while a fade is under way or a band
+/// moves, so that it draws a step of it each time.
 pub const FRAME: Duration = Duration::from_millis(50);
 
 /// What the status line says when there is no file to follow.
@@ -165,9 +171,8 @@ pub(crate) struct State {
     /// the read are taken (`Effect::AskPlace`): the focus came back, or
     /// the reader pressed Ctrl+L, and the pane may have moved.
     pub(crate) place: bool,
-    /// When the reader has rested for [`REST`], if the view has not been
-    /// checked since: the images in view are then asked about.
-    pub(crate) rest: Option<Instant>,
+    /// When the reader has rested, and what the terminal is then asked about.
+    pub(crate) rest: Rest,
     /// When a cursor move is due, which makes a terminal show what was
     /// placed or sent again: [`NUDGE`] after images were sent again, as
     /// kitty ignores a move that follows them at once, and after a layout
@@ -397,7 +402,7 @@ impl State {
             decoder: Decoder::default(),
             cell: None,
             place: false,
-            rest: None,
+            rest: Rest::default(),
             nudge: None,
             nudge_first: false,
             anew: true,
@@ -617,6 +622,9 @@ impl State {
             Key::CellSize(width, height) => Some((*width, *height)),
             _ => None,
         });
+        if last.is_some() {
+            self.rest.answered_cells(self.decoder.owes_cells());
+        }
         self.cell = last.or(self.cell);
     }
 
@@ -638,21 +646,6 @@ impl State {
                 _ => {}
             }
         }
-    }
-
-    /// The reader is at rest from `now` on: the view is checked [`REST`]
-    /// later, unless something moves it before.
-    pub(crate) fn rest_from(&mut self, now: Instant) {
-        self.rest = Some(now + REST);
-    }
-
-    /// Whether the rest time has come at `now`, which it does only once.
-    pub(crate) fn rested(&mut self, now: Instant) -> bool {
-        let due = self.rest.is_some_and(|rest| now >= rest);
-        if due {
-            self.rest = None;
-        }
-        due
     }
 
     /// Does what `key`, pressed at `now`, asks in `layout` of a pager that

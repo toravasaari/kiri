@@ -23,6 +23,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
 use crate::present::encoder::{Encoder, Near, ReadyStill};
 use crate::present::kitty;
+use crate::present::question::Unanswered;
 use crate::present::sgr;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
@@ -1068,6 +1069,17 @@ struct Placed {
     column: usize,
 }
 
+/// What [`Writer::ask_after_frame`] asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterFrame {
+    /// It did not ask.
+    Nothing,
+    /// The cells written over images replaced.
+    Cells,
+    /// A frame of an animation, and the cells with it.
+    Frame,
+}
+
 /// A writer that counts the bytes that go through it.
 struct Counted<'w, W: Write + ?Sized> {
     out: &'w mut W,
@@ -1108,17 +1120,40 @@ impl Writer<'_> {
         self.encoder.lost_away()
     }
 
-    /// Asks kitty whether it holds the images sent through tmux since the
-    /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each as the adapter's `read_answer` reads, and the
-    /// encoder waits for the answers, asked for at `now`. None without tmux.
-    pub fn check(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
-        let sent = self.encoder.take_sent();
-        for &(id, cells) in &sent {
-            self.encoder.check(id, cells, now, out)?;
+    /// Whether an image was sent through tmux since this was last asked:
+    /// kitty is then asked about it once the reader rests.
+    pub fn take_sent_lately(&mut self) -> bool {
+        self.encoder.take_sent_lately()
+    }
+
+    /// Notes that the reader rests with `lines` on the screen, behind tmux:
+    /// kitty is to be asked about their images as well as those sent.
+    pub fn ask_about_view(&mut self, lines: &[Line]) {
+        if self.holds_images() {
+            (self.encoder).ask_about_view(lines, self.images, self.caps);
         }
-        self.encoder.awaiting(&sent);
-        Ok(())
+    }
+
+    /// The reader is at the pane ([`Encoder::ask_anew`]).
+    pub fn ask_anew(&mut self) {
+        self.encoder.ask_anew();
+    }
+
+    /// Whether there is an image behind tmux to ask kitty about at `now`.
+    pub fn has_to_ask(&self, now: Instant) -> bool {
+        self.encoder.has_to_ask(now)
+    }
+
+    /// What kitty has not answered at `now` about the images behind tmux.
+    pub(crate) fn unanswered(&self, now: Instant) -> Unanswered {
+        self.encoder.unanswered(now)
+    }
+
+    /// Asks kitty about the images behind tmux that wait for it, as
+    /// [`Encoder::ask_waiting`] says; it answers each as the adapter's
+    /// `read_answer` reads.
+    pub fn ask_waiting(&mut self, now: Instant, out: &mut impl Write) -> io::Result<()> {
+        self.encoder.ask_waiting(now, out)
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are
@@ -1153,16 +1188,18 @@ impl Writer<'_> {
 
     /// Takes kitty's answer to the check of image `id`, that it holds it
     /// if `held`: one it holds starts its tries to send it again for being
-    /// lost anew, so that three failures in a row are the cap, and the
-    /// images that `id` replaced are deleted.
-    pub fn answered(&mut self, id: Identity, held: bool, out: &mut impl Write) -> io::Result<()> {
+    /// lost anew, so that three failures in a row are the cap.
+    pub fn answered(&mut self, id: Identity, held: bool) {
         if held {
             self.encoder.held_by_terminal(id);
         }
-        if !self.holds_images() {
-            return Ok(());
-        }
-        self.encoder.answered(id, out)
+        self.encoder.answered(id);
+    }
+
+    /// Takes the answer to the last query for the cursor's position: the
+    /// images replaced before it are deleted ([`Encoder::cells_taken`]).
+    pub fn cells_taken(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.encoder.cells_taken(out)
     }
 
     /// Tells the encoder which images the next frame shows and which are
@@ -1231,15 +1268,22 @@ impl Writer<'_> {
     /// Asks the terminal for the cursor's position after a frame that
     /// wrote out rows of an animation's frame, where the adapter knows a
     /// frame by that answer ([`FrameSignal::CursorQuery`]): the terminal
-    /// answers once it has handled the frame. Whether it asked, which
+    /// answers once it has handled the frame. It is asked too after a frame
+    /// that replaced images through tmux, which answers itself once it has
+    /// taken in the cells; one query serves both. What it asked about, which
     /// makes the answer owed. Called once a frame is written.
-    pub fn ask_after_frame(&mut self, out: &mut impl Write) -> io::Result<bool> {
+    pub fn ask_after_frame(&mut self, out: &mut impl Write) -> io::Result<AfterFrame> {
         let written = std::mem::take(&mut self.frame_written);
-        let asks = written && self.facts().signal == FrameSignal::CursorQuery;
-        if asks {
-            out.write_all(CURSOR_POSITION.as_bytes())?;
+        let frame = written && self.facts().signal == FrameSignal::CursorQuery;
+        let cells = self.encoder.ask_about_cells();
+        if !frame && !cells {
+            return Ok(AfterFrame::Nothing);
         }
-        Ok(asks)
+        out.write_all(CURSOR_POSITION.as_bytes())?;
+        Ok(match frame {
+            true => AfterFrame::Frame,
+            false => AfterFrame::Cells,
+        })
     }
 
     /// The held part of the adapter of the terminal, which places the
@@ -1286,7 +1330,7 @@ impl Writer<'_> {
     }
 
     /// Whether a placement in view waited for its still in the frame drawn
-    /// last: the loop then looks for it within a frame, as it moves bands.
+    /// last: the loop then looks for it often.
     pub fn waiting(&self) -> bool {
         self.encoder.waited()
     }

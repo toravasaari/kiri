@@ -27,6 +27,7 @@ use super::sidebar::status_of;
 use super::*;
 use crate::images::Source;
 use crate::load::testing::Arrival;
+use crate::session::fade::{FADE_OUT, STAY};
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
 use crate::testing::props_config;
@@ -43,6 +44,13 @@ const AFTER: usize = 50;
 /// The reads at the end, in which the layout gets whole and every picture
 /// comes.
 const TAIL: usize = 120;
+
+/// How long the word of a zoom hides the file's name in the status line.
+const WORD: Duration = STAY.saturating_add(FADE_OUT);
+
+/// The reads after those, in which that word goes: every picture has come, so
+/// each waits a frame's time or more, except while a search reads the pages.
+const WORD_GOES: usize = WORD.as_millis().div_ceil(FRAME.as_millis()) as usize;
 
 #[derive(Clone, Copy, Debug)]
 enum Jump {
@@ -272,12 +280,17 @@ fn script(case: &Case, count: usize, landed: Option<usize>) -> Script {
         script.read(&jump);
     }
     settle(&mut script);
+    for _ in 0..WORD_GOES {
+        script.read(b"");
+    }
+    let end = script.arrives.len() - WORD_GOES;
+    script.arrives[end..].fill(true);
     script
 }
 
-/// Runs the reads of `script` on `files`, and gives the last screen, and the
-/// window and the zoom it was left at.
-fn run(files: &[File], reading: bool, script: &Script) -> (Seen, (u16, u16), u16) {
+/// Runs the reads of `script` on `files`, and gives the last screen, the
+/// window and the zoom it was left at, and how long the reads at the end took.
+fn run(files: &[File], reading: bool, script: &Script) -> (Seen, (u16, u16), u16, Duration) {
     let mut typed: Vec<&[u8]> = script.keys.iter().map(Vec::as_slice).collect();
     typed.push(b"q");
     let sizes: Vec<_> = (script.sizes.iter())
@@ -319,9 +332,11 @@ fn run(files: &[File], reading: bool, script: &Script) -> (Seen, (u16, u16), u16
         },
         || {},
     );
+    let marks = &terminal.marks;
+    let quiet = marks[marks.len() - 1].1 - marks[marks.len() - WORD_GOES - TAIL].1;
     let size = *script.sizes.last().expect("a read");
     let frame = terminal.seen().last().expect("a frame").clone();
-    (frame, size, inputs.zoom)
+    (frame, size, inputs.zoom, quiet)
 }
 
 /// Runs `case` and gives how the last screen differs from the rule's, if it
@@ -332,7 +347,7 @@ fn run(files: &[File], reading: bool, script: &Script) -> (Seen, (u16, u16), u16
 fn differs(case: &Case) -> Option<String> {
     let files = case.files();
     let count = files.len();
-    let (frame, size, zoom) = run(&files, case.reading, &script(case, count, None));
+    let (frame, size, zoom, quiet) = run(&files, case.reading, &script(case, count, None));
     let model = Model {
         files: &files,
         reading: case.reading,
@@ -365,6 +380,8 @@ fn differs(case: &Case) -> Option<String> {
             (shown.expect("the word is shown").1.start, None)
         }
     };
+    // The name is compared, so the word of a zoom must have gone from its place.
+    assert!(named.is_none() || quiet >= WORD, "{quiet:?} at the end");
     let top = top.min(model.last_top(&lines));
     let (seen, rule) = (Model::seen(&frame), Model::screen_at(&lines, top));
     let status = status_of(&frame);
@@ -540,6 +557,21 @@ fn g_through_pdfs_in_reading_mode_ends_at_the_end() {
         before_target: 30,
         short: false,
         ..stream_of_four(Jump::End, Vec::new())
+    };
+    assert_eq!(differs(&case), None);
+}
+
+#[test]
+fn next_file_to_a_pdf_stays_landed_through_a_resize_and_a_zoom_while_it_loads() {
+    // A case the property once failed on: the reads at the end took less time
+    // than the word of the zoom stays, as the pager looks often for a picture
+    // that loads.
+    let changes = vec![(Change::Resize(37, 32), false), (Change::Larger, false)];
+    let case = Case {
+        middle: vec![Shape::Pdf(vec![PORTRAIT])],
+        first: 0,
+        before_target: 30,
+        ..stream_of_four(Jump::NextFile(1), changes)
     };
     assert_eq!(differs(&case), None);
 }
